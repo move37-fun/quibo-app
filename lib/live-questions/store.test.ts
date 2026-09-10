@@ -107,27 +107,37 @@ describe("the in-memory store", () => {
 
   it("returns no locks for a profile that has never chosen", async () => {
     const store = createInMemoryLiveQuestionStore();
-    expect(await store.listMethodLocks("p-none")).toEqual([]);
+    expect(
+      await store.listMethodLocks({ kind: "profile", profileId: "p-none" }),
+    ).toEqual([]);
   });
 
   it("returns the FIRST-chosen method lock per vehicle, not the latest", async () => {
     // The lock is that vehicle's original choice; a subbie switching methods
     // must not be able to silently override it by writing a later row.
     const store = createInMemoryLiveQuestionStore();
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-van",
-      method: "mileage",
-      chosenAt: "2025-06-01T00:00:00.000Z",
-      firstTaxYear: "2025/26",
-    });
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-van",
-      method: "actuals",
-      chosenAt: "2026-06-01T00:00:00.000Z",
-      firstTaxYear: "2026/27",
-    });
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-van",
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    );
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-van",
+        method: "actuals",
+        chosenAt: "2026-06-01T00:00:00.000Z",
+        firstTaxYear: "2026/27",
+      },
+    );
 
-    expect(await store.listMethodLocks("p-1")).toEqual([
+    expect(
+      await store.listMethodLocks({ kind: "profile", profileId: "p-1" }),
+    ).toEqual([
       {
         vehicleId: "veh-van",
         method: "mileage",
@@ -143,20 +153,29 @@ describe("the in-memory store", () => {
     // represented at all. gov.uk: "You do not have to use flat rates for all
     // your vehicles."
     const store = createInMemoryLiveQuestionStore();
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-van",
-      method: "mileage",
-      chosenAt: "2025-06-01T00:00:00.000Z",
-      firstTaxYear: "2025/26",
-    });
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-car",
-      method: "actuals",
-      chosenAt: "2025-06-02T00:00:00.000Z",
-      firstTaxYear: "2025/26",
-    });
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-van",
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    );
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-car",
+        method: "actuals",
+        chosenAt: "2025-06-02T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    );
 
-    const locks = await store.listMethodLocks("p-1");
+    const locks = await store.listMethodLocks({
+      kind: "profile",
+      profileId: "p-1",
+    });
     expect(locks).toHaveLength(2);
     expect(locks).toContainEqual(
       expect.objectContaining({ vehicleId: "veh-van", method: "mileage" }),
@@ -173,20 +192,28 @@ describe("the in-memory store", () => {
     // as a stand-in for chosenAt order; this pins that the earliest chosenAt
     // wins regardless of which row was saved first.
     const store = createInMemoryLiveQuestionStore();
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-van",
-      method: "actuals",
-      chosenAt: "2026-06-01T00:00:00.000Z", // pushed FIRST, chosen LATER
-      firstTaxYear: "2026/27",
-    });
-    await store.saveMethodLock("p-1", {
-      vehicleId: "veh-van",
-      method: "mileage",
-      chosenAt: "2025-06-01T00:00:00.000Z", // pushed SECOND, chosen EARLIER
-      firstTaxYear: "2025/26",
-    });
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-van",
+        method: "actuals",
+        chosenAt: "2026-06-01T00:00:00.000Z", // pushed FIRST, chosen LATER
+        firstTaxYear: "2026/27",
+      },
+    );
+    await store.saveMethodLock(
+      { kind: "profile", profileId: "p-1" },
+      {
+        vehicleId: "veh-van",
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z", // pushed SECOND, chosen EARLIER
+        firstTaxYear: "2025/26",
+      },
+    );
 
-    expect(await store.listMethodLocks("p-1")).toEqual([
+    expect(
+      await store.listMethodLocks({ kind: "profile", profileId: "p-1" }),
+    ).toEqual([
       expect.objectContaining({ method: "mileage", firstTaxYear: "2025/26" }),
     ]);
   });
@@ -195,25 +222,37 @@ describe("the in-memory store", () => {
     // The id is what the method lock is keyed on, so it is never accepted from
     // a request body — see LiveQuestionStore.createVehicle.
     const store = createInMemoryLiveQuestionStore();
-    const van = await store.createVehicle("p-1", "White Transit", "van");
-    await store.createVehicle("p-2", "Someone else's car", "car");
+    const van = await store.createVehicle(
+      { kind: "profile", profileId: "p-1" },
+      "White Transit",
+      "van",
+    );
+    await store.createVehicle(
+      { kind: "profile", profileId: "p-2" },
+      "Someone else's car",
+      "car",
+    );
 
     expect(van?.id).toBeTruthy();
-    expect(await store.listVehicles("p-1")).toEqual([
-      { id: van?.id, label: "White Transit", kind: "van" },
-    ]);
+    expect(
+      await store.listVehicles({ kind: "profile", profileId: "p-1" }),
+    ).toEqual([{ id: van?.id, label: "White Transit", kind: "van" }]);
   });
 
   // The kind decides whether HMRC's car-and-van mileage table may be applied at
   // all, so it has to survive the round trip rather than being defaulted on read.
   it("keeps a motorcycle's kind through create and list", async () => {
     const store = createInMemoryLiveQuestionStore();
-    const bike = await store.createVehicle("p-1", "Honda", "motorcycle");
+    const bike = await store.createVehicle(
+      { kind: "profile", profileId: "p-1" },
+      "Honda",
+      "motorcycle",
+    );
 
     expect(bike?.kind).toBe("motorcycle");
-    expect(await store.listVehicles("p-1")).toEqual([
-      { id: bike?.id, label: "Honda", kind: "motorcycle" },
-    ]);
+    expect(
+      await store.listVehicles({ kind: "profile", profileId: "p-1" }),
+    ).toEqual([{ id: bike?.id, label: "Honda", kind: "motorcycle" }]);
   });
 
   describe("saveAnswer — scope columns", () => {
@@ -599,7 +638,10 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
         }),
       );
 
-      const locks = await getLiveQuestionStore().listMethodLocks("p-1");
+      const locks = await getLiveQuestionStore().listMethodLocks({
+        kind: "profile",
+        profileId: "p-1",
+      });
 
       expect(locks).toEqual([
         {
@@ -621,7 +663,10 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       mockGetClient.mockReturnValue(fakeLockClient({ data: [], error: null }));
 
       await expect(
-        getLiveQuestionStore().listMethodLocks("p-1"),
+        getLiveQuestionStore().listMethodLocks({
+          kind: "profile",
+          profileId: "p-1",
+        }),
       ).resolves.toEqual([]);
     });
 
@@ -634,7 +679,10 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       );
 
       await expect(
-        getLiveQuestionStore().listMethodLocks("p-1"),
+        getLiveQuestionStore().listMethodLocks({
+          kind: "profile",
+          profileId: "p-1",
+        }),
       ).resolves.toEqual([]);
     });
   });
@@ -689,5 +737,195 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       expect(captured.row?.scope_line_count).toBeNull();
       expect(captured.row?.rule_version).toBeNull();
     });
+  });
+});
+
+/**
+ * LEAD-SCOPED ARTEFACTS, AND THE PROMOTION THAT ENDS THAT SCOPE.
+ *
+ * `/upload/<token>/questions` lets a subbie declare vehicles and choose a
+ * mileage-vs-actuals method with no session. A token proves the CASE, never the
+ * PERSON, so those rows belong to the lead until a magic-link-verified session
+ * adopts it — see lib/live-questions/owner.ts and the migration
+ * 20260911090000_lead_scoped_answer_artefacts.sql.
+ */
+describe("the in-memory store — lead-scoped artefacts", () => {
+  const LEAD = { kind: "lead", leadId: "lead-1" } as const;
+  const PROFILE = { kind: "profile", profileId: "p-1" } as const;
+  const OTHER = { kind: "profile", profileId: "p-other" } as const;
+
+  it("reads and writes vehicles owned by a lead", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    const van = await store.createVehicle(LEAD, "White Transit", "van");
+
+    expect(await store.listVehicles(LEAD)).toEqual([
+      { id: van?.id, label: "White Transit", kind: "van" },
+    ]);
+  });
+
+  it("keeps a lead's vehicles INVISIBLE to a profile that has not adopted it", async () => {
+    // ⛔ The containment property the whole design rests on. A token-holder's
+    // declarations must never appear on anyone's profile until adoption.
+    const store = createInMemoryLiveQuestionStore();
+    await store.createVehicle(LEAD, "White Transit", "van");
+
+    expect(await store.listVehicles(OTHER)).toEqual([]);
+    expect(await store.listVehicles(PROFILE)).toEqual([]);
+  });
+
+  it("scopes method locks to their owner in both directions", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock(LEAD, {
+      vehicleId: "veh-1",
+      method: "mileage",
+      firstTaxYear: "2025/26",
+      chosenAt: "2026-09-10T10:00:00.000Z",
+    });
+
+    expect(await store.listMethodLocks(LEAD)).toHaveLength(1);
+    expect(await store.listMethodLocks(PROFILE)).toEqual([]);
+  });
+});
+
+describe("promoteLeadArtefacts", () => {
+  const LEAD_ID = "lead-1";
+  const PROFILE_ID = "p-1";
+  const LEAD = { kind: "lead", leadId: LEAD_ID } as const;
+  const PROFILE = { kind: "profile", profileId: PROFILE_ID } as const;
+
+  it("MOVES lead-scoped vehicles onto the adopting profile", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.createVehicle(LEAD, "White Transit", "van");
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    expect(await store.listVehicles(PROFILE)).toHaveLength(1);
+    // Moved, not copied — a vehicle visible under both owners would be listed
+    // twice on the roster and asked about twice.
+    expect(await store.listVehicles(LEAD)).toEqual([]);
+  });
+
+  it("COPIES the method lock, keeping the original chosenAt", async () => {
+    // ⚠️ Copied rather than moved because expense_method_locks is append-only
+    // at the database level (UPDATE raises), so the Supabase path cannot move
+    // one either. The original timestamp is what keeps the earliest-per-vehicle
+    // reduction returning the choice actually made first.
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock(LEAD, {
+      vehicleId: "veh-1",
+      method: "mileage",
+      firstTaxYear: "2025/26",
+      chosenAt: "2026-09-10T10:00:00.000Z",
+    });
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    expect(await store.listMethodLocks(PROFILE)).toEqual([
+      {
+        vehicleId: "veh-1",
+        method: "mileage",
+        firstTaxYear: "2025/26",
+        chosenAt: "2026-09-10T10:00:00.000Z",
+      },
+    ]);
+    // The lead-scoped row stays as history rather than being deleted.
+    expect(await store.listMethodLocks(LEAD)).toHaveLength(1);
+  });
+
+  it("NEVER overwrites a lock the profile already holds", async () => {
+    // ⛔ A lock is PERMANENT EVIDENCE of a regulated choice, and the profile's
+    // own is the verified, better-attested claim. Promotion discards the
+    // lead-scoped one rather than replacing it.
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock(PROFILE, {
+      vehicleId: "veh-1",
+      method: "mileage",
+      firstTaxYear: "2024/25",
+      chosenAt: "2025-06-01T10:00:00.000Z",
+    });
+    await store.saveMethodLock(LEAD, {
+      vehicleId: "veh-1",
+      method: "actuals",
+      firstTaxYear: "2025/26",
+      chosenAt: "2026-09-10T10:00:00.000Z",
+    });
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    const locks = await store.listMethodLocks(PROFILE);
+    expect(locks).toHaveLength(1);
+    expect(locks[0].method).toBe("mileage");
+  });
+
+  it("is idempotent — running twice changes nothing", async () => {
+    // It runs on EVERY load of an adopted case (there is no "adopted" flag to
+    // consult), so a second run duplicating a vehicle or a lock would corrupt
+    // the roster within one session.
+    const store = createInMemoryLiveQuestionStore();
+    await store.createVehicle(LEAD, "White Transit", "van");
+    await store.saveMethodLock(LEAD, {
+      vehicleId: "veh-1",
+      method: "mileage",
+      firstTaxYear: "2025/26",
+      chosenAt: "2026-09-10T10:00:00.000Z",
+    });
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    expect(await store.listVehicles(PROFILE)).toHaveLength(1);
+    expect(await store.listMethodLocks(PROFILE)).toHaveLength(1);
+  });
+
+  it("touches nothing when the lead has no artefacts", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.createVehicle(PROFILE, "Existing van", "van");
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    expect(await store.listVehicles(PROFILE)).toHaveLength(1);
+  });
+
+  it("promotes ONLY the named lead's artefacts", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.createVehicle(LEAD, "Mine", "van");
+    await store.createVehicle(
+      { kind: "lead", leadId: "lead-2" },
+      "Theirs",
+      "car",
+    );
+
+    await store.promoteLeadArtefacts(LEAD_ID, PROFILE_ID);
+
+    expect(await store.listVehicles(PROFILE)).toEqual([
+      { id: expect.any(String), label: "Mine", kind: "van" },
+    ]);
+    expect(
+      await store.listVehicles({ kind: "lead", leadId: "lead-2" }),
+    ).toHaveLength(1);
+  });
+});
+
+/**
+ * `live_question_answers.profile_id` is nullable so a token-given answer can be
+ * stored honestly — nobody's identity was proved, so nobody is attributable.
+ */
+describe("saveAnswer — an answer with no attributable profile", () => {
+  it("stores a null profileId", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveAnswer({
+      leadId: "lead-1",
+      profileId: null,
+      taxYear: "2025/26",
+      answer: {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    });
+
+    // It is still fully scoped — `leadId` has always been NOT NULL — so the
+    // answer reads back exactly like any other.
+    expect(await store.listAnswers("lead-1")).toHaveLength(1);
   });
 });

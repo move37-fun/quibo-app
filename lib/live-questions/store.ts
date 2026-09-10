@@ -24,6 +24,15 @@
  * `vehicles` is the one table here that is NOT append-only: a label is a human
  * handle the customer may correct, and correcting it destroys no evidence. It
  * cannot be DELETED, though — a lock points at it (see the migration).
+ *
+ * ⚠️ VEHICLES AND LOCKS ARE OWNED BY EITHER A PROFILE OR A LEAD, never both and
+ * never neither — see ./owner.ts. The lead scope exists because
+ * `/upload/[token]/questions` lets a subbie answer these questions with no
+ * session, and a token proves the CASE rather than the PERSON;
+ * `promoteLeadArtefacts` below restores the per-person key the moment a
+ * verified session adopts the case. Every read and write of those two tables
+ * takes the discriminant, so a query scoped to the wrong owner is a compile
+ * error rather than a stranger's roster.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -35,13 +44,31 @@ import {
   type Vehicle,
   type VehicleKind,
 } from "./method-lock";
+import {
+  type ArtefactOwner,
+  ownerColumn,
+  ownerColumns,
+  sameOwner,
+} from "./owner";
 import type { Answer } from "./types";
 
 /** Input to `saveAnswer` — one row of `live_question_answers`. */
 export interface SaveAnswerInput {
   leadId: string;
-  /** WHO asserted this. The attributable half of the evidence. */
-  profileId: string;
+  /**
+   * WHO asserted this. The attributable half of the evidence.
+   *
+   * ⚠️ NULL MEANS "the holder of the upload token minted for `leadId`", with no
+   * verified session behind it — the honest reading of what a token actually
+   * proves. The row is still fully scoped, because `leadId` above is NOT NULL.
+   *
+   * ⛔ NEVER BACKFILLED, not even when that customer later signs in and adopts
+   * the case. `live_question_answers` is append-only, and stamping a profile
+   * onto a row asserted before that identity was proved would be manufacturing
+   * attribution after the fact. See the migration
+   * 20260911090000_lead_scoped_answer_artefacts.sql.
+   */
+  profileId: string | null;
   /** The tax year this answer applies to, e.g. "2025/26". */
   taxYear: string;
   answer: Answer;
@@ -94,13 +121,19 @@ export interface LiveQuestionStore {
   ): Promise<ReadonlyMap<string, string | null> | null>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
   /**
-   * The original mileage-vs-actuals choice for each of this person's vehicles.
+   * The original mileage-vs-actuals choice for each of this owner's vehicles.
    * One entry per vehicle that has ever been chosen for; empty if never asked.
+   *
+   * ⚠️ SCOPED TO ONE OWNER, NEVER BOTH. A lead whose artefacts have been
+   * promoted holds none of its own — the profile does. Reading the union would
+   * be the wrong answer in the one case that matters: a promoted lock and a
+   * later lead-scoped one for the same vehicle would both appear, and the
+   * earliest-wins reduction would silently pick between two owners' evidence.
    */
-  listMethodLocks(profileId: string): Promise<readonly MethodLock[]>;
-  saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean>;
-  /** Every vehicle this person has declared, in the order they declared them. */
-  listVehicles(profileId: string): Promise<readonly Vehicle[]>;
+  listMethodLocks(owner: ArtefactOwner): Promise<readonly MethodLock[]>;
+  saveMethodLock(owner: ArtefactOwner, lock: MethodLock): Promise<boolean>;
+  /** Every vehicle this owner has declared, in the order they declared them. */
+  listVehicles(owner: ArtefactOwner): Promise<readonly Vehicle[]>;
   /**
    * Create a vehicle and return it WITH ITS SERVER-MINTED ID.
    *
@@ -109,10 +142,31 @@ export interface LiveQuestionStore {
    * be recorded against another customer's vehicle.
    */
   createVehicle(
-    profileId: string,
+    owner: ArtefactOwner,
     label: string,
     kind: VehicleKind,
   ): Promise<Vehicle | null>;
+  /**
+   * Move every lead-scoped vehicle onto `profileId`, and copy each lead-scoped
+   * method lock to that profile — the promotion `lib/live-questions/promote.ts`
+   * runs when a verified session first adopts the case.
+   *
+   * ⚠️ VEHICLES MOVE, LOCKS ARE COPIED, and the asymmetry is forced by the
+   * schema rather than chosen: `vehicles` permits UPDATE (a label is a human
+   * handle), while `expense_method_locks` blocks it outright (append-only).
+   * The copy carries the ORIGINAL `chosenAt`, so `listMethodLocks`'
+   * earliest-per-vehicle reduction still returns the choice actually made
+   * first.
+   *
+   * ⛔ NEVER OVERWRITES. A vehicle already locked at profile scope keeps that
+   * lock and the lead-scoped one is not copied: a lock is permanent evidence
+   * and the verified one is the better-attested claim.
+   *
+   * Idempotent — safe to run on every page load of an adopted case.
+   * Returns false only on a write failure, so a caller can decline to render a
+   * roster it could not correctly scope.
+   */
+  promoteLeadArtefacts(leadId: string, profileId: string): Promise<boolean>;
 }
 
 /**
@@ -122,8 +176,10 @@ export interface LiveQuestionStore {
  */
 class MemoryLiveQuestionStore implements LiveQuestionStore {
   private answers: (SaveAnswerInput & { answeredAt: string })[] = [];
-  private locks: (MethodLock & { profileId: string })[] = [];
-  private vehicles: (Vehicle & { profileId: string })[] = [];
+  private locks: (MethodLock & { owner: ArtefactOwner })[] = [];
+  // `owner` is mutable here because promotion MOVES a vehicle (the Supabase
+  // path UPDATEs the row); locks below are only ever appended to.
+  private vehicles: (Vehicle & { owner: ArtefactOwner })[] = [];
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
     // Normalise an omitted (undefined) scope field to explicit `null` at write
@@ -179,12 +235,15 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     return scopes;
   }
 
-  async saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean> {
-    this.locks.push({ ...lock, profileId });
+  async saveMethodLock(
+    owner: ArtefactOwner,
+    lock: MethodLock,
+  ): Promise<boolean> {
+    this.locks.push({ ...lock, owner });
     return true;
   }
 
-  async listMethodLocks(profileId: string): Promise<readonly MethodLock[]> {
+  async listMethodLocks(owner: ArtefactOwner): Promise<readonly MethodLock[]> {
     // EARLIEST PER VEHICLE by chosenAt, NOT insertion order. chosenAt is
     // caller-supplied (unlike answeredAt above, which this stub stamps itself),
     // so a backfill or a retried request can save locks out of chronological
@@ -193,8 +252,8 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     // implementations drift.
     const earliest = new Map<string, MethodLock>();
     for (const row of this.locks) {
-      if (row.profileId !== profileId) continue;
-      const { profileId: _profileId, ...lock } = row;
+      if (!sameOwner(row.owner, owner)) continue;
+      const { owner: _owner, ...lock } = row;
       const seen = earliest.get(lock.vehicleId);
       if (!seen || lock.chosenAt < seen.chosenAt) {
         earliest.set(lock.vehicleId, lock);
@@ -203,20 +262,58 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     return [...earliest.values()];
   }
 
-  async listVehicles(profileId: string): Promise<readonly Vehicle[]> {
+  async listVehicles(owner: ArtefactOwner): Promise<readonly Vehicle[]> {
     return this.vehicles
-      .filter((v) => v.profileId === profileId)
-      .map(({ profileId: _profileId, ...vehicle }) => vehicle);
+      .filter((v) => sameOwner(v.owner, owner))
+      .map(({ owner: _owner, ...vehicle }) => vehicle);
   }
 
   async createVehicle(
-    profileId: string,
+    owner: ArtefactOwner,
     label: string,
     kind: VehicleKind,
   ): Promise<Vehicle> {
     const vehicle = { id: crypto.randomUUID(), label, kind };
-    this.vehicles.push({ ...vehicle, profileId });
+    this.vehicles.push({ ...vehicle, owner });
     return vehicle;
+  }
+
+  async promoteLeadArtefacts(
+    leadId: string,
+    profileId: string,
+  ): Promise<boolean> {
+    const from: ArtefactOwner = { kind: "lead", leadId };
+    const to: ArtefactOwner = { kind: "profile", profileId };
+
+    // Vehicles MOVE — the row's owner is rewritten, mirroring the Supabase
+    // UPDATE. Doing this first matters: the lock copies below are only
+    // meaningful once the vehicle they point at belongs to the profile.
+    for (const vehicle of this.vehicles) {
+      if (sameOwner(vehicle.owner, from)) vehicle.owner = to;
+    }
+
+    // Locks are COPIED, never moved — expense_method_locks is append-only at
+    // the database level, so the Supabase path cannot move one either and the
+    // two implementations must agree. The copy keeps the ORIGINAL chosenAt so
+    // the earliest-per-vehicle reduction still returns the first real choice.
+    //
+    // ⛔ A vehicle the profile ALREADY holds a lock for is skipped: the
+    // verified lock is the better-attested claim, and a lock is permanent
+    // evidence. This is also what makes the whole promotion idempotent — a
+    // second run finds the copy it made the first time and copies nothing.
+    const alreadyLocked = new Set(
+      this.locks
+        .filter((row) => sameOwner(row.owner, to))
+        .map((row) => row.vehicleId),
+    );
+    for (const row of [...this.locks]) {
+      if (!sameOwner(row.owner, from)) continue;
+      if (alreadyLocked.has(row.vehicleId)) continue;
+      alreadyLocked.add(row.vehicleId);
+      const { owner: _owner, ...lock } = row;
+      this.locks.push({ ...lock, owner: to });
+    }
+    return true;
   }
 }
 
@@ -336,17 +433,20 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return true;
   }
 
-  async listMethodLocks(profileId: string): Promise<readonly MethodLock[]> {
+  async listMethodLocks(owner: ArtefactOwner): Promise<readonly MethodLock[]> {
     // Rows arrive OLDEST FIRST, and the first sighting of each vehicle wins —
     // that vehicle's original choice. A later row is history, not a permitted
     // override (see method-lock.ts). `.limit(1)` is gone deliberately: under the
     // per-person key one row was the whole answer, but a person may now hold one
     // lock per vehicle, and taking the first row alone would hand a two-van
     // subbie whichever method he happened to choose first for BOTH vans.
+    //
+    // Scoped to ONE owner column — never the union of both. See the interface.
+    const scope = ownerColumn(owner);
     const { data, error } = await this.client
       .from("expense_method_locks")
       .select("vehicle_id, method, first_tax_year, chosen_at")
-      .eq("profile_id", profileId)
+      .eq(scope.column, scope.value)
       .order("chosen_at", { ascending: true });
 
     if (error) {
@@ -370,9 +470,14 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return [...earliest.values()];
   }
 
-  async saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean> {
+  async saveMethodLock(
+    owner: ArtefactOwner,
+    lock: MethodLock,
+  ): Promise<boolean> {
     const { error } = await this.client.from("expense_method_locks").insert({
-      profile_id: profileId,
+      // Both columns, exactly one non-null — satisfies the
+      // expense_method_locks_one_owner CHECK by construction.
+      ...ownerColumns(owner),
       vehicle_id: lock.vehicleId,
       method: lock.method,
       first_tax_year: lock.firstTaxYear,
@@ -389,11 +494,12 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return true;
   }
 
-  async listVehicles(profileId: string): Promise<readonly Vehicle[]> {
+  async listVehicles(owner: ArtefactOwner): Promise<readonly Vehicle[]> {
+    const scope = ownerColumn(owner);
     const { data, error } = await this.client
       .from("vehicles")
       .select("id, label, kind")
-      .eq("profile_id", profileId)
+      .eq(scope.column, scope.value)
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -416,7 +522,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
   }
 
   async createVehicle(
-    profileId: string,
+    owner: ArtefactOwner,
     label: string,
     kind: VehicleKind,
   ): Promise<Vehicle | null> {
@@ -425,7 +531,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     // the point of minting it server-side.
     const { data, error } = await this.client
       .from("vehicles")
-      .insert({ profile_id: profileId, label, kind })
+      .insert({ ...ownerColumns(owner), label, kind })
       .select("id, label, kind")
       .single();
 
@@ -441,6 +547,73 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       // direction that cannot over-claim if it is ever hit.
       kind: isVehicleKind(data.kind) ? data.kind : "van",
     };
+  }
+
+  async promoteLeadArtefacts(
+    leadId: string,
+    profileId: string,
+  ): Promise<boolean> {
+    // ORDER MATTERS: vehicles first. The lock copies below point at vehicle
+    // rows, and a lock that reached the profile while its vehicle was still
+    // lead-scoped would be a profile-scoped choice about a vehicle the profile
+    // does not own — invisible to `listVehicles`, so the roster would not show
+    // it and the method question would be asked again.
+    const { error: vehicleError } = await this.client
+      .from("vehicles")
+      // The CHECK constraint demands exactly one owner, so the lead_id must be
+      // cleared in the SAME statement that sets profile_id.
+      .update({ profile_id: profileId, lead_id: null })
+      .eq("lead_id", leadId);
+
+    if (vehicleError) {
+      console.error(
+        "[live-questions] vehicle promotion failed",
+        vehicleError.message,
+      );
+      return false;
+    }
+
+    // ⚠️ COPIED, NOT MOVED. `tg_expense_method_locks_append_only` blocks UPDATE
+    // outright, so an `.update()` here would raise at the database rather than
+    // silently do the wrong thing — but it would still be a 500 on a page load.
+    // The insert carries the ORIGINAL `chosen_at`, which is what keeps
+    // `listMethodLocks`' earliest-per-vehicle reduction returning the choice
+    // actually made first; the lead-scoped row stays behind as history.
+    const [leadLocks, profileLocks] = await Promise.all([
+      this.listMethodLocks({ kind: "lead", leadId }),
+      this.listMethodLocks({ kind: "profile", profileId }),
+    ]);
+
+    // ⛔ THE PROFILE'S OWN LOCK ALWAYS WINS. A lock is permanent evidence of a
+    // regulated choice, and the verified one is the older, better-attested
+    // claim. Skipping rather than overwriting is also what makes this
+    // idempotent: a second run sees the copy the first run made and does
+    // nothing.
+    const held = new Set(profileLocks.map((lock) => lock.vehicleId));
+    const toCopy = leadLocks.filter((lock) => !held.has(lock.vehicleId));
+    if (toCopy.length === 0) return true;
+
+    const { error: lockError } = await this.client
+      .from("expense_method_locks")
+      .insert(
+        toCopy.map((lock) => ({
+          profile_id: profileId,
+          lead_id: null,
+          vehicle_id: lock.vehicleId,
+          method: lock.method,
+          first_tax_year: lock.firstTaxYear,
+          chosen_at: lock.chosenAt,
+        })),
+      );
+
+    if (lockError) {
+      console.error(
+        "[live-questions] method lock promotion failed",
+        lockError.message,
+      );
+      return false;
+    }
+    return true;
   }
 }
 

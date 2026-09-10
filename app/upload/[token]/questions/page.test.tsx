@@ -1,0 +1,273 @@
+// @vitest-environment jsdom
+
+/**
+ * The token-scoped review surface.
+ *
+ * The cases that matter here are the ones where getting it wrong is silent:
+ * which ownership proof reaches the answer-posting components, which owner the
+ * per-person artefacts are read under, and whether a bad token is
+ * distinguishable from a good one. The card rendering itself is
+ * `ExpenseFormPage`'s own tested behaviour and is stubbed out, so these cases
+ * speak only to what this page decides.
+ */
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  leadId: "lead-from-token" as string | null,
+  taxYear: "2025/26" as string | null,
+  scopes: new Map<string, string | null>() as ReadonlyMap<
+    string,
+    string | null
+  > | null,
+  taxonomySignedOff: true,
+}));
+
+const notFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound }));
+
+vi.mock("@/config/expense-categories", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/expense-categories")>();
+  return {
+    ...actual,
+    get EXPENSE_TAXONOMY_SIGNED_OFF() {
+      return state.taxonomySignedOff;
+    },
+  };
+});
+
+const findLeadForUnexpiredToken = vi.hoisted(() =>
+  vi.fn(async (_token: string) => null as string | null),
+);
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({ findLeadForUnexpiredToken }),
+}));
+
+const taxYearFor = vi.hoisted(() =>
+  vi.fn(async (_leadId: string) => null as string | null),
+);
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ taxYearFor }),
+}));
+
+const listMethodLocks = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
+const listVehicles = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    listAnswers: async () => [],
+    listAnswerScopes: async () => state.scopes,
+    listMethodLocks,
+    listVehicles,
+  }),
+}));
+
+// No categorised batch — which is the state a real subbie is in for the first
+// minutes after uploading, and the one where the UNCONDITIONAL questions are
+// the whole form. That is exactly what "everything doable with the token"
+// has to cover.
+vi.mock("@/lib/live-questions/case-proposals", () => ({
+  loadCaseProposals: async () => ({ kind: "none" as const }),
+}));
+
+// Chrome and heavy children stubbed to their contract: what ownership proof
+// were they handed, and which questions did the runner get?
+vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
+vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+vi.mock("@/components/dashboard/StatementOpener", () => ({
+  StatementOpenerProvider: ({
+    children,
+    batchId,
+  }: {
+    children: React.ReactNode;
+    batchId: string | null;
+  }) => (
+    <div data-testid="opener" data-batch={batchId ?? "none"}>
+      {children}
+    </div>
+  ),
+}));
+vi.mock("@/components/dashboard/MissingMerchantsNotice", () => ({
+  MissingMerchantsNotice: () => null,
+}));
+vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
+  ExpenseFormPage: ({
+    ownership,
+  }: {
+    ownership: { kind: string; token?: string };
+  }) => (
+    <div
+      data-testid="expense-form"
+      data-kind={ownership.kind}
+      data-token={ownership.token ?? ""}
+    />
+  ),
+}));
+vi.mock("@/components/dashboard/QuestionRunner", () => ({
+  LiveQuestionsFlow: ({
+    ownership,
+    initialQuestions,
+  }: {
+    ownership: { kind: string };
+    initialQuestions: readonly { kind: string }[];
+  }) => (
+    <div
+      data-testid="runner"
+      data-kind={ownership.kind}
+      data-kinds={initialQuestions.map((q) => q.kind).join(",")}
+    />
+  ),
+}));
+vi.mock("@/components/upload/NextStepsPanel", () => ({
+  NextStepsPanel: () => <div data-testid="next-steps" />,
+}));
+
+import TokenQuestionsPage from "./page";
+
+async function renderPage(token = "tok-good") {
+  return render(
+    await TokenQuestionsPage({ params: Promise.resolve({ token }) }),
+  );
+}
+
+beforeEach(() => {
+  state.leadId = "lead-from-token";
+  state.taxYear = "2025/26";
+  state.scopes = new Map();
+  state.taxonomySignedOff = true;
+  notFound.mockClear();
+  findLeadForUnexpiredToken
+    .mockReset()
+    .mockImplementation(async () => state.leadId);
+  taxYearFor.mockReset().mockImplementation(async () => state.taxYear);
+  listMethodLocks.mockClear();
+  listVehicles.mockClear();
+});
+
+afterEach(cleanup);
+
+describe("/upload/[token]/questions — the review surface on a token", () => {
+  it("renders the question cards for the token holder", async () => {
+    await renderPage();
+    expect(screen.getByTestId("expense-form")).toBeTruthy();
+  });
+
+  it("hands both surfaces the TOKEN ownership proof, never a session one", async () => {
+    // ⛔ The whole point. A session proof here would be unusable (there is no
+    // session) and a lead id would be a caller-assertable claim.
+    await renderPage();
+
+    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
+      "token",
+    );
+    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
+      "tok-good",
+    );
+    expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
+      "token",
+    );
+  });
+
+  it("asks the vehicle question too — everything is doable with the token", async () => {
+    // Gabriel, 10 Sep 2026: "I want everything doable with the token." The
+    // motor questions are often the largest deduction this product produces,
+    // and `vehicle_roster` is the gate to all of them. Safe because the answer
+    // is written against the LEAD.
+    await renderPage();
+
+    const kinds =
+      screen.getByTestId("runner").getAttribute("data-kinds")?.split(",") ?? [];
+    expect(kinds).toContain("vehicle_roster");
+    // The other unconditional case-level questions ride the same surface.
+    expect(kinds).toContain("turnover_declared");
+    expect(kinds).toContain("cis_materials_declared");
+  });
+
+  it("reads the per-person artefacts under the LEAD owner", async () => {
+    // ⛔ A token proves the case, never the person. Reading (and therefore
+    // writing) under a profile would put one subbie's vehicles and a PERMANENT
+    // method lock on a stranger's record whenever an email was mistyped at
+    // capture.
+    await renderPage();
+
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+  });
+
+  it("withholds the statement opener — a forwarded link must not open a bank statement", async () => {
+    // The opener mints a signed URL through a SESSION-gated route. Handing a
+    // whole statement to anyone holding the link is a materially bigger
+    // disclosure than the merchant names the cards already show.
+    await renderPage();
+
+    expect(screen.getByTestId("opener").getAttribute("data-batch")).toBe(
+      "none",
+    );
+  });
+
+  it("404s an unknown token rather than revealing anything", async () => {
+    state.leadId = null;
+
+    await expect(renderPage("tok-bogus")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(notFound).toHaveBeenCalled();
+  });
+
+  it("404s when the taxonomy sign-off is withdrawn", async () => {
+    // Spec §12: the flow refuses outright. Every question here is phrased in
+    // Aaron's nine categories, so asking at all while the taxonomy is unsigned
+    // would collect regulated assertions we could not stand behind.
+    state.taxonomySignedOff = false;
+
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("never resolves the lead when the taxonomy gate is shut", async () => {
+    state.taxonomySignedOff = false;
+
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+  });
+
+  it("refuses rather than guessing when the lead has no tax year", async () => {
+    // A guess would stamp the wrong year onto every answer and onto a
+    // PERMANENT method lock, invisibly — the same refusal the answers route
+    // makes, so the page cannot offer a question the route would reject.
+    state.taxYear = null;
+
+    await renderPage();
+
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  });
+
+  it("refuses the whole page when the answer scopes cannot be read", async () => {
+    // `null` is "we could not read what these answers were about", NOT "they
+    // have no scope". Treating it as the latter applies every stored answer as
+    // still current and silently re-opens the claim-widening defect.
+    state.scopes = null;
+
+    await renderPage();
+
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  });
+
+  it("offers no ending while questions are still outstanding", async () => {
+    // The hand-over panel appears only once there is genuinely nothing left to
+    // answer; offering it earlier would send subbies onward mid-form.
+    await renderPage();
+
+    expect(screen.queryByTestId("next-steps")).toBeNull();
+  });
+});

@@ -6,7 +6,7 @@
  * Holds every card's draft answers in client state (keyed `${cardId}:${fieldId}`,
  * seeded from what the server already has), reveals each card's fields via
  * `visibleCardFields`, and posts a saved answer to `POST /api/dashboard/answers`
- * with the SAME body shape `LiveQuestionsFlow` uses (`{ leadId, answer }`) —
+ * with the SAME body shape `LiveQuestionsFlow` uses (`{ ownership, answer }`) —
  * then calls `router.refresh()`, which re-runs `buildExpenseForm` server-side
  * and hands this component a fresh `form` prop. A failed save leaves the
  * customer's typed value on screen (the draft map is untouched) rather than
@@ -37,11 +37,21 @@ import type {
   ExpenseCard,
   ExpenseForm,
 } from "@/lib/expense-form/types";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 
 export interface ExpenseFormPageProps {
-  leadId: string;
+  /**
+   * How this caller proves it may write to the case — a signed-in session
+   * carrying its claimed lead, or the case's upload token.
+   *
+   * ⚠️ THIS COMPONENT'S OWN CLAIM, exactly like the request body it becomes.
+   * The route re-derives and checks ownership before writing anything; this
+   * component is display only, and passing the wrong value here can only ever
+   * produce a 404, never a write to someone else's case.
+   */
+  ownership: AnswerOwnership;
   form: ExpenseForm;
 }
 
@@ -97,7 +107,7 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === "additional_expenses";
 }
 
-export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
+export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   /**
@@ -158,7 +168,7 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
       const res = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId, answer }),
+        body: JSON.stringify({ ownership, answer }),
       });
       if (!res.ok) {
         setError(

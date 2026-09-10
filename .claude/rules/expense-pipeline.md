@@ -131,9 +131,58 @@ the runner a screen for a question it must never ask.
 
 **The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
 
+**⚠️ THERE IS A SECOND SERVER PAGE, AND IT HAS NO SESSION:
+[app/upload/[token]/questions/page.tsx](../../app/upload/%5Btoken%5D/questions/page.tsx)** (10 Sep
+2026). Gabriel: *"I want everything doable with the token."* It resolves the lead from the upload
+token via `findLeadForUnexpiredToken` and renders the identical surface — same `ExpenseFormPage`,
+same runner remainder, same questions — because both pages derive it from ONE shared call,
+`deriveReviewSurface` ([lib/expense-form/review-surface.ts](../../lib/expense-form/review-surface.ts)).
+A second hand-kept copy of that pipeline would drift about what a subbie is asked, and the drift
+would be invisible: both screens would render and only one would ask the full set.
+
+**Four things differ, and only four:**
+
+- ⛔ **The flag.** `EXPENSE_TAXONOMY_SIGNED_OFF` **alone** — never `CUSTOMER_DASHBOARD_ENABLED`,
+  which is the dashboard's go-live gate. `POST /api/dashboard/answers` gates its two branches the
+  same way: the dashboard flag applies to the session branch only.
+- ⛔ **The owner of the per-person artefacts.** A token proves the CASE, never the PERSON, so
+  vehicles and method locks are written `{kind:"lead", leadId}`
+  ([lib/live-questions/owner.ts](../../lib/live-questions/owner.ts)) and promoted onto the profile
+  the first time a magic-link-verified session adopts the case
+  ([lib/live-questions/promote.ts](../../lib/live-questions/promote.ts)). **Vehicles MOVE; locks are
+  COPIED** with their original `chosenAt`, because `expense_method_locks` blocks UPDATE. The
+  profile's own lock always wins, which is also what makes promotion idempotent — and it must run
+  BEFORE the roster is read, or the first signed-in answer 404s against a vehicle on screen.
+- **The attribution.** `live_question_answers.profile_id` is NULL for a token-given answer and is
+  **never backfilled** — the table is append-only, and stamping a profile on it later would be
+  manufacturing attribution after the fact.
+- ⛔ **No statement opener.** `StatementOpenerProvider` gets `batchId={null}`, so the "open the
+  statement behind this figure" affordance is absent: that route is session-gated, and handing a
+  whole bank statement to anyone holding a forwarded link is a materially bigger disclosure than
+  the merchant names the cards already show.
+
+⛔ **THE REJECTED SHORTCUT, KEPT BECAUSE IT IS WHAT A FUTURE READER WILL REACH FOR:** resolving a
+profile from the lead's email. `leads.email` is typed at capture and never verified, and
+`createCustomerAccount` reports success for an account that ALREADY EXISTS — so one mistyped
+address would write that subbie's vehicle roster and a **permanent** method lock onto a stranger's
+profile, visible to them at their next legitimate sign-in. Lead-scoping reaches the identical
+user-visible outcome and cannot do this.
+
+⚠️ **The bounded cost, recorded rather than solved:** a customer who answers and pays by token and
+**never signs in** leaves their method lock lead-scoped, so returning next tax year under a new
+lead finds no lock and could choose a different method — the inconsistency the lock exists to
+prevent. It cannot bite before the next tax year; the fix when it matters is to key the lookup on
+the UTR collected at prepare-return. **Do not build that now.**
+
+**This page is also the ending `ParseProgressList` never had.** Once `categorised === "done"` the
+progress list offers "Check what we found", linking here — ⛔ **only on the `{token}` credential,
+never `{leadId}`** (a bare lead id is not an ownership proof and must never reach a URL), and as a
+**plain `<a>`**, because `fbevents.js` has no uninstall API and a soft navigation would carry a
+resident pixel onto a page whose URL IS the credential.
+
 **The method lock is keyed on the VEHICLE, not the person** (`expense_method_locks.vehicle_id`, added 2026-08-12). Aaron ruled on 2026-08-10 that HMRC's published rule governs rather than the broader one previously recorded from him: *"hmrc one is correct, mine was more broad. If it's easy to build the split per hmrc then I think we do that."* From gov.uk: *"Once you use the flat rates for a vehicle, you must continue to do so as long as you use that vehicle for your business"* and *"You do not have to use flat rates for all your vehicles."* Four consequences worth knowing before touching this code:
 
-1. **A `vehicles` roster exists**, keyed on the profile, with a customer-supplied label ("White Transit") and never a registration number. Ids are **minted server-side** — the lock hangs off them, so a client-supplied id would record a regulated choice against a stranger's vehicle. The table is the one here that is **not** append-only (a label is a correctable human handle) but it **cannot be deleted from**, because a lock points at it.
+1. **A `vehicles` roster exists**, keyed on the profile — or, since 10 Sep 2026, on the **lead** while the case has only been proved by an upload token (see the second server page above) — with a customer-supplied label ("White Transit") and never a registration number. Ids are **minted server-side** — the lock hangs off them, so a client-supplied id would record a regulated choice against a stranger's vehicle. The table is the one here that is **not** append-only (a label is a correctable human handle) but it **cannot be deleted from**, because a lock points at it.
 2. **The method question is asked EVERY year, even when locked.** The method is settled; that year's mileage is not, and nothing carries miles forward. The screen states the locked method instead of offering it, and **`POST /api/dashboard/answers` 409s `method_locked`** on a contradicting method — under the per-person key the lock was enforced by silence (never re-asking), which is no longer available.
 3. **Claims are decided by this year's `motor_method` ANSWERS, never by the locks.** A van sold two years ago keeps its lock forever (locks are evidence) but must not vote on this year's fuel — `methodsFromAnswers` documents the split.
 4. **Mixed methods raise a `vehicle_attribution` question per motor merchant group, and only then.** No bank line says which van a Shell transaction was for, so when one vehicle is on mileage and another on actuals the customer is the only one who can say; `motorDisposition` returns a three-valued `claim | drop | unattributed` so unattributed spend stays outstanding rather than defaulting either way. When every vehicle shares a method the question is never asked — a single-vehicle subbie sees exactly what they saw before.

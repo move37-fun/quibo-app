@@ -278,6 +278,34 @@ export function ParseProgressList(props: ParseProgressCredential) {
         </p>
       )}
 
+      {/* THE ENDING — the answer to "nothing happened".
+          Until this link existed, the line above was the last thing that ever
+          happened to a subbie on this screen: they were told N places were
+          ready to check and given nothing to check them with. Gabriel, 10 Sep
+          2026, on reaching exactly that state: *"That was it."*
+
+          ⛔ TOKEN CREDENTIAL ONLY. The destination is `/upload/<token>/questions`,
+          which proves ownership by the token — so this can only be offered where
+          we HAVE one. On the calculator's done screen the credential is a bare
+          `leadId`, which is not an ownership proof and must never be put in a
+          URL; that surface keeps the sign-in route instead.
+
+          ⛔ A RELATIVE HREF, and `<a>` rather than <Link>. This page carries the
+          token in its own URL, and the Meta Pixel reads the full document URL on
+          load with no uninstall API — a SOFT navigation would carry a resident
+          pixel onto the destination and send the credential to Meta, undoing the
+          leak PR #526 closed. `/upload` is in CONSENT.CREDENTIAL_ROUTE_PREFIXES
+          so the pixel is suppressed on both ends, and a document navigation keeps
+          it that way. */}
+      {progress.categorised === "done" && token && (
+        <a
+          href={`/upload/${encodeURIComponent(token)}/questions`}
+          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+        >
+          Check what we found
+        </a>
+      )}
+
       {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
           A file that failed to parse fails identically on a second run, and
           re-sending it is a fresh disclosure of the subbie's bank statement to a

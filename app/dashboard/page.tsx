@@ -172,8 +172,8 @@ export default async function DashboardPage({
     // Per PERSON, not per case — HMRC's method rule follows the vehicle across
     // tax years. Must match the questions page exactly or the two screens
     // disagree about how many questions are waiting.
-    store.listMethodLocks(profile.id),
-    store.listVehicles(profile.id),
+    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+    store.listVehicles({ kind: "profile", profileId: profile.id }),
     // The ARTEFACT that says this case has been authorised. Batched into the
     // same round-trip as the four above, so the overview costs no extra
     // latency for knowing where the customer actually is.

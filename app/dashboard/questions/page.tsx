@@ -63,14 +63,12 @@ import { getPaymentStore } from "@/lib/billing/store";
 // upload link ("We're going through your statements") — reused here rather
 // than writing new copy, per Task 13.
 import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
-import { splitByScope } from "@/lib/expense-form/answer-scope";
-import { buildExpenseForm } from "@/lib/expense-form/build";
-import type { ExpenseForm } from "@/lib/expense-form/types";
+import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
-import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
@@ -95,27 +93,6 @@ export const dynamic = "force-dynamic";
  */
 const PAGE_SHELL =
   "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
-
-/**
- * Every `questionId` a `CardField` could write to, across every card
- * `buildExpenseForm` produced — "what the form CAN ask".
- *
- * Derived by WALKING THE CARDS rather than enumerating `QuestionKind`s on
- * purpose: a hand-kept list rots the first time a card gains a field for a
- * kind it used to lack, silently double-asking it (once via the card, once
- * via the runner) forever after — the tempting version of this function is
- * the wrong one. Reading it off the cards means the runner's remainder
- * shrinks automatically as `lib/expense-form` grows.
- */
-function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const card of form.cards) {
-    for (const field of card.fields) {
-      if (field.questionId !== null) ids.add(field.questionId);
-    }
-  }
-  return ids;
-}
 
 /**
  * The panel that stands in for the figure while `loadCaseProposals` reports
@@ -214,11 +191,20 @@ export default async function QuestionsPage({
   // mechanism (lib/expense-form/scope.ts) exists to close: a second statement
   // upload adding lines to an already-answered merchant group would let a
   // stale "All for work" silently cover spend the customer has never seen.
+  // How the three answer-posting components below prove ownership to
+  // POST /api/dashboard/answers. Built from the case this session actually
+  // matched — never from `?case=` — so it carries the same re-derived id the
+  // route will re-derive again for itself.
+  const sessionOwnership: AnswerOwnership = {
+    kind: "session",
+    leadId: selectedCase.leadId,
+  };
+
   const store = getLiveQuestionStore();
   const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
-    store.listMethodLocks(profile.id),
-    store.listVehicles(profile.id),
+    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+    store.listVehicles({ kind: "profile", profileId: profile.id }),
     store.listAnswerScopes(selectedCase.leadId),
   ]);
 
@@ -270,31 +256,20 @@ export default async function QuestionsPage({
   // would open a real file of theirs with nothing on screen to reveal the mix-up.
   const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
 
-  // ⚠️ THE SCOPE FILTER, APPLIED ONCE, HERE — before ANY derivation runs.
-  // It used to live inside `buildExpenseForm`, which this page reaches only on
-  // the outstanding-questions branch: `buildQuestions` below (which decides
-  // whether that branch is taken at all) and `applyAnswers` → `recompute`
-  // further down (which decides the FIGURE) both saw the unfiltered list. So a
-  // subbie who answered everything and then uploaded another statement adding
-  // lines to an answered group took the all-answered branch, their stale "All
-  // for work" was applied to the widened group, and the refund grew with
-  // nothing on screen to say so — the exact defect the mechanism exists to
-  // prevent. Every figure involved is real, so it reconciles perfectly.
-  //
-  // `stale` is not discarded: it is handed to `buildExpenseForm` so the
-  // re-asked field can offer the old value as a suggestion.
-  const { inScope: scopedAnswers, stale: staleAnswers } = splitByScope(
+  // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
+  // call. `/upload/[token]/questions` runs the IDENTICAL derivation, differing
+  // only in who owns the per-person artefacts, so this lives in
+  // lib/expense-form/review-surface.ts rather than being written out twice —
+  // see that module's doc for why a second copy would drift invisibly.
+  const surface = deriveReviewSurface({
+    proposals,
     answers,
-    proposals,
     answerScopes,
-  );
-
-  const questions = buildQuestions(
-    proposals,
-    scopedAnswers,
     locks,
     knownVehicles,
-  );
+    taxYear: selectedCase.taxYear ?? "",
+  });
+  const { scopedAnswers, questions, expenseForm } = surface;
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -305,19 +280,10 @@ export default async function QuestionsPage({
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
-  // Built BEFORE the branch, because BOTH branches render it now. On the
-  // outstanding branch it is the main action; on the all-answered branch it is
-  // the correction path below the figure (see `correctionForm` there).
-  const expenseForm = buildExpenseForm({
-    proposals,
-    // Already filtered above, with the stale half passed through so a re-asked
-    // field can offer the old value as a suggestion.
-    answers: scopedAnswers,
-    staleAnswers,
-    locks,
-    knownVehicles,
-    taxYear: selectedCase.taxYear ?? "",
-  });
+  // `expenseForm` is destructured from `surface` above, BEFORE the branch,
+  // because BOTH branches render it. On the outstanding branch it is the main
+  // action; on the all-answered branch it is the correction path below the
+  // figure (see `correctionForm` there).
 
   if (questions.length === 0) {
     // Has this lead already authorised? Read ONCE for the whole all-answered
@@ -355,7 +321,7 @@ export default async function QuestionsPage({
 
     const changePanel =
       editable.length === 0 ? null : (
-        <ChangeAnswerPanel leadId={selectedCase.leadId} editable={editable} />
+        <ChangeAnswerPanel ownership={sessionOwnership} editable={editable} />
       );
 
     // ⚠️ THE FORM RENDERS HERE TOO, and it did not before. This branch used to
@@ -375,7 +341,7 @@ export default async function QuestionsPage({
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
     const correctionForm = alreadyAuthorised ? null : (
-      <ExpenseFormPage leadId={selectedCase.leadId} form={expenseForm} />
+      <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
     );
 
     // Everything asked has been answered — but with statements still unprocessed
@@ -540,8 +506,7 @@ export default async function QuestionsPage({
   // through the OLD runner, on the SAME page, below the cards, rather than
   // stranding the customer: every brand-new lead has turnover_declared etc.
   // outstanding, and any lead with a vehicle has at least motor_method.
-  const reachable = reachableQuestionIds(expenseForm);
-  const runnerQuestions = questions.filter((q) => !reachable.has(q.id));
+  const { runnerQuestions } = surface;
 
   return (
     <main className={PAGE_SHELL}>
@@ -574,13 +539,13 @@ export default async function QuestionsPage({
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}
       >
-        <ExpenseFormPage leadId={selectedCase.leadId} form={expenseForm} />
+        <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
         {runnerQuestions.length > 0 ? (
           <LiveQuestionsFlow
-            leadId={selectedCase.leadId}
+            ownership={sessionOwnership}
             initialQuestions={runnerQuestions}
           />
         ) : null}

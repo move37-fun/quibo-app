@@ -56,7 +56,12 @@ function form() {
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
   it("shows Rich's title and the amount found on every card", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(
       screen.getByRole("heading", { name: "Check your main work costs" }),
     ).toBeTruthy();
@@ -64,7 +69,12 @@ describe("ExpenseFormPage", () => {
   });
 
   it("reveals the work-amount box only after Some is chosen", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
     await userEvent.selectOptions(
       screen.getByLabelText("Were these purchases for work?"),
@@ -74,7 +84,12 @@ describe("ExpenseFormPage", () => {
   });
 
   it("shows the private remainder live as the work share is typed", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     // ⚠️ NO LONGER UNIQUE, and that is the fix rather than a regression. The
     // van's identical "What percentage was for work?" field used to be
     // collapsed inside "Still being checked"; it is `needs_answer`, so it now
@@ -94,7 +109,12 @@ describe("ExpenseFormPage", () => {
   });
 
   it("keeps the two totals apart and never shows a combined figure", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     // ⚠️ NOT "Still being checked" any more. Every held card in this fixture is
     // `needs_answer` — waiting on the SUBBIE — and in production that is the
     // only held status that occurs, since no caller supplies `reviewReasons`.
@@ -130,7 +150,12 @@ describe("ExpenseFormPage", () => {
    */
   describe("the subbie's own questions", () => {
     it("renders them open, not collapsed behind a click nobody sees", () => {
-      render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
 
       // The van is `needs_answer`. Its field must be reachable WITHOUT first
       // discovering that a row of text is a button.
@@ -142,7 +167,12 @@ describe("ExpenseFormPage", () => {
     });
 
     it("counts them in the heading", () => {
-      render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
 
       // A count is what makes it a task list rather than a status. "Some
       // things" moves nobody.
@@ -150,7 +180,12 @@ describe("ExpenseFormPage", () => {
     });
 
     it("never files them under copy about our own processing", () => {
-      render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
 
       expect(screen.queryByText("Still being checked")).toBeNull();
       expect(
@@ -165,7 +200,12 @@ describe("ExpenseFormPage", () => {
       // "Still being checked" section. `needs_review` is unreachable in
       // production, so leaving it there would have deleted the figure from
       // every real screen.
-      render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
 
       expect(screen.getByText("Held so far:")).toBeTruthy();
     });
@@ -173,7 +213,12 @@ describe("ExpenseFormPage", () => {
 
   describe("confirming with work outstanding", () => {
     it("names what is left instead of silently re-fetching", async () => {
-      render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
 
       await userEvent.click(
         screen.getByRole("button", { name: "Confirm answers" }),
@@ -194,7 +239,10 @@ describe("ExpenseFormPage", () => {
       // ⛔ FORM_COPY is regulated. Explaining what is outstanding must not turn
       // this into a button that files something.
       const { container } = render(
-        <ExpenseFormPage leadId="lead-1" form={form()} />,
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
       );
 
       await userEvent.click(
@@ -211,7 +259,12 @@ describe("ExpenseFormPage", () => {
   });
 
   it("says confirming does not file anything", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(
       screen.getByRole("button", { name: "Confirm answers" }),
     ).toBeTruthy();
@@ -244,7 +297,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   };
 
   it("prefills a saved item and CARRIES IT into the next save", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={formWith([SAVED_ITEM])} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWith([SAVED_ITEM])}
+      />,
+    );
 
     // Visible again, rather than an empty row where the earlier answer was.
     const items = screen.getAllByLabelText("Item") as HTMLInputElement[];
@@ -272,7 +330,7 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   it("shows a stored home-working figure rather than a blank box", () => {
     render(
       <ExpenseFormPage
-        leadId="lead-1"
+        ownership={{ kind: "session", leadId: "lead-1" }}
         form={formWith([
           {
             questionId: "use_of_home_hours",
@@ -302,7 +360,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     // Controller ruling 25: `additional_expenses` is RECORD-ONLY in this
     // release (nothing in lib/recompute reads it), so the copy must not imply
     // the amount reaches the total.
-    render(<ExpenseFormPage leadId="lead-1" form={formWith([])} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWith([])}
+      />,
+    );
     expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
     expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
   });

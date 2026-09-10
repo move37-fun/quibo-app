@@ -274,6 +274,27 @@ export interface LeadStore {
    */
   emailFor(leadId: string): Promise<string | null>;
   /**
+   * The tax year this lead was captured for, or null when the lead is unknown.
+   *
+   * Narrow for the same reason as `emailFor` and `cohortFor`: the token-proved
+   * answers path needs exactly this column, and a general `get(id)` would hand
+   * it the name, mobile, email and consent record it has no business reading.
+   *
+   * ⚠️ NULL MUST NEVER BE DEFAULTED TO THE CURRENT YEAR by a caller. A subbie
+   * can be claiming up to four years back and the year is never shown on
+   * screen, so a guess here is an invisible misattribution on every answer and
+   * on the `expense_method_locks.first_tax_year` that records which year a
+   * mileage-vs-actuals choice was locked for. `POST /api/dashboard/answers`
+   * returns `lead_missing_tax_year` instead — the same refusal the session path
+   * already makes off `AdoptableCase.taxYear`.
+   *
+   * `leads.tax_year` has been NOT NULL since 20260812120000, so in practice
+   * null here means the lead does not exist. Both readings take the same
+   * refusal, which is what keeps an unknown lead indistinguishable from a
+   * legitimate one with nothing on file.
+   */
+  taxYearFor(leadId: string): Promise<string | null>;
+  /**
    * When a sign-in link was last emailed for this lead, or null if never.
    *
    * The read half of the per-lead throttle on POST /api/upload/sign-in-link. Narrow
@@ -344,6 +365,10 @@ class MemoryLeadStore implements LeadStore {
 
   async emailFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.email ?? null;
+  }
+
+  async taxYearFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.taxYear ?? null;
   }
 
   /**
@@ -532,6 +557,26 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.email as string | null) ?? null;
+  }
+
+  /**
+   * The lead's tax year. A read failure returns null, which the caller turns
+   * into a refusal — never into an assumed year. See the interface: guessing
+   * here would stamp the wrong year onto an append-only answer row and onto a
+   * permanent method lock, invisibly.
+   */
+  async taxYearFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("tax_year")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] tax year lookup failed", error.message);
+      return null;
+    }
+    return (data?.tax_year as string | null) ?? null;
   }
 
   /**
