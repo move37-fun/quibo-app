@@ -857,7 +857,9 @@ hop, within ~15 minutes for a batch nobody is watching. **A failed parse is stil
 the rule was right about parses and over-broad about transport. Two things to re-test rather than
 assume: that the sweep is pointed at the right environment (`PIPELINE_SWEEP_BASE_URL`), and that a
 `200` reporting `resumed: 0` with everything `idle` is read correctly — that means the target has
-`AUTO_PIPELINE_ENABLED` set but **no `PIPELINE_TOKEN`**, which is production's state today.
+`AUTO_PIPELINE_ENABLED` set but **no `PIPELINE_TOKEN`**. ⚠️ **Both environments are fully
+configured as of #516**, so seeing that now means the sweep is pointed somewhere unexpected, not
+that a secret is missing.
 
 **Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
 the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.

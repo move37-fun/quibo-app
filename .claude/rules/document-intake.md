@@ -232,8 +232,11 @@ covered by the existing kickoff alerts and the admin fallback.
 ⚠️ **`resumeBatch` reports `not_configured` rather than `dispatched` when `BASE_URL` or
 `PIPELINE_TOKEN` is unset**, because `dispatchNextHop` returns `void` and degrades to a
 logged no-op — indistinguishable from success to its caller. Without that branch the
-sweep would count resumes that never left. This is production's state as of 10 Sep 2026
-(flag set, secret unset).
+sweep would count resumes that never left. It was written against production's own state
+between #512 (flag set) and #516 (secret set and proven); **production is now fully
+configured**, so it is no longer the branch production takes — but the state it guards is
+a *configuration* state rather than a moment, and local dev, a fresh environment and a
+rotated-away secret all still reach it.
 
 See [CLAUDE.md](../../CLAUDE.md)'s Document Intake pipeline table for how the lock is
 used by the automatic trigger.

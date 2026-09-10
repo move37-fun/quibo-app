@@ -77,8 +77,9 @@ jobs:
       #
       # Note a 200 can still report `resumed: 0` with every resume `idle`
       # `not_configured` — that is the target environment having
-      # AUTO_PIPELINE_ENABLED set but no PIPELINE_TOKEN secret, which is production's
-      # state as of 10 Sep 2026. The body says so; the status cannot.
+      # AUTO_PIPELINE_ENABLED set but no PIPELINE_TOKEN secret. Both staging and
+      # production are fully configured as of #516, so seeing this now means the
+      # sweep is pointed somewhere unexpected. The body says so; the status cannot.
       - name: Sweep
         if: ${{ steps.config.outputs.configured == 'true' }}
         env:
