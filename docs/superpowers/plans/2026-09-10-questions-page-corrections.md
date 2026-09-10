@@ -2173,6 +2173,23 @@ Read the three unions in `lib/live-questions/types.ts` and count them. The surro
 warning in that rule file is still correct and gains a third kind — check whether it names
 the kinds individually, and if so add this one.
 
+**Two more stale counts this branch created, both found in review:**
+
+- `lib/expense-form/exclusion-reason.ts`'s module doc opens "FIVE REASONS, NOT ONE
+  `excluded` STATE". `ExclusionReason` gained a sixth member (`claimed_elsewhere`) during
+  Task 4, documented further down the same file. Fix the count and check the sentence still
+  argues what it set out to — the point it makes (that the reasons are not interchangeable,
+  because each decides which control the card carries) is unaffected by the number.
+- Re-read `.claude/rules/expense-pipeline.md` for any other figure this branch moved. It
+  describes the pipeline's flags and gates, and this branch changed what a card can carry.
+
+⚠️ **Do a whole-branch sweep for stale counts rather than fixing only these two.** Three
+separate reachability comments in one function were all wrong together in this plan, because
+the wording was propagated by copy rather than re-derived — a stated count has exactly the
+same failure mode. Search for digit-and-noun phrasings near the types this branch touched
+(`grep -rniE '\b(one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) (reasons?|kinds?|members?|values?|statuses)' lib config .claude/rules docs`), and report what you searched
+so the next reader knows what was covered.
+
 This is not cosmetic. This repo treats doc drift as a first-class defect: CLAUDE.md's entire
 corrections log exists because stale docs sent people after questions that were already
 answered, or asserted a component was unmounted when it was live in two flows.
