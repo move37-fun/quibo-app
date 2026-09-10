@@ -545,6 +545,17 @@ In `lib/live-questions/types.ts`, immediately after the `personal_spend` member 
     }
 ```
 
+⚠️ **DO NOT PASTE THAT COMMENT AS WRITTEN — one clause of it is wrong, and it caused a
+Critical defect.** "`buildQuestions` keeps skipping `never_allowable`" was true when this
+plan was written and stopped being true in the same task: a rescued group needs the same
+follow-ups every other rescue gets (attribution, then apportionment), and withholding them
+puts the group's FULL total on box 20 with the private share never asked for. What survives
+is the narrower rule — an UNANSWERED deny-list group produces ZERO questions, and there is
+no `deny_list_correction` member of the `Question` union. See spec §4.3 (narrowed 10 Sep
+2026) and the shipped comment on the `Answer` member in
+[lib/live-questions/types.ts](../../../lib/live-questions/types.ts) for the wording that
+actually landed.
+
 Add `"deny_list_correction"` to the `QuestionKind` string list used by `questionId()` **only if that helper's parameter type requires it** — read `:207` and follow whatever the existing `additional_expenses` case does.
 
 - [ ] **Step 4: Teach `effective-category.ts` the correction**

@@ -196,9 +196,18 @@ export type QuestionKind =
    * the same name for why the rule itself is not theirs to overrule.
    *
    * ⚠️ NO `Question` COUNTERPART, AND THERE MUST NOT BE ONE — a stronger
-   * requirement than for the two kinds above rather than the same one.
-   * `buildQuestions` skips `never_allowable` outright; if this ever entered the
-   * outstanding set every subbie would be asked to confirm their own fines.
+   * requirement than for the two kinds above rather than the same one. If this
+   * ever entered the outstanding set every subbie would be asked to confirm
+   * their own fines. So it lives on THIS union for one purpose only: letting
+   * `questionId` mint a stable id for the card field that answers it.
+   *
+   * ⚠️ THE RULE IS ABOUT THE CORRECTION, NOT ABOUT THE OUTCOME. An UNANSWERED
+   * deny-list group produces ZERO questions — nobody is ever asked whether a
+   * deny-listed cost is claimable — but once it is affirmatively rescued with a
+   * non-null category it takes the same follow-ups every other rescue takes. Do
+   * not read this as "`buildQuestions` skips `never_allowable`": that wording
+   * stood here until 10 Sep 2026 and caused a Critical over-claim. Reasoning and
+   * consequences on the `Answer` member of the same name, and in spec §4.3.
    */
   | "deny_list_correction";
 
