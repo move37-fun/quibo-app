@@ -448,12 +448,29 @@ export type Answer =
    * `null` = agreed, leave it out. A category = "that is not what this was".
    * Same semantics as `personal_spend`, deliberately — see `effectiveCategory`.
    *
-   * ⚠️ THERE IS NO MATCHING `Question` MEMBER, AND MUST NOT BE. `buildQuestions`
-   * keeps skipping `never_allowable`; if this entered the outstanding set every
-   * subbie would be asked to confirm their own fines and Aaron's "stated, not
-   * negotiable" ruling would be inverted into an interrogation. It is answerable
-   * from a card field whose questionId is never outstanding — the same shape as
-   * `works_from_home` and `additional_expenses`.
+   * ⚠️ THERE IS NO MATCHING `Question` MEMBER, AND MUST NOT BE. If this entered
+   * the outstanding set every subbie would be asked to confirm their own fines
+   * and Aaron's "stated, not negotiable" ruling would be inverted into an
+   * interrogation. It is answerable from a card field whose questionId is never
+   * outstanding — the same shape as `works_from_home` and
+   * `additional_expenses`.
+   *
+   * ⚠️ THAT IS NOT THE SAME AS "`buildQuestions` SKIPS `never_allowable`", which
+   * is what this comment used to say, and the difference caused a Critical
+   * defect (spec §4.3, narrowed 10 Sep 2026). Two different questions:
+   *  - FORBIDDEN — "is this deny-listed cost claimable?" An UNANSWERED
+   *    deny-list group produces ZERO questions. That is the whole of the
+   *    ruling, and it is unchanged.
+   *  - REQUIRED — "how much of this already-rescued cost was private?" Once the
+   *    customer has affirmatively corrected the match to a non-null category,
+   *    the group takes the same follow-ups every other rescue takes —
+   *    attribution first, then apportionment. Withholding them is not caution:
+   *    `motor_and_fuel` and `phone_and_internet` both need a private-use share,
+   *    so the group's FULL total lands on box 20 with the private part never
+   *    asked for and never deducted, while the identical correction routed
+   *    through `personal_spend` is apportioned. Restoring the bare `continue` in
+   *    `buildQuestions` to match some future reading of this comment
+   *    reinstates exactly that over-claim.
    */
   | {
       questionId: string;

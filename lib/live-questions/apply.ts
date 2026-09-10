@@ -327,8 +327,18 @@ export function applyAnswers(
       // The deny list's RULE is regulated content the customer does not
       // overrule; its MATCH is a substring test against a bank narrative, and
       // that they can correct — "payment on account" is builders'-merchant
-      // wording as well as HMRC's. Still never ASKED (questions.ts skips this
-      // outcome), only answerable from the group's own card.
+      // wording as well as HMRC's.
+      //
+      // The CORRECTION is never asked: there is no `deny_list_correction`
+      // member of the `Question` union, and an unanswered deny-list group
+      // produces zero questions. ⚠️ But the group's own FOLLOW-UPS are asked
+      // once it has been rescued — questions.ts does NOT skip this outcome
+      // outright, and reading this comment as though it did is what put the
+      // full group total on box 20 with the private share never asked for (spec
+      // §4.3, narrowed 10 Sep 2026). `claimRescuedGroup` below depends on that:
+      // its `unattributed` early return is only safe because questions.ts is
+      // asking which vehicle, and `claimFrom` can only apply a private-use
+      // share that questions.ts asked for.
       const answer = decidingAnswer(proposal, byId);
       const correction =
         answer?.kind === "deny_list_correction" ? answer : undefined;

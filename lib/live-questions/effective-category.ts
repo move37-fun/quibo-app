@@ -58,7 +58,11 @@ export function decidingAnswer(
   // ⚠️ never_allowable is handled ABOVE and is no longer a dead end: the deny
   // list is regulated content whose RULE the customer does not overrule, but
   // whose MATCH — a substring test against a bank narrative — they can correct.
-  // It is still never ASKED (questions.ts), only answerable from its card.
+  // The correction itself is never asked (no `deny_list_correction` member of
+  // the `Question` union, and an unanswered deny-list group produces zero
+  // questions); it is answerable only from its card. Its FOLLOW-UPS are asked
+  // once it is rescued, though — questions.ts does not skip the outcome
+  // outright, and this function is how it decides that (spec §4.3).
   return undefined;
 }
 
