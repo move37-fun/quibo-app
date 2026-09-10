@@ -97,6 +97,41 @@ export const MAX_PIPELINE_STEPS_PER_DAY = 300;
  */
 export const PIPELINE_LEASE_TTL_MS = 600_000;
 
+/**
+ * How long a batch must go with NOTHING HAPPENING before a resume may act on it.
+ *
+ * ⚠️ THIS IS NOT A SECOND LEASE TTL, and the difference is the whole reason it is
+ * one minute and not ten. `PIPELINE_LEASE_TTL_MS` is how long a RUNNING step may
+ * hold its lease — so a live claim is, by itself, proof the chain is in flight, and
+ * a resume that sees one does nothing. This constant measures the OTHER gap: the
+ * time between one step releasing its lease and the next claiming one, which in a
+ * healthy chain is a single server-to-server round trip. Milliseconds.
+ *
+ * A minute is therefore ~40× the observed healthy cadence (a parse step ran roughly
+ * every 90 seconds on the staging batch that stalled) while still recovering a
+ * dropped hop in a minute rather than ten. Reusing the lease TTL here would make a
+ * customer who is watching their statements being read wait ten minutes for a gap
+ * that is detectable in one.
+ */
+export const PIPELINE_STALL_AFTER_MS = 60_000;
+
+/**
+ * How many stalled batches one sweep may resume.
+ *
+ * A sweep dispatches AT MOST ONE HOP PER BATCH, so this bounds a run at ten new
+ * claim rows however many stalled batches it finds — a hard stop on the pathological
+ * case where a systemic fault (a wrong PIPELINE_TOKEN, say) has left every batch of
+ * the day stalled and each sweep would otherwise try to restart all of them.
+ *
+ * Ten is generous against real volume: 28 leads arrived in six weeks before launch,
+ * and MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY is 3. It is also small against
+ * MAX_PIPELINE_STEPS_PER_DAY (300), so a frequent sweep cannot spend the day's step
+ * budget on retries and starve a genuine upload — the ceiling a resume must never
+ * compete with, because a customer waiting on a fresh batch outranks one waiting on
+ * a retry.
+ */
+export const MAX_PIPELINE_RESUMES_PER_SWEEP = 10;
+
 export interface PipelineCapCounts {
   /** Claim rows already recorded for this batch, at any outcome. */
   stepsForBatch: number;
