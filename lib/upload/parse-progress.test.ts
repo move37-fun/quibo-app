@@ -179,13 +179,87 @@ describe("buildParseProgress", () => {
 
     // £80 of spend across the two files must appear nowhere: the counts are 2 and 1.
     expect(JSON.stringify(progress)).not.toContain("8000");
+    // THE BOUNDARY, PINNED BY ITS WHOLE KEY SET. A new field here is a new fact
+    // about a subbie leaving the server, so widening this shape must break a test
+    // rather than pass quietly — `categorised` was added deliberately and this line
+    // is where that decision is recorded.
     expect(Object.keys(progress).sort()).toEqual([
+      "categorised",
       "files",
       "merchants",
       "read",
       "spendLines",
       "total",
     ]);
+  });
+
+  describe("the categorise stage", () => {
+    it("is pending while the batch cannot yet be grouped", () => {
+      // Nothing has been sorted and nothing could have been: grouping needs every
+      // file reconciled AND the chain to join.
+      const progress = buildParseProgress(
+        named("a.pdf", "b.pdf"),
+        [APRIL_WITH_SPEND, { kind: "unparsed" }] as FileParseStatus[],
+        false,
+      );
+
+      expect(progress.categorised).toBe("pending");
+    });
+
+    it("is running once grouping is ready and no proposal exists yet", () => {
+      const progress = buildParseProgress(
+        named("april.pdf", "may.pdf"),
+        [APRIL_WITH_SPEND, MAY_WITH_SPEND],
+        false,
+      );
+
+      expect(progress.categorised).toBe("running");
+    });
+
+    it("is done as soon as a proposal exists", () => {
+      const progress = buildParseProgress(
+        named("april.pdf", "may.pdf"),
+        [APRIL_WITH_SPEND, MAY_WITH_SPEND],
+        true,
+      );
+
+      expect(progress.categorised).toBe("done");
+    });
+
+    it("lets a stored proposal outrank the grouping verdict", () => {
+      // The evidence wins. A batch that grouped, categorised and then had its chain
+      // re-assessed must not report itself as still waiting to start — the rows are
+      // a fact about work that happened.
+      const progress = buildParseProgress(
+        named("a.pdf", "b.pdf"),
+        [APRIL_WITH_SPEND, { kind: "unparsed" }] as FileParseStatus[],
+        true,
+      );
+
+      expect(progress.categorised).toBe("done");
+    });
+
+    it("is unknown when the proposal table could not be read", () => {
+      // NULL IS NEVER "NOT STARTED". Collapsing an unreadable table into `pending`
+      // would tell a subbie whose payments were sorted last week that nothing had
+      // begun; the screen draws no line at all instead.
+      const progress = buildParseProgress(
+        named("april.pdf", "may.pdf"),
+        [APRIL_WITH_SPEND, MAY_WITH_SPEND],
+        null,
+      );
+
+      expect(progress.categorised).toBe("unknown");
+    });
+
+    it("defaults to unknown, the state that claims nothing", () => {
+      const progress = buildParseProgress(named("april.pdf", "may.pdf"), [
+        APRIL_WITH_SPEND,
+        MAY_WITH_SPEND,
+      ]);
+
+      expect(progress.categorised).toBe("unknown");
+    });
   });
 
   it("names a file with no stored name by its position", () => {
@@ -226,6 +300,9 @@ describe("buildParseProgress", () => {
       total: 0,
       spendLines: 0,
       merchants: 0,
+      // Unknown rather than pending: no proposal state was supplied, and an empty
+      // batch is not evidence that nothing has been categorised.
+      categorised: "unknown",
     });
   });
 });

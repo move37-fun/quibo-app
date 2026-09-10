@@ -24,6 +24,7 @@ import {
 } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
@@ -691,10 +692,26 @@ export function Calculator({
           //
           // `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts
           // persists the id and deliberately excludes the token as a credential.
-          // That asymmetry is the whole reason this panel is keyed on the id while
-          // the sign-in button below is keyed on the token — a refresh loses the
-          // button and keeps the progress.
-          progress={leadId ? <DoneCaseProgress leadId={leadId} /> : undefined}
+          // ⚠️ That asymmetry USED TO SPLIT THIS SCREEN IN TWO — the panel keyed on
+          // the id, the sign-in button on the token, so "a refresh loses the button
+          // and keeps the progress". Finding 14 closed that: both are keyed on the
+          // id now, and BOTH SURFACES BELOW ARE TOO.
+          //
+          // THE COARSE STAGE ABOVE THE PER-FILE LIST, matching /upload/[token]'s
+          // order exactly (CaseProgress, then ParseProgressList). Where is my case,
+          // then what happened to each document — summary before detail, and the
+          // same two answers in the same two places wherever a subbie lands.
+          //
+          // Each returns null independently on failure, so a lead with a stage but
+          // no batch draws one panel rather than a gap.
+          progress={
+            leadId ? (
+              <div className="space-y-4">
+                <DoneCaseProgress leadId={leadId} />
+                <ParseProgressList leadId={leadId} />
+              </div>
+            ) : undefined
+          }
           accountsEnabled={accountsEnabled ?? false}
           // What provisioning reported for this capture — false after a reload,
           // which is honest: the response is gone and no account can be named.

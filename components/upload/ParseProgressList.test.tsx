@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -22,6 +28,7 @@ const progress = (over: Record<string, unknown> = {}) => ({
     total: 1,
     spendLines: 0,
     merchants: 0,
+    categorised: "pending",
     restarted: false,
     ...over,
   },
@@ -251,5 +258,235 @@ describe("ParseProgressList", () => {
 
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
     vi.useRealTimers();
+  });
+
+  describe("driven by a lead id instead of a token", () => {
+    it("posts the lead id in the body, never in the URL", async () => {
+      answer(progress());
+
+      render(<ParseProgressList leadId="lead-1234" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("/api/upload/parse-status");
+      expect(url).not.toContain("lead-1234");
+      expect(JSON.parse(String(init.body))).toEqual({ leadId: "lead-1234" });
+    });
+
+    it("never sends a token field alongside it", async () => {
+      // Only ever ONE credential leaves the browser. The route prefers the token
+      // when both arrive; this makes sure it is never asked to choose.
+      answer(progress());
+
+      render(<ParseProgressList leadId="lead-1234" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).not.toHaveProperty("token");
+    });
+
+    it("renders the same file list it renders for a token", async () => {
+      // THE RELOAD CASE, which is the whole reason the lead id is accepted: the
+      // done screen has no token after a refresh and this list is its main content.
+      answer(
+        progress({ files: [{ name: "march.pdf", state: "read" }], read: 1 }),
+      );
+
+      render(<ParseProgressList leadId="lead-1234" />);
+
+      await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+      expect(screen.getByText(/read and checked/i)).toBeTruthy();
+    });
+  });
+
+  describe("the categorise line", () => {
+    // ⚠️ Scoped to THIS LINE's own copy, never to the panel's whole text. The AI
+    // disclosure above the list already says "suggests a category for each one" and
+    // "nothing goes on your return until you say so", so a panel-wide /categor/i
+    // assertion passes or fails on the disclosure rather than on the stage line.
+    const noStageLine = () => {
+      expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+      expect(screen.queryByText(/sorted into categories/i)).toBeNull();
+    };
+
+    it("says nothing at all while the stage is pending", async () => {
+      answer(progress({ categorised: "pending" }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      noStageLine();
+    });
+
+    it("says nothing at all when the stage is unknown", async () => {
+      // An unreadable proposal table is not evidence that nothing has happened, so
+      // the screen makes no claim in either direction.
+      answer(progress({ categorised: "unknown" }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      noStageLine();
+    });
+
+    it("says the payments are being sorted while it runs", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorting the payments/i)).toBeTruthy(),
+      );
+    });
+
+    it("names the places ready to check once it is done", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          merchants: 19,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(
+          screen.getByText(/19 places ready for you to check/i),
+        ).toBeTruthy(),
+      );
+    });
+
+    it("never claims anything is agreed, applied or on the return", async () => {
+      // Categorisation emits proposals and never claims; only the questions step
+      // confirms one. "Ready for you to check" is the strongest true wording here.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          merchants: 19,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      // THE STAGE LINE ITSELF, not the panel: the AI disclosure above it legitimately
+      // says "nothing goes on your return until you say so", which a panel-wide
+      // assertion would trip over while proving nothing about this line.
+      const line = await screen.findByText(/sorted into categories/i);
+      expect(line.textContent ?? "").not.toMatch(
+        /on your return|added to your|approved|confirmed|agreed|applied/i,
+      );
+    });
+
+    it("keeps polling while categorising, not just while files are unread", async () => {
+      // ⚠️ THE BUG THIS PINS: polling used to stop as soon as every file was read,
+      // which froze the line on "sorting" and never let it reach "sorted".
+      vi.useFakeTimers();
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+      vi.useRealTimers();
+    });
+  });
+
+  describe("the check-again button", () => {
+    it("asks again when pressed", async () => {
+      answer(progress());
+
+      render(<ParseProgressList token="tok" />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+      fireEvent.click(screen.getByRole("button", { name: /check again/i }));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    });
+
+    it("is absent once every file is read and sorted", async () => {
+      // Nothing is outstanding, so there is nothing for a press to find. A control
+      // that cannot change anything is a lie about control.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+      expect(screen.queryByRole("button", { name: /check again/i })).toBeNull();
+    });
+
+    it("is offered while a file is still waiting", async () => {
+      answer(progress());
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /check again/i }),
+        ).toBeTruthy(),
+      );
+    });
+
+    it("releases itself even when the request fails", async () => {
+      // The one control that recovers this screen must not stay disabled exactly
+      // when the screen is failing.
+      answer(progress());
+      render(<ParseProgressList token="tok" />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+      fetchMock.mockRejectedValue(new Error("offline"));
+      fireEvent.click(screen.getByRole("button", { name: /check again/i }));
+
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: /check again/i })
+            .hasAttribute("disabled"),
+        ).toBe(false),
+      );
+    });
+
+    it("is never a per-file parse retry", async () => {
+      // Re-running a failed parse fails identically AND re-discloses the document
+      // to a third-party processor. The failure rows offer a re-upload instead.
+      answer(
+        progress({
+          files: [
+            { name: "march.pdf", state: "waiting" },
+            { name: "may.pdf", state: "unreadable" },
+          ],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(screen.getByText("may.pdf")).toBeTruthy());
+      // Exactly one button on the whole panel, and it is the batch-level one.
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
   });
 });

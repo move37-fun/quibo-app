@@ -10,9 +10,15 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
   resumeBatch: vi.fn(),
 }));
+// `proposalsAttempted` is left REAL — it is `rows.length > 0`, so mocking it would
+// only let this suite disagree with the module it is meant to be exercising.
+vi.mock("@/lib/bank-statements/proposal-store", () => ({
+  getProposalsForBatch: vi.fn(),
+}));
 
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
+import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { POST } from "./route";
@@ -21,6 +27,7 @@ const mockCis = vi.mocked(getCisDocumentStore);
 const mockBank = vi.mocked(getBankStatementStore);
 const mockParsed = vi.mocked(getParsedStatementsForBatch);
 const mockResume = vi.mocked(resumeBatch);
+const mockProposals = vi.mocked(getProposalsForBatch);
 
 const TOKEN = "tok_abcdefghijklmnop";
 const LEAD = "66666666-6666-6666-6666-666666666666";
@@ -74,6 +81,7 @@ beforeEach(() => {
   bankStore();
   mockParsed.mockResolvedValue([]);
   mockResume.mockResolvedValue({ kind: "idle", reason: "too_soon" });
+  mockProposals.mockResolvedValue([]);
 });
 
 describe("POST /api/upload/parse-status", () => {
@@ -89,6 +97,9 @@ describe("POST /api/upload/parse-status", () => {
         total: 1,
         spendLines: 0,
         merchants: 0,
+        // One file still unparsed, so grouping cannot be ready and categorising
+        // cannot have started.
+        categorised: "pending",
         restarted: false,
       },
     });
@@ -193,12 +204,110 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 
-  it("refuses a body with no usable token", async () => {
+  it("refuses a body with no usable credential", async () => {
     for (const body of [{}, { token: "" }, { token: "   " }, { token: 7 }]) {
       const res = await post(body);
       expect(res.status).toBe(400);
     }
     expect(mockResume).not.toHaveBeenCalled();
+  });
+
+  describe("the lead id credential", () => {
+    it("reports progress for a lead id with no token at all", async () => {
+      // THE RELOAD CASE. The calculator's done screen cannot produce a token —
+      // resume.ts excludes it from sessionStorage as a credential — so the lead id
+      // is the only proof that survives, and this list is useless there without it.
+      const res = await post({ leadId: LEAD });
+
+      expect(res.status).toBe(200);
+      const store = mockBank.mock.results[0]?.value as {
+        listBatchIdsForLead: ReturnType<typeof vi.fn>;
+      };
+      expect(store.listBatchIdsForLead).toHaveBeenCalledWith(LEAD);
+    });
+
+    it("never consults the token store when no token was sent", async () => {
+      const findLead = vi.fn().mockResolvedValue(LEAD);
+      mockCis.mockReturnValue({
+        findLeadForUnexpiredToken: findLead,
+      } as unknown as ReturnType<typeof getCisDocumentStore>);
+
+      await post({ leadId: LEAD });
+
+      expect(findLead).not.toHaveBeenCalled();
+    });
+
+    it("answers an unknown lead id exactly as an unknown token", async () => {
+      // NO ENUMERATION, and the property is what makes the weaker credential safe
+      // to accept: neither response distinguishes a real case from an invented one.
+      cisStore(null);
+      const unknownToken = await (await post({ token: TOKEN })).json();
+
+      bankStore({ ids: [] });
+      const unknownLead = await (
+        await post({ leadId: "12345678-1234-1234-1234-123456789abc" })
+      ).json();
+
+      expect(unknownToken).toEqual({ ok: true, progress: null });
+      expect(unknownLead).toEqual(unknownToken);
+    });
+
+    it("refuses a lead id that is not a uuid, rather than ignoring it", async () => {
+      // A malformed id would reach a Supabase .eq() filter and come back as a query
+      // error, which this route answers as `progress: null` — indistinguishable
+      // from "nothing uploaded yet". /api/case/progress 400s on the same shape.
+      for (const leadId of ["attacker-chosen", "", 7, null]) {
+        const res = await post({ leadId });
+        expect(res.status).toBe(400);
+      }
+      expect(mockResume).not.toHaveBeenCalled();
+    });
+
+    it("prefers the token when both are sent", async () => {
+      // Already asserted for the resolution path above; this pins that a MALFORMED
+      // lead id cannot turn a perfectly good token request into a 400.
+      const res = await post({ token: TOKEN, leadId: "not-a-uuid" });
+
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe("the categorise stage", () => {
+    it("reports it as done once a proposal row exists", async () => {
+      mockProposals.mockResolvedValue([
+        { batchId: NEWEST },
+      ] as unknown as Awaited<ReturnType<typeof getProposalsForBatch>>);
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { categorised: string };
+      };
+
+      expect(body.progress.categorised).toBe("done");
+    });
+
+    it("reports it as unknown when the proposal table cannot be read", async () => {
+      mockProposals.mockResolvedValue(null);
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { categorised: string };
+      };
+
+      expect(body.progress.categorised).toBe("unknown");
+    });
+
+    it("still reports the per-file list when only the proposals fail", async () => {
+      // ⚠️ IT DEGRADES TO NO LINE, NEVER TO NO PROGRESS. The parse list is the point
+      // of this screen and is entirely trustworthy when a different table is down.
+      mockProposals.mockResolvedValue(null);
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { files: unknown[] } | null;
+      };
+
+      expect(body.progress?.files).toEqual([
+        { name: "march.pdf", state: "waiting" },
+      ]);
+    });
   });
 
   it("refuses a body that is not JSON", async () => {

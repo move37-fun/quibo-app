@@ -294,7 +294,7 @@ subsets.
 | A5b | Read the token from Supabase (query below) and open `/upload/<token>` | **Two things on one page: the progress bar says "We've got your documents", AND the UTR/NI form is still below it.** See the checklist under *What to look at on that page* |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
-| A7 | Wait for the auto pipeline | Parse then categorise, no operator click. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
+| A7 | **Watch the done screen** — the per-file list reports the pipeline as it runs | Each file moves *Waiting to be read* → *Read and checked*, above a running *"N of 24 statements read"*; then *"Sorting the payments we found into categories…"*, then *"Sorted into categories — N places ready for you to check"*. **Nothing to click and no operator step**: it polls every 4s and resumes a stalled batch itself. If it looks stuck, press **Check again** — that re-dispatches a dropped hop, which is the observed failure (§9 finding 11), and is **not** a re-parse. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
 | A8 | `file_help` → `declaration` | Declaration gate renders. Reachable **only** because A2 filled expenses in |
 | A9 | Complete the declaration | `return_declarations` row written |
 | A10 | `prepare_return` | The SA100 detail form. ⚠️ **Unreachable by URL** — `clampStep` never returns it, so a cold reload lands on `declaration` or `file_help` |

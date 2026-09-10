@@ -53,6 +53,37 @@ export interface CustomerFileView {
   state: CustomerFileState;
 }
 
+/**
+ * How far the AI has got with sorting the payments it found.
+ *
+ * ---------------------------------------------------------------------------
+ * DELIBERATELY BATCH-LEVEL, NEVER PER FILE.
+ * ---------------------------------------------------------------------------
+ * Categorisation does not run file by file. It runs once over the WHOLE batch's
+ * grouped merchant lines, and `assessBatchForGrouping` only reaches `ready` when
+ * every file has reconciled AND the balance chain joins up. So there is no such
+ * thing as "this statement has been categorised", and a per-row badge claiming
+ * otherwise would be inventing a state the pipeline cannot report — the same
+ * mistake as a percentage, one level up.
+ *
+ * FOUR STATES, each backed by an artefact we can point at — or by the honest
+ * admission that we could not look:
+ *   • `pending`  — grouping is not ready, so categorising cannot have started
+ *   • `running`  — grouping is ready and no proposal row exists yet
+ *   • `done`     — proposal rows exist
+ *   • `unknown`  — the proposal table could not be read
+ *
+ * ⚠️ `unknown` EXISTS SO A FAILED READ IS NOT A CLAIM. Collapsing it into `pending`
+ * would tell a subbie whose payments were sorted last week that nothing had started,
+ * and into `running` that work is under way we cannot see. It renders as no line at
+ * all — the same null-is-never-zeros rule the parsed rows follow, one table across.
+ *
+ * ⚠️ `done` means PROPOSED, never confirmed. Categorisation emits `Proposal` values
+ * and never a claim; only the live-questions step produces `Confirmed`. Copy driven
+ * by this must not imply anything has been agreed.
+ */
+export type CategoriseState = "pending" | "running" | "done" | "unknown";
+
 export interface ParseProgress {
   files: readonly CustomerFileView[];
   /** Files read and reconciled. */
@@ -66,6 +97,8 @@ export interface ParseProgress {
   spendLines: number;
   /** Merchants those lines grouped into. A COUNT. */
   merchants: number;
+  /** How far the categorising has got. See `CategoriseState`. */
+  categorised: CategoriseState;
 }
 
 const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
@@ -86,6 +119,15 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
 export function buildParseProgress(
   files: readonly { name?: string }[],
   statuses: readonly FileParseStatus[],
+  /**
+   * Whether any proposal row exists for this batch, as `proposalsAttempted` reads it
+   * — or NULL when the proposal table could not be read at all.
+   *
+   * PASSED IN RATHER THAN READ, so this module stays pure and the boundary stays
+   * testable with no database — the same reason the statuses arrive as an argument.
+   * Defaults to null, the state that claims nothing.
+   */
+  proposalsExist: boolean | null = null,
 ): ParseProgress {
   const views = files.map((file, i) => ({
     name: file.name ?? `File ${i + 1}`,
@@ -119,5 +161,20 @@ export function buildParseProgress(
     total: views.length,
     spendLines,
     merchants,
+    // ORDERED SO THE EVIDENCE WINS, and so the absence of evidence is not mistaken
+    // for evidence of absence. An unreadable table answers `unknown` BEFORE
+    // anything else is consulted. Then a stored proposal row is a fact about work
+    // that has happened, so it decides `done` on its own; the grouping verdict only
+    // separates "cannot have started" from "should be under way". Reading the
+    // verdict first would let a batch that grouped, categorised and then had its
+    // chain re-assessed report itself as still running.
+    categorised:
+      proposalsExist === null
+        ? "unknown"
+        : proposalsExist
+          ? "done"
+          : verdict.kind === "ready"
+            ? "running"
+            : "pending",
   };
 }
