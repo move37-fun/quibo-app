@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
+import { buildParseProgress } from "./parse-progress";
+
+const named = (...names: string[]) => names.map((name) => ({ name }));
+
+/**
+ * A bank statement that reconciles FOR REAL, copied from the fixture in
+ * lib/bank-statements/parsed-status.test.ts rather than invented.
+ *
+ * `assessBatchForGrouping` and the reconcilers are NOT mocked in this file, so a
+ * hand-written payload that failed its gate would leave the verdict `unchained`,
+ * both counts at zero, and a "reports no spend lines" assertion passing for the
+ * wrong reason. The identity is `opening + moneyIn − moneyOut = closing`.
+ */
+function bankStatement(
+  over: Partial<ParsedBankStatement> = {},
+): Reconciled<ParsedBankStatement> {
+  return {
+    accountLabel: "Current Account",
+    accountNumberLast4: "1234",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    openingBalancePence: 100_000,
+    closingBalancePence: 100_000,
+    transactions: [],
+    unreadable: [],
+    ...over,
+    // Cast because only reconcileBankStatement can mint the brand, and these
+    // fixtures stand in for statuses that already carry it.
+  } as unknown as Reconciled<ParsedBankStatement>;
+}
+
+const reconciled = (
+  over: Partial<ParsedBankStatement> = {},
+): FileParseStatus => ({
+  kind: "reconciled",
+  source: "bank",
+  statement: bankStatement(over),
+});
+
+/** One spend line of £50, so the balances still close: 100000 − 5000 = 95000. */
+const APRIL_WITH_SPEND = reconciled({
+  periodStart: "2025-04-06",
+  periodEnd: "2025-05-05",
+  openingBalancePence: 100_000,
+  closingBalancePence: 95_000,
+  transactions: [
+    {
+      date: "2025-04-10",
+      description: "SCREWFIX DIRECT LTD",
+      moneyInPence: null,
+      moneyOutPence: 5_000,
+    },
+  ],
+} as Partial<ParsedBankStatement>);
+
+/** May picks up where April left off, and spends £30 at the same merchant. */
+const MAY_WITH_SPEND = reconciled({
+  periodStart: "2025-05-06",
+  periodEnd: "2025-06-05",
+  openingBalancePence: 95_000,
+  closingBalancePence: 92_000,
+  transactions: [
+    {
+      date: "2025-05-11",
+      description: "SCREWFIX DIRECT LTD 4471",
+      moneyInPence: null,
+      moneyOutPence: 3_000,
+    },
+  ],
+} as Partial<ParsedBankStatement>);
+
+describe("buildParseProgress", () => {
+  it("maps each parse status to its own customer state", () => {
+    const statuses = [
+      { kind: "unparsed" },
+      {
+        kind: "failed",
+        reconCode: "opening_mismatch",
+        detail: "opening 1234 vs 5678",
+      },
+      { kind: "no_file" },
+    ] as FileParseStatus[];
+
+    const progress = buildParseProgress(
+      named("march.pdf", "april.pdf", "may.pdf"),
+      statuses,
+    );
+
+    expect(progress.files).toEqual([
+      { name: "march.pdf", state: "waiting" },
+      { name: "april.pdf", state: "unreadable" },
+      { name: "may.pdf", state: "missing" },
+    ]);
+  });
+
+  it("never carries the operator detail, the recon code or a storage path", () => {
+    // THE PRIVACY BOUNDARY. lib/admin/parse-view.ts documents `detail` as
+    // operator-facing and says it "MAY name a transcribed figure"; this surface is
+    // reachable by anyone holding a URL.
+    const statuses = [
+      {
+        kind: "failed",
+        reconCode: "closing_mismatch",
+        detail: "closing 918342 vs 918000",
+      },
+    ] as FileParseStatus[];
+
+    const serialised = JSON.stringify(
+      buildParseProgress(named("march.pdf"), statuses),
+    );
+
+    expect(serialised).not.toContain("918342");
+    expect(serialised).not.toContain("closing_mismatch");
+  });
+
+  it("never carries a transcribed figure from a RECONCILED file either", () => {
+    // The reconciled variant holds the WHOLE transcription — every transaction and
+    // balance. None of it may cross this boundary.
+    const serialised = JSON.stringify(
+      buildParseProgress(named("april.pdf"), [APRIL_WITH_SPEND]),
+    );
+
+    expect(serialised).not.toContain("100000");
+    expect(serialised).not.toContain("95000");
+    expect(serialised).not.toContain("SCREWFIX");
+  });
+
+  it("counts the files that were read against the batch total", () => {
+    const statuses = [
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+    ] as FileParseStatus[];
+
+    const progress = buildParseProgress(named("a.pdf", "b.pdf"), statuses);
+
+    expect(progress.read).toBe(0);
+    expect(progress.total).toBe(2);
+  });
+
+  it("reports no spend lines or merchants while the batch is incomplete", () => {
+    // Grouping needs every file reconciled AND the chain to join up. Reporting a
+    // partial count would move as later files parsed, which reads as a figure being
+    // revised rather than a total being reached.
+    const progress = buildParseProgress(named("a.pdf", "b.pdf"), [
+      APRIL_WITH_SPEND,
+      { kind: "unparsed" },
+    ] as FileParseStatus[]);
+
+    expect(progress.read).toBe(1);
+    expect(progress.spendLines).toBe(0);
+    expect(progress.merchants).toBe(0);
+  });
+
+  it("reports spend lines and merchants once the batch reconciles and chains", () => {
+    const progress = buildParseProgress(named("april.pdf", "may.pdf"), [
+      APRIL_WITH_SPEND,
+      MAY_WITH_SPEND,
+    ]);
+
+    expect(progress.read).toBe(2);
+    expect(progress.total).toBe(2);
+    // Two spend lines across the chain, grouped into ONE merchant — the card suffix
+    // normalises away, which is what `groupCandidates` is for.
+    expect(progress.spendLines).toBe(2);
+    expect(progress.merchants).toBe(1);
+  });
+
+  it("reports counts, never amounts", () => {
+    const progress = buildParseProgress(named("april.pdf", "may.pdf"), [
+      APRIL_WITH_SPEND,
+      MAY_WITH_SPEND,
+    ]);
+
+    // £80 of spend across the two files must appear nowhere: the counts are 2 and 1.
+    expect(JSON.stringify(progress)).not.toContain("8000");
+    expect(Object.keys(progress).sort()).toEqual([
+      "files",
+      "merchants",
+      "read",
+      "spendLines",
+      "total",
+    ]);
+  });
+
+  it("names a file with no stored name by its position", () => {
+    const progress = buildParseProgress([{}], [
+      { kind: "unparsed" },
+    ] as FileParseStatus[]);
+
+    expect(progress.files[0]?.name).toBe("File 1");
+  });
+
+  it("never reports more files than the batch holds", () => {
+    // `statuses` is index-aligned with the batch's file list, so its length IS the
+    // file count — but a caller passing a mismatched pair must not produce a list
+    // longer than the batch.
+    const statuses = [
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+    ] as FileParseStatus[];
+
+    const progress = buildParseProgress(named("a.pdf"), statuses);
+
+    expect(progress.files).toHaveLength(1);
+    expect(progress.total).toBe(1);
+  });
+
+  it("treats a missing status as a file with nothing to read", () => {
+    const progress = buildParseProgress(named("a.pdf", "b.pdf"), [
+      { kind: "unparsed" },
+    ] as FileParseStatus[]);
+
+    expect(progress.files[1]).toEqual({ name: "b.pdf", state: "missing" });
+  });
+
+  it("handles an empty batch without inventing anything", () => {
+    expect(buildParseProgress([], [])).toEqual({
+      files: [],
+      read: 0,
+      total: 0,
+      spendLines: 0,
+      merchants: 0,
+    });
+  });
+});
