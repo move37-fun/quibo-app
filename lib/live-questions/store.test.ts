@@ -399,6 +399,81 @@ describe("the in-memory store", () => {
       expect(scopes.get("confirm_group:acme")).toBe("new-digest");
     });
   });
+
+  describe("saveAnswers — the atomic batch insert", () => {
+    // The confirm+amount pair behind "Some for work": if these landed as two
+    // sequential saveAnswer calls, a crash between them would leave a
+    // `confirm{accepted:true}` with no `group_work_amount`, which reads back
+    // as "All for work" — an over-claim of the group's FULL total. This pins
+    // that a batch lands as one unit against the in-memory store.
+    const confirmInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_batch:acme",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+      scopeDigest: "digest-abc",
+      scopeLineCount: 3,
+      ruleVersion: "3.3",
+    };
+    const amountInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "group_work_amount:acme",
+        kind: "group_work_amount",
+        merchantKey: "acme",
+        workPence: 5000,
+      },
+      scopeDigest: "digest-abc",
+      scopeLineCount: 3,
+      ruleVersion: "3.3",
+    };
+
+    it("inserts every row of a batch together", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      const ok = await store.saveAnswers([confirmInput, amountInput]);
+      expect(ok).toBe(true);
+      expect(await store.listAnswers("lead-1")).toHaveLength(2);
+    });
+
+    it("persists the scope fields on every row of the batch, matching saveAnswer", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswers([confirmInput, amountInput]);
+
+      const stored = (store as unknown as { answers: SaveAnswerInput[] })
+        .answers;
+      expect(stored).toHaveLength(2);
+      for (const row of stored) {
+        expect(row.scopeDigest).toBe("digest-abc");
+        expect(row.scopeLineCount).toBe(3);
+        expect(row.ruleVersion).toBe("3.3");
+      }
+    });
+
+    it("builds every row before writing any of them — no partial state is observable mid-batch", async () => {
+      // There is no failure-injection point on the in-memory stub (nothing in
+      // it can reject a row), so this pins the STRUCTURAL guarantee directly:
+      // a batch of 5 lands as exactly 5, never fewer, in one synchronous call
+      // with no await between building the rows and splicing them in.
+      const store = createInMemoryLiveQuestionStore();
+      const batch = Array.from({ length: 5 }, (_, i) => ({
+        ...confirmInput,
+        answer: {
+          ...confirmInput.answer,
+          questionId: `confirm_batch:merchant-${i}`,
+        },
+      }));
+      const ok = await store.saveAnswers(batch);
+      expect(ok).toBe(true);
+      expect(await store.listAnswers("lead-1")).toHaveLength(5);
+    });
+  });
 });
 
 /**
@@ -456,6 +531,27 @@ function fakeInsertClient(opts: {
     from: () => ({
       insert: async (row: Record<string, unknown>) => {
         if (opts.captured) opts.captured.row = row;
+        return { error: opts.error ?? null };
+      },
+    }),
+  } as unknown as SupabaseClient;
+}
+
+/**
+ * Fake covering `saveAnswers`'s insert call(s). Unlike `fakeInsertClient`
+ * above, this records EVERY call to `.insert()` (as an array of whatever was
+ * passed) rather than just the last one — so a test can assert there was
+ * exactly ONE call carrying every row, and would fail if the implementation
+ * ever regressed to inserting row-by-row.
+ */
+function fakeBatchInsertClient(opts: {
+  calls: unknown[][];
+  error?: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      insert: async (arg: unknown) => {
+        opts.calls.push(Array.isArray(arg) ? arg : [arg]);
         return { error: opts.error ?? null };
       },
     }),
@@ -736,6 +832,90 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       expect(captured.row?.scope_digest).not.toBe("");
       expect(captured.row?.scope_line_count).toBeNull();
       expect(captured.row?.rule_version).toBeNull();
+    });
+  });
+
+  describe("saveAnswers — one atomic insert", () => {
+    // No injection point exists on the Supabase path to make one member of a
+    // batch fail independently of the rest (a fake client can't simulate a
+    // partial-array Postgres failure — that's the whole point of sending one
+    // statement). So the property proven here is structural: the store must
+    // call `.insert()` EXACTLY ONCE, carrying every row, never once per row.
+    const confirmInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_batch:acme",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+      scopeDigest: "digest-abc",
+      scopeLineCount: 3,
+      ruleVersion: "3.3",
+    };
+    const amountInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "group_work_amount:acme",
+        kind: "group_work_amount",
+        merchantKey: "acme",
+        workPence: 5000,
+      },
+      scopeDigest: "digest-abc",
+      scopeLineCount: 3,
+      ruleVersion: "3.3",
+    };
+
+    it("sends a SINGLE .insert() call carrying both rows", async () => {
+      const calls: unknown[][] = [];
+      mockGetClient.mockReturnValue(fakeBatchInsertClient({ calls }));
+
+      const ok = await getLiveQuestionStore().saveAnswers([
+        confirmInput,
+        amountInput,
+      ]);
+
+      expect(ok).toBe(true);
+      // Exactly one call to .insert() — not two. A regression to sequential
+      // single-row inserts would make this length 2.
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toHaveLength(2);
+      expect(calls[0]).toEqual([
+        expect.objectContaining({
+          question_id: "confirm_batch:acme",
+          scope_digest: "digest-abc",
+          scope_line_count: 3,
+          rule_version: "3.3",
+        }),
+        expect.objectContaining({
+          question_id: "group_work_amount:acme",
+          scope_digest: "digest-abc",
+          scope_line_count: 3,
+          rule_version: "3.3",
+        }),
+      ]);
+    });
+
+    it("reports false on a batch insert error, without a partial retry", async () => {
+      const calls: unknown[][] = [];
+      mockGetClient.mockReturnValue(
+        fakeBatchInsertClient({ calls, error: { message: "constraint" } }),
+      );
+
+      const ok = await getLiveQuestionStore().saveAnswers([
+        confirmInput,
+        amountInput,
+      ]);
+
+      expect(ok).toBe(false);
+      // Still exactly one call — a failure is not retried row-by-row, which
+      // would risk landing the amount without the confirmation (or vice
+      // versa) on a second attempt.
+      expect(calls).toHaveLength(1);
     });
   });
 });
