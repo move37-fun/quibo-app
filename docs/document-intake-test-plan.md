@@ -462,7 +462,11 @@ That ±1p on the CIS deduction is the **only** tolerance anywhere in the parse l
 `invalid_response`. **Reconciliation is re-derived on read, never trusted from the stored
 column.**
 
-⚠️ **The pipeline never retries.** It stops, by explicit design. A stop is not a hang.
+⚠️ **The pipeline never retries A PARSE.** A terminal file (`failed`, `no_file`) stops the
+run by explicit design — re-sending is a fresh disclosure of a customer's document — and a
+stop is not a hang. **A DROPPED HOP is now retried**, from the batch's current hop, by
+`resumeBatch` and its scheduled sweep. So "nothing has moved" no longer means "nothing
+ever will": give it a sweep interval before calling it stalled.
 
 ### 5.4 Manual fallback, if the auto pipeline is dark
 
@@ -840,11 +844,20 @@ cap (300, this was 14), and parse failure (all 14 succeeded and reconciled).
 and Cloudflare's are ephemeral without Logpush — **so run `npx wrangler tail --env preview` before
 the next upload if you want to catch it live.**
 
-⚠️ **Two things this exposes beyond the stall itself.** The pipeline **never retries, by design**,
-so a dropped hop ends the run permanently — correct, but it means a stall is invisible until
-someone looks. And **the tester had no way to tell**: every screen said the upload succeeded, which
-is the precise scenario those ops alerts exist for. Check whether `OPS_ALERT_NUMBER` is set on
-staging; unset, the alert is a silent no-op and the only trace is a `console.error`.
+⚠️ **Two things this exposes beyond the stall itself.** The pipeline never retried, by design, so
+a dropped hop ended the run permanently — correct as a rule about *parses*, but it meant a stall
+was invisible until someone looked. And **the tester had no way to tell**: every screen said the
+upload succeeded, which is the precise scenario those ops alerts exist for. Check whether
+`OPS_ALERT_NUMBER` is set on staging; unset, the alert is a silent no-op and the only trace is a
+`console.error`.
+
+✅ **THIS FINDING IS ADDRESSED** — `resumeBatch` plus the scheduled sweep
+(`.github/workflows/pipeline-sweep.yml`) now re-dispatch a dropped hop from the batch's current
+hop, within ~15 minutes for a batch nobody is watching. **A failed parse is still never re-run**:
+the rule was right about parses and over-broad about transport. Two things to re-test rather than
+assume: that the sweep is pointed at the right environment (`PIPELINE_SWEEP_BASE_URL`), and that a
+`200` reporting `resumed: 0` with everything `idle` is read correctly — that means the target has
+`AUTO_PIPELINE_ENABLED` set but **no `PIPELINE_TOKEN`**, which is production's state today.
 
 **Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
 the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.

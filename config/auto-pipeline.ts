@@ -54,7 +54,17 @@ export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
  * There is no `chain` step — the chain ROUTE is read-only and exists for the admin
  * UI; what it computes is assessBatchForGrouping, which the pipeline calls in
  * process. The two spare cover a manual admin retry or a lease takeover, each of
- * which appends a claim row. This build has no automatic retry.
+ * which appends a claim row.
+ *
+ * ⚠️ IT IS ALSO THE CEILING A RESUME CONVERGES ON, so it is no longer only a
+ * runaway-loop bound. `resumeBatch` takes the hop it re-dispatches from the batch's
+ * CLAIM ROW COUNT — the same number `stepsForBatch` counts for the `batch_steps` cap
+ * below — so a batch that keeps stalling walks up to this number and then refuses
+ * with an ops alert, rather than restarting at hop 0 forever. Raising this raises
+ * both the loop bound and how many times a stalled batch may be retried, which is
+ * the property to think about before changing it. (This comment used to end "this
+ * build has no automatic retry"; bounded DISPATCH retry now exists — a failed parse
+ * is still never re-run, which is `nextStep`'s rule and unchanged.)
  *
  * ⚠️ MUST count BOTH families, not just MAX_BANK_STATEMENT_FILES. A batch can now hold
  * bank AND credit-card statements together (page 5, "also/instead") — a batch that used
