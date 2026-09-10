@@ -17,7 +17,10 @@ import * as React from "react";
 import { CONSENT } from "@/config/consent";
 import { track } from "@/lib/analytics/track";
 import { readConsent, writeConsent } from "@/lib/consent/cookie";
-import { isInternalRoute } from "@/lib/consent/routes";
+import {
+  isCredentialBearingRoute,
+  isInternalRoute,
+} from "@/lib/consent/routes";
 
 interface ConsentContextValue {
   /** True once a choice exists (cookie present). Fresh visit = false. */
@@ -61,6 +64,18 @@ export function CookieConsentProvider({
   // then miss every later navigation.
   const pathname = usePathname();
   const suppressed = isInternalRoute(pathname);
+  /**
+   * Analytics is ALSO withheld where the URL itself is a credential
+   * (finding 15) — `/upload/<token>` and friends, whose full URL the Pixel
+   * reports in its PageView payload.
+   *
+   * ⚠️ A SEPARATE DERIVATION, NOT FOLDED INTO `suppressed`. `suppressed` is
+   * consumed by the banner — components/blocks/cookie-consent.tsx returns null
+   * on it — and a subbie on their own upload page is the DATA SUBJECT, who must
+   * still be offered a choice. Merging the two would silently stop collecting
+   * consent from every customer who arrives on a token link.
+   */
+  const analyticsSuppressed = suppressed || isCredentialBearingRoute(pathname);
 
   React.useEffect(() => {
     const stored = readConsent();
@@ -109,9 +124,14 @@ export function CookieConsentProvider({
   const value = React.useMemo<ConsentContextValue>(
     () => ({
       decided,
-      // Both forced off on internal routes. `analyticsGranted` is the gate every
-      // consumer already reads, which is why MetaPixel needs no route check.
-      analyticsGranted: analyticsGranted && !suppressed,
+      // `analyticsGranted` is the gate every consumer already reads, which is
+      // why MetaPixel needs no route check — and it now answers a WIDER
+      // question than the banner does: "may the pixel load HERE", which is true
+      // of fewer places than "is this a staff page".
+      analyticsGranted: analyticsGranted && !analyticsSuppressed,
+      // ⚠️ STILL `suppressed`, NOT `analyticsSuppressed`. The banner must keep
+      // rendering on a credential-bearing route: the subbie there is the data
+      // subject. Do not "simplify" these two onto one flag.
       bannerOpen: bannerOpen && !suppressed,
       suppressed,
       acceptAll: () => commit(true),
@@ -120,7 +140,14 @@ export function CookieConsentProvider({
       openSettings: () => setBannerOpen(true),
       closeBanner: () => setBannerOpen(false),
     }),
-    [decided, analyticsGranted, bannerOpen, suppressed, commit],
+    [
+      decided,
+      analyticsGranted,
+      bannerOpen,
+      suppressed,
+      analyticsSuppressed,
+      commit,
+    ],
   );
 
   return (
