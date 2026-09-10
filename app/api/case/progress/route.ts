@@ -1,0 +1,65 @@
+/**
+ * POST /api/case/progress — which of the three coarse stages a case is in.
+ *
+ * WHY IT EXISTS. The calculator's done screen showed no case progress at all,
+ * despite `CaseProgress` existing and already being mounted on `/upload/[token]`
+ * and `/dashboard/questions`. A subbie who had just uploaded twenty-four
+ * statements was told only that we would "come back with your number".
+ *
+ * ---------------------------------------------------------------------------
+ * IT IS KEYED ON A LEAD ID FROM THE BODY, AND THAT IS DELIBERATE.
+ * ---------------------------------------------------------------------------
+ * The done screen is reached client-side, and the 90-day upload token that would
+ * otherwise authenticate it is held in memory only — resume.ts keeps it out of
+ * sessionStorage as a credential — so a reload loses it. `leadId` IS persisted, so
+ * it is the one proof that survives the reload this panel most needs to survive.
+ *
+ * It is not a new trust boundary: /api/bank-statements/submit already reads
+ * `leadId` from its body and BINDS A BATCH OF BANK STATEMENTS to it. This route
+ * only reads a stage.
+ *
+ * NO ENUMERATION, BY CONSTRUCTION rather than by a guard. An unknown lead id
+ * counts zero artefacts, and zero artefacts is `awaiting_documents` — byte for byte
+ * what a real, brand-new lead returns. Nothing about a specific id's existence is
+ * observable in the response.
+ *
+ * NO FIGURES, AND NO COUNTS. The stage alone crosses the wire: `CaseProgress`'s own
+ * rule is that a surface reachable without an account says where the case is and
+ * never what it is worth. The counts behind the stage stay server-side.
+ *
+ * NULL IS NOT A DEFAULT. `loadCaseArtefacts` returns null when the counts cannot be
+ * read, and that comes back as `stage: null` so the client draws nothing. Collapsing
+ * it to zeros would render "we're waiting for your documents" at someone who
+ * uploaded last week.
+ */
+
+import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/admin/audit-fields";
+import { caseStageFrom } from "@/lib/case-status/progress";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+
+// Per-lead live state — must never be cached.
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as {
+    leadId?: unknown;
+  } | null;
+
+  // A uuid, not merely a non-empty string: this value goes straight into a
+  // Supabase `.eq()` filter, and rejecting the shape here keeps a malformed id
+  // from becoming a query error that would read as "counts unavailable".
+  if (!isUuid(body?.leadId)) {
+    return NextResponse.json(
+      { ok: false, error: "leadId must be a uuid" },
+      { status: 400 },
+    );
+  }
+
+  const artefacts = await loadCaseArtefacts(body.leadId);
+
+  return NextResponse.json({
+    ok: true,
+    stage: artefacts ? caseStageFrom(artefacts) : null,
+  });
+}
