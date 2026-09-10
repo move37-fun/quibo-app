@@ -193,8 +193,10 @@ describe("useStepUrl", () => {
       />,
     );
     await click("restore");
-    expect(step()).toBe("declaration");
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=declaration");
+    // file_help, not declaration: the self-reported filing branch is closed
+    // (SELF_REPORTED_FILING_OPEN), so clampStep floors both of its steps.
+    expect(step()).toBe("file_help");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
   });
 
   it("strips a step parameter it cannot honour", async () => {
@@ -331,10 +333,12 @@ describe("useStepUrl", () => {
       />,
     );
     await click("restore");
-    expect(step()).toBe("declaration");
+    // Floors past declaration to file_help now the branch is closed; the point of
+    // the test is unchanged — a cold load never mounts the PII form.
+    expect(step()).toBe("file_help");
     expect(pane()).toBe("none");
     // The pane must not survive either — it would be a pane of a step nobody is on.
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=declaration");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
   });
 
   it("drops the pane when the step changes", async () => {

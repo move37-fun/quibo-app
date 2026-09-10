@@ -7,13 +7,21 @@
  *  1. The box-by-box SA103S assist (`onShowBoxGuide`) — the no-PII subset we can ship
  *     now: it just tells the subbie which figure from their estimate goes in which
  *     HMRC box so they file the real form themselves. No personal data, no submission.
- *  2. The PII-collecting "prepare my return" step (`onPrepareReturn`) — live since Aaron's
- *     24 Jul 2026 software-not-agent sign-off, behind PAPER_POST_FLOW_ENABLED (on in
- *     staging AND production). It collects the SA100 details (UTR/NI/DOB/address) in
- *     PrepareReturnForm, then lets the subbie choose how to file: post the printed
- *     SA100 + SA103S, or type the figures into their own HMRC account online. This
- *     shell itself deliberately collects NO personal data (no UTR/NI/DOB/address/
- *     figures) — it only renders the CTA that leads there.
+ *  2. The route into the DOCUMENT journey (`onSendStatements`) — the bank-statement
+ *     step, so the return is prepared from figures we parsed and the customer
+ *     confirmed, then authorised and charged for on the dashboard.
+ *
+ *  ⛔ It used to offer a third thing, and that is the one to understand before
+ *  changing this file: the PII-collecting "prepare my return" step
+ *  (`onPrepareReturn`), live since Aaron's 24 Jul 2026 software-not-agent sign-off.
+ *  It prepared a real SA100 + SA103S from figures the subbie TYPED — no documents,
+ *  no second check, and no charge for the deliverable priced at £49/£99. Closed on
+ *  10 Sep 2026: `SELF_REPORTED_FILING_OPEN` is false, so the parent passes
+ *  `onSendStatements` instead. Full reasoning, and the product question still open,
+ *  in config/self-reported-filing.ts and finding 13 of the intake test plan.
+ *
+ *  This shell itself deliberately collects NO personal data (no UTR/NI/DOB/address/
+ *  figures) — it only renders the CTAs that lead onward.
  *
  * Mirrors the success-panel layout used by DeclarationGate and StatementUploadForm
  * (tb-mark chip + heading + muted copy) so it stays in the existing design language.
@@ -26,6 +34,7 @@ export function FileHelpIntro({
   onDone,
   onShowBoxGuide,
   onPrepareReturn,
+  onSendStatements,
 }: {
   /**
    * The lead this filing step belongs to, threaded in ready for the future
@@ -53,8 +62,20 @@ export function FileHelpIntro({
    * how to file — post the printed forms, or type the figures into HMRC online — on the
    * screen that follows). Optional — the parent only passes it when PAPER_POST_FLOW_ENABLED
    * is on AND we hold real (non-defaulted) expenses, so the CTA is dark otherwise.
+   *
+   * ⛔ Dark for everyone today: `SELF_REPORTED_FILING_OPEN` is false, so the parent
+   * passes `onSendStatements` instead. See config/self-reported-filing.ts.
    */
   onPrepareReturn?: () => void;
+  /**
+   * Send the subbie into the DOCUMENT journey — the bank-statement step — instead of
+   * preparing a return from figures they typed. This is what replaced the
+   * "prepare my return" CTA when the self-reported branch closed: the offer is still
+   * "we'll get your return ready", but the figures have to come from evidence we
+   * parsed. Optional and mutually exclusive with `onPrepareReturn` in practice; the
+   * parent passes exactly one.
+   */
+  onSendStatements?: () => void;
 }) {
   return (
     <div className="text-center">
@@ -68,8 +89,9 @@ export function FileHelpIntro({
         Filing it yourself? We can show you exactly which figure from your
         estimate goes in which box on the HMRC self-employment form — in plain
         English, no guessing. You copy each one across and file it yourself. Or,
-        if you&apos;d rather we got it ready for you, give us your details and
-        we&apos;ll prepare the return — you choose how you file it from there.
+        if you&apos;d rather we got it ready for you, send us your statements
+        and we&apos;ll work your figures out from them — you choose how you file
+        it from there.
       </p>
 
       {onShowBoxGuide && (
@@ -80,7 +102,7 @@ export function FileHelpIntro({
 
       {/* Prepare-and-file: the fuller offering (collects your details, then lets them choose
           how to file). Gated behind PAPER_POST_FLOW_ENABLED by the parent, so it's dark by
-          default. */}
+          default — and dark for EVERYONE while SELF_REPORTED_FILING_OPEN is false. */}
       {onPrepareReturn && (
         <Button
           onClick={onPrepareReturn}
@@ -88,6 +110,20 @@ export function FileHelpIntro({
           className="w-full mt-3"
         >
           Prepare my return →
+        </Button>
+      )}
+
+      {/* What replaced it: the same promise ("we'll get it ready") pointed at the document
+          journey, so the figures come from statements we parse rather than from numbers the
+          subbie typed into an estimate. The label says what we need FROM them, not what the
+          system does, because that is the part they have to act on. */}
+      {onSendStatements && (
+        <Button
+          onClick={onSendStatements}
+          variant="outline"
+          className="w-full mt-3"
+        >
+          Send us your statements →
         </Button>
       )}
 

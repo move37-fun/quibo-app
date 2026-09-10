@@ -256,12 +256,14 @@ describe("clampStep", () => {
   });
 
   describe("the paper-post gate", () => {
-    it("lands on the declaration gate, never on the PII form", () => {
-      // PrepareReturnForm hard-codes all four confirmations to true on the
-      // strength of having been reached through DeclarationGate. A restore
-      // therefore has to make the subbie confirm again.
-      expect(clampStep("prepare_return", PAPER_POST)).toBe("declaration");
-      expect(clampStep("declaration", PAPER_POST)).toBe("declaration");
+    it("floors to file_help even in a fully paper-post context — the branch is closed", () => {
+      // SELF_REPORTED_FILING_OPEN is false, so the calculator no longer prepares a
+      // return from typed figures at all (finding 13). This context satisfies BOTH
+      // remaining conditions — flow enabled, real non-defaulted expenses — and still
+      // floors, which is the point: closing only the CTA would leave the bypass
+      // reachable as a hand-typed ?step=declaration.
+      expect(clampStep("prepare_return", PAPER_POST)).toBe("file_help");
+      expect(clampStep("declaration", PAPER_POST)).toBe("file_help");
     });
 
     it("falls back to file_help when the flow is disabled", () => {

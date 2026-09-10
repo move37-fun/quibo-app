@@ -30,6 +30,17 @@ export type TrackEvent =
   // the step that ends in a choice of how to file (see filing_route_chosen below), not
   // print-and-post alone. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
   | "prepared_return_opened"
+  // Fired when a subbie takes the "send us your statements" CTA from the file-help intro —
+  // the route into the DOCUMENT journey. Bare event: trade/town only, NEVER a monetary,
+  // tax or personal figure, exactly like prepared_return_opened.
+  //
+  // ⚠️ IT REPLACED prepared_return_opened ON THAT SCREEN, so the two are a BEFORE/AFTER
+  // pair, not alternatives to sum. The self-reported filing branch closed on 10 Sep 2026
+  // (config/self-reported-filing.ts, finding 13), and `prepared_return_opened` cannot fire
+  // from the calculator at all while SELF_REPORTED_FILING_OPEN is false. So a funnel that
+  // adds them together double-counts nothing today but silently changes meaning at that
+  // date — split any file-help conversion series on it rather than spanning it.
+  | "file_help_send_statements"
   // Fired when the subbie picks how to file a prepared return: "online" (box by box, into
   // their own HMRC account, deadline 31 January) or "post" (the printed SA100 + SA103S,
   // deadline 31 October). Bare event — trade/town + the route only, NEVER a monetary, tax or

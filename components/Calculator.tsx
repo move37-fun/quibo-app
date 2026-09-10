@@ -24,6 +24,7 @@ import {
 } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -722,13 +723,46 @@ export function Calculator({
             );
             setStep("box_guide");
           }}
+          // Route into the DOCUMENT journey — what the "prepare my return" CTA became
+          // when the self-reported branch closed (finding 13). No estimate precondition,
+          // because the whole point is that the figures come from statements rather than
+          // from anything already in state. Sends them to the bank-statement step, which
+          // is repeatable, so a subbie who already uploaded can land here again harmlessly.
+          //
+          // ⚠️ REQUIRES A LEAD, unlike the CTA it replaced. `{step === "upload" && leadId}`
+          // renders NOTHING without one, and file_help IS reachable with a null leadId —
+          // onCaptured sends a capture with no id straight to "done", from which this
+          // screen is one click away. Offering it there would land the subbie on a blank
+          // screen. clampStep makes the same call for the same reason: a ?step=upload
+          // token with no lead floors to "done".
+          onSendStatements={
+            SELF_REPORTED_FILING_OPEN || !leadId
+              ? undefined
+              : () => {
+                  // Bare internal event — trade/town only, NEVER a monetary/tax figure.
+                  track(
+                    "file_help_send_statements",
+                    { product: trade.id, source: trade.slug, town },
+                    { leadId: leadId ?? undefined },
+                  );
+                  setStep("upload");
+                }
+          }
           // The prepare-return CTA (leads to a choice of filing route, post or online) is
           // offered ONLY when the flow is enabled AND we hold real expenses: the generator
           // needs the subbie's actual total expenses, and Aaron's rule forbids the
           // trade-average default feeding a filing return (see config/hmrc-boxes.ts /
           // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
+          //
+          // ⛔ AND undefined for EVERYONE today: SELF_REPORTED_FILING_OPEN is false, so
+          // this whole branch is dark and `onSendStatements` above carries the offer.
+          // Do not re-open it by deleting that conjunct without reading BOTH finding 7
+          // and finding 13 — they pull in opposite directions.
           onPrepareReturn={
-            paperPostEnabled && estimate && !estimate.expensesWereDefaulted
+            SELF_REPORTED_FILING_OPEN &&
+            paperPostEnabled &&
+            estimate &&
+            !estimate.expensesWereDefaulted
               ? () => {
                   // Bare internal event — trade/town only, NEVER a monetary/tax/personal figure.
                   track(
