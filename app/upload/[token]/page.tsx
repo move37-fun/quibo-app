@@ -7,6 +7,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { CaseProgress } from "@/components/upload/CaseProgress";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
@@ -107,6 +108,31 @@ export default async function UploadPage({
         {stage && (
           <div className="mb-10">
             <CaseProgress stage={stage} />
+          </div>
+        )}
+
+        {/*
+          The per-file detail under the coarse stage: which statements we have read,
+          how many payments we found, and how many merchants they grouped into. It is
+          also where a subbie is told an AI does that reading and that the check is
+          theirs — the upload consent line says only "store and check", so this
+          screen carries the disclosure.
+
+          GATED EXACTLY LIKE THE BANK-STATEMENT SECTION BELOW (`!== "expired"`), and
+          NOT on `valid` alone. `resolveToken` reports `used` once the CIS submission
+          is claimed, and that subbie — the one who has already handed over their
+          identity and statements — is the likeliest person to be watching this. The
+          route behind it resolves the lead through `findLeadForUnexpiredToken`,
+          which deliberately ignores `submitted_at`, so it answers for a `used`
+          token; gating the list on `valid` would have hidden it from precisely the
+          person it was built for.
+
+          It renders nothing at all until it has something true to say — including
+          when no batch has been uploaded yet — so it needs no second state check.
+        */}
+        {result.status !== "expired" && (
+          <div className="mb-10">
+            <ParseProgressList token={token} />
           </div>
         )}
 
