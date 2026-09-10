@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PIPELINE_LEASE_TTL_MS } from "@/config/auto-pipeline";
+import {
+  PIPELINE_LEASE_TTL_MS,
+  PIPELINE_STALL_AFTER_MS,
+} from "@/config/auto-pipeline";
 
 const insert = vi.fn();
 const update = vi.fn();
@@ -23,6 +26,8 @@ import {
   countPipelineClaims,
   expireStalePipelineClaims,
   finishPipelineStep,
+  listStalledPipelineBatches,
+  readBatchClaimActivity,
 } from "./pipeline-lease";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
@@ -428,5 +433,217 @@ describe("countPipelineClaims", () => {
       batchesForLeadToday: 0,
       stepsToday: 1,
     });
+  });
+});
+
+/** ms-ago helper — every case here is relative to now. */
+const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+describe("readBatchClaimActivity", () => {
+  const BATCH = "33333333-3333-3333-3333-333333333333";
+
+  /** `select(...).eq(...)` resolving to these rows. */
+  const rows = (
+    data: unknown[] | null,
+    error: { message: string } | null = null,
+  ) =>
+    select.mockReturnValue({
+      eq: () => Promise.resolve({ data, error }),
+    });
+
+  it("counts every row, whatever its outcome — that is the hop position", async () => {
+    rows([
+      {
+        created_at: iso(500_000),
+        finished_at: iso(490_000),
+        outcome: "succeeded",
+      },
+      {
+        created_at: iso(400_000),
+        finished_at: iso(390_000),
+        outcome: "failed",
+      },
+      {
+        created_at: iso(300_000),
+        finished_at: iso(290_000),
+        outcome: "expired",
+      },
+    ]);
+
+    const activity = await readBatchClaimActivity(BATCH);
+
+    expect(activity?.rowCount).toBe(3);
+    expect(activity?.liveClaim).toBe(false);
+  });
+
+  it("reports a live claim while one is held inside the lease TTL", async () => {
+    rows([
+      {
+        created_at: iso(PIPELINE_LEASE_TTL_MS / 2),
+        finished_at: null,
+        outcome: "claimed",
+      },
+    ]);
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toMatchObject({
+      liveClaim: true,
+    });
+  });
+
+  it("does not report a claim held PAST the TTL as live", async () => {
+    // A crashed runner. `expireStalePipelineClaims` frees it on the next claim
+    // attempt, so a resume must be allowed to make that attempt.
+    rows([
+      {
+        created_at: iso(PIPELINE_LEASE_TTL_MS + 1_000),
+        finished_at: null,
+        outcome: "claimed",
+      },
+    ]);
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toMatchObject({
+      liveClaim: false,
+    });
+  });
+
+  it("takes the latest of finished_at and created_at as the last activity", async () => {
+    const finished = iso(10_000);
+    rows([
+      { created_at: iso(90_000), finished_at: finished, outcome: "succeeded" },
+      { created_at: iso(50_000), finished_at: null, outcome: "expired" },
+    ]);
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toMatchObject({
+      lastActivityAt: finished,
+    });
+  });
+
+  it("reports no activity for a batch the pipeline never touched", async () => {
+    rows([]);
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toEqual({
+      rowCount: 0,
+      liveClaim: false,
+      lastActivityAt: null,
+    });
+  });
+
+  it("returns null on a read error rather than an empty activity", async () => {
+    // FAIL-CLOSED. An empty activity reads as "never started, nothing in flight",
+    // which is precisely the state that invites a dispatch.
+    rows(null, { message: "boom" });
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toBeNull();
+  });
+
+  it("returns null when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(readBatchClaimActivity(BATCH)).resolves.toBeNull();
+  });
+});
+
+describe("listStalledPipelineBatches", () => {
+  const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+  /** `select(...).gte(...).limit(...)` resolving to these rows. */
+  const rows = (
+    data: unknown[] | null,
+    error: { message: string } | null = null,
+  ) =>
+    select.mockReturnValue({
+      gte: () => ({ limit: () => Promise.resolve({ data, error }) }),
+    });
+
+  it("returns a batch whose last activity is older than the stall threshold", async () => {
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
+  });
+
+  it("skips a batch that is still moving", async () => {
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(5_000),
+        finished_at: iso(1_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([]);
+  });
+
+  it("skips a batch holding a live claim, however old its other rows", async () => {
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 600_000),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 500_000),
+        outcome: "succeeded",
+      },
+      {
+        batch_id: A,
+        created_at: iso(30_000),
+        finished_at: null,
+        outcome: "claimed",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([]);
+  });
+
+  it("treats a claim held past the lease TTL as stalled, not live", async () => {
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_LEASE_TTL_MS + 60_000),
+        finished_at: null,
+        outcome: "claimed",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
+  });
+
+  it("orders the most recently stalled batch first", async () => {
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(3_600_000),
+        finished_at: iso(3_500_000),
+        outcome: "succeeded",
+      },
+      {
+        batch_id: B,
+        created_at: iso(200_000),
+        finished_at: iso(150_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    // B stalled more recently, so its customer is likeliest to still be waiting —
+    // which matters because the caller resumes only the first N.
+    await expect(listStalledPipelineBatches()).resolves.toEqual([B, A]);
+  });
+
+  it("returns null on a read error rather than an empty candidate list", async () => {
+    rows(null, { message: "boom" });
+
+    await expect(listStalledPipelineBatches()).resolves.toBeNull();
+  });
+
+  it("returns null when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(listStalledPipelineBatches()).resolves.toBeNull();
   });
 });
