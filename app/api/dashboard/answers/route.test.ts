@@ -123,12 +123,47 @@ vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: (email: string) => findAdoptableCases(email),
 }));
 
+/** One persisted `live_question_answers` row, as the route hands it over. */
+interface SavedRow {
+  answer: Answer;
+  scopeDigest?: string;
+  scopeLineCount?: number;
+  ruleVersion?: string;
+}
+/**
+ * Every row this test has persisted, in save order, through EITHER store
+ * method.
+ *
+ * ⚠️ `saveAnswer.mock.calls` ALONE CANNOT SERVE ANY MORE. The confirm+amount
+ * pair goes through `saveAnswers`, so a helper reading only the single-row
+ * mock would report an empty store for it — `listAnswers` would hide the pair
+ * from a later POST in the same test, and `persistedAnswerScopes` would omit
+ * both its scope stamps. Kept in save order across the two methods so
+ * latest-wins stays unambiguous.
+ */
+const savedRows: SavedRow[] = [];
+
 /**
  * Captures the FULL input, unlike the old bare stub — Task 13's route now
  * stamps `scopeDigest`/`scopeLineCount`/`ruleVersion` alongside `answer`, and
  * the new tests below inspect those fields directly off `saveAnswer.mock.calls`.
  */
-const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
+const saveAnswer = vi.fn(async (input: unknown) => {
+  // Recorded only on success, so `savedRows` means "persisted" rather than
+  // "attempted" — the save-failure tests below assert on the 500, not on rows.
+  if (state.saveAnswerResult) savedRows.push(input as SavedRow);
+  return state.saveAnswerResult;
+});
+/**
+ * The multi-row primitive (Task 8) — ONE insert, which is what makes the
+ * confirm+amount pair unable to half-land. Shares `state.saveAnswerResult` so
+ * the route's `save_failed` path is the same knob for both methods.
+ */
+const saveAnswers = vi.fn(async (inputs: readonly unknown[]) => {
+  if (state.saveAnswerResult)
+    savedRows.push(...(inputs as readonly SavedRow[]));
+  return state.saveAnswerResult;
+});
 /**
  * ⚠️ THE FIRST ARGUMENT IS AN OWNER DISCRIMINANT, NOT A PROFILE ID (10 Sep
  * 2026). `{kind:"profile",profileId}` on the session path and
@@ -158,17 +193,17 @@ const promoteLeadArtefacts = vi.fn(
   async (_leadId: string, _profileId: string) => true,
 );
 /**
- * Latest-per-questionId, exactly like the real store's `listAnswers` —
- * derived from `saveAnswer`'s own call history (reset by `mockClear()`) rather
- * than a second accumulator, so a sequence of POSTs within one test sees its
- * own earlier saves. Needed for Task 13: `group_work_amount`'s visibility
- * depends on a `confirm_group` answered moments earlier in the SAME test.
+ * Latest-per-questionId, exactly like the real store's `listAnswers` — derived
+ * from what this test has actually persisted (`savedRows`, reset per test) so
+ * a sequence of POSTs within one test sees its own earlier saves. Needed for
+ * Task 13: `group_work_amount`'s visibility depends on a `confirm_group`
+ * answered moments earlier in the SAME test.
  */
 function currentAnswers(): Answer[] {
   const seen = new Set<string>();
   const out: Answer[] = [];
-  for (let i = saveAnswer.mock.calls.length - 1; i >= 0; i--) {
-    const row = saveAnswer.mock.calls[i][0] as { answer: Answer };
+  for (let i = savedRows.length - 1; i >= 0; i--) {
+    const row = savedRows[i];
     if (seen.has(row.answer.questionId)) continue;
     seen.add(row.answer.questionId);
     out.push(row.answer);
@@ -203,8 +238,7 @@ const listAnswerScopes = vi.fn(
  */
 function persistedAnswerScopes(): Map<string, string | null> {
   const out = new Map<string, string | null>();
-  for (const call of saveAnswer.mock.calls) {
-    const row = call[0] as { answer: Answer; scopeDigest?: string };
+  for (const row of savedRows) {
     out.set(row.answer.questionId, row.scopeDigest ?? null);
   }
   return out;
@@ -231,6 +265,7 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     saveAnswer: (input: { answer: Answer }) => saveAnswer(input),
+    saveAnswers: (inputs: readonly { answer: Answer }[]) => saveAnswers(inputs),
     saveMethodLock: (owner: unknown, lock: unknown) =>
       saveMethodLock(owner, lock),
     listAnswers: (leadId: string) => listAnswers(leadId),
@@ -454,6 +489,10 @@ beforeEach(() => {
   requireCustomerApiSession.mockClear();
   findAdoptableCases.mockClear();
   saveAnswer.mockClear();
+  saveAnswers.mockClear();
+  // Cleared alongside the two mocks it mirrors — `listAnswers` reads it, so a
+  // leftover row would leak one test's answers into the next one's form.
+  savedRows.length = 0;
   saveMethodLock.mockClear();
   listMethodLocks.mockClear();
   listVehicles.mockClear();
@@ -2194,5 +2233,197 @@ describe("POST /api/dashboard/answers — promotion on the session path", () => 
 
     expect(res.status).toBe(404);
     expect(promoteLeadArtefacts).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * THE CONFIRM+AMOUNT PAIR — "Some for work", posted as ONE request.
+ *
+ * ⛔ WHY IT CANNOT BE TWO REQUESTS, in either order:
+ *
+ *  - confirm THEN amount: if the second request fails, storage holds
+ *    `confirm{accepted:true}` with no amount, which `priorAnswersForGroup`
+ *    (lib/expense-form/build.ts) reads back as ALL — the group's full total
+ *    claimed from a customer who said only part of it was for work. Every
+ *    figure involved is real, so it reconciles perfectly.
+ *  - amount THEN confirm: `answerScope` judges the amount against a form in
+ *    which no confirmation exists, so `work_amount_minor` is invisible and the
+ *    amount is refused `not_answerable`.
+ */
+describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
+  beforeEach(() => {
+    state.proposals = [TRAVIS_PERKINS_PROPOSAL, ARCO_PROPOSAL];
+  });
+
+  /**
+   * `confirm_batch:`, because TRAVIS_PERKINS_PROPOSAL is HIGH confidence and
+   * that is the id `confirmQuestionIdForOutcome` asks its confirmation under.
+   * 300_000 is inside TRAVIS_PERKINS_GROUP.totalPence (800_000).
+   */
+  const PAIR = [
+    {
+      questionId: "confirm_batch:travis perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    },
+    {
+      questionId: "group_work_amount:travis perkins",
+      kind: "group_work_amount",
+      merchantKey: "travis perkins",
+      workPence: 300_000,
+    },
+  ] as const;
+
+  it("saves the pair in ONE insert, never two", async () => {
+    // ⚠️ THE ATOMICITY ASSERTION. Two `saveAnswer` calls would satisfy every
+    // other test in this describe while leaving a window in which the
+    // confirmation stands alone — the over-claim above.
+    const res = await POST(post({ leadId: "lead-1", answers: PAIR }));
+
+    expect(res.status).toBe(201);
+    expect(saveAnswers).toHaveBeenCalledTimes(1);
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(savedRows.map((r) => r.answer.questionId)).toEqual([
+      "confirm_batch:travis perkins",
+      "group_work_amount:travis perkins",
+    ]);
+  });
+
+  it("judges the pair's visibility with BOTH members folded in", async () => {
+    // ⚠️ THE ASSERTION THAT SEPARATES A WORKING PAIR FROM A PLAUSIBLE ONE.
+    // `work_amount_minor` is revealed by `business_use === "some"`, and
+    // `priorAnswersForGroup` reconstructs "some" from the confirmation PLUS an
+    // amount. Validated member-by-member against the PRE-request state the
+    // amount is therefore invisible, and this 400s `not_answerable` exactly as
+    // the sequential amount-first POST does.
+    const res = await POST(post({ leadId: "lead-1", answers: PAIR }));
+
+    expect(res.status).toBe(201);
+    expect(currentAnswers()).toHaveLength(2);
+  });
+
+  it("stamps a real scope on BOTH members, and the same one", async () => {
+    // An unstamped group-scoped answer reads stale on the very next render and
+    // is re-asked for ever; a group's answers must also age out TOGETHER, so
+    // the two digests have to be the one group's, not one each.
+    await POST(post({ leadId: "lead-1", answers: PAIR }));
+
+    const [inputs] = saveAnswers.mock.calls.at(-1) as [SavedRow[]];
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      expect(input.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
+      expect(input.scopeLineCount).toBe(2);
+      expect(input.ruleVersion).toBe(EXPENSE_FORM_RULE_VERSION);
+    }
+    expect(inputs[0].scopeDigest).toBe(inputs[1].scopeDigest);
+  });
+
+  it("saves NEITHER member when one of them is refused", async () => {
+    // ⚠️ ALL OR NONE, and the refusal lands on the SECOND member — the
+    // sequential shape (validate, save, validate, save) passes every other
+    // assertion here and fails this one, having already committed the
+    // confirmation that reads back as ALL.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          PAIR[0],
+          // Over TRAVIS_PERKINS_GROUP.totalPence (800_000), so refused by
+          // `answerScope`'s bound rather than by the shape check.
+          { ...PAIR[1], workPence: 900_000 },
+        ],
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "not_answerable",
+      questionId: "group_work_amount:travis perkins",
+    });
+    expect(saveAnswers).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(savedRows).toHaveLength(0);
+  });
+
+  it("still refuses a work amount posted on its own, with the unchanged body", async () => {
+    // The single-`answer` contract is this route's published one and every
+    // other control on the page reads it — no `questionId` field here.
+    const res = await POST(post({ leadId: "lead-1", answer: PAIR[1] }));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "not_answerable" });
+    expect(savedRows).toHaveLength(0);
+  });
+
+  it.each([
+    ["one member", [PAIR[0]]],
+    ["three members", [PAIR[0], PAIR[1], PAIR[1]]],
+    ["the wrong order", [PAIR[1], PAIR[0]]],
+    ["two confirmations", [PAIR[0], PAIR[0]]],
+    [
+      "two different merchants",
+      [
+        PAIR[0],
+        {
+          questionId: "group_work_amount:arco",
+          kind: "group_work_amount",
+          merchantKey: "arco",
+          workPence: 1_000,
+        },
+      ],
+    ],
+    ["a shape-invalid member", [PAIR[0], { ...PAIR[1], workPence: -1 }]],
+    ["not an array at all", "confirm_batch:travis perkins"],
+  ])(
+    "400s on an array that is not a pair (%s), saving nothing",
+    async (_label, answers) => {
+      const res = await POST(post({ leadId: "lead-1", answers }));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "bad_request" });
+      expect(saveAnswers).not.toHaveBeenCalled();
+      expect(saveAnswer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never falls back to `answer` when `answers` is present but malformed", async () => {
+    // Otherwise a client bug that mangles the array would silently persist
+    // HALF the pair — the confirmation alone, the over-claim this whole shape
+    // exists to prevent.
+    const res = await POST(
+      post({ leadId: "lead-1", answers: [PAIR[0]], answer: PAIR[0] }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(savedRows).toHaveLength(0);
+  });
+
+  it("accepts the pair on the TOKEN path too, unattributed", async () => {
+    // The pair reaches the shared tail through the same preamble as any other
+    // answer, so neither ownership branch is forked for it.
+    const res = await POST(
+      post({ ownership: { kind: "token", token: "tok-good" }, answers: PAIR }),
+    );
+
+    expect(res.status).toBe(201);
+    const [inputs] = saveAnswers.mock.calls.at(-1) as [
+      { leadId: string; profileId: string | null }[],
+    ];
+    expect(inputs.every((i) => i.leadId === "lead-from-token")).toBe(true);
+    expect(inputs.every((i) => i.profileId === null)).toBe(true);
+  });
+
+  it("503s on a failed scopes read without inserting either member", async () => {
+    // The hoisted `answer_scopes_unavailable` refusal is unchanged by the
+    // pair: "we could not read what these answers were about" must never be
+    // read as "they have no scope".
+    listAnswerScopes.mockResolvedValueOnce(null);
+
+    const res = await POST(post({ leadId: "lead-1", answers: PAIR }));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "answer_scopes_unavailable" });
+    expect(savedRows).toHaveLength(0);
   });
 });

@@ -4,8 +4,14 @@
  * TWO OWNERSHIP PROOFS, one write path. Called once per Answer produced by
  * components/dashboard/ExpenseFormPage.tsx or QuestionRunner.tsx: a single
  * individual question, or one call per merchant group out of the batch sweep —
- * this route has no "whole screen" shape to accept, deliberately, so it cannot
- * become the place a batch collapses back into one row.
+ * this route still has no "whole screen" shape to accept, deliberately, so it
+ * cannot become the place a batch collapses back into one row.
+ *
+ * ⚠️ THE ONE EXCEPTION, AND IT IS NOT A BATCH ENDPOINT: `body.answers` takes a
+ * two-element confirm+amount pair for ONE merchant group, so "Some for work"
+ * lands atomically — see `parseAnswerPair` for why splitting it into two
+ * requests over-claims in one order and is refused in the other. Every other
+ * control on the page keeps using the single `body.answer` shape, unchanged.
  *
  * - `{kind:"session", leadId}` — a signed-in customer (Supabase auth cookie via
  *   requireCustomerApiSession, which also enforces the MFA assurance level; not
@@ -360,6 +366,47 @@ function isValidAnswer(value: unknown): value is Answer {
     default:
       return false;
   }
+}
+
+/**
+ * THE ONE BATCH THIS ROUTE ACCEPTS: a merchant group's confirmation and its
+ * work amount, for the SAME merchant, in that order. Anything else in
+ * `body.answers` is null here, which the caller turns into a 400.
+ *
+ * ⚠️ NARROW ON PURPOSE — NOT a general batch endpoint, and it must not grow
+ * into one. This route also mints vehicles, converts work-use drafts, checks
+ * vehicle ownership and enforces the mileage-vs-actuals lock; an arbitrary
+ * array would multiply every one of those paths. Neither kind in this pair is
+ * vehicle-scoped, so the pair needs none of that machinery and reaches the
+ * shared tail through the same preamble as a single answer.
+ *
+ * ⚠️ ORDER MATTERS FOR VALIDATION, NOT FOR STORAGE. The two carry different
+ * question ids and `listAnswers` is latest-wins PER ID, so insert order cannot
+ * change which value wins. What the order decides is the visibility check: the
+ * amount is only answerable in a rebuild where the confirmation is present, so
+ * the caller folds BOTH in before judging either (see `answerScope`'s doc).
+ *
+ * ⛔ AND IT MUST BE ONE REQUEST, in either direction. Posted confirm-then-
+ * amount, a failed second request leaves `confirm{accepted:true}` with no
+ * amount, which `priorAnswersForGroup` (lib/expense-form/build.ts) reads back
+ * as ALL — the group's full total claimed from a customer who said only part of
+ * it was for work, every figure real and reconciling perfectly. Posted
+ * amount-then-confirm, the amount is refused `not_answerable` because nothing
+ * has revealed its field yet.
+ */
+function parseAnswerPair(value: unknown): readonly [Answer, Answer] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [confirm, amount] = value;
+  if (!isValidAnswer(confirm) || !isValidAnswer(amount)) return null;
+  if (confirm.kind !== "confirm_batch" && confirm.kind !== "confirm_group") {
+    return null;
+  }
+  if (amount.kind !== "group_work_amount") return null;
+  // Same merchant, or the pair is not a pair. `questionId` is
+  // `${kind}:${merchantKey}` (lib/live-questions/types.ts), so the
+  // confirmation's suffix is the merchant the amount must also name.
+  if (!confirm.questionId.endsWith(`:${amount.merchantKey}`)) return null;
+  return [confirm, amount];
 }
 
 /**
@@ -847,7 +894,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  let body: { ownership?: unknown; leadId?: unknown; answer?: unknown };
+  let body: {
+    ownership?: unknown;
+    leadId?: unknown;
+    answer?: unknown;
+    /** The confirm+amount pair only — see `parseAnswerPair`. */
+    answers?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -874,13 +927,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const rosterInput = isValidRosterInput(body.answer) ? body.answer : null;
+  // ⚠️ `answers` IS CHECKED FIRST AND NEVER FALLS BACK TO `answer`. A body
+  // carrying an `answers` field that is not a well-formed pair is a 400 in its
+  // own right, so a client bug that mangles the array cannot degrade into
+  // persisting HALF the pair — the confirmation alone, which reads back as ALL.
+  const answerPair =
+    body.answers === undefined ? null : parseAnswerPair(body.answers);
+  if (body.answers !== undefined && !answerPair) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  const rosterInput =
+    !answerPair && isValidRosterInput(body.answer) ? body.answer : null;
   // A work-use draft (Task 13): converted to a private-use `Answer` below,
   // never accepted as one directly — `isValidAnswer` already refuses both
   // draft kinds outright, exactly like `vehicle_roster`.
   const workUseDraft =
-    !rosterInput && isValidWorkUseDraft(body.answer) ? body.answer : null;
-  if (!rosterInput && !workUseDraft && !isValidAnswer(body.answer)) {
+    !answerPair && !rosterInput && isValidWorkUseDraft(body.answer)
+      ? body.answer
+      : null;
+  if (
+    !answerPair &&
+    !rosterInput &&
+    !workUseDraft &&
+    !isValidAnswer(body.answer)
+  ) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
   // ==========================================================================
@@ -1026,8 +1097,14 @@ export async function POST(request: Request) {
   // twice.
   const existingLocks = await store.listMethodLocks(artefactOwner);
 
-  let answer: Answer;
-  if (rosterInput) {
+  // ⚠️ ONE OR TWO, THREADED AS AN ARRAY so everything below runs ONCE over
+  // whatever this request carries rather than gaining a second copy for the
+  // pair. Length 2 only for the confirm+amount pair, whose two kinds are
+  // neither roster, draft, nor vehicle-scoped.
+  let answers: readonly Answer[];
+  if (answerPair) {
+    answers = answerPair;
+  } else if (rosterInput) {
     // Mint a row for each vehicle the customer has just named, and keep the
     // ones they picked from their own history. The stored answer carries only
     // server-minted ids.
@@ -1062,36 +1139,40 @@ export async function POST(request: Request) {
       }
       resolved.push(created);
     }
-    answer = {
-      questionId: rosterInput.questionId,
-      kind: "vehicle_roster",
-      vehicles: resolved,
-    };
+    answers = [
+      {
+        questionId: rosterInput.questionId,
+        kind: "vehicle_roster",
+        vehicles: resolved,
+      },
+    ];
   } else if (workUseDraft) {
     // Convert FIRST, then fall through to the SAME ownsVehicle check every
     // other vehicle-scoped kind already runs below — `vehicle_private_use` is
     // already in that list, so converting before checking reuses it rather
     // than adding a second copy of it.
-    answer = answerFromWorkUseDraft(workUseDraft);
+    answers = [answerFromWorkUseDraft(workUseDraft)];
   } else {
-    // Narrowed by the isValidAnswer check above; rosterInput/workUseDraft
-    // being null are the only other branches those checks permit.
-    answer = body.answer as Answer;
+    // Narrowed by the isValidAnswer check above; answerPair/rosterInput/
+    // workUseDraft being null are the only other branches those checks permit.
+    answers = [body.answer as Answer];
   }
 
-  if (
-    (answer.kind === "motor_method" ||
-      answer.kind === "vehicle_attribution" ||
-      answer.kind === "missing_vehicle_costs" ||
-      answer.kind === "vehicle_private_use" ||
-      answer.kind === "vehicle_acquisition" ||
-      answer.kind === "vehicle_co2" ||
-      answer.kind === "vehicle_new_and_unused" ||
-      answer.kind === "vehicle_finance_type" ||
-      answer.kind === "vehicle_finance_owner_option") &&
-    !ownsVehicle(answer.vehicleId)
-  ) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  for (const answer of answers) {
+    if (
+      (answer.kind === "motor_method" ||
+        answer.kind === "vehicle_attribution" ||
+        answer.kind === "missing_vehicle_costs" ||
+        answer.kind === "vehicle_private_use" ||
+        answer.kind === "vehicle_acquisition" ||
+        answer.kind === "vehicle_co2" ||
+        answer.kind === "vehicle_new_and_unused" ||
+        answer.kind === "vehicle_finance_type" ||
+        answer.kind === "vehicle_finance_owner_option") &&
+      !ownsVehicle(answer.vehicleId)
+    ) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
   }
 
   // ⚠️ READ BEFORE THE METHOD LOCK IS WRITTEN, and that ordering is the whole
@@ -1134,13 +1215,17 @@ export async function POST(request: Request) {
   //
   // gov.uk: "Once you use the flat rates for a vehicle, you must continue to do
   // so as long as you use that vehicle for your business."
-  if (answer.kind === "motor_method") {
-    const locked = existingLocks.find((l) => l.vehicleId === answer.vehicleId);
-    if (locked && locked.method !== answer.method) {
-      return NextResponse.json(
-        { error: "method_locked", lockedMethod: locked.method },
-        { status: 409 },
+  for (const answer of answers) {
+    if (answer.kind === "motor_method") {
+      const locked = existingLocks.find(
+        (l) => l.vehicleId === answer.vehicleId,
       );
+      if (locked && locked.method !== answer.method) {
+        return NextResponse.json(
+          { error: "method_locked", lockedMethod: locked.method },
+          { status: 409 },
+        );
+      }
     }
   }
 
@@ -1149,11 +1234,13 @@ export async function POST(request: Request) {
   // the FIRST-chosen lock per vehicle, so re-answering with the SAME method
   // writes a harmless second row and never a silent override; a DIFFERENT method
   // was already refused above.
-  const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
-  if (lock) {
-    const lockSaved = await store.saveMethodLock(artefactOwner, lock);
-    if (!lockSaved) {
-      return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  for (const answer of answers) {
+    const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
+    if (lock) {
+      const lockSaved = await store.saveMethodLock(artefactOwner, lock);
+      if (!lockSaved) {
+        return NextResponse.json({ error: "save_failed" }, { status: 500 });
+      }
     }
   }
 
@@ -1169,9 +1256,15 @@ export async function POST(request: Request) {
   const proposalsResult = await loadCaseProposals(leadId);
   const proposals =
     proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
+  // ⚠️ BOTH MEMBERS OF A PAIR ARE FOLDED IN, and the pair is then judged
+  // against THIS one form. Judged member-by-member against the pre-request
+  // state instead, the amount is invisible — `work_amount_minor` is revealed
+  // by `business_use === "some"`, which `priorAnswersForGroup` only
+  // reconstructs from the confirmation PLUS an amount — so the pair would be
+  // refused exactly as the sequential amount-first POST is.
   const form = buildExpenseForm({
     proposals,
-    answers: [...storedAnswers, answer],
+    answers: [...storedAnswers, ...answers],
     locks: existingLocks,
     knownVehicles: ownedVehicles,
     taxYear,
@@ -1193,46 +1286,71 @@ export async function POST(request: Request) {
     proposals,
     answerScopes,
   );
-  // ⚠️ `scopedStoredAnswers` ALONE, NOT `[...storedAnswers, answer]` — the
-  // PRE-save outstanding set. Folding `answer` in first would mark its own
-  // questionId answered and remove it from `outstanding`, making every
-  // legitimate `apportionment` answer read as illegitimate.
+  // ⚠️ `scopedStoredAnswers` ALONE, NOT `[...storedAnswers, ...answers]` — the
+  // PRE-save outstanding set. Folding this request's answers in first would
+  // mark their own questionIds answered and remove them from `outstanding`,
+  // making every legitimate `apportionment` answer read as illegitimate.
   const outstanding = buildQuestions(
     proposals,
     scopedStoredAnswers,
     existingLocks,
     ownedVehicles,
   );
-  const answerability = answerScope(form, outstanding, proposals, answer);
-  if (!answerability.ok) {
-    return NextResponse.json({ error: "not_answerable" }, { status: 400 });
+
+  // ⛔ EVERY MEMBER IS JUDGED BEFORE ANY IS SAVED. A refusal on either half of
+  // a pair must insert NEITHER: a stored `confirm{accepted:true}` with no
+  // amount reads back as ALL, so a half-landed pair claims the group's full
+  // total from a customer who declared part of it.
+  const saveInputs: SaveAnswerInput[] = [];
+  for (const answer of answers) {
+    const answerability = answerScope(form, outstanding, proposals, answer);
+    if (!answerability.ok) {
+      // ⚠️ THE SINGLE-`answer` BODY'S 400 STAYS EXACTLY
+      // `{error:"not_answerable"}` — that is this route's published contract
+      // and every other control on the questions page reads it. A pair adds
+      // `questionId` because a two-member request is the only one that has to
+      // say WHICH member was refused.
+      return NextResponse.json(
+        answerPair
+          ? { error: "not_answerable", questionId: answer.questionId }
+          : { error: "not_answerable" },
+        { status: 400 },
+      );
+    }
+
+    const saveInput: SaveAnswerInput = {
+      leadId,
+      // NULL on the token path — see SaveAnswerInput.profileId. It is never
+      // backfilled on a later sign-in: the table is append-only and the answer
+      // really was given before any identity was proved.
+      profileId: answeredByProfileId,
+      taxYear,
+      answer,
+    };
+    // Stamped whenever there is a real group (or vehicle card) to scope
+    // against — omitted entirely, not set to null, for a case-level answer or a
+    // merchant this case has no proposal for, so a caller inspecting the exact
+    // save payload sees no scope fields at all rather than three nulls.
+    // ⚠️ The column still reads back as NULL either way (`listAnswerScopes`
+    // returns `scope_digest ?? null` for every current row), and a NULL on a
+    // GROUP-SCOPED id is what `splitByScope` treats as stale — which is why
+    // `answerScope` above stamps from the merchant group rather than from a
+    // card that may not exist.
+    if (answerability.scope) {
+      saveInput.scopeDigest = answerability.scope.scopeDigest;
+      saveInput.scopeLineCount = answerability.scope.scopeLineCount;
+      saveInput.ruleVersion = answerability.scope.ruleVersion;
+    }
+    saveInputs.push(saveInput);
   }
 
-  const saveInput: SaveAnswerInput = {
-    leadId,
-    // NULL on the token path — see SaveAnswerInput.profileId. It is never
-    // backfilled on a later sign-in: the table is append-only and the answer
-    // really was given before any identity was proved.
-    profileId: answeredByProfileId,
-    taxYear,
-    answer,
-  };
-  // Stamped whenever there is a real group (or vehicle card) to scope
-  // against — omitted entirely, not set to null, for a case-level answer or a
-  // merchant this case has no proposal for, so a caller inspecting the exact
-  // save payload sees no scope fields at all rather than three nulls.
-  // ⚠️ The column still reads back as NULL either way (`listAnswerScopes`
-  // returns `scope_digest ?? null` for every current row), and a NULL on a
-  // GROUP-SCOPED id is what `splitByScope` treats as stale — which is why
-  // `answerScope` above stamps from the merchant group rather than from a
-  // card that may not exist.
-  if (answerability.scope) {
-    saveInput.scopeDigest = answerability.scope.scopeDigest;
-    saveInput.scopeLineCount = answerability.scope.scopeLineCount;
-    saveInput.ruleVersion = answerability.scope.ruleVersion;
-  }
-
-  const saved = await store.saveAnswer(saveInput);
+  // ⚠️ `saveAnswers` FOR THE PAIR, one multi-row insert — never two
+  // `saveAnswer` calls, which would reopen the window in which the
+  // confirmation stands alone. The single-answer path keeps `saveAnswer`, so
+  // nothing about it changes.
+  const saved = answerPair
+    ? await store.saveAnswers(saveInputs)
+    : await store.saveAnswer(saveInputs[0]);
   if (!saved) {
     return NextResponse.json({ error: "save_failed" }, { status: 500 });
   }
