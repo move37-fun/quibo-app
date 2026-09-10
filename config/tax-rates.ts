@@ -34,17 +34,26 @@ export interface TaxBand {
 export const TAX_YEAR = "2025/26";
 
 /**
- * Tax years the subbie can say they're claiming for, most recent first (a subbie
- * can claim four years back). CAPTURE-ONLY for the estimate: components/Calculator.tsx
- * stores the choice on the lead but never feeds it to the engine — calculateRefund
- * always uses the signed-off TAX_YEAR rates above. Exported here (not kept local to
- * the client component) so lib/calculator/resume.ts and app/api/leads/route.ts can
- * validate a `taxYear` arriving from outside the type system against the same list
- * the UI offers, without importing from a "use client" module or duplicating the
- * year list.
+ * The four years a subbie can claim for, most recent first (four years back).
+ *
+ * ⚠️ NO LONGER A SELECTOR. The calculator's tax-year question was removed on
+ * 2026-09-02 (Rich: "just assume it's this year"), so nothing in the UI offers this
+ * list any more — it is a pure VALIDATOR for a year arriving from outside the type
+ * system: `lib/calculator/resume.ts` (a restored sessionStorage value) and
+ * `app/api/leads/route.ts` (a request body). The container holds `TAX_YEAR` and
+ * capture records it as `tax_year_source: "assumed"`, never `"stated"`.
+ *
+ * It was CAPTURE-ONLY even when it was a selector — `calculateRefund` has always used
+ * the signed-off `TAX_YEAR` rates above whatever the lead said — so removing the
+ * question cost the estimate nothing.
+ *
+ * ⚠️ Only the FIRST entry can be prepared or recomputed. `public/hmrc/` holds one form
+ * year and `SA103S_BOX_MAP` is signed off for that year alone, so the other three
+ * REFUSE downstream: by API a 400, and through the UI `PrepareReturnForm` says so
+ * before collecting any PII. Listing four years here is not a claim we can serve them.
  *
  * The FIRST entry is the latest year, which is what `TAX_YEAR` is — the two are the
- * same value on purpose, so "the latest year we offer" has one definition.
+ * same value on purpose, so "the latest year" has one definition.
  */
 export const TAX_YEAR_OPTIONS = [
   TAX_YEAR,
@@ -105,12 +114,26 @@ export type TaxRegion = "rest_of_uk" | "scotland";
 export const DEFAULT_TAX_REGION: TaxRegion = "rest_of_uk";
 
 /**
- * The regions the calculator offers, with their display copy.
+ * The regions we can compute for, with their display copy.
  *
- * Exported here (not kept local to the client component) for the same reason as
- * TAX_YEAR_OPTIONS: lib/calculator/resume.ts validates a restored sessionStorage
- * `region` against the same list the UI offers, without importing from a
- * "use client" module or duplicating the list.
+ * ⚠️ NOT offered by the calculator any more. The region question was removed from the
+ * input step on 2026-09-03 (Gabriel: the calculator asks ONE question, and the default
+ * home is England/Wales/NI), so the ESTIMATE is computed on rest-of-UK bands for
+ * everyone — defensible, because it is an estimate and that is much the larger
+ * population. What is NOT defensible is carrying the default into a signed SA100, so
+ * `PrepareReturnForm` asks the question itself, before collecting any PII, and refuses
+ * rather than preparing a return we cannot compute.
+ *
+ * This list is now consumed by that form and as a VALIDATOR for a restored
+ * sessionStorage `region` in lib/calculator/resume.ts — same reason as
+ * TAX_YEAR_OPTIONS: validate a value from outside the type system without importing
+ * from a "use client" module or duplicating the list.
+ *
+ * ⚠️ Consequence worth knowing: `calc_region_gate` can no longer fire from the
+ * estimate, so Scottish demand stops appearing in the calculator's events and surfaces
+ * at the SA100 step instead. `RegionGateStep` and the `region` step are KEPT, not
+ * deleted — `estimateFrom` still returns `kind: "region"` for an unsupported region,
+ * so the guard relights the moment anything passes a region again.
  */
 export const TAX_REGION_OPTIONS: readonly {
   value: TaxRegion;

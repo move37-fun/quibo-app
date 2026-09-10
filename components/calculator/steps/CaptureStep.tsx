@@ -275,17 +275,26 @@ function CaptureStep({
           ahead.
         </p>
 
+        {/* Placeholders are FORMAT EXAMPLES, never the field's name — the rule
+            TextField's own doc states, because the label has to survive the customer
+            typing into the box. Each one here earns its place by answering a question
+            the label alone leaves open: "Full name" does not say whether a surname is
+            wanted, and "Mobile number" does not say whether to include the leading 0.
+            ⚠️ The number is in Ofcom's reserved drama range (07700 900xxx), so no
+            placeholder in this product can be mistaken for, or dial, a real line. */}
         <FieldGroup className="mt-4">
           <TextField
             control={form.control}
             name="name"
             label="Full name"
+            placeholder="e.g. John Smith"
             autoComplete="name"
           />
           <TextField
             control={form.control}
             name="mobile"
             label="Mobile number"
+            placeholder="e.g. 07700 900123"
             inputMode="tel"
             autoComplete="tel"
           />
@@ -293,17 +302,23 @@ function CaptureStep({
             control={form.control}
             name="email"
             label="Email"
+            placeholder="e.g. you@example.com"
             inputMode="email"
             autoComplete="email"
           />
           {/* Other calculator only: capture what the subbie actually does so we
               know their real trade for follow-up. Optional; never affects the
-              calculation. Named trades already know the trade, so it's hidden. */}
+              calculation. Named trades already know the trade, so it's hidden.
+              Its placeholder names a trade we do NOT have a page for, on purpose:
+              this field renders only on the "other" calculator, so suggesting one of
+              the five named trades would point the subbie back at a journey they
+              have already left. */}
           {trade.id === "other" && (
             <TextField
               control={form.control}
               name="selfDescribedTrade"
               label="What's your trade? (optional)"
+              placeholder="e.g. scaffolder"
               autoComplete="off"
               maxLength={80}
             />

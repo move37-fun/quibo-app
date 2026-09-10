@@ -60,9 +60,22 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   **Do instead:** if you ever re-set `exclude`, **spread `configDefaults.exclude`** — assigning
   it replaces Vitest's defaults and silently re-enables `**/node_modules/**`.
 
+- **Quoting a calculator field or its copy from any doc, including this one** — the 2–3 Sep 2026
+  one-question redesign left **four docs stale in the same direction**, this file's overview
+  included ("total paid before deductions", when the field is monthly and net). A test plan built
+  on it sent a tester to type the annual gross, which grosses ~15× and diverts to the VAT gate
+  with **no lead captured** — presenting as a broken calculator, not a wrong input.
+  **Do instead:** open `components/calculator/steps/InputStep.tsx` and read the label and hint.
+  Corrected here 9 Sep 2026; `.claude/rules/filing.md`, `.claude/rules/recompute.md` and
+  `config/tax-rates.ts`'s comment still describe the removed tax-year selector.
+
 ## Project Overview
 
-**TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
+**TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, answers **one question — their average MONTHLY pay, NET of CIS** ("What actually lands in your bank, after CIS comes off") — and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
+
+⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). Same trap as `leads.declared_monthly_pay` — one reading, two surfaces.
+
+⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich, 2026-09-02: *"just assume it's this year"*; Gabriel, 2026-09-03 for region), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. `leads.tax_year` still fills, as `tax_year_source: "assumed"`; `PrepareReturnForm` asks region later, before any PII. ⚠️ Leaving expenses blank sets `expensesWereDefaulted`, and `declaration` + `prepare_return` are both guarded on `!expensesWereDefaulted` — so the **default path has no filing branch at all**.
 
 **Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement upload in the calculator, CIS upload behind a tokenised `/upload/[token]` link) and — **live in production** — **paper-post filing** producing the real SA100 + SA103S to print, sign and post. The journey does **not** stop at lead capture. **No** automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
@@ -220,7 +233,7 @@ The return-declaration gate **is mounted** (calculator `"declaration"` step behi
 | Stage | Gate(s) | In code | staging / production |
 | --- | --- | --- | --- |
 | Statement parsing | `AI_PARSE_ENABLED` | off | **SET in both** |
-| Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **SET on staging** (9 Sep 2026), **unset in production** — and it needs the `PIPELINE_TOKEN` secret too: without it the kickoff returns early and the journey stays manual |
+| Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **SET in both** (staging 9 Sep, production 10 Sep 2026) — but ⚠️ **the flag is not the whole gate**: it needs the `PIPELINE_TOKEN` secret too, and without it `kickOffStatementPipeline` returns early and the journey stays manual. The secret is set on **preview only**, so **production is still effectively manual** until it is put there from a real terminal. "The flag is on" is not evidence the pipeline runs |
 | Categorisation | `EXPENSE_CATEGORISE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
 | Live questions | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | — | built, wired |
 | Recompute | — | — | built, pure |
@@ -248,7 +261,7 @@ The one customer-facing surface producing a **real HMRC return**. `prepare_retur
 
 `PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is default-closed but **`true` on BOTH staging and production** since Aaron's sign-off of 24 Jul 2026 — **live, not pending**. The SA103S coordinate overlay ships too; the optional SA110 pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so output stays 11 pages).
 
-⚠️ **It REFUSES rather than mis-files** — each a 400, never a best-effort return: a tax year that isn't the single form year in `public/hmrc/` (while `TAX_YEAR_OPTIONS` offers four); turnover at or above the £90k `SA103S_SHORT_FORM_TURNOVER_LIMIT` (that subbie needs SA103F, and box 9 physically holds five digits); and an unsupported region. A wrong figure here is **a wrong tax return that looks perfectly filled in**.
+⚠️ **It REFUSES rather than mis-files** — each a 400, never a best-effort return: a tax year that isn't the single form year in `public/hmrc/` (⚠️ `TAX_YEAR_OPTIONS` still lists four, but it is **no longer a customer-facing selector** — that was removed on 2026-09-02, so it now only validates an API body or a restored session, and a back-year reaches the refusal only by API; via the UI `PrepareReturnForm` returns *"We can't prepare that year yet"* **before** the form renders, so no PII is collected); turnover at or above the £90k `SA103S_SHORT_FORM_TURNOVER_LIMIT` (that subbie needs SA103F, and box 9 physically holds five digits); and an unsupported region. A wrong figure here is **a wrong tax return that looks perfectly filled in**.
 
 > Full detail, and the traps that have each already produced a convincing wrong return → [.claude/rules/filing.md](.claude/rules/filing.md).
 
