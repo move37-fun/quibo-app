@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { type Trade, withArticle } from "@/config/trades";
 
@@ -46,6 +47,7 @@ function DoneStep({
   signInLinkState = { kind: "idle" },
   accountsEnabled = false,
   accountReady = false,
+  progress,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
@@ -91,6 +93,19 @@ function DoneStep({
    * and this screen may not promise one it cannot name.
    */
   accountReady?: boolean;
+  /**
+   * "Where is my case?" — rendered as given, or absent.
+   *
+   * A SLOT RATHER THAN A LEAD ID, so this file stays presentational (see the module
+   * doc): the fetch, the lead id and the failure handling all live in
+   * components/calculator/DoneCaseProgress.tsx, and this component renders a node.
+   *
+   * It sits BESIDE the sign-in CTA below, never instead of it. `account_prompt_shown`
+   * counts offers that were actually drawn, so a panel that suppressed the button
+   * would change the denominator of the gate's conversion rate without changing a
+   * test.
+   */
+  progress?: ReactNode;
 }) {
   return (
     <div className="text-center">
@@ -153,6 +168,20 @@ function DoneStep({
           ? "Your account is ready and your details are safe with us — you won’t need to fill any of that in again."
           : "Your details are safe with us — you won’t need to fill any of that in again."}
       </p>
+
+      {/* Above the CTAs and below the confirmation: someone reading this screen has
+          just handed over documents and wants to know we have them, before they are
+          asked to do anything else. Left-aligned inside a centred panel because the
+          slot holds a labelled progress list, not a sentence.
+
+          Absent entirely when the stage could not be established — DoneCaseProgress
+          returns null on every failure, so this renders nothing rather than a panel
+          claiming we are still waiting for documents that have arrived. */}
+      {progress && (
+        <div data-testid="done-progress" className="mt-6 text-left">
+          {progress}
+        </div>
+      )}
 
       {/*
         The hand-off from an anonymous estimate into the account that capture has
