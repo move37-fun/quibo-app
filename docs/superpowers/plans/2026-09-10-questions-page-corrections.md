@@ -677,7 +677,16 @@ it("gives a classifier personal call a card with a personal_spend field", () => 
     proposals: [
       {
         group: group("tesco", 40_00),
-        outcome: { kind: "personal", reason: "Looks like household spending." },
+        // ⚠️ `personal` carries `confidence` as well as `reason` — verified
+        // against `ProposalOutcome` in lib/expense-categorise/types.ts. It is
+        // there for AUDIT (how often the classifier reaches for this), never
+        // for the claim, but it is required and a fixture without it will not
+        // typecheck. `unplaceable` likewise requires `reason`.
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Looks like household spending.",
+        },
       },
     ] as Proposal[],
     answers: [],
