@@ -26,6 +26,7 @@
     "gen:intake-fixtures": "node scripts/gen-intake-fixtures.mjs",
     "gen:whatsapp-header": "node scripts/gen-whatsapp-header.mjs",
     "submit:whatsapp-template": "node scripts/submit-whatsapp-template.mjs",
+    "submit:whatsapp-estimate-template": "node scripts/submit-whatsapp-estimate-template.mjs",
     "import:lead-cohort": "tsx scripts/import-lead-cohort.ts",
     "probe:anthropic-key": "node scripts/probe-anthropic-key.mjs",
     "read:signup-batch": "tsx scripts/read-signup-batch.mts",
