@@ -1950,7 +1950,90 @@ Expected: PASS
 
 ---
 
-## Task 17: Golden master, specimen, and full verification
+## Task 17: Retire the dead trip-costs field
+
+Spec §8, resolved 10 Sep 2026: the linking build is a **second PR**, so this PR must not
+ship a question with no way to answer it — that is the defect that prompted the report.
+
+**Files:**
+- Modify: `lib/expense-form/fields.ts` (the `accommodation` case)
+- Modify: `lib/expense-form/copy.ts`
+- Modify: `components/dashboard/ExpenseCardView.tsx` (remove the `linked_costs` branch)
+- Modify: `lib/expense-form/types.ts` (remove `"linked_costs"` from `FieldControl`)
+- Test: `lib/expense-form/fields.test.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+// add to lib/expense-form/fields.test.ts
+// §8: the field asked "Any travel or meals for this trip?" and rendered NO input,
+// because `linked_costs` has no Answer kind. Until the linking lands, the
+// accommodation card must not ask a question it cannot take an answer to.
+it("asks no unanswerable trip-costs question on an overnight stay", () => {
+  const fields = fieldsFor(ctx({ presentation: "accommodation", merchantKey: "premier inn" }));
+  expect(fields.find((f) => f.id === "trip_costs")).toBeUndefined();
+  expect(fields.every((f) => f.questionId !== null)).toBe(true);
+});
+
+it("tells an overnight stay where its travel and meals go instead", () => {
+  const fields = fieldsFor(ctx({ presentation: "accommodation", merchantKey: "premier inn" }));
+  expect(fields.find((f) => f.id === "overnight_work")?.help).toContain(
+    FORM_COPY.anythingElse,
+  );
+});
+```
+
+- [ ] **Step 2: Run to verify failure**
+
+Run: `npx vitest run lib/expense-form/fields.test.ts -t "trip"`
+Expected: FAIL — `trip_costs` is still built.
+
+- [ ] **Step 3: Remove the field and redirect the copy**
+
+Delete the `trip_costs` field from `fieldsFor`'s `accommodation` case. Add to `FORM_COPY`:
+
+```ts
+  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced was
+  // removed. `trip_costs` rendered this question with NO input (control
+  // `linked_costs` had no Answer kind), so a subbie reading "Any travel or meals
+  // for this trip?" had nowhere to put them. Linking the trip's own parsed food
+  // and travel lines is built separately; until then "Anything else?" is the
+  // honest route, and it is named here so the sentence cannot drift from the
+  // card that actually collects them.
+  accommodationTripCosts:
+    "Travel or meals for the same trip go in “Anything else?” at the bottom of this page.",
+```
+
+Append it to the `overnight_work` field's `help`.
+
+- [ ] **Step 4: Remove the now-orphaned control**
+
+Delete the `case "linked_costs":` branch from `FieldRow`'s switch in
+`ExpenseCardView.tsx`, and remove `"linked_costs"` from `FieldControl` in `types.ts`.
+
+⚠️ **Leave `CardAnswerValue`'s `{ kind: "linked_costs"; transactionIds }` member in
+place.** It is the shape the second PR builds against, it costs nothing unused, and
+`presentation-category.ts` records why the route it serves matters ("suppressing it
+would lose the only route by which travel meals can legitimately be claimed"). Removing
+it would delete the design note along with the type. Add a one-line comment on that
+member pointing at spec §8.
+
+- [ ] **Step 5: Run to verify passing**
+
+Run: `npx vitest run lib/expense-form components/dashboard`
+Expected: PASS. If a `copy.test.ts` case pins the old `trip_costs` help string, update
+it — that string is gone by design.
+
+- [ ] **Step 6: Commit**
+
+```bash
+/usr/bin/git -C <worktree> add lib/expense-form/fields.ts lib/expense-form/copy.ts lib/expense-form/types.ts components/dashboard/ExpenseCardView.tsx lib/expense-form/fields.test.ts
+/usr/bin/git -C <worktree> commit -m "fix(expense-form): stop asking overnight-stay trip costs we cannot record"
+```
+
+---
+
+## Task 18: Golden master, specimen, and full verification
 
 **Files:**
 - Modify: `lib/expense-form/golden-master.test.ts`, `lib/expense-form/specimen-fixture.ts`
@@ -2011,12 +2094,13 @@ Then use the repo's `/commit-push-pr` command, which runs the pre-PR checks and 
 
 ## Not in this plan
 
-**Spec §8 — overnight-stay trip-cost linking.** Scoped as a second PR: it needs a new
-`Answer` kind carrying transaction ids, plus a date-window join against the suppressed
-subsistence groups. It gets its own plan.
+**Spec §8 — overnight-stay trip-cost LINKING.** A second PR, decided 10 Sep 2026: it
+needs a new `Answer` kind carrying transaction ids plus a date-window join against the
+suppressed subsistence groups, and that deserves its own review rather than riding along
+here. It gets its own plan. The interim state is handled — **Task 17 retires the dead
+field in this PR**, so nothing ships asking a question it cannot record.
 
-⚠️ **If §8 is deferred, the interim state must not ship as it is.** The `trip_costs`
-field currently renders a question with no way to answer it, which is the defect that
-prompted the report. Either land §8 or, in this PR, remove the field and say in the
-accommodation card's help text that trip travel and meals go in "Anything else?".
-**Decide before opening the PR.**
+**Narrowing `NEVER_ALLOWABLE`.** Decided against, 10 Sep 2026 — see the spec's §11 for
+the reasoning (it trades a safe under-claim for an unsafe over-claim). ⚠️ **Do not
+"tidy" `"payment on account"` while implementing any task in this plan.** Aaron is to be
+told what we found and what we built instead; that is a message, not a code change.

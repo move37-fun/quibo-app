@@ -426,13 +426,27 @@ is not required — nothing here is Cloudflare-runtime-specific.
 
 ## 11. Out of scope
 
-- **Narrowing `"payment on account"` → `"hmrc payment on account"` in `NEVER_ALLOWABLE`.**
-  This is the sharpest false positive found: "PAYMENT ON ACCOUNT" is standard
+- **`NEVER_ALLOWABLE` is DELIBERATELY UNCHANGED — decided 10 Sep 2026, not deferred.**
+  `"payment on account"` is the sharpest false positive found: it is standard
   builders'-merchant wording, so a subbie paying down a Travis Perkins or Jewson account is
-  currently denied as personal tax. `"national insurance"` has the same shape against an
-  insurance broker with "National" in its name. §4 gives the customer a route in the
-  meantime, but the entry itself is too blunt for this trade. **Regulated content — needs
-  Aaron, not a code edit.** Raise it with him separately.
+  denied as personal tax. `"national insurance"` has the same shape against an insurance
+  broker with "National" in its name.
+
+  An earlier draft of this spec proposed narrowing the entry to
+  `"hmrc payment on account"`. **That is the wrong fix, and the reasoning is worth keeping
+  so it is not re-proposed.** The current entry fails as a FALSE POSITIVE, which
+  under-claims — a real cost denied, recoverable, and now visible with a correction control
+  (§4). Narrowing it swaps that for a FALSE NEGATIVE: a genuine HMRC self-assessment
+  payment on account whose narrative does not contain "hmrc" would pass the deny list and
+  be proposed as a claimable expense. That is an OVER-claim on a real tax return, and
+  `config/expense-categories.ts`'s own doc names the asymmetry — "A false positive here
+  UNDER-claims: the safe direction, but still a wrong return". Trading a safe error for an
+  unsafe one to save the customer one click is the wrong trade.
+
+  So the deny list keeps its deliberate bias, and §4 puts the judgement where the
+  information actually is: the customer knows whether that £820 went to a builders'
+  merchant or to HMRC, and the list cannot. **Aaron is to be TOLD what we found and what we
+  built, not asked to loosen his list.**
 - Any change to the nine `ExpenseCategoryId` values, `EXPENSE_TAXONOMY_SIGNED_OFF`, or
   `SECOND_CHECK_SIGNED_OFF`.
 - Reintroducing a route-choice fork, or any change to the paper-post flow.
