@@ -12,6 +12,7 @@ import { buildQuestions } from "@/lib/live-questions/questions";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
 import { buildExpenseForm } from "./build";
+import { CARD_TITLES } from "./copy";
 import { visibleCardFields } from "./fields";
 import { lineKeys, scopeDigest } from "./scope";
 
@@ -1333,5 +1334,71 @@ describe("buildExpenseForm", () => {
         expect(form.draftTotalPence).toBe(0);
       });
     });
+  });
+
+  // Task 6 (spec §3.4): a corrected category must reshape the whole card, not
+  // just the stored claim. `claimCategory`/`presentationCategoryFor` read
+  // `effective` (Task 4's local), never `p.outcome.category` — see the
+  // ⚠️ comment above that line in build.ts for why the proposed category would
+  // be a live bug here.
+  it("re-derives a card's title and claim category from the customer's correction", () => {
+    // Proposed as clothing; the customer says it was tools.
+    const proposals = [proposal("arco", "protective_clothing", 100_00)];
+    const answers: Answer[] = [
+      {
+        questionId: questionId("confirm_batch", "arco"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+    ];
+    const card = buildExpenseForm({
+      proposals,
+      answers,
+      taxYear: TAX_YEAR,
+    }).cards.find((c) => c.id === "arco");
+    expect(card?.claimCategory).toBe("tools_and_equipment");
+    expect(card?.title).toBe(CARD_TITLES.tools_materials);
+    expect(card?.presentationCategory).toBe("tools_materials");
+  });
+
+  // The trap: the amount is keyed on the MERCHANT, but the field id it renders
+  // into differs by presentation (`work_amount_minor` for tools/clothing/
+  // other, `business_fee_minor` for accountancy) — it must follow the reshape
+  // rather than orphaning. See `CHOICE_FIELD_BY_PRESENTATION` in build.ts.
+  //
+  // ⚠️ Proposed as clothing corrected to tools would NOT expose this trap —
+  // both presentations share the SAME `amountFieldId` ("work_amount_minor"),
+  // so a bug that used the wrong presentation to pick the field id would still
+  // pass. This proposal is "accountancy" (whose `exampleDescription` matches
+  // `matchAccountancy`, so an un-reshaped card would resolve to
+  // `business_fee_minor`) corrected to tools (`work_amount_minor`) — the one
+  // pair that actually crosses the field-id boundary `CHOICE_FIELD_BY_PRESENTATION`
+  // draws.
+  it("keeps a stored work amount across a reshape", () => {
+    const proposals = [proposal("accountantco", "professional_fees", 100_00)];
+    const answers: Answer[] = [
+      {
+        questionId: questionId("confirm_batch", "accountantco"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+      {
+        questionId: questionId("group_work_amount", "accountantco"),
+        kind: "group_work_amount",
+        merchantKey: "accountantco",
+        workPence: 50_00,
+      },
+    ];
+    const card = buildExpenseForm({
+      proposals,
+      answers,
+      taxYear: TAX_YEAR,
+    }).cards.find((c) => c.id === "accountantco");
+    expect(card?.presentationCategory).toBe("tools_materials");
+    expect(
+      card?.fields.find((f) => f.id === "work_amount_minor")?.answer,
+    ).toEqual({ kind: "money", pence: 50_00 });
   });
 });
