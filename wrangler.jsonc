@@ -239,9 +239,16 @@
         // intakeTemplateFor PREFERS whenever there is a figure, sends most subbies
         // hunting for post that never left. A corrected template without that one
         // sentence and otherwise byte-identical is with Meta now
-        // (lead_form_intake_estimate_expectations_v2, HX2e262fbd…); move this sid to it
-        // once approved. Do NOT re-add the sentence.
-        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HXa022e76d74e3355faf9453a0598a4a9c",
+        // (lead_form_intake_estimate_expectations_v2, HX2e262fbd…). Do NOT re-add it.
+        //
+        // ⬆️ MOVED 2026-09-10 to that corrected template — approved by Meta the same day,
+        // and its category RE-READ as UTILITY after approval rather than trusted from the
+        // pending state, per the warning further down. Still three variables in the same
+        // order, so intakeTemplateFor is unchanged: the body is the old approved one minus
+        // that single sentence and byte-identical otherwise, which the submitting script
+        // asserts against the LIVE approved body rather than a pasted copy (530 → 448
+        // chars). See scripts/submit-whatsapp-estimate-template.mjs.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX2e262fbd8be8271a2732bd62e26379ba",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -438,7 +445,9 @@
         // block for the full reasoning.
         //
         // Full state as at 9 Sep 2026, and it is NOT static:
-        //   HXa022e76d74e3355faf9453a0598a4a9c  …_expectations  approved, UTILITY ⬅️ SET
+        //   HX2e262fbd8be8271a2732bd62e26379ba  …_expectations_v2  approved, UTILITY ⬅️ SET
+        //   HXa022e76d74e3355faf9453a0598a4a9c  …_expectations  approved, UTILITY
+        //     ↑ superseded 2026-09-10: same body carrying the junk-folder sentence
         //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed    approved, UTILITY
         //   HXc5065301036f7f6220fb628f10c620bd  …_asserted      approved, UTILITY
         //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  …_hedged        pending, MARKETING
@@ -475,7 +484,12 @@
         // ⚠️ A CONTENT SID IS IMMUTABLE. Twilio templates cannot be edited and Meta
         // fixes the wording at approval, so any copy change is a NEW submission and a
         // new sid to set here — and a rejection burns the friendly_name for 30 days.
-        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HXa022e76d74e3355faf9453a0598a4a9c",
+        //
+        // ⬆️ MOVED 2026-09-10 to lead_form_intake_estimate_expectations_v2
+        // (HX2e262fbd…), same as production: the old body minus the junk-folder sentence
+        // and byte-identical otherwise. Approved the same day, category re-read as
+        // UTILITY after approval per the warning above. See the production block.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX2e262fbd8be8271a2732bd62e26379ba",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a
