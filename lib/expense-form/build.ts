@@ -470,21 +470,41 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           )
         : null;
 
-    // ⚠️ DECLINED IS THE ONE REASON THAT DOES NOT TAKE THIS BRANCH. A declined
-    // group is still a `proposed` outcome with a real `confirm_batch` /
-    // `confirm_group` choice field — "None for work" is what recorded the
-    // decline in the first place — so it falls through to the ordinary path
-    // below and keeps that field, rather than losing it to `excludedCard`'s
-    // provisional `fields: []`. Two things depend on that field surviving:
-    // spec §3.2 (a customer's own decline is theirs to reverse with the
-    // card's ordinary choice control — there is no Task 5 control for this
-    // reason, because the existing one already works), and
-    // `POST /api/dashboard/answers`' visibility check (`findFieldCard`), which
-    // reads "no card carries this questionId" as UNCONDITIONALLY ANSWERABLE —
-    // correct for a kind the form never renders, wrong for a merchant whose
-    // card exists but was stripped of its fields. Only `never_allowable`,
-    // `personal` and `unplaceable` reach `excludedCard`: none of them is ever
-    // a `proposed` outcome, so none of them had a real field to lose.
+    // ⚠️ THE AUTHORITATIVE DERIVATION of which `exclusionReason` values reach
+    // (and which never reach) this branch — the `fieldsFor` call and the
+    // ordinary card's `exclusionReason: reason` below both POINT HERE rather
+    // than re-deriving this a second and third time, so if this is ever wrong
+    // again, fix it here and only here. (It has been wrong twice already: an
+    // earlier version of this comment said only `"declined"` fails to take
+    // this branch — omitting `"claimed_elsewhere"`, which fails it for the
+    // exact same structural reason and was found and fixed in two rounds of
+    // review before this consolidation.)
+    //
+    // TWO reasons never take this branch, not one: `"declined"` AND
+    // `"claimed_elsewhere"` both require a `proposed` outcome —
+    // `exclusionReasonFor`'s decline check and its double-claim
+    // `claimed_elsewhere` fallback both sit inside its `proposed`-only paths
+    // — so both fail `p.outcome.kind !== "proposed"` below regardless of
+    // `reason`'s own value. A declined group is still a `proposed` outcome
+    // with a real `confirm_batch`/`confirm_group` choice field — "None for
+    // work" is what recorded the decline in the first place — so it falls
+    // through to the ordinary path below and keeps that field, rather than
+    // losing it to `excludedCard`'s `fields: []`. Two things depend on that
+    // field surviving: spec §3.2 (a customer's own decline is theirs to
+    // reverse with the card's ordinary choice control — there is no Task 5
+    // control for this reason, because the existing one already works), and
+    // `POST /api/dashboard/answers`' visibility check (`findFieldCard`),
+    // which reads "no card carries this questionId" as UNCONDITIONALLY
+    // ANSWERABLE — correct for a kind the form never renders, wrong for a
+    // merchant whose card exists but was stripped of its fields.
+    // `claimed_elsewhere` falls through here for the same structural reason
+    // but ends up with no fields regardless — `fieldsFor`'s own dispatch
+    // returns `[]` for it deliberately (nothing to correct on a double-claim
+    // refusal), not because anything stripped it.
+    //
+    // Only `never_allowable`, `personal` and `unplaceable` reach
+    // `excludedCard`: none of them is ever a `proposed` outcome, so none of
+    // them had a real field to lose.
     if (reason !== null && p.outcome.kind !== "proposed") {
       cards.push(excludedCard(p, reason));
       continue;
@@ -620,11 +640,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
-      // ⚠️ THREE values reach here, not two — `null`, `"declined"`, AND
-      // `"claimed_elsewhere"` (a `use_of_home` double-claim refusal reaches
-      // this same `proposed`-outcome path). See the `fieldsFor` call's own
-      // comment a few lines below for the full derivation — same `reason`
-      // variable, same call frame, so the proof is not repeated here.
+      // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"` — see
+      // the guard's comment above the loop for the authoritative derivation
+      // of that set (not repeated at each of its three use sites).
       exclusionReason: reason,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
@@ -647,28 +665,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
               vehicleKind: null,
               arrangementEstablished: false,
               answers: prior,
-              // ⚠️ THREE reasons reach this call site, not two — `null`
-              // (claimable/held), `"declined"`, AND `"claimed_elsewhere"`.
-              // The third is easy to miss because this branch only ever sees
-              // a `proposed` outcome (see the guard above the loop), and a
-              // `proposed` group excluded outright (never_allowable/
-              // personal/unplaceable) never reaches here — but
-              // `refusalAfterAnswering` (lib/live-questions/apply.ts) fires
-              // the SAME double-claim refusal for ANY merchant group whose
-              // effective category is `use_of_home`, not only for motor
-              // groups under a mileage lock. `use_of_home` is an ordinary
-              // proposable category, so an accepted household-bill merchant
-              // — `outcome.kind === "proposed"`, `excludedByApply === true`
-              // — reaches `exclusionReasonFor` and falls through to
-              // `claimed_elsewhere` exactly like this. `fieldsFor`'s
-              // exclusion-reason switch already returns `[]` for that
-              // reason (there is nothing to correct — see that switch's own
-              // comment), and `"declined"` separately falls through to the
-              // ordinary per-presentation fields below — both already
-              // correct, so this needs no code change, only naming the
-              // third reason here, so a future reader does not reason from
-              // "this card can never be claimed_elsewhere" and build on
-              // that wrong premise.
+              // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"`
+              // — see the guard's comment above the loop for the
+              // authoritative derivation (why `claimed_elsewhere` reaches
+              // here too, not only `null`/`"declined"`), and `ExclusionReason`'s
+              // own doc (exclusion-reason.ts) for why a `use_of_home`
+              // double-claim refusal can produce it at all.
               exclusionReason: reason,
               confirmQuestionId,
             }),
