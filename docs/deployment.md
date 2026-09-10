@@ -168,6 +168,45 @@ npm run deploy:production   # build + deploy the production env (quibo.co.uk)
 Run staging first, smoke-test the lead flow end to end (submit a test lead, then
 confirm the row landed in the **test** Supabase project), then promote to production.
 
+## Statement pipeline sweep (GitHub Actions)
+
+[.github/workflows/pipeline-sweep.yml](../.github/workflows/pipeline-sweep.yml) runs
+every 15 minutes and POSTs to `/api/internal/statement-pipeline/sweep`, which resumes
+statement batches whose pipeline stalled on a dropped hop. It needs **two** GitHub
+settings, and **either one unset means the sweep is off** (the job logs why and exits
+0 — a schedule that is always red is a schedule nobody reads):
+
+| Setting | Where | Value |
+| --- | --- | --- |
+| `PIPELINE_SWEEP_BASE_URL` | repository **variable** | the environment to sweep, e.g. `https://staging.quibo.co.uk` |
+| `PIPELINE_SWEEP_TOKEN` | repository **secret** | **must equal that environment's `PIPELINE_TOKEN` Worker secret** |
+
+⚠️ **It is a GitHub schedule and not a Cloudflare cron trigger for a reason.** A cron
+trigger needs a `scheduled()` handler on the Worker, and OpenNext generates a
+`fetch`-only entry — so a cron declared without one fires into nothing *and reports
+success*. The workflow's own header carries the evidence.
+
+**Reading a run:** the status code is the result. `200` swept (the body's four counts
+say what happened); `404` means `AUTO_PIPELINE_ENABLED` is unset in the target
+environment, which is a reported no-op and stays green; `401` means the token does not
+match and **fails** the run. A `200` reporting `resumed: 0` with everything `idle` can
+also mean the target has the flag set but **no `PIPELINE_TOKEN`** — the body says so,
+the status cannot.
+
+**Which environment to point at.** Staging, until production's `PIPELINE_TOKEN` is set
+— production has had `AUTO_PIPELINE_ENABLED` since #512 but not the secret, so its
+pipeline is still effectively manual and a sweep there would resume nothing. **Move the
+variable to production in the same change that sets that secret**, because from that
+moment a dropped hop costs a real customer with no operator click behind them.
+
+⚠️ **Set `PIPELINE_TOKEN` from a real terminal** — with no TTY `wrangler secret put`
+reads stdin, uploads an **empty string** and still prints success. Distinguishing
+symptom on the routes: **503 means empty, 403 means wrong.**
+
+⚠️ **Scheduled workflows only run on the default branch** (`develop`), so the file does
+nothing until it is merged there; GitHub also disables schedules after 60 days of
+repository inactivity.
+
 ## Smoke test after deploy
 
 1. Open the environment URL, run a calculation, submit the capture form.

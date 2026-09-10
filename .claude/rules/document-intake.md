@@ -196,11 +196,47 @@ The design doc claimed the stronger property in §5 and records the correction i
 
 The lock also has an expiry (`PIPELINE_LEASE_TTL_MS`, ten minutes), so a crashed runner
 cannot hold a step forever against a **later automatic attempt** at it — not against the
-admin fallback, which was never lease-gated. **What is still not built: automatic
-retry.** A dropped or failed automatic step ends that run — an admin can pick it up by
-hand, but nothing retries it on its own. See [CLAUDE.md](../../CLAUDE.md)'s Document
-Intake pipeline table for how this lock is used by the automatic trigger, and the design
-doc's §11 for why automatic retry is deferred rather than missed.
+admin fallback, which was never lease-gated.
+
+⚠️ **BOUNDED RETRY NOW EXISTS, AND IT RETRIES DISPATCH GAPS ONLY.** This entry used to
+say "what is still not built: automatic retry — a dropped or failed automatic step ends
+that run, and nothing retries it on its own". Half of that is now false, and the halves
+must not be collapsed:
+- **A FAILED PARSE IS STILL NEVER RE-RUN.** `nextStep` is unchanged: a terminal file
+  (`failed`, `no_file`) ends the run, because re-sending is a fresh, irreversible
+  disclosure of a customer's document to a third-party processor and a
+  password-protected PDF fails identically every time. That rule was **right about
+  parses**.
+- **A DROPPED HOP IS NOW RECOVERED.** It was over-broad about *transport*: nothing about
+  the batch changes when a dispatch is lost, so `resumeBatch`
+  ([lib/bank-statements/pipeline-resume.ts](../../lib/bank-statements/pipeline-resume.ts))
+  re-dispatches from the batch's current hop. It never chooses a step — `nextStep` still
+  does, inside `advancePipeline` — so the no-retry rule is preserved by delegation.
+
+**The hop it resumes from is the CLAIM ROW COUNT**, which is the same number the
+`batch_steps` cap counts, so a resumed chain converges on
+`MAX_PIPELINE_STEPS_PER_BATCH` instead of looping. Its caller is a scheduled sweep
+(`POST /api/internal/statement-pipeline/sweep`, driven by
+[.github/workflows/pipeline-sweep.yml](../../.github/workflows/pipeline-sweep.yml)) —
+**a GitHub schedule and not a Cloudflare cron trigger**, because OpenNext generates a
+`fetch`-only Worker entry and a cron declared without a `scheduled()` handler fires into
+nothing while reporting success.
+
+⛔ **The sweep's candidate set is batches with AT LEAST ONE CLAIM ROW, and that is a
+safety boundary.** Scanning `bank_statement_uploads` instead would pick up every batch
+ever uploaded — including every one from before automation existed — and drive each to a
+model. A batch the pipeline never started is not stalled; it is untouched. The
+consequence: a batch whose hop 0 was never accepted is invisible to the sweep, and stays
+covered by the existing kickoff alerts and the admin fallback.
+
+⚠️ **`resumeBatch` reports `not_configured` rather than `dispatched` when `BASE_URL` or
+`PIPELINE_TOKEN` is unset**, because `dispatchNextHop` returns `void` and degrades to a
+logged no-op — indistinguishable from success to its caller. Without that branch the
+sweep would count resumes that never left. This is production's state as of 10 Sep 2026
+(flag set, secret unset).
+
+See [CLAUDE.md](../../CLAUDE.md)'s Document Intake pipeline table for how the lock is
+used by the automatic trigger.
 
 ⚠️ **This paragraph used to continue "a reconciled batch still feeds no return figure in
 practice: `lib/recompute/` now exists, but nothing mounts it, and its turnover input has

@@ -34,6 +34,7 @@
 
 import {
   PIPELINE_LEASE_TTL_MS,
+  PIPELINE_STALL_AFTER_MS,
   type PipelineCapCounts,
 } from "@/config/auto-pipeline";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -325,6 +326,206 @@ export async function countPipelineClaims(
   } catch (err) {
     console.error("[pipeline] count threw", {
       batchId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
+ * The three facts a resume needs about one batch, from ONE read.
+ *
+ * `rowCount` is the hop position. It counts claim rows at any outcome, which is the
+ * SAME count `countPipelineClaims` reports as `stepsForBatch` for the `batch_steps`
+ * ceiling — so a resumed hop and the cap that bounds it are measured off one number
+ * and cannot disagree about how far a batch has got.
+ */
+export interface BatchClaimActivity {
+  /** Claim rows for this batch at ANY outcome — the hop position to resume from. */
+  rowCount: number;
+  /**
+   * A row still `claimed` and created inside PIPELINE_LEASE_TTL_MS.
+   *
+   * THIS IS THE "IN FLIGHT" SIGNAL, and it is why the stall threshold can be a
+   * minute: a step legitimately holding its lease is visible here, so the threshold
+   * never has to allow for one.
+   *
+   * A claim held PAST the TTL is deliberately NOT live — that is a crashed runner,
+   * and `expireStalePipelineClaims` frees it on the next claim attempt, so a resume
+   * must be allowed to make that attempt.
+   */
+  liveClaim: boolean;
+  /** ISO timestamp of the most recent thing that happened, or null when nothing has. */
+  lastActivityAt: string | null;
+}
+
+/**
+ * Read one batch's claim activity, or null when it cannot be established.
+ *
+ * FAIL-CLOSED, like every other read in this module: null must stop the caller. An
+ * empty `BatchClaimActivity` would read as "never started, nothing in flight" —
+ * exactly the state that invites a dispatch — so a failed read may never be
+ * collapsed into one.
+ *
+ * Never throws: callers run inside `ctx.waitUntil` or a route that has already
+ * decided its response.
+ */
+export async function readBatchClaimActivity(
+  batchId: string,
+): Promise<BatchClaimActivity | null> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) return null;
+
+    // Bounded by MAX_PIPELINE_STEPS_PER_BATCH (27) in practice: every row here is
+    // written by `claimPipelineStep`, which `advancePipeline` calls only after the
+    // `batch_steps` cap check. No limit is set because there is nothing to truncate.
+    const { data, error } = await svc
+      .from(TABLE)
+      .select("created_at, finished_at, outcome")
+      .eq("batch_id", batchId);
+
+    if (error) {
+      // Message only — never the row, matching this module's logging contract.
+      console.error("[pipeline] claim activity read failed", {
+        batchId,
+        error: error.message,
+      });
+      return null;
+    }
+
+    const rows = (data ?? []) as Array<{
+      created_at: string;
+      finished_at: string | null;
+      outcome: string;
+    }>;
+
+    const liveAfter = Date.now() - PIPELINE_LEASE_TTL_MS;
+    let liveClaim = false;
+    let lastActivityAt: string | null = null;
+
+    for (const row of rows) {
+      if (
+        row.outcome === "claimed" &&
+        new Date(row.created_at).getTime() > liveAfter
+      ) {
+        liveClaim = true;
+      }
+      // `finished_at` when the step has ended, `created_at` while it has not: the
+      // question is "when did anything last happen", and a released step's release
+      // is later than its claim. ISO-8601 UTC from timestamptz, so a lexicographic
+      // comparison is chronological — the property `summariseProposals` also relies
+      // on.
+      const at = row.finished_at ?? row.created_at;
+      if (!lastActivityAt || at > lastActivityAt) lastActivityAt = at;
+    }
+
+    return { rowCount: rows.length, liveClaim, lastActivityAt };
+  } catch (err) {
+    console.error("[pipeline] claim activity read threw", {
+      batchId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
+ * Batches that look stalled: nothing in flight, and quiet for longer than
+ * PIPELINE_STALL_AFTER_MS. Most recently stalled first.
+ *
+ * ⛔ THE CANDIDATE SET IS BATCHES WITH AT LEAST ONE CLAIM ROW, AND THAT IS A SAFETY
+ * BOUNDARY. Scanning `bank_statement_uploads` instead would pick up every batch ever
+ * uploaded — including every one from before automation existed — and drive each to a
+ * third-party model. A batch the pipeline never started is not stalled; it is
+ * untouched, and nobody decided to transmit it. Reading the claim table confines this
+ * to batches automation has already legitimately begun, and so to post-enablement
+ * uploads, for free.
+ *
+ * The consequence, stated rather than left to be discovered: a batch whose hop 0 was
+ * never accepted has no claim row and is INVISIBLE HERE. That case alerts ops through
+ * `kickOffStatementPipeline` (`kickoff_failed` / `kickoff_threw` /
+ * `hop_not_scheduled`) and is picked up by the admin fallback — or by `resumeBatch`
+ * called with that batch id directly, where the caller vouches for it.
+ *
+ * WHETHER THERE IS ACTUALLY WORK OUTSTANDING IS NOT DECIDED HERE. This is a cheap
+ * pre-filter over one table; `resumeBatch` re-derives the real answer from
+ * `nextStep`, and a candidate with nothing to do is a no-op there. Deciding it here
+ * would mean reading every candidate's parse rows inside a lease query.
+ *
+ * ORDERED MOST-RECENTLY-STALLED FIRST because the caller caps how many it resumes
+ * (MAX_PIPELINE_RESUMES_PER_SWEEP): under a cap, the customer likeliest to still be
+ * waiting should be served first.
+ *
+ * FAIL-CLOSED and never throws, like everything else in this module.
+ */
+export async function listStalledPipelineBatches(): Promise<string[] | null> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) return null;
+
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    // A 24-HOUR WINDOW, matching `countPipelineClaims`'s own. Older than that, the
+    // admin fallback owns the batch: a sweep reaching back indefinitely would keep
+    // poking week-old batches until each burned its way to the hop ceiling.
+    //
+    // `.limit(400)` is a TRIPWIRE, not a real constraint — MAX_PIPELINE_STEPS_PER_DAY
+    // is 300, so 400 is headroom over every row the caps permit in the window. The
+    // console.error below turns a silent truncation into a visible one, and
+    // truncation here would only ever HIDE a stalled batch (fail safe, not fail
+    // open), because a hidden candidate is one that does not get resumed.
+    const { data, error } = await svc
+      .from(TABLE)
+      .select("batch_id, created_at, finished_at, outcome")
+      .gte("created_at", since)
+      .limit(400);
+
+    if (error) {
+      console.error("[pipeline] stalled batch scan failed", {
+        error: error.message,
+      });
+      return null;
+    }
+
+    const rows = (data ?? []) as Array<{
+      batch_id: string;
+      created_at: string;
+      finished_at: string | null;
+      outcome: string;
+    }>;
+    if (rows.length >= 400) {
+      console.error(
+        "[pipeline] stalled batch scan hit the read limit; some batches may be hidden",
+        { rows: rows.length },
+      );
+    }
+
+    const liveAfter = Date.now() - PIPELINE_LEASE_TTL_MS;
+    const quietBefore = Date.now() - PIPELINE_STALL_AFTER_MS;
+
+    const perBatch = new Map<string, { live: boolean; lastAt: string }>();
+    for (const row of rows) {
+      const at = row.finished_at ?? row.created_at;
+      const live =
+        row.outcome === "claimed" &&
+        new Date(row.created_at).getTime() > liveAfter;
+      const seen = perBatch.get(row.batch_id);
+      if (!seen) {
+        perBatch.set(row.batch_id, { live, lastAt: at });
+        continue;
+      }
+      // A live claim anywhere in the batch wins: the chain is alive.
+      if (live) seen.live = true;
+      if (at > seen.lastAt) seen.lastAt = at;
+    }
+
+    return [...perBatch.entries()]
+      .filter(([, s]) => !s.live && new Date(s.lastAt).getTime() <= quietBefore)
+      .sort((a, b) => b[1].lastAt.localeCompare(a[1].lastAt))
+      .map(([batchId]) => batchId);
+  } catch (err) {
+    console.error("[pipeline] stalled batch scan threw", {
       error: err instanceof Error ? err.message : String(err),
     });
     return null;

@@ -1,0 +1,110 @@
+name: Statement pipeline sweep
+
+# Restarts statement batches whose pipeline stalled.
+#
+# WHY THIS IS A GITHUB SCHEDULE AND NOT A CLOUDFLARE CRON TRIGGER. A cron trigger
+# needs a `scheduled()` handler on the Worker, and OpenNext generates
+# `.open-next/worker.js` exporting ONLY `fetch` (@opennextjs/cloudflare@1.20.4,
+# dist/cli/templates/worker.js) — the same objection that rejected Cloudflare Queues
+# in docs/superpowers/specs/2026-09-03-auto-parse-categorise-trigger-design.md ("a
+# queue() handler, which means customising the worker entry OpenNext generates"). A
+# cron declared without that handler fires into nothing and reports success, which is
+# the class of silent failure this pipeline keeps warning about. A workflow here is
+# versioned in this repo and reviewed like any other file, which is precisely what
+# that same spec said an external n8n driver would not be.
+#
+# THE DEPENDENCY IS DELIBERATELY WEAK. If this never fires, the pipeline is exactly
+# where it was before it existed: stalled. A missed poke costs nothing that is not
+# already lost, which is why a scheduled job outside Cloudflare is acceptable here
+# and would not be for orchestration.
+#
+# ⚠️ SCHEDULED WORKFLOWS ONLY RUN ON THE DEFAULT BRANCH, which is `develop` here, so
+# this file does nothing until it is merged there. GitHub also disables schedules
+# after 60 days with no repository activity — this repo is active, but a long quiet
+# period would silently stop the sweep, which is worth knowing before trusting its
+# silence. Both warnings are inherited from subprocessor-check.yml.
+on:
+  schedule:
+    # Every 15 minutes. The sweep only acts on batches quiet for longer than
+    # PIPELINE_STALL_AFTER_MS (60s), so this bounds recovery at ~15 minutes for a
+    # customer nobody is watching. Anyone who IS watching will be served by the
+    # resume-on-poll call site (sub-project B2), which recovers within a poll.
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+# Nothing here reads or writes the repository.
+permissions:
+  contents: read
+
+# One sweep at a time. Two overlapping runs would both scan and both try to resume
+# the same batches — harmless (the partial unique index makes a double dispatch a
+# silent no-op) but pointless, and it would double the run's reported counts.
+concurrency:
+  group: pipeline-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Resume stalled statement batches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      # UNSET ⇒ OFF, NOT BROKEN — the rule every gate in this codebase follows. An
+      # environment nobody has configured must not produce a red run every quarter
+      # of an hour, because a schedule that is always red is a schedule nobody reads.
+      - name: Check the sweep is configured
+        id: config
+        env:
+          BASE_URL: ${{ vars.PIPELINE_SWEEP_BASE_URL }}
+          SWEEP_TOKEN: ${{ secrets.PIPELINE_SWEEP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE_URL}" ] || [ -z "${SWEEP_TOKEN}" ]; then
+            echo "PIPELINE_SWEEP_BASE_URL or PIPELINE_SWEEP_TOKEN is unset — sweep is off."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The whole call. No checkout, no npm install — this posts to a route.
+      #
+      # THE STATUS CODE IS THE RESULT, and the three that matter mean different
+      # things: 200 swept, 404 means AUTO_PIPELINE_ENABLED is off in the target
+      # environment (a no-op, reported and green), and 401 means the token is wrong
+      # or unset there — a real misconfiguration, so it fails the run. Anything else
+      # (503 scan_failed, a 5xx from the edge) fails too.
+      #
+      # Note a 200 can still report `resumed: 0` with every resume `idle`
+      # `not_configured` — that is the target environment having
+      # AUTO_PIPELINE_ENABLED set but no PIPELINE_TOKEN secret, which is production's
+      # state as of 10 Sep 2026. The body says so; the status cannot.
+      - name: Sweep
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        env:
+          BASE_URL: ${{ vars.PIPELINE_SWEEP_BASE_URL }}
+          SWEEP_TOKEN: ${{ secrets.PIPELINE_SWEEP_TOKEN }}
+        run: |
+          set -euo pipefail
+          # --fail is deliberately NOT used: the body is wanted on every status, and
+          # the branch below decides what each one means.
+          STATUS=$(curl -sS -o response.json -w '%{http_code}' \
+            -X POST "${BASE_URL%/}/api/internal/statement-pipeline/sweep" \
+            -H "authorization: Bearer ${SWEEP_TOKEN}")
+
+          echo "status=${STATUS}"
+          cat response.json || true
+          echo
+
+          case "${STATUS}" in
+            200)
+              echo "Swept." ;;
+            404)
+              echo "Automation is off in this environment (AUTO_PIPELINE_ENABLED unset). Nothing to do." ;;
+            401)
+              echo "::error::PIPELINE_SWEEP_TOKEN does not match the target environment's PIPELINE_TOKEN."
+              exit 1 ;;
+            *)
+              echo "::error::Sweep failed with status ${STATUS}."
+              exit 1 ;;
+          esac
