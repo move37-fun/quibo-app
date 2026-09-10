@@ -85,12 +85,30 @@ function answersOf(body: AnswersRequest): readonly AnswerDraft[] {
  * Which draft keys a set of answers covers — the fields whose `questionId` the
  * server has just been told about.
  *
- * Keyed by questionId rather than reported by the control, because the control
+ * ⚠️ KEYED BY QUESTION ID, NEVER BY THE CARD THE SAVE CAME FROM. The control
  * that fires a save is not always the field the answer lands on: the
  * home-working toggle has no `questionId` of its own and writes
- * `use_of_home_hours`. A field with a null `questionId` therefore matches
- * nothing here and stays dirty, which is the safe direction — its draft keeps
- * winning over a seed that cannot contradict it anyway.
+ * `use_of_home_hours`. Card-scoped clearing looks equivalent and is not — it
+ * would clear `additional_expenses:works_from_home` when the customer blurs an
+ * ITEM ROW on that same card, so a "Yes" clicked but not yet given its hours
+ * would be dropped by the next reseed and the hours field would re-hide. That
+ * is this task's own bug, on a different field.
+ *
+ * A field with a null `questionId` matches nothing here and so stays dirty for
+ * the session. `works_from_home` is the only one that can reach that state —
+ * `trip_costs` is also null-`questionId` but renders as static text with no
+ * `onChange`, so it never becomes dirty at all.
+ *
+ * The seed can disagree with such a draft only where the customer's own click
+ * is the LATER statement, which is why leaving it dirty is the safe direction.
+ * There is one reachable disagreement: click "Yes", then type `0` into the
+ * hours box. `BoundedNumberControl` accepts 0 and posts `hoursPerMonth: 0`,
+ * `buildExpenseForm` derives `worksFromHome` from `hours > 0` and seeds "no",
+ * and the dirty draft still says "yes" — so the toggle reads Yes above a 0.
+ * DISPLAY-ONLY, no claim effect: the toggle posts nothing by itself, and
+ * `useOfHomeMonthlyRate` withholds the allowance below the 25-hour floor on
+ * either reading. A reload corrects the display, because `dirtyKeys` is
+ * component state and no client state survives a navigation.
  */
 function draftKeysForAnswers(
   form: ExpenseForm,
@@ -298,6 +316,17 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     // failed save must leave the customer's value on screen AND still winning
     // the next reseed, or a refresh triggered elsewhere would silently revert
     // the value they can see the error about.
+    //
+    // ⚠️ KNOWN, NARROW RACE, deliberately left open: the keys are cleared here,
+    // BEFORE this request's own refresh has produced a form. A refresh already
+    // in flight from an EARLIER card's save can land in that window, reseed
+    // from a form that does not yet contain what was just posted, and — the
+    // keys no longer being dirty — close the amount box. It needs the customer
+    // to act on two cards inside one server round trip, unlike the reset this
+    // task fixed, which was deterministic. Closing it properly means clearing a
+    // key only once a form ARRIVES carrying its answer, which is a bigger
+    // change to how the reseed is driven than belongs alongside the fix; it is
+    // recorded here rather than rediscovered as a mystery.
     const saved = draftKeysForAnswers(form, answersOf(body));
     setDirtyKeys((prev) => {
       const next = new Set(prev);
