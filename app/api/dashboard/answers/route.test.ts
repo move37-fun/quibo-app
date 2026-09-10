@@ -67,6 +67,8 @@ const state = vi.hoisted(() => ({
   }[],
   saveAnswerResult: true,
   saveMethodLockResult: true,
+  /** What `leads.tax_year` reports for the token path's resolved lead. */
+  tokenLeadTaxYear: "2025/26" as string | null,
   locks: [] as {
     vehicleId: string;
     method: "mileage" | "actuals";
@@ -119,17 +121,33 @@ vi.mock("@/lib/live-questions/adopt", () => ({
  * the new tests below inspect those fields directly off `saveAnswer.mock.calls`.
  */
 const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
+/**
+ * ⚠️ THE FIRST ARGUMENT IS AN OWNER DISCRIMINANT, NOT A PROFILE ID (10 Sep
+ * 2026). `{kind:"profile",profileId}` on the session path and
+ * `{kind:"lead",leadId}` on the token one — a token proves the CASE, never the
+ * PERSON, so per-person artefacts written from it belong to the lead until a
+ * verified session adopts it. See lib/live-questions/owner.ts.
+ */
 const saveMethodLock = vi.fn(
-  async (_profileId: string, _lock: unknown) => state.saveMethodLockResult,
+  async (_owner: unknown, _lock: unknown) => state.saveMethodLockResult,
 );
-const listMethodLocks = vi.fn(async (_profileId: string) => state.locks);
-const listVehicles = vi.fn(async (_profileId: string) => state.vehicles);
+const listMethodLocks = vi.fn(async (_owner: unknown) => state.locks);
+const listVehicles = vi.fn(async (_owner: unknown) => state.vehicles);
 const createVehicle = vi.fn(
-  async (_profileId: string, label: string, kind: string) => ({
+  async (_owner: unknown, label: string, kind: string) => ({
     id: `veh-new-${label.toLowerCase().replace(/\s+/g, "-")}`,
     label,
     kind,
   }),
+);
+/**
+ * Promotion runs on every session request that resolves an owned case, so the
+ * mock store must carry it or every session test dies in the route rather than
+ * in an assertion. Recorded, not merely stubbed: one test below asserts it runs
+ * BEFORE the roster is read.
+ */
+const promoteLeadArtefacts = vi.fn(
+  async (_leadId: string, _profileId: string) => true,
 );
 /**
  * Latest-per-questionId, exactly like the real store's `listAnswers` —
@@ -172,17 +190,39 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     saveAnswer: (input: { answer: Answer }) => saveAnswer(input),
-    saveMethodLock: (profileId: string, lock: unknown) =>
-      saveMethodLock(profileId, lock),
+    saveMethodLock: (owner: unknown, lock: unknown) =>
+      saveMethodLock(owner, lock),
     listAnswers: (leadId: string) => listAnswers(leadId),
-    listMethodLocks: (profileId: string) => listMethodLocks(profileId),
-    listVehicles: (profileId: string) => listVehicles(profileId),
+    listMethodLocks: (owner: unknown) => listMethodLocks(owner),
+    listVehicles: (owner: unknown) => listVehicles(owner),
     // Forwards the KIND too. This wrapper names its arguments explicitly, so a
     // new one is silently dropped unless it is added here — which is what the
     // "never trusting the body" test caught when `kind` was introduced.
-    createVehicle: (profileId: string, label: string, kind: string) =>
-      createVehicle(profileId, label, kind),
+    createVehicle: (owner: unknown, label: string, kind: string) =>
+      createVehicle(owner, label, kind),
+    promoteLeadArtefacts: (leadId: string, profileId: string) =>
+      promoteLeadArtefacts(leadId, profileId),
   }),
+}));
+
+/** The token door's lead resolver — the ONLY source of a lead on that path. */
+const findLeadForUnexpiredToken = vi.fn(async (token: string) =>
+  token === "tok-good" ? "lead-from-token" : null,
+);
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: (token: string) =>
+      findLeadForUnexpiredToken(token),
+  }),
+}));
+
+/**
+ * The token path reads the tax year off the lead rather than off an
+ * `AdoptableCase`, because it has no session to derive one from.
+ */
+const taxYearFor = vi.fn(async (_leadId: string) => state.tokenLeadTaxYear);
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ taxYearFor: (leadId: string) => taxYearFor(leadId) }),
 }));
 
 /** The vehicle this session's profile owns, for the ownership checks below. */
@@ -298,6 +338,10 @@ beforeEach(() => {
   ];
   state.saveAnswerResult = true;
   state.saveMethodLockResult = true;
+  state.tokenLeadTaxYear = "2025/26";
+  findLeadForUnexpiredToken.mockClear();
+  taxYearFor.mockClear();
+  promoteLeadArtefacts.mockClear();
   state.locks = [];
   state.vehicles = [OWNED_VEHICLE];
   state.proposals = [];
@@ -403,11 +447,13 @@ describe("POST /api/dashboard/answers", () => {
     await POST(post({ leadId: "lead-1", answer: motorAnswer }));
 
     expect(saveMethodLock).toHaveBeenCalledTimes(1);
-    const [profileId, lock] = saveMethodLock.mock.calls[0] as [
-      string,
+    const [owner, lock] = saveMethodLock.mock.calls[0] as [
+      unknown,
       { vehicleId: string; method: string; firstTaxYear: string },
     ];
-    expect(profileId).toBe("profile-1");
+    // The PROFILE owns it on the session path — the lock is a per-person fact
+    // that has to outlast this lead (a new tax year means a new leads row).
+    expect(owner).toEqual({ kind: "profile", profileId: "profile-1" });
     // The vehicle is what HMRC's rule turns on — a lock without it binds the
     // person, which is the rule Aaron superseded on 2026-08-10.
     expect(lock.vehicleId).toBe(OWNED_VEHICLE.id);
@@ -526,7 +572,7 @@ describe("POST /api/dashboard/answers", () => {
     expect(res.status).toBe(201);
     expect(createVehicle).toHaveBeenCalledTimes(1);
     expect(createVehicle).toHaveBeenCalledWith(
-      "profile-1",
+      { kind: "profile", profileId: "profile-1" },
       "Blue Astra",
       "car",
     );
@@ -1425,5 +1471,238 @@ describe("answer scope", () => {
     ];
     expect(saved.scopeDigest).toBeUndefined();
     expect(saved.ruleVersion).toBeUndefined();
+  });
+});
+
+/**
+ * THE TOKEN OWNERSHIP PROOF — `/upload/<token>/questions` writing answers with
+ * no session at all (10 Sep 2026).
+ *
+ * The whole point of these cases is that the token branch keeps the property
+ * the session branch was built around: NOTHING IN THE BODY IS A CREDENTIAL. The
+ * lead is resolved from the token server-side, and a body-supplied `leadId` on
+ * this path must be inert — not merely unused by chance, but unreachable.
+ */
+describe("POST /api/dashboard/answers — proved by the upload token", () => {
+  /** What `saveAnswer` was actually called with, for the lead-id assertions. */
+  function savedInput(): { leadId: string; profileId: string | null } {
+    return saveAnswer.mock.calls[0][0] as {
+      leadId: string;
+      profileId: string | null;
+    };
+  }
+
+  it("accepts an answer proved by the upload token", async () => {
+    const res = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(savedInput().leadId).toBe("lead-from-token");
+  });
+
+  it("IGNORES a body-supplied leadId on the token path", async () => {
+    // ⛔ THE CASE THIS ROUTE EXISTS TO REFUSE. If the body could name the case,
+    // anyone holding any valid token could write answers onto every other
+    // subbie's tax case by id.
+    const res = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        leadId: "attacker-chosen-lead",
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(savedInput().leadId).toBe("lead-from-token");
+  });
+
+  it("records NO profile against a token-given answer", async () => {
+    // `profile_id` is the ATTRIBUTION — "who asserted this". A token proves the
+    // case, never the person, so null is the honest record. Guessing a profile
+    // from the lead's (never-verified) email is the rejected option.
+    await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(savedInput().profileId).toBeNull();
+  });
+
+  it("never reads the session on the token path", async () => {
+    // Not an optimisation — requiring a session here would reintroduce the
+    // email round-trip the whole surface exists to remove, and a signed-in
+    // staff member's session must never become a second way to reach this.
+    await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown token exactly as it refuses an unowned case", async () => {
+    const res = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-bogus" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    // 404 and nothing else: `findLeadForUnexpiredToken` already collapses
+    // unknown / expired / already-spent into one null, and this keeps them
+    // indistinguishable.
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("refuses rather than guessing when the lead has no tax year", async () => {
+    state.tokenLeadTaxYear = null;
+
+    const res = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    // The same refusal the session path makes off AdoptableCase.taxYear. A
+    // guess here would stamp the wrong year onto an append-only answer and onto
+    // a PERMANENT method lock, invisibly.
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "lead_missing_tax_year" });
+  });
+
+  it("writes vehicles against the LEAD, never a profile", async () => {
+    // ⛔ The heart of the design. A token-written vehicle scoped to a profile
+    // would land on a stranger's record whenever an email was mistyped at
+    // capture — see lib/live-questions/owner.ts.
+    await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [{ id: null, label: "Blue Astra", kind: "car" }],
+        },
+      }),
+    );
+
+    expect(createVehicle).toHaveBeenCalledWith(
+      { kind: "lead", leadId: "lead-from-token" },
+      "Blue Astra",
+      "car",
+    );
+  });
+
+  it("reads the vehicle roster with the LEAD owner too", async () => {
+    // Reads and writes must agree about scope, or a vehicle written from the
+    // token would be invisible to the ownership check on the very next answer.
+    await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+  });
+
+  it("promotes nothing — there is no verified identity to promote to", async () => {
+    await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(promoteLeadArtefacts).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a session request with no session", async () => {
+    state.profile = null;
+
+    const res = await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a body with neither ownership nor a legacy leadId", async () => {
+    const res = await POST(post({ answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(400);
+  });
+
+  it("still accepts the legacy { leadId } body — the deploy-window shim", async () => {
+    // A tab holding the previous bundle across a deploy posts this shape. It
+    // resolves to the SAME re-derivation the session branch has always done, so
+    // it grants nothing the explicit discriminant does not.
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(201);
+  });
+});
+
+/**
+ * PROMOTION ON ADOPTION — the moment a verified session first claims a case,
+ * the lead-scoped artefacts become that person's.
+ */
+describe("POST /api/dashboard/answers — promotion on the session path", () => {
+  it("promotes this lead's artefacts onto the verified profile", async () => {
+    await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(promoteLeadArtefacts).toHaveBeenCalledWith("lead-1", "profile-1");
+  });
+
+  it("promotes BEFORE reading the roster", async () => {
+    // ⚠️ ORDER IS LOAD-BEARING. A vehicle declared on the token surface must be
+    // visible to `ownsVehicle` on the very first signed-in request, or the
+    // customer's next answer 404s against a vehicle they can see on screen.
+    await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(promoteLeadArtefacts.mock.invocationCallOrder[0]).toBeLessThan(
+      listVehicles.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("never promotes a lead the session does not own", async () => {
+    const res = await POST(
+      post({
+        ownership: { kind: "session", leadId: "someone-elses-lead" },
+        answer: VALID_ANSWER,
+      }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(promoteLeadArtefacts).not.toHaveBeenCalled();
   });
 });

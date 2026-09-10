@@ -490,3 +490,89 @@ describe("ParseProgressList", () => {
     });
   });
 });
+
+/**
+ * THE ENDING — the answer to "nothing happened".
+ *
+ * Until `/upload/<token>/questions` existed, "N places ready for you to check"
+ * was the last thing that ever happened to a subbie on this screen: they were
+ * told their statements were sorted and given nothing to check them with.
+ * Gabriel, 10 Sep 2026, on reaching exactly that state: "That was it."
+ */
+describe("ParseProgressList — the link onward", () => {
+  const done = () =>
+    progress({
+      files: [{ name: "march.pdf", state: "read" }],
+      read: 1,
+      total: 1,
+      merchants: 19,
+      categorised: "done",
+    });
+
+  it("offers the review link once everything is sorted", async () => {
+    answer(done());
+
+    render(<ParseProgressList token="tok" />);
+
+    const link = await screen.findByRole("link", {
+      name: /check what we found/i,
+    });
+    expect(link.getAttribute("href")).toBe("/upload/tok/questions");
+  });
+
+  it("offers nothing while categorisation is still running", async () => {
+    // A link offered early lands on a page with no findings to show, which is
+    // a worse version of the silence it is meant to fix.
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read" }],
+        read: 1,
+        total: 1,
+        categorised: "running",
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/sorting the payments/i)).toBeTruthy(),
+    );
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+  });
+
+  it("offers NO link on the lead-id credential", async () => {
+    // ⛔ The destination proves ownership by the TOKEN. A bare lead id is not
+    // an ownership proof and must never be put in a URL, so the calculator's
+    // done screen — which only has one — keeps the sign-in route instead.
+    answer(done());
+
+    render(<ParseProgressList leadId="lead-1234" />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+    );
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+  });
+
+  it("uses a plain anchor, never a client-side navigation", async () => {
+    // ⛔ fbevents.js has no uninstall API, so a SOFT navigation would carry a
+    // resident pixel onto a destination whose URL IS the credential — undoing
+    // the leak PR #526 closed. A document navigation is what keeps the
+    // suppression on /upload effective at both ends.
+    answer(done());
+
+    const { container } = render(<ParseProgressList token="tok" />);
+
+    await screen.findByRole("link", { name: /check what we found/i });
+    // Next's <Link> renders an anchor too, so the guard that actually holds is
+    // the source-level one in test/no-soft-nav-into-internal-routes.test.ts;
+    // this pins the rendered contract from the other side.
+    expect(
+      container.querySelector('a[href="/upload/tok/questions"]'),
+    ).toBeTruthy();
+  });
+});
