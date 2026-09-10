@@ -181,6 +181,25 @@ settings, and **either one unset means the sweep is off** (the job logs why and 
 | `PIPELINE_SWEEP_BASE_URL` | repository **variable** | the environment to sweep, e.g. `https://staging.quibo.co.uk` |
 | `PIPELINE_SWEEP_TOKEN` | repository **secret** | **must equal that environment's `PIPELINE_TOKEN` Worker secret** |
 
+```bash
+gh variable set PIPELINE_SWEEP_BASE_URL --body "https://staging.quibo.co.uk"
+gh secret set PIPELINE_SWEEP_TOKEN        # paste at the prompt, or add < file
+```
+
+⛔ **`PIPELINE_SWEEP_TOKEN` IS A REPOSITORY SECRET, AND THIS REPO'S CONVENTION POINTS
+THE OTHER WAY** — so putting it where the others live silently breaks the sweep. Every
+other Actions secret here is an **Environment** secret on `staging` / `production`
+(`CLOUDFLARE_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`), and there
+are otherwise **zero** repo-level secrets. A job with no `environment:` can only read
+repo-level secrets, so a `PIPELINE_SWEEP_TOKEN` added to an Environment is **invisible
+to this workflow**: it reads as unset, the run prints "sweep is off" and exits 0 —
+green, forever, sweeping nothing.
+
+The sweep job declares no `environment:` deliberately: it would create a GitHub
+deployment record every 15 minutes in the same view the deploy workflow uses, and
+`staging` carries a branch-policy protection rule that has no business gating a poller.
+`gh secret set` with no `--env` flag is repo-level, which is what you want.
+
 ⚠️ **It is a GitHub schedule and not a Cloudflare cron trigger for a reason.** A cron
 trigger needs a `scheduled()` handler on the Worker, and OpenNext generates a
 `fetch`-only entry — so a cron declared without one fires into nothing *and reports
