@@ -18,6 +18,7 @@
  */
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -1010,6 +1011,25 @@ function exclusionOnlyCopy(card: ExpenseCard): string | null {
   return null;
 }
 
+/**
+ * Whether a card should draw the "still needs an answer" highlight (Task 15
+ * — Rich's customer: "hard to tell which ones still need to be completed").
+ *
+ * ONE DERIVATION, consumed wherever a card renders, rather than a class
+ * string repeated per call site (`ExpenseFormPage` renders this same
+ * component from four different sections). Amber `primary` is the single
+ * brand hue — nothing new is added to `config/theme.ts` or `app/globals.css`.
+ *
+ * ⚠️ "Anything else?" is `needs_answer` by construction
+ * (`ExpenseFormPage`'s resolution 2 — it is optional and never "answered" in
+ * the outstanding sense, so it always reports that status to stay always
+ * open) and is EXCLUDED here. Badging it would tell every customer they have
+ * an unanswered question they do not have.
+ */
+function needsAnswer(card: ExpenseCard): boolean {
+  return card.status === "needs_answer" && card.id !== "additional_expenses";
+}
+
 export function ExpenseCardView({
   card,
   values,
@@ -1022,12 +1042,22 @@ export function ExpenseCardView({
   // reads — so the box the "some" draft reveals is the box that carries that
   // draft's confirmation to the server.
   const pendingConfirm = pendingConfirmDraft(card, values);
+  const outstanding = needsAnswer(card);
 
   return (
-    <Card data-slot="expense-card" data-card-id={card.id}>
+    <Card
+      data-slot="expense-card"
+      data-card-id={card.id}
+      className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
+    >
       <CardHeader>
         <div className="flex items-baseline justify-between gap-4">
-          <CardTitle>{card.title}</CardTitle>
+          <div className="flex items-center gap-2">
+            <CardTitle>{card.title}</CardTitle>
+            {outstanding ? (
+              <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
+            ) : null}
+          </div>
           {/* The amount found — ALWAYS shown, whatever the status. */}
           <span className="shrink-0 font-semibold text-lg tabular-nums">
             {formatPence(card.statementTotalPence)}

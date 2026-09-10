@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import { FORM_COPY } from "@/lib/expense-form/copy";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -560,6 +561,65 @@ describe("ExpenseCardView", () => {
     expect(screen.getByText(/already included a different way/)).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  // ── Task 15: highlight the cards that still need an answer ───────────────
+  describe("the needs-answer highlight", () => {
+    it("marks a card that still needs an answer", () => {
+      render(
+        <ExpenseCardView
+          card={toolsCard()}
+          values={new Map()}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+    });
+
+    it("does not mark a card that is already counted", () => {
+      const form = buildExpenseForm({
+        proposals: specimenProposals(),
+        answers: specimenAnswers(),
+        knownVehicles: [SPECIMEN_VAN],
+        taxYear: "2025/26",
+      });
+      const materials = form.cards.find((c) => c.id === "materials");
+      if (!materials) throw new Error("fixture missing the materials card");
+      // Premise: confirmed in full, so it is `ready_for_draft`, never
+      // `needs_answer` — otherwise this test would prove nothing.
+      expect(materials.status).toBe("ready_for_draft");
+
+      render(
+        <ExpenseCardView
+          card={materials}
+          values={new Map()}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    });
+
+    it("never badges 'Anything else?', even though it is needs_answer by construction", () => {
+      const card = anythingElseCardWithHours(null);
+      // Premise: this card really does carry the status the badge would
+      // otherwise key off — the exclusion in `needsAnswer` is what stops it.
+      expect(card.status).toBe("needs_answer");
+
+      render(
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    });
   });
 });
 

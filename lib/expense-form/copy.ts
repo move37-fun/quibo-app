@@ -23,6 +23,10 @@ export const FORM_COPY = {
   savedForChecking: "Saved for checking.",
   optional: "Optional",
   anythingElse: "Anything else?",
+  // Task 15: the highlight badge a card carries while its own question is
+  // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
+  // counts (and the one card excluded from it).
+  needsAnswerBadge: "Needs your answer",
   // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
   // is RECORD-ONLY in this release: the items are stored on the case and read by
   // a human, and nothing wires them into `lib/recompute` — a free-text,
