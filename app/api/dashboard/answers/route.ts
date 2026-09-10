@@ -497,15 +497,31 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * the older per-vehicle QuestionRunner kinds (`motor_method`,
  * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
  * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
- * plus `place_unknown`, `cash_withdrawal` and `personal_spend`. Both cases are
- * handled the same way by the caller: allow rather than refuse, since refusing
- * here would 400 a legitimate answer this form was never built to gate.
+ * plus `place_unknown`, `cash_withdrawal` and `personal_spend` — these last
+ * three are themselves the group's OWN rescue/confirm answer, not a field a
+ * PRIOR one reveals, so they must stay answerable regardless of what a card
+ * currently renders. Both cases are handled the same way by the caller:
+ * allow rather than refuse, since refusing here would 400 a legitimate
+ * answer this form was never built to gate.
  *
  * ⚠️ `confirm_batch` is NOT in that list, though this comment used to say it
  * was. A high-confidence group's choice field mints exactly that id
  * (`confirmQuestionIdForOutcome`, lib/expense-form/build.ts), so it IS found
  * here — and must be, since it is the answer that reveals the group's
  * work-amount field and therefore decides what is answerable next.
+ *
+ * ⚠️ NOR ARE `group_work_amount` AND `apportionment` — a miss for either of
+ * THESE is handled specially by `answerScope`, below, rather than folded
+ * into the generic allow-on-miss above. Both are gated by a PRIOR
+ * confirm/rescue field's visibility, so unlike `place_unknown` etc. they
+ * genuinely can be answerable for one merchant and not another — and a miss
+ * for them can mean "a card exists for this merchant but currently carries
+ * no fields at all" (an `excludedCard`, or a rescued merchant on the
+ * ordinary path — both pass `fields: []`, lib/expense-form/build.ts) rather
+ * than "this form never renders this kind". Folding that into a blanket
+ * allow let a work amount or an apportionment past a `never_allowable`,
+ * `personal`, `unplaceable` or rescued merchant with 201, with no confirm or
+ * rescue field ever having granted it visibility.
  */
 function findFieldCard(
   form: ExpenseForm,
@@ -514,6 +530,25 @@ function findFieldCard(
   for (const card of form.cards) {
     const field = card.fields.find((f) => f.questionId === questionId);
     if (field) return { card, field };
+  }
+  return null;
+}
+
+/**
+ * The merchant key a `group_work_amount` or `apportionment` answer belongs
+ * to, or null for every other kind. `group_work_amount` carries its own
+ * `merchantKey`; `apportionment`'s only lives in its `questionId` suffix
+ * (`apportionment:<key>`, `lib/live-questions/types.ts` `questionId()`).
+ *
+ * Used by `answerScope` alone, to tell "no card carries this questionId
+ * because this kind is never rendered" apart from "a card exists for this
+ * merchant, but it currently carries no fields at all" — see the warning on
+ * `findFieldCard` above for why only these two kinds need it.
+ */
+function groupScopedMerchantKey(answer: Answer): string | null {
+  if (answer.kind === "group_work_amount") return answer.merchantKey;
+  if (answer.kind === "apportionment") {
+    return answer.questionId.slice("apportionment:".length);
   }
   return null;
 }
@@ -581,7 +616,21 @@ function answerScope(
   }
 
   const found = findFieldCard(form, answer.questionId);
-  if (!found) return { ok: true, scope: null };
+  if (!found) {
+    // ⚠️ NOT a blanket allow for `group_work_amount`/`apportionment` — see
+    // `findFieldCard`'s doc. A merchant CARD existing with no matching field
+    // means this group's spend has no live confirm/rescue field to have
+    // granted either of these two visibility right now — an `excludedCard`
+    // (never_allowable/personal/unplaceable), or a rescued merchant on the
+    // ordinary path, both of which carry `fields: []` — so refuse rather
+    // than silently persisting a work amount or an apportionment nothing
+    // actually revealed.
+    const merchantKey = groupScopedMerchantKey(answer);
+    if (merchantKey !== null && form.cards.some((c) => c.id === merchantKey)) {
+      return { ok: false };
+    }
+    return { ok: true, scope: null };
+  }
 
   const { card, field } = found;
   const visible = visibleCardFields(card.fields, priorFromCard(card)).some(

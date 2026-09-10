@@ -25,12 +25,34 @@ export type ExclusionReason =
   | "personal"
   | "place_unknown"
   | "cash_withdrawal"
-  | "never_allowable";
+  | "never_allowable"
+  /**
+   * An ACCEPTED (or unanswered) `proposed` group that `applyAnswers` still
+   * excludes for a reason none of this function's other branches can see: a
+   * double-claim refusal (`refusalBeforeAsking`/`refusalAfterAnswering` in
+   * apply.ts) — the mileage lock already claiming this spend as part of a
+   * flat rate, or the use-of-home flat rate already covering it. Both mean
+   * the same thing to the customer ("this is already claimed a different
+   * way"), so both resolve to one reason rather than the caller stamping
+   * `status: "excluded"` on a card with `exclusionReason: null`, which reads
+   * as claimable.
+   */
+  | "claimed_elsewhere";
 
 export function exclusionReasonFor(
   outcome: Proposal["outcome"],
   answer: Answer | undefined,
   isCash: boolean,
+  /**
+   * Whether `applyAnswers` ITSELF excluded this group — the caller already
+   * computed this exact verdict to decide whether to call this function at
+   * all (see build.ts), so it is threaded through here rather than
+   * re-derived: this function has no access to `apply.ts`'s disposition
+   * logic (vehicle methods, attribution) and must not grow a second copy of
+   * it. Defaults to `false` so every other branch's existing behaviour, and
+   * every existing call in this file's own test suite, is unaffected.
+   */
+  excludedByApply = false,
 ): ExclusionReason | null {
   if (outcome.kind === "never_allowable") return "never_allowable";
   if (outcome.kind === "personal") return "personal";
@@ -40,7 +62,7 @@ export function exclusionReasonFor(
   if (outcome.kind === "unplaceable") {
     return isCash ? "cash_withdrawal" : "place_unknown";
   }
-  // A `proposed` group is excluded only by the customer's own decline. The
+  // A `proposed` group can be excluded by the customer's own decline. The
   // decline lives in `accepted: false`; `category` is still stamped on a
   // decline (for the evidence half of the append-only row) and must NOT be
   // read as an acceptance.
@@ -50,5 +72,10 @@ export function exclusionReasonFor(
   ) {
     return "declined";
   }
-  return null;
+  // Reached only for a `proposed` outcome that was not declined — accepted,
+  // or not yet answered (the mileage lock can exclude a group before it is
+  // ever asked about). Every OTHER way this function can name an exclusion
+  // is handled above, so if the caller says `applyAnswers` excluded it
+  // anyway, the only remaining cause is a double-claim refusal.
+  return excludedByApply ? "claimed_elsewhere" : null;
 }

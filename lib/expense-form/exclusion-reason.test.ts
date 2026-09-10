@@ -73,4 +73,37 @@ describe("exclusionReasonFor", () => {
   it("returns null for an unanswered proposal", () => {
     expect(exclusionReasonFor(proposed, undefined, false)).toBeNull();
   });
+
+  // ── The double-claim refusal, which this function cannot see on its own ──
+  it("reads an accepted proposal applyAnswers excluded via a double-claim refusal as claimed_elsewhere", () => {
+    const accepted: Answer = {
+      questionId: "confirm_batch:energyco",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "use_of_home",
+    };
+    expect(exclusionReasonFor(proposed, accepted, false, true)).toBe(
+      "claimed_elsewhere",
+    );
+  });
+
+  it("reads an unanswered proposal applyAnswers already excluded (a mileage lock, before any answer) as claimed_elsewhere", () => {
+    expect(exclusionReasonFor(proposed, undefined, false, true)).toBe(
+      "claimed_elsewhere",
+    );
+  });
+
+  it("still reads a decline as declined even when applyAnswers also excluded it", () => {
+    // Order matters: `excludedByApply` must never override the more specific
+    // "declined" answer with the generic double-claim fallback.
+    const declined: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: false,
+      category: "materials",
+    };
+    expect(exclusionReasonFor(proposed, declined, false, true)).toBe(
+      "declined",
+    );
+  });
 });

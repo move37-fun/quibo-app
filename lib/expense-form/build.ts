@@ -38,7 +38,7 @@ import {
   type ExpenseForm,
   type PresentationCategory,
 } from "./types";
-import { hasVehicleEvidence, vehicleGroupsFrom } from "./vehicle-card";
+import { hasVehicleEvidence } from "./vehicle-card";
 
 export interface BuildExpenseFormInput {
   proposals: readonly Proposal[];
@@ -364,6 +364,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
 
   const cards: ExpenseCard[] = [];
+  // Accumulated below, in proposal order, as the loop decides each group's
+  // EFFECTIVE category — the single decision-maker `effective-category.ts`'s
+  // module doc requires. Read by the vehicle-card block after this loop, in
+  // place of the old `vehicleGroupsFrom(proposals)`, which re-derived the
+  // filter from `p.outcome.category` and so never selected a rescued group.
+  const motorGroups: MerchantGroup[] = [];
 
   // ── Non-motor cards, one per merchant group ────────────────────────────────
   for (const p of proposals) {
@@ -391,7 +397,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // only `effective` would render a declined card as claimable.
     const reason =
       effective === null || excludedByApply
-        ? exclusionReasonFor(p.outcome, deciding, isCashWithdrawal(p.group))
+        ? exclusionReasonFor(
+            p.outcome,
+            deciding,
+            isCashWithdrawal(p.group),
+            excludedByApply,
+          )
         : null;
 
     // ⚠️ DECLINED IS THE ONE REASON THAT DOES NOT TAKE THIS BRANCH. A declined
@@ -400,9 +411,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // decline in the first place — so it falls through to the ordinary path
     // below and keeps that field, rather than losing it to `excludedCard`'s
     // provisional `fields: []`. Two things depend on that field surviving:
-    // Rich's own wording ("a customer's own decline is theirs to reverse with
-    // the card's ordinary choice control" — there is no Task 5 control for
-    // this reason, because the existing one already works), and
+    // spec §3.2 (a customer's own decline is theirs to reverse with the
+    // card's ordinary choice control — there is no Task 5 control for this
+    // reason, because the existing one already works), and
     // `POST /api/dashboard/answers`' visibility check (`findFieldCard`), which
     // reads "no card carries this questionId" as UNCONDITIONALLY ANSWERABLE —
     // correct for a kind the form never renders, wrong for a merchant whose
@@ -416,12 +427,34 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     if (effective === null) continue; // nothing claimable and no reason: leave it out entirely
 
     const claimCategory = effective;
-    if (claimCategory === "motor_and_fuel") continue; // aggregated below
+    // ⚠️ SELECTED ON `effective`, NEVER RE-DERIVED FROM `p.outcome.category`
+    // below — `motorGroups` (declared above the loop) is the vehicle block's
+    // own input, so a `personal`/`unplaceable`/`never_allowable` group the
+    // customer has RESCUED into `motor_and_fuel` is aggregated here exactly
+    // like an ordinary categoriser proposal, rather than matching neither
+    // this loop's per-merchant card (motor is never given one) nor the old
+    // `vehicleGroupsFrom`'s own `outcome.category === "motor_and_fuel"`
+    // filter (false for every rescued outcome, since none of them is ever
+    // `proposed`) — which is how a rescued motor group used to vanish from
+    // the page entirely while `applyAnswers` still confirmed it.
+    if (claimCategory === "motor_and_fuel") {
+      motorGroups.push(p.group);
+      continue; // aggregated below
+    }
 
     const presentation = presentationCategoryFor(claimCategory, p.group);
     // Suppressed: no card at all. The group is still preserved in the review
     // record as NOT INCLUDED — never as legally disallowed.
-    if (isSuppressed(presentation)) continue;
+    //
+    // ⚠️ ONLY FOR A GENUINE `proposed` PROPOSAL. Suppression exists to keep
+    // routine food-and-shopping noise off the page; a group the
+    // customer has explicitly RESCUED out of `personal`/`unplaceable`/
+    // `never_allowable` into a suppressed-looking category is not noise —
+    // it is a correction they made on purpose, and suppressing it here would
+    // vanish that claim from the page while `applyAnswers` still confirms
+    // it, the same failure mode as the motor case above. Plain `proposed`
+    // suppression (a subsistence merchant nobody has touched) is unchanged.
+    if (p.outcome.kind === "proposed" && isSuppressed(presentation)) continue;
 
     // Resolved ONCE and used by all three consumers below — the prefill, the
     // stale-answer suggestion, and the field the card writes to — so the id
@@ -518,8 +551,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   }
 
   // ── The vehicle card, which aggregates several groups ──────────────────────
-  if (hasVehicleEvidence(proposals, knownVehicles)) {
-    const groups = vehicleGroupsFrom(proposals);
+  if (hasVehicleEvidence(motorGroups, knownVehicles)) {
+    const groups = motorGroups;
     // ⚠️ KNOWN LIMITATION: one card, aggregating every motor group. With two or
     // more vehicles on record the `vehicle_attribution` question is outstanding,
     // so the card reads `needs_answer` and nothing is claimed until the subbie

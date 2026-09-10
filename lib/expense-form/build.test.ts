@@ -6,6 +6,7 @@ import {
   type MerchantGroup,
   type Proposal,
 } from "@/lib/expense-categorise/types";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
@@ -271,8 +272,8 @@ describe("buildExpenseForm", () => {
   // ⚠️ A DECLINED `proposed` GROUP MUST KEEP ITS REAL CHOICE FIELD — it does
   // NOT go through `excludedCard`'s provisional `fields: []`, unlike
   // never_allowable/personal/unplaceable. Two reasons this is pinned here:
-  // Rich's own wording says the decline is reversible with "the card's
-  // ordinary choice control" (which only exists if the field survives), and
+  // spec §3.2 says the decline is reversible with "the card's ordinary
+  // choice control" (which only exists if the field survives), and
   // `POST /api/dashboard/answers`' visibility check reads "no card carries
   // this questionId" as always-answerable — stripping this field would have
   // silently let a work amount past a declined confirmation.
@@ -298,8 +299,9 @@ describe("buildExpenseForm", () => {
   });
 
   it("produces no card for suppressed food spending, and no claim either", () => {
+    const proposals = [proposal("tesco", "travel_and_subsistence", 283_800)];
     const form = buildExpenseForm({
-      proposals: [proposal("tesco", "travel_and_subsistence", 283_800)],
+      proposals,
       answers: [],
       taxYear: TAX_YEAR,
     });
@@ -307,6 +309,119 @@ describe("buildExpenseForm", () => {
     expect(form.draftTotalPence).toBe(0);
     // ⚠️ Suppressed is NOT approved. It contributes nothing in either direction.
     expect(form.heldTotalPence).toBe(0);
+
+    // `draftTotalPence` is folded from `cards`, so on its own it cannot prove
+    // `applyAnswers` agrees there is no claim — suppression is a CARD-layer
+    // decision `apply.ts` has no concept of (see vehicle-card.ts's module doc
+    // for the failure mode this leaves open for a RESCUED group). Checked
+    // directly against `applyAnswers`' own buckets: unanswered, so genuinely
+    // outstanding — never confirmed, and not excluded either.
+    const applied = applyAnswers(proposals, []);
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(0);
+    expect(
+      applied.outstanding.some(
+        (q) => "group" in q && q.group.merchantKey === "tesco",
+      ),
+    ).toBe(true);
+  });
+
+  // ⚠️ THE CRITICAL FIX: a group the customer RESCUES into `motor_and_fuel`
+  // must reach the vehicle card, not vanish. `vehicleGroupsFrom` used to
+  // filter on `p.outcome.kind === "proposed" && p.outcome.category ===
+  // "motor_and_fuel"` — false for a rescued `personal` outcome, which is
+  // never `proposed` — so with no known vehicles and no other motor
+  // proposal, `hasVehicleEvidence` was false and there was no vehicle card
+  // at all, while `applyAnswers` confirmed the claim regardless. `build.ts`
+  // now accumulates `motorGroups` itself, keyed on the loop's own `effective`
+  // (the same value `applyAnswers` reads), so this is unreachable by
+  // construction rather than by convention.
+  it("aggregates a rescued group's motor spend onto the vehicle card, not the void", () => {
+    const rescued: Answer = {
+      questionId: questionId("personal_spend", "shell"),
+      kind: "personal_spend",
+      category: "motor_and_fuel",
+    };
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("shell", 50_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [rescued],
+      taxYear: TAX_YEAR,
+    });
+    const vehicle = form.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(vehicle).toBeDefined();
+    expect(vehicle?.groups.map((g) => g.merchantKey)).toContain("shell");
+    expect(vehicle?.statementTotalPence).toBe(50_00);
+    expect(vehicle?.status).toBe("ready_for_draft");
+    expect(vehicle?.claimablePence).toBe(50_00);
+  });
+
+  // ⚠️ THE CRITICAL FIX'S SECOND INSTANCE: suppression must never apply to a
+  // RESCUED group either. `tesco` matches `SUBSISTENCE`, so a plain proposed
+  // group here gets no card at all (the test above) — but a customer who has
+  // explicitly said "this Tesco spend was actually travel subsistence" made a
+  // deliberate correction, not noise, and `applyAnswers` confirms it exactly
+  // like any other rescue. Suppressing it would vanish a real claim from the
+  // page.
+  it("never suppresses a group the customer has explicitly rescued into a category", () => {
+    const rescued: Answer = {
+      questionId: questionId("personal_spend", "tesco"),
+      kind: "personal_spend",
+      category: "travel_and_subsistence",
+    };
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 20_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [rescued],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "tesco");
+    expect(card).toBeDefined();
+    expect(card?.status).toBe("ready_for_draft");
+    expect(card?.claimablePence).toBe(20_00);
+  });
+
+  // ⚠️ AN ACCEPTED GROUP `applyAnswers` STILL EXCLUDES (a double-claim
+  // refusal) MUST NEVER CARRY `exclusionReason: null` ALONGSIDE
+  // `status: "excluded"` — that combination reads as claimable to any
+  // renderer keyed on the reason. `use_of_home` is one of the nine
+  // categories, so the categoriser can propose it, and `refusalAfterAnswering`
+  // excludes every ACCEPTED use-of-home group regardless of the hours answer
+  // (the flat rate, not the transaction, is what is claimed).
+  it("gives a double-claim refusal a real reason, never null alongside excluded", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("energyco", "use_of_home", 30_00)],
+      answers: [
+        {
+          questionId: "confirm_batch:energyco",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "use_of_home",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "energyco");
+    expect(card?.status).toBe("excluded");
+    expect(card?.exclusionReason).toBe("claimed_elsewhere");
   });
 
   it("aggregates every motor group onto one vehicle card", () => {

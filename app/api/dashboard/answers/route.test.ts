@@ -286,6 +286,17 @@ const ARCO_PROPOSAL: Proposal = asProposal({
   },
 });
 
+const DVLA_GROUP = {
+  merchantKey: "dvla",
+  exampleDescription: "DVLA",
+  totalPence: 6_000,
+  lines: [{ date: "2025-07-01", description: "DVLA", moneyOutPence: 6_000 }],
+};
+const DVLA_PROPOSAL: Proposal = asProposal({
+  group: DVLA_GROUP,
+  outcome: { kind: "never_allowable", matched: "parking fine" },
+});
+
 const VODAFONE_GROUP = {
   merchantKey: "vodafone",
   exampleDescription: "VODAFONE",
@@ -1274,7 +1285,7 @@ describe("work-use drafts", () => {
 
 describe("the visibility refusal", () => {
   beforeEach(() => {
-    state.proposals = [TRAVIS_PERKINS_PROPOSAL, ARCO_PROPOSAL];
+    state.proposals = [TRAVIS_PERKINS_PROPOSAL, ARCO_PROPOSAL, DVLA_PROPOSAL];
   });
 
   it("refuses a work amount for a group answered None", async () => {
@@ -1313,6 +1324,48 @@ describe("the visibility refusal", () => {
     );
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("not_answerable");
+  });
+
+  // ⚠️ THE FIX for the `answerScope` fail-open: a `never_allowable` group's
+  // card carries `fields: []` (`excludedCard`, lib/expense-form/build.ts) —
+  // no `group_work_amount`/`apportionment` field ever existed for DVLA to
+  // reveal, so `findFieldCard` misses. The generic "no card carries this
+  // questionId ⇒ allow" reading (correct for kinds the form never renders at
+  // all) used to fold this in too, silently persisting a work amount for a
+  // deny-listed merchant with 201. `answerScope` now checks, on that miss,
+  // whether a CARD exists for the merchant either of these two kinds names
+  // and refuses when one does.
+  it("refuses a work amount for a never_allowable merchant with no confirm/rescue field to have granted it", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:dvla",
+          kind: "group_work_amount",
+          merchantKey: "dvla",
+          workPence: 1_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("not_answerable");
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("refuses an apportionment for a never_allowable merchant with no confirm/rescue field to have granted it", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:dvla",
+          kind: "apportionment",
+          privateUsePercent: 20,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("not_answerable");
+    expect(saveAnswer).not.toHaveBeenCalled();
   });
 
   it("accepts a work amount for a high-confidence group confirmed under confirm_batch", async () => {
