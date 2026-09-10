@@ -76,9 +76,14 @@ describe("ExpenseFormPage", () => {
       />,
     );
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
-    await userEvent.selectOptions(
-      screen.getByLabelText("Were these purchases for work?"),
-      "some",
+    // Scoped to this field's own radio group — CHOICE_OPTIONS.toolsBusinessUse
+    // (and its "Some for work" option) is shared with the "other" category's
+    // business_use field, so a bare page-wide `getByRole` would be ambiguous.
+    await userEvent.click(
+      within(screen.getByLabelText("Were these purchases for work?")).getByRole(
+        "radio",
+        { name: "Some for work" },
+      ),
     );
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
@@ -343,10 +348,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
 
     // The toggle reads "yes" (derived from the answer's existence), which is
     // what keeps its `when`-gated hours field visible at all...
-    const toggle = screen.getByLabelText(
-      "Do you do paperwork at home?",
-    ) as HTMLSelectElement;
-    expect(toggle.value).toBe("yes");
+    const toggle = screen.getByLabelText("Do you do paperwork at home?");
+    expect(
+      within(toggle)
+        .getByRole("radio", { name: "Yes" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     // ...and the hours carry the recorded figure, so 50 cannot be
     // overwritten by someone who thinks they are answering it for the first
     // time.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
@@ -21,7 +21,64 @@ afterEach(cleanup);
 
 const noop = () => {};
 
+/**
+ * The materials card (`toolsBusinessUse`: All/Some/None/Not sure — 4 options),
+ * built through the real `buildExpenseForm` rather than a hand-written
+ * `ExpenseCard` literal, with no stored answer so `business_use` starts
+ * genuinely unanswered.
+ */
+function toolsCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "materials");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
 describe("ExpenseCardView", () => {
+  /**
+   * Task 11: the work-use choice is now a radio group, not a `<select>`.
+   * ⚠️ Not the "Some for work" reset fix (Task 12/spec §1.1) — this only
+   * changes the control, never what a choice saves.
+   */
+  it("offers the work-use choices as radios, with nothing preselected", () => {
+    render(
+      <ExpenseCardView
+        card={toolsCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+      />,
+    );
+    const options = screen.getAllByRole("radio");
+    expect(options).toHaveLength(4);
+    expect(options.some((o) => (o as HTMLInputElement).checked)).toBe(false);
+  });
+
+  it("reports the chosen option to its parent", async () => {
+    const onChange = vi.fn();
+    render(
+      <ExpenseCardView
+        card={toolsCard()}
+        values={new Map()}
+        onChange={onChange}
+        onSave={noop}
+      />,
+    );
+    // ⚠️ Deliberately NOT also asserting `onSave` was not called here — at this
+    // task "some" still saves. Task 12 is what stops it (its first test covers
+    // that directly, at the `fetch` layer that owns it).
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    expect(onChange).toHaveBeenCalledWith("business_use", {
+      kind: "choice",
+      value: "some",
+    });
+  });
+
   it("shows the title, the amount found, the helper text and the status line", () => {
     const form = buildExpenseForm({
       proposals: specimenProposals(),
@@ -150,16 +207,19 @@ describe("ExpenseCardView", () => {
 
     // Offered, with its scope clear — never silently applied. Matched on the
     // suggestion banner's own text rather than a bare `getByText("Some for
-    // work")`, which also matches the (unselected) option of that name in the
-    // select below it.
+    // work")`, which also matches the (unselected) "Some for work" radio
+    // below it.
     const banner = screen.getByText(/you previously said/i);
     expect(banner.textContent).toContain("Some for work");
 
-    // NEVER prefilled: the choice control still reads as unanswered.
-    const select = screen.getByLabelText(
-      "Were these purchases for work?",
-    ) as HTMLSelectElement;
-    expect(select.value).toBe("");
+    // NEVER prefilled: the choice control still reads as unanswered — no
+    // radio in the group carries `aria-checked="true"`.
+    const radioGroup = screen.getByLabelText("Were these purchases for work?");
+    expect(
+      within(radioGroup)
+        .getAllByRole("radio")
+        .every((r) => r.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
 
     // And because nothing has actually been chosen yet, the amount reveal
     // stays hidden — the suggestion does not silently open it either.
@@ -194,12 +254,11 @@ describe("ExpenseCardView", () => {
       />,
     );
 
-    const toggle = screen.getByLabelText(
-      "Do you do paperwork at home?",
-    ) as HTMLSelectElement;
-    expect(toggle.value).toBe("yes");
+    expect(
+      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
+    ).toBe("true");
 
-    await userEvent.selectOptions(toggle, "no");
+    await userEvent.click(screen.getByRole("radio", { name: "No" }));
 
     expect(saved).toEqual([
       {
@@ -254,10 +313,7 @@ describe("ExpenseCardView", () => {
       />,
     );
 
-    await userEvent.selectOptions(
-      screen.getByLabelText("Do you do paperwork at home?"),
-      "yes",
-    );
+    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
 
     expect(saved).toEqual([]);
   });

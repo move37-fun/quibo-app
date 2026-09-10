@@ -29,6 +29,12 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  SegmentedRadio,
+  SegmentedRadioItem,
+} from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
@@ -43,7 +49,6 @@ import type {
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
-import { cn } from "@/lib/utils";
 import { GroupLines } from "./GroupLines";
 
 export interface ExpenseCardViewProps {
@@ -59,16 +64,6 @@ export interface ExpenseCardViewProps {
   /** Persist one field's answer. The caller owns the POST and the refresh. */
   onSave: (draft: AnswerDraft) => void;
 }
-
-/**
- * A native `<select>`, styled to match `Input` — same reasoning as
- * `QuestionRunner`'s own `nativeSelectClass`: Base UI's `Select` positions
- * itself through Floating UI, which needs real layout measurements jsdom does
- * not provide, making it the flakiest thing to test on this page.
- */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
 
 /**
  * `questionId` is always `${kind}:${key}` (lib/live-questions/types.ts
@@ -231,6 +226,18 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
   }
 }
 
+/**
+ * ⚠️ RADIO, NOT SELECT — and the reason the rest of this file hand-rolls a
+ * native `<select>` does not apply. `SegmentedRadio` is built on Base UI
+ * **Radio**; only Base UI's **Select** positions through Floating UI, which
+ * needs the layout measurements jsdom does not provide. A radio group also
+ * cannot be dismissed, so there is no dismiss path that can lose a half-made
+ * choice.
+ *
+ * ⚠️ This is NOT what fixed "Some for work" resetting to "All for work". That
+ * was the server read-back (see `handleSomeForWork` and the spec's §1.1); a
+ * control swap alone would have left it.
+ */
 function ChoiceControl({
   id,
   card,
@@ -247,34 +254,63 @@ function ChoiceControl({
   onSave: (draft: AnswerDraft) => void;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
-  // Some option lists (vehicleArrangement) already lead with their own blank
-  // placeholder ("Choose, or leave for checking") — adding a second one here
-  // would just be a duplicate empty row.
-  const hasOwnPlaceholder = field.options?.[0]?.value === "";
+  const options = field.options ?? [];
+  // Some option lists (vehicleArrangement, vehicleKind) already lead with
+  // their own blank placeholder ("Choose, or leave for checking") — those,
+  // and any list carrying 4+ real options, read as a vertical list rather
+  // than a segmented track: four segments of "All for work" / "Some for
+  // work" / "None for work" / "Not sure" don't fit a 400px-wide track, and
+  // the labels are Rich's regulated copy, not ours to shorten.
+  const hasOwnPlaceholder = options[0]?.value === "";
+  const asVerticalList = hasOwnPlaceholder || options.length >= 4;
+
+  function handleSelect(raw: string | null) {
+    const next = raw ?? "";
+    onChange(next === "" ? null : { kind: "choice", value: next });
+    const draft = choiceAnswerDraft(card, field, next);
+    if (draft) onSave(draft);
+  }
+
+  // A `<div role="radiogroup">` isn't a labelable element the way a
+  // `<select>` was, so `FieldRow`'s `<label htmlFor>` can't reach it —
+  // `aria-label` carries the accessible name instead (same reasoning as
+  // `ChoiceRow` on the paper-post form).
+  if (asVerticalList) {
+    return (
+      <RadioGroup
+        id={id}
+        aria-label={field.label}
+        // Base UI's "nothing chosen yet" contract: `null`, never a default —
+        // a preselected option would state something the customer never said.
+        value={current === "" ? null : current}
+        onValueChange={handleSelect}
+      >
+        {options.map((o) => {
+          const optionId = `${id}-${o.value === "" ? "blank" : o.value}`;
+          return (
+            <div key={o.value} className="flex items-center gap-2">
+              <RadioGroupItem id={optionId} value={o.value} />
+              <Label htmlFor={optionId}>{o.label}</Label>
+            </div>
+          );
+        })}
+      </RadioGroup>
+    );
+  }
 
   return (
-    <select
+    <SegmentedRadio
       id={id}
-      className={nativeSelectClass}
-      value={current}
-      onChange={(e) => {
-        const raw = e.target.value;
-        onChange(raw === "" ? null : { kind: "choice", value: raw });
-        const draft = choiceAnswerDraft(card, field, raw);
-        if (draft) onSave(draft);
-      }}
+      aria-label={field.label}
+      value={current === "" ? null : current}
+      onValueChange={handleSelect}
     >
-      {hasOwnPlaceholder ? null : (
-        <option value="" disabled>
-          Choose one
-        </option>
-      )}
-      {field.options?.map((o) => (
-        <option key={o.value} value={o.value}>
+      {options.map((o) => (
+        <SegmentedRadioItem key={o.value} value={o.value}>
           {o.label}
-        </option>
+        </SegmentedRadioItem>
       ))}
-    </select>
+    </SegmentedRadio>
   );
 }
 
