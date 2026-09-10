@@ -202,14 +202,20 @@ describe("StatementUploadForm — credit-card zone", () => {
     ).toBeTruthy();
   });
 
-  it("does NOT render the card zone on the token door", () => {
-    // Neither of the two non-session routes reads a `cardFiles` field yet (see
-    // lib/bank-statements/store.ts) — showing the zone there would silently drop
-    // whatever a subbie attached to it.
+  it("DOES render the card zone on the token door", () => {
+    // ⚠️ INVERTED 10 Sep 2026, and the inversion is load-bearing. This used to assert
+    // the opposite, correctly: the token route did not read `cardFiles`, so the zone
+    // would have silently dropped whatever was attached to it. Both halves changed
+    // together — `/api/bank-statements/submit-by-token` now reads the field.
+    //
+    // It HAD to change: capture now redirects every subbie to /upload/<token>, which
+    // retires the session door for the web path, and the session door was the ONLY
+    // surface that accepted credit-card statements. Leaving this assertion as it was
+    // would have pinned "card statements have no door anywhere in the product".
     render(
       <StatementUploadForm ownership={{ kind: "token", token: "tok-1" }} />,
     );
-    expect(screen.queryByLabelText(/credit card statements/i)).toBeNull();
+    expect(screen.getByLabelText(/credit card statements/i)).toBeTruthy();
   });
 
   it("does NOT render the card zone on the dashboard (case) door either", () => {

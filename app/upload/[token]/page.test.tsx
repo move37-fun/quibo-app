@@ -44,8 +44,14 @@ vi.mock("@/lib/case-status/store", () => ({
 // test speaks only to which upload surfaces are offered.
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
-vi.mock("@/components/cis-documents/CisUploadForm", () => ({
-  CisUploadForm: () => <div data-testid="cis-form" />,
+// ⚠️ THE FILES-ONLY FORM, NOT THE IDENTITY-BEARING ONE. This page led with
+// `CisUploadForm` (UTR, NI, date of birth) until 10 Sep 2026; identity moved to
+// prepare-return, after payment, so the page now takes CIS FILES with no identity and
+// without spending the token. `CisUploadForm` still exists for the lead-form journey.
+vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
+  CisStatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
+    <div data-testid="cis-form" data-kind={ownership.kind} />
+  ),
 }));
 vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
   StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
@@ -87,11 +93,25 @@ describe("/upload/[token] — both halves of one link", () => {
 
   it("passes the TOKEN ownership proof, never a session one", async () => {
     await renderPage();
-    // A lead id must never reach this client component — the token resolves
+    // A lead id must never reach these client components — the token resolves
     // server-side, so the page has no lead id to leak in the first place.
     expect(screen.getByTestId("bank-form").getAttribute("data-kind")).toBe(
       "token",
     );
+    expect(screen.getByTestId("cis-form").getAttribute("data-kind")).toBe(
+      "token",
+    );
+  });
+
+  it("asks for no identity — that moved to prepare-return, after payment", async () => {
+    // ⛔ The page used to LEAD with UTR / NI / date of birth, immediately after a
+    // subbie had given only their name and phone. Gabriel, 10 Sep 2026: "Save the UTR
+    // and National Insurance form for last to help convert users." Every captured
+    // subbie now lands here, so that form was the highest-friction question in the
+    // product at the highest-intent moment of the journey.
+    const { container } = await renderPage();
+
+    expect(container.querySelector('[data-testid="identity-form"]')).toBeNull();
   });
 
   it("STILL offers bank statements once the CIS half has been used", async () => {

@@ -174,9 +174,37 @@ export interface RecordStatementsInput {
   files: UploadFile[];
 }
 
+/**
+ * The same files-only batch, proved by the upload TOKEN instead of a session.
+ *
+ * ⛔ NO `leadId`, DELIBERATELY. The token resolves to one server-side; accepting an id
+ * here would turn an unguessable-secret binding into a client-supplied one — the same
+ * rule POST /api/bank-statements/submit-by-token states for its own door.
+ */
+export interface RecordStatementsByTokenInput {
+  token: string;
+  consent: boolean;
+  /** Server-stamped ISO string; never read from the client. */
+  consentAt: string;
+  files: UploadFile[];
+}
+
 export interface RecordStatementsResult {
   ok: boolean;
   error?: string;
+}
+
+/**
+ * The token variant's result, which also names the lead the token resolved to.
+ *
+ * ⚠️ Returned so the ROUTE can send the ops "documents received" alert, which the
+ * session variant sends with the lead id it was handed. Without this the token door
+ * would silently lose that alert — a worse outcome than the id crossing a boundary it
+ * never actually crosses: the caller is our own server route, the value never reaches a
+ * client, and the caller already proved ownership of that lead by holding the token.
+ */
+export interface RecordStatementsByTokenResult extends RecordStatementsResult {
+  leadId?: string;
 }
 
 export interface CisDocumentStore {
@@ -198,6 +226,18 @@ export interface CisDocumentStore {
   recordStatements(
     input: RecordStatementsInput,
   ): Promise<RecordStatementsResult>;
+
+  /**
+   * The same files-only batch, proved by the upload TOKEN rather than a session.
+   *
+   * Added 10 Sep 2026, when the tokenised page stopped leading with the
+   * identity-bearing form: a subbie sent there straight after capture has no session
+   * id, and identity now waits until prepare-return. Stamps `statements_received_at`
+   * and NEVER `submitted_at`, so the link keeps working.
+   */
+  recordStatementsByToken(
+    input: RecordStatementsByTokenInput,
+  ): Promise<RecordStatementsByTokenResult>;
 
   /**
    * Resolve an UNEXPIRED upload token to the lead it was minted for, or null.
@@ -413,6 +453,42 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       : undefined;
     if (mintedEntry) mintedEntry.statementsReceivedAt = input.consentAt;
     return { ok: true };
+  }
+
+  async recordStatementsByToken(
+    input: RecordStatementsByTokenInput,
+  ): Promise<RecordStatementsByTokenResult> {
+    const validationError = validateStatementsOnly({
+      leadId: "token",
+      sessionId: "token",
+      consent: input.consent,
+      consentAt: input.consentAt,
+      files: input.files,
+    });
+    if (validationError) return { ok: false, error: validationError };
+
+    // The token IS the lookup here, so there is nothing to choose between and nothing
+    // to mint — unlike the session variant above, which has to find a live link first.
+    // No expiry in the stub's entry shape — it models `used` and `revoked` only, and
+    // the Supabase implementation owns `token_expires_at` exactly as it owns storage
+    // and encryption. Checking a field that does not exist here would be a fiction.
+    const entry = this.tokens.get(input.token);
+    if (!entry || entry.revoked) {
+      return {
+        ok: false,
+        error: "This link has expired. Ask Quibo for a fresh one.",
+      };
+    }
+
+    // ⛔ `used` IS DELIBERATELY NOT SET. That flag stands in for `submitted_at`, which
+    // only the identity-bearing submission claims — a files-only upload must leave the
+    // subbie's own link working, and the stub has to agree with the column it models or
+    // a dev session would see the link die after an upload that never spent it.
+    entry.statementsReceivedAt = entry.statementsReceivedAt ?? input.consentAt;
+    // Returned for the same reason the Supabase implementation returns it: the route
+    // needs it for the ops alert, and a stub that withheld it would make that alert
+    // untestable without a database.
+    return { ok: true, leadId: entry.leadId };
   }
 }
 
@@ -770,11 +846,108 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       alreadyConsentAt = null;
     }
 
+    return this.appendStatementFiles({
+      leadId: input.leadId,
+      token,
+      consentAt: input.consentAt,
+      files: input.files,
+      existingFiles,
+      alreadyReceivedAt,
+      alreadyConsentAt,
+    });
+  }
+
+  /**
+   * Accept a files-only CIS batch proved by the UPLOAD TOKEN rather than a session.
+   *
+   * ⚠️ THE SIBLING ROUTE'S HEADER USED TO SAY THERE WAS "no by-token variant on
+   * purpose: the tokenised page already has its own CIS door". That was true while the
+   * tokenised page led with the identity-bearing form. It no longer does — identity
+   * moved to prepare-return, after payment, where the dashboard path already asks it —
+   * so the rationale expired and this is the consistent door, not a second one.
+   *
+   * ⛔ IT DOES NOT SPEND THE TOKEN. `statements_received_at` is stamped and
+   * `submitted_at` is left alone, exactly as the session variant does, so the subbie's
+   * own link keeps working and they can come back to it.
+   *
+   * The lead is resolved SERVER-SIDE from the token and no lead id is accepted from the
+   * caller — the same rule that keeps every other token door from becoming a
+   * case-enumeration door.
+   */
+  async recordStatementsByToken(
+    input: RecordStatementsByTokenInput,
+  ): Promise<RecordStatementsByTokenResult> {
+    const validationError = validateStatementsOnly({
+      leadId: "token",
+      sessionId: "token",
+      consent: input.consent,
+      consentAt: input.consentAt,
+      files: input.files,
+    });
+    if (validationError) return { ok: false, error: validationError };
+
+    const leadId = await this.findLeadForUnexpiredToken(input.token);
+    if (!leadId) {
+      return {
+        ok: false,
+        error: "This link has expired. Ask Quibo for a fresh one.",
+      };
+    }
+
+    // Keyed on the TOKEN, not on "the most recent live link for this lead" — we were
+    // handed the exact row, so there is nothing to choose and nothing to mint.
+    const { data: rows, error: rowError } = await this.client
+      .from("cis_documents")
+      .select("files, statements_received_at, consent_at")
+      .eq("upload_token", input.token)
+      .limit(1);
+    if (rowError) {
+      console.error("[cis] statements row lookup failed", rowError.message);
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
+      };
+    }
+
+    const written = await this.appendStatementFiles({
+      leadId,
+      token: input.token,
+      consentAt: input.consentAt,
+      files: input.files,
+      existingFiles: (rows?.[0]?.files ?? []) as StoredFile[],
+      alreadyReceivedAt: (rows?.[0]?.statements_received_at ?? null) as
+        | string
+        | null,
+      alreadyConsentAt: (rows?.[0]?.consent_at ?? null) as string | null,
+    });
+    // The lead id rides back ONLY on success, so a failed write cannot hand a caller
+    // an id to act on. See RecordStatementsByTokenResult for why it is returned at all.
+    return written.ok ? { ...written, leadId } : written;
+  }
+
+  /**
+   * Upload the files and append their metadata — the half both files-only doors share.
+   *
+   * Extracted when the by-token door landed (10 Sep 2026) so the two cannot drift on
+   * the parts that are genuinely identical: the storage prefix, the append-not-replace
+   * merge, and the stamp-once rules below. What differs between the doors is only how
+   * the lead and the token were PROVED, which is why that stays with each caller.
+   */
+  private async appendStatementFiles(args: {
+    leadId: string;
+    token: string;
+    consentAt: string;
+    files: UploadFile[];
+    existingFiles: StoredFile[];
+    alreadyReceivedAt: string | null;
+    alreadyConsentAt: string | null;
+  }): Promise<RecordStatementsResult> {
+    const { leadId, token } = args;
     // Upload sequentially to bound Worker memory (128MB). upsert:true keeps a retry
     // idempotent per filename, which is why the metadata below dedupes by path.
     const uploaded: StoredFile[] = [];
-    for (const file of input.files) {
-      const path = `${input.leadId}/${token}/${sanitiseFilename(file.name)}`;
+    for (const file of args.files) {
+      const path = `${leadId}/${token}/${sanitiseFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -793,7 +966,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // identity-bearing submit now uses too. This step can run twice (skip, then come
     // back), and replacing would drop the first batch's metadata while its objects
     // stay in the bucket.
-    const stored = mergeStoredFiles(existingFiles, uploaded);
+    const stored = mergeStoredFiles(args.existingFiles, uploaded);
 
     // `statements_received_at` answers "when did documents FIRST arrive", so it is
     // stamped once. `submitted_at` is deliberately untouched: stamping it would claim
@@ -831,8 +1004,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .from("cis_documents")
       .update({
         files: stored,
-        statements_received_at: alreadyReceivedAt ?? input.consentAt,
-        consent_at: alreadyConsentAt ?? input.consentAt,
+        statements_received_at: args.alreadyReceivedAt ?? args.consentAt,
+        consent_at: args.alreadyConsentAt ?? args.consentAt,
       })
       .eq("upload_token", token);
     if (updateError) {

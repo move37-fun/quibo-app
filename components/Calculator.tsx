@@ -619,7 +619,7 @@ export function Calculator({
           assetPurchases={assetPurchases}
           assetDisposals={assetDisposals}
           onBack={() => setStep("result")}
-          onCaptured={({ leadId: id, account }) => {
+          onCaptured={({ leadId: id, account, token }) => {
             // `captured` is what a restore reads: the flow moved past capture even
             // when no id came back.
             setCaptured(true);
@@ -630,9 +630,27 @@ export function Calculator({
             // it IS persisted (a boolean, no credential), so the sign-in offer
             // survives a reload.
             setAccountReady(account);
-            // Continue into the CIS statement upload (Rich's page 4), which continues
-            // to the bank-statement step; if we somehow got no lead id back, skip
-            // straight to done (neither upload can be bound).
+            // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
+            //
+            // `fbevents.js` has no uninstall API, so once it is resident it survives a
+            // SOFT navigation — and Meta's automatic collection would then transmit the
+            // URL of the page it was carried to. That URL IS the credential here. A
+            // document navigation discards the page and the pixel with it, which is the
+            // only reason the consent gate on /upload (finding 15) actually holds.
+            // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
+            // this mistake; Calculator.test.tsx guards this imperative one.
+            //
+            // The token is USED here and still never STORED: it goes straight into the
+            // navigation and never enters component state (finding 14's rule).
+            if (id && token) {
+              window.location.assign(`/upload/${token}`);
+              return;
+            }
+            // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
+            // best-effort and never throws, so a capture can return a lead id and no
+            // token (a GoTrue outage, a mint failure). Those subbies keep the in-flow
+            // path rather than landing on /upload/undefined having just handed over
+            // their details.
             if (id) setStep("cis");
             // The freshly received outcome, not the state set two lines above —
             // that state is not visible until the next render. Both are falsy on
@@ -645,11 +663,14 @@ export function Calculator({
 
       {step === "cis" && leadId && (
         <CisStatementUploadForm
-          leadId={leadId}
-          // Read from the cookie, not from state: this step is reachable by a RESTORE
-          // after a reload, and resume persists `leadId` but not the session id, so
-          // state would be empty on that path. Capture already minted it.
-          sessionId={getOrCreateFunctionalSessionId()}
+          ownership={{
+            kind: "session",
+            leadId,
+            // Read from the cookie, not from state: this step is reachable by a
+            // RESTORE after a reload, and resume persists `leadId` but not the session
+            // id, so state would be empty on that path. Capture already minted it.
+            sessionId: getOrCreateFunctionalSessionId(),
+          }}
           // Rich's order — CIS statements, then bank statements.
           onDone={() => setStep("upload")}
           onSkip={() => setStep("upload")}

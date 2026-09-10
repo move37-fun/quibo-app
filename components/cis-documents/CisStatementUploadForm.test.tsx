@@ -19,8 +19,7 @@ afterEach(cleanup);
 function renderIn() {
   return render(
     <CisStatementUploadForm
-      leadId="lead-1"
-      sessionId="sid-1"
+      ownership={{ kind: "session", leadId: "lead-1", sessionId: "sid-1" }}
       onDone={onDone}
       onSkip={onSkip}
     />,
