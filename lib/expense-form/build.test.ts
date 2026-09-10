@@ -494,18 +494,81 @@ describe("buildExpenseForm", () => {
     expect(vehicle?.exclusionReason).toBe("claimed_elsewhere");
   });
 
-  // ⚠️ THE INVARIANT PIN. One test combining every excluded-producing case at
-  // once — declined, never_allowable, an unrescued personal call, an
-  // unrescued unplaceable merchant, a double-claim refusal, AND the vehicle
-  // card under a mileage lock — asserting that NO card anywhere in the
-  // output ever carries `status: "excluded"` alongside `exclusionReason:
-  // null`. That combination reads as claimable to any renderer keyed on the
-  // reason. This single test would have caught BOTH the per-merchant-card
-  // gap (fix round 1) and the vehicle-card gap (fix round 2) at once, which
-  // is worth more than either individual regression test above.
-  it("never lets any card carry status excluded with exclusionReason null", () => {
+  // ⚠️ ROUND 3'S FIX: a mileage lock is not the ONLY way the vehicle card
+  // reaches "excluded". A motor merchant on an ACTUALS vehicle can be
+  // individually DECLINED via its own confirm_batch question —
+  // `buildQuestions` only skips asking a DROPPED group, never a declined
+  // one — and a decline is a DIFFERENT reason with a different control
+  // (spec §3.2: the customer's own decline is theirs to reverse). Stamping
+  // `claimed_elsewhere` here would tell the subbie their van costs are
+  // "already claimed a different way" when they actually declined them, and
+  // remove their route back.
+  it("labels a declined motor group as declined on the vehicle card, never claimed_elsewhere", () => {
     const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
     const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 18_600)],
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [VAN],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: "missing_vehicle_costs:veh-van",
+          kind: "missing_vehicle_costs",
+          vehicleId: "veh-van",
+          additionalPence: 0,
+        },
+        {
+          questionId: "vehicle_private_use:veh-van",
+          kind: "vehicle_private_use",
+          vehicleId: "veh-van",
+          privateUsePercent: 20,
+        },
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [VAN],
+      taxYear: TAX_YEAR,
+    });
+    const vehicle = form.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(vehicle?.status).toBe("excluded");
+    expect(vehicle?.exclusionReason).toBe("declined");
+  });
+
+  // ⚠️ THE INVARIANT PIN. Combines every excluded-producing case at once —
+  // declined, never_allowable, an unrescued personal call, an unrescued
+  // unplaceable merchant, a double-claim refusal, the vehicle card under a
+  // mileage lock, AND (a second `buildExpenseForm` call, since a mixed
+  // mileage/actuals vehicle roster is a separate scenario from a
+  // single-vehicle one) a declined motor group on an ACTUALS vehicle — and
+  // asserts that NO card anywhere in either output ever carries `status:
+  // "excluded"` alongside `exclusionReason: null`. That combination reads
+  // as claimable to any renderer keyed on the reason. This is genuinely
+  // SEVEN distinct causes, not six: an earlier version of this test claimed
+  // "every excluded-producing case" while checking only six, and the
+  // missing seventh — a declined motor group mislabelled
+  // `claimed_elsewhere` — was round 2's own regression (see the dedicated
+  // test above). This single test would have caught the per-merchant-card
+  // gap (fix round 1), the vehicle-card null-reason gap (fix round 2), AND
+  // this mislabelling (fix round 3) at once, which is worth more than any
+  // individual regression test.
+  it("never lets any card carry status excluded with exclusionReason null", () => {
+    const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+    const nonMotorAndMileageDrop = buildExpenseForm({
       proposals: [
         proposal("screwfix", "materials", 50_000), // declined below
         {
@@ -560,14 +623,66 @@ describe("buildExpenseForm", () => {
       taxYear: TAX_YEAR,
     });
 
-    const excludedCards = form.cards.filter((c) => c.status === "excluded");
+    // The seventh cause: a declined motor group on an ACTUALS vehicle —
+    // requires its own roster/method (mixing it into the mileage vehicle
+    // above would need a second vehicle plus attribution answers, which
+    // would test mixed-method attribution rather than this specific
+    // mislabelling).
+    const declinedActualsMotor = buildExpenseForm({
+      proposals: [proposal("kwik fit", "motor_and_fuel", 9_000)],
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [VAN],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: "missing_vehicle_costs:veh-van",
+          kind: "missing_vehicle_costs",
+          vehicleId: "veh-van",
+          additionalPence: 0,
+        },
+        {
+          questionId: "vehicle_private_use:veh-van",
+          kind: "vehicle_private_use",
+          vehicleId: "veh-van",
+          privateUsePercent: 20,
+        },
+        {
+          questionId: "confirm_batch:kwik fit",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [VAN],
+      taxYear: TAX_YEAR,
+    });
+
+    const excludedCards = [
+      ...nonMotorAndMileageDrop.cards,
+      ...declinedActualsMotor.cards,
+    ].filter((c) => c.status === "excluded");
     // A non-trivial check: the invariant below would pass vacuously on an
-    // empty list, so first prove the fixture actually produced excluded
-    // cards to check it against — one for each of the six cases above.
-    expect(excludedCards).toHaveLength(6);
+    // empty list, so first prove the fixtures actually produced excluded
+    // cards to check it against — one for each of the seven cases above.
+    expect(excludedCards).toHaveLength(7);
     for (const card of excludedCards) {
       expect(card.exclusionReason).not.toBeNull();
     }
+    // And the seventh is genuinely the DIFFERENT reason, not a lucky pass —
+    // asserted directly here as well as in the dedicated test above.
+    const declinedVehicleCard = declinedActualsMotor.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(declinedVehicleCard?.exclusionReason).toBe("declined");
   });
 
   it("aggregates every motor group onto one vehicle card", () => {

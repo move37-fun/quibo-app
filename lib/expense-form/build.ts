@@ -347,6 +347,46 @@ function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
   };
 }
 
+/**
+ * The vehicle card's OWN `exclusionReason`, decided across every group it
+ * aggregates — never a single hardcoded value. A mileage lock is not the
+ * only way every motor group can end up excluded: an individually DECLINED
+ * motor merchant lands in `applied.excluded` too (`applyAnswers`'
+ * `!answer.accepted` branch), with a completely different reason —
+ * `"declined"`, not `"claimed_elsewhere"` — and `ExclusionReason`'s own
+ * module doc is explicit that the reason decides which CONTROL the card
+ * carries: a decline is the customer's to reverse, a double-claim refusal is
+ * not. Mislabelling one as the other removes the customer's route back.
+ *
+ * `reasons` is keyed by merchant, built alongside `motorGroups` in the main
+ * loop from the exact SAME `exclusionReasonFor` call an ordinary card's
+ * `exclusionReason` uses — never re-derived by string-matching
+ * `ExcludedGroup.reason` prose, which is customer copy, not a stable value
+ * to branch on.
+ *
+ * A DECLINE WINS whenever both are present, because it is the one with a
+ * control on this card (spec §3.2) — the customer should see "you declined
+ * this" and be able to reverse it, not "already claimed elsewhere" for a
+ * group that was never claimed at all.
+ */
+function vehicleCardExclusionReason(
+  groups: readonly MerchantGroup[],
+  reasons: ReadonlyMap<string, ExclusionReason>,
+): ExclusionReason {
+  const matching = groups.flatMap((g) => {
+    const reason = reasons.get(g.merchantKey);
+    return reason ? [reason] : [];
+  });
+  if (matching.includes("declined")) return "declined";
+  // Every OTHER route to this card's `status === "excluded"` is the
+  // double-claim refusal — see `motorExclusionReasons`' doc. `matching[0]`
+  // is never undefined in practice (the caller only calls this when
+  // `status.status === "excluded"`, which requires `applied.excluded` to
+  // hold at least one of these groups), but the fallback keeps this total
+  // rather than trusting that invariant blindly.
+  return matching[0] ?? "claimed_elsewhere";
+}
+
 export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const { answers, proposals, taxYear } = input;
   const locks = input.locks ?? [];
@@ -370,6 +410,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   // place of the old `vehicleGroupsFrom(proposals)`, which re-derived the
   // filter from `p.outcome.category` and so never selected a rescued group.
   const motorGroups: MerchantGroup[] = [];
+  // One motor group's own `reason` (computed above per proposal, same as any
+  // other group's) survives here by merchant key, keyed only for groups that
+  // ARE excluded — read by the vehicle-card block below to derive ITS
+  // `exclusionReason`, since a card aggregating several groups cannot simply
+  // stamp one reason without checking whether they agree.
+  const motorExclusionReasons = new Map<string, ExclusionReason>();
 
   // ── Non-motor cards, one per merchant group ────────────────────────────────
   for (const p of proposals) {
@@ -450,7 +496,15 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // not recoverable at all — the customer cannot fix what they cannot see.
     const claimCategory =
       effective ?? (p.outcome.kind === "proposed" ? p.outcome.category : null);
-    if (claimCategory === null) continue; // truly nothing to build a card from
+    // ⚠️ UNREACHABLE AT RUNTIME, kept for TYPE NARROWING ONLY. `p.outcome
+    // .category` is a non-null `ExpenseCategoryId` for a `proposed` outcome,
+    // and the proof two comments up already establishes `p.outcome.kind`
+    // MUST be `"proposed"` whenever `effective` is null here — so this
+    // `continue` can never actually fire. TypeScript cannot see that proof;
+    // without this line `claimCategory` stays typed `ExpenseCategoryId |
+    // null` for every use below (`presentationCategoryFor`, the motor check)
+    // that requires a real category.
+    if (claimCategory === null) continue;
     // ⚠️ SELECTED ON `effective`, NEVER RE-DERIVED FROM `p.outcome.category`
     // below — `motorGroups` (declared above the loop) is the vehicle block's
     // own input, so a `personal`/`unplaceable`/`never_allowable` group the
@@ -463,6 +517,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // the page entirely while `applyAnswers` still confirmed it.
     if (claimCategory === "motor_and_fuel") {
       motorGroups.push(p.group);
+      // `reason` here is exactly the same value a non-motor group's card
+      // would have carried as its `exclusionReason` — computed above, before
+      // this branch, from the SAME `exclusionReasonFor` call. Motor groups
+      // never reach that card push (they are aggregated into the vehicle
+      // card instead), so it is captured here rather than discarded.
+      if (reason !== null)
+        motorExclusionReasons.set(p.group.merchantKey, reason);
       continue; // aggregated below
     }
 
@@ -621,19 +682,21 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
       // ⚠️ NOT "always null" — a vehicle card never goes through the
-      // `excludedCard` HELPER, but it can still land on `status: "excluded"`:
-      // a single rostered vehicle on MILEAGE makes every motor group's
-      // `motorDisposition` "drop", so `applyAnswers` excludes all of them
-      // (`refusalBeforeAsking`) and `cardStatusFor` falls through to
-      // "excluded" with nothing outstanding and nothing confirmed. That is
-      // the ONLY way this card reaches "excluded" — a dropped motor group's
-      // confirm question is never even asked (`buildQuestions`'
-      // `if (motorDisposed === "drop") continue;`), so there is no path to a
-      // motor-group DECLINE here the way an ordinary merchant card has one —
-      // so `claimed_elsewhere` is always correct whenever the status is
-      // "excluded", never merely one candidate reason among several.
+      // `excludedCard` HELPER, but it can still land on `status: "excluded"`.
+      // ⚠️ CORRECTED: NOT always `claimed_elsewhere` either. A mileage lock
+      // (`motorDisposition` "drop" for every group) is one route here, but a
+      // motor merchant on an ACTUALS vehicle can also be individually
+      // DECLINED via its own `confirm_batch`/`confirm_group` question —
+      // `buildQuestions` only skips asking a DROPPED group
+      // (`if (motorDisposed === "drop") continue;`), never a declined one —
+      // and a decline is a different reason with a different control (spec
+      // §3.2: the customer's own decline is theirs to reverse). Decided per
+      // card via `vehicleCardExclusionReason`, across every group it
+      // aggregates, rather than assumed from one cause.
       exclusionReason:
-        status.status === "excluded" ? "claimed_elsewhere" : null,
+        status.status === "excluded"
+          ? vehicleCardExclusionReason(groups, motorExclusionReasons)
+          : null,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:

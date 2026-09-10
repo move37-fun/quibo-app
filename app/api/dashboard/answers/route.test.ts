@@ -1,7 +1,9 @@
 import type { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
+import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 
 /**
@@ -81,6 +83,12 @@ const state = vi.hoisted(() => ({
   // hitting `findFieldCard`'s "not found" branch — i.e. unchanged behaviour —
   // and only the new describes below opt a merchant into having a real card.
   proposals: [] as Proposal[],
+  // Empty by default — "no answer has a scope on record", the legitimate
+  // reading `splitByScope` treats as nothing being stale, so every
+  // pre-existing test (none of which populates this) keeps the SAME
+  // behaviour as before this map existed. Tests covering the round-3 fix set
+  // entries directly to exercise `stillOutstanding`/staleness.
+  answerScopes: new Map<string, string | null>(),
 }));
 
 /**
@@ -169,6 +177,16 @@ function currentAnswers(): Answer[] {
 }
 const listAnswers = vi.fn(async (_leadId: string) => currentAnswers());
 /**
+ * The round-3 fix's scope-filtered `outstanding` (and, before that, the
+ * outstanding-based `answerScope` miss-branch allow) both read this. Backed
+ * by `state.answerScopes` so a test can populate it directly rather than
+ * this file re-simulating what a real save would have stamped.
+ */
+const listAnswerScopes = vi.fn(
+  async (_leadId: string): Promise<ReadonlyMap<string, string | null> | null> =>
+    state.answerScopes,
+);
+/**
  * The batch proposals Task 13's route rebuilds the form from. `none` when
  * `state.proposals` is empty (the pre-existing default), `ready` once a test
  * opts a merchant in — mirrors `loadCaseProposals`'s own real return shape
@@ -193,6 +211,7 @@ vi.mock("@/lib/live-questions/store", () => ({
     saveMethodLock: (owner: unknown, lock: unknown) =>
       saveMethodLock(owner, lock),
     listAnswers: (leadId: string) => listAnswers(leadId),
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
     listMethodLocks: (owner: unknown) => listMethodLocks(owner),
     listVehicles: (owner: unknown) => listVehicles(owner),
     // Forwards the KIND too. This wrapper names its arguments explicitly, so a
@@ -377,6 +396,7 @@ beforeEach(() => {
   state.locks = [];
   state.vehicles = [OWNED_VEHICLE];
   state.proposals = [];
+  state.answerScopes = new Map();
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   requireCustomerApiSession.mockClear();
@@ -387,6 +407,7 @@ beforeEach(() => {
   listVehicles.mockClear();
   createVehicle.mockClear();
   listAnswers.mockClear();
+  listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
 });
 
@@ -1162,6 +1183,21 @@ describe("POST /api/dashboard/answers", () => {
     const body = await res.json();
     expect(body.ok).not.toBe(true);
   });
+
+  // ⚠️ `null` MEANS THE READ FAILED (lib/live-questions/store.ts's own
+  // doc on `listAnswerScopes`) — "we could not read what these answers
+  // were about" is NOT the same as "they have no scope", and treating it
+  // as the latter would apply every stored answer as still current,
+  // reopening the claim-widening defect `splitByScope` exists to close.
+  // Same posture as the render pages (`LoadFailureNotice` on a `null`
+  // read) — refuse outright rather than guess.
+  it("503s when the answer-scopes read fails, rather than guessing nothing is stale", async () => {
+    listAnswerScopes.mockResolvedValueOnce(null);
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("answer_scopes_unavailable");
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
 });
 
 describe("isValidAnswer — the new expense-form kinds", () => {
@@ -1402,7 +1438,7 @@ describe("the visibility refusal", () => {
   // check from fix round 1 could not distinguish from a genuinely unasked
   // one, and it is the ordinary case for an AI `personal` call on a mobile
   // or broadband line, not a corner.
-  it("accepts an apportionment for a rescued group whose follow-up question is still outstanding", async () => {
+  it("accepts an apportionment for a rescued group whose follow-up question is still outstanding, persists it with a REAL scope, and does not re-ask it on the next render", async () => {
     state.proposals = [EE_MOBILE_PROPOSAL];
     const rescued = await POST(
       post({
@@ -1427,11 +1463,65 @@ describe("the visibility refusal", () => {
       }),
     );
     expect(res.status).toBe(201);
-    const [saved] = saveAnswer.mock.calls.at(-1) as [{ answer: Answer }];
+    const [saved] = saveAnswer.mock.calls.at(-1) as [
+      {
+        answer: Answer;
+        scopeDigest?: string;
+        scopeLineCount?: number;
+        ruleVersion?: string;
+      },
+    ];
     expect(saved.answer).toMatchObject({
       kind: "apportionment",
       privateUsePercent: 10,
     });
+
+    // ⚠️ THE ASSERTION FIX ROUND 3 TURNS ON. The miss-branch allow used to
+    // return `scope: null` — a real 201, but `splitByScope` reads a PRESENT
+    // scope key with a null digest as "predates the scope columns" and
+    // re-asks the group on the very next render, with no card field able to
+    // answer it a second time (the round-2 fix only got the FIRST POST
+    // through; the identical 400 struck the re-answer). A real scope here
+    // is the actual fix — everything else follows from it.
+    expect(saved.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved.scopeLineCount).toBe(EE_MOBILE_GROUP.lines.length);
+    expect(saved.ruleVersion).toBe(EXPENSE_FORM_RULE_VERSION);
+
+    // Simulate the NEXT RENDER with exactly what a real save just persisted
+    // — the scope this route actually stamped, on record for this exact
+    // questionId — and prove `pushApportionment` (lib/live-questions/
+    // questions.ts) does NOT re-ask it: the group is not stale, so it never
+    // reaches the runner a second time.
+    const persistedAnswers: Answer[] = [
+      {
+        questionId: "personal_spend:ee mobile",
+        kind: "personal_spend",
+        category: "phone_and_internet",
+      },
+      {
+        questionId: "apportionment:ee mobile",
+        kind: "apportionment",
+        privateUsePercent: 10,
+      },
+    ];
+    const answerScopesOnRecord = new Map<string, string | null>([
+      ["apportionment:ee mobile", saved.scopeDigest as string],
+    ]);
+    const { inScope, stale } = splitByScope(
+      persistedAnswers,
+      [EE_MOBILE_PROPOSAL],
+      answerScopesOnRecord,
+    );
+    expect(stale.size).toBe(0);
+    const nextRenderOutstanding = buildQuestions(
+      [EE_MOBILE_PROPOSAL],
+      inScope,
+      [],
+      [],
+    );
+    expect(
+      nextRenderOutstanding.some((q) => q.id === "apportionment:ee mobile"),
+    ).toBe(false);
   });
 
   it("accepts a work amount for a high-confidence group confirmed under confirm_batch", async () => {

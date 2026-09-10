@@ -53,6 +53,7 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
@@ -583,6 +584,32 @@ function priorFromCard(
 }
 
 /**
+ * The scope to stamp for an answer settled by `card` — shared by both
+ * branches of `answerScope` (a field found on the card, and a
+ * `group_work_amount`/`apportionment` miss resolved to the card by merchant
+ * key alone) so the digest/line-count computation cannot drift between them.
+ * A stale/null scope on EITHER branch is the same defect: `splitByScope`
+ * reads it as "predates the scope columns" and re-asks the group on the very
+ * next render, with no card field able to answer it a second time.
+ */
+function scopeFromCard(card: ExpenseCard): {
+  scopeDigest: string;
+  scopeLineCount: number;
+  ruleVersion: string;
+} {
+  return {
+    // `card.lines` rather than a single group's `.lines`: a vehicle card
+    // aggregates several merchant groups, and `ExpenseCard.lines` is
+    // already defined as exactly their flattened concatenation (see its own
+    // doc), so this covers both the ordinary one-group card and the
+    // aggregated vehicle card with the same call.
+    scopeDigest: scopeDigest(lineKeys(card.lines)),
+    scopeLineCount: card.groups.reduce((sum, g) => sum + scopeLineCount(g), 0),
+    ruleVersion: EXPENSE_FORM_RULE_VERSION,
+  };
+}
+
+/**
  * Is this answer answerable right now, and if so, what scope should it be
  * stamped with?
  *
@@ -642,15 +669,31 @@ function answerScope(
     // refusing. `merchantKey` is null for every other kind, so this whole
     // block is a no-op for them — they keep the generic allow below.
     const merchantKey = groupScopedMerchantKey(answer);
-    const cardExists =
-      merchantKey !== null && form.cards.some((c) => c.id === merchantKey);
+    const card =
+      merchantKey !== null
+        ? (form.cards.find((c) => c.id === merchantKey) ?? null)
+        : null;
     const stillOutstanding = outstanding.some(
       (q) => q.id === answer.questionId,
     );
-    if (cardExists && !stillOutstanding) {
+    if (card !== null && !stillOutstanding) {
       return { ok: false };
     }
-    return { ok: true, scope: null };
+    // ⚠️ STAMP A REAL SCOPE WHEN A CARD WAS LOCATED — not `scope: null`. This
+    // is the rescued-and-still-outstanding case: a `personal`/`unplaceable`/
+    // `never_allowable` group rescued into a category that needs
+    // apportioning gets a real card with `fields: []`, so `findFieldCard`
+    // above missed even though the group IS genuinely answerable here.
+    // Persisting `scope_digest: null` was the actual defect this branch used
+    // to have: `splitByScope` reads a PRESENT key with a null digest as
+    // "predates the scope columns" and re-asks the group on the very next
+    // render — the card still has no field for it, so the runner asks
+    // again, and the re-answer would arrive back at this SAME branch, where
+    // the (now scope-aware) `outstanding` computation above would read the
+    // first, null-scoped row as already answered and refuse the second POST
+    // too, permanently. A real scope here means the group is never stale in
+    // the first place, so there is no second POST to strand.
+    return { ok: true, scope: card === null ? null : scopeFromCard(card) };
   }
 
   const { card, field } = found;
@@ -669,22 +712,7 @@ function answerScope(
     return { ok: false };
   }
 
-  return {
-    ok: true,
-    scope: {
-      // `card.lines` rather than a single group's `.lines`: a vehicle card
-      // aggregates several merchant groups, and `ExpenseCard.lines` is
-      // already defined as exactly their flattened concatenation (see its own
-      // doc), so this covers both the ordinary one-group card and the
-      // aggregated vehicle card with the same call.
-      scopeDigest: scopeDigest(lineKeys(card.lines)),
-      scopeLineCount: card.groups.reduce(
-        (sum, g) => sum + scopeLineCount(g),
-        0,
-      ),
-      ruleVersion: EXPENSE_FORM_RULE_VERSION,
-    },
-  };
+  return { ok: true, scope: scopeFromCard(card) };
 }
 
 export async function POST(request: Request) {
@@ -1018,14 +1046,39 @@ export async function POST(request: Request) {
     knownVehicles: ownedVehicles,
     taxYear,
   });
-  // ⚠️ `storedAnswers` ALONE, NOT `[...storedAnswers, answer]` — the PRE-save
-  // outstanding set, matching what the runner actually rendered this
-  // question against. Folding `answer` in first would mark its own
+  // ⚠️ SCOPE-FILTERED, NOT the raw `storedAnswers` — this must match what
+  // `deriveReviewSurface` (lib/expense-form/review-surface.ts) actually
+  // rendered the runner against, or the two disagree about what is
+  // "outstanding" and a customer can be permanently stranded. It used to say
+  // "matching what the runner actually rendered this question against"
+  // while reading UNFILTERED answers — false, because the runner renders
+  // against the SCOPE-FILTERED set: a group-scoped answer with a null or
+  // stale scope digest reads as answered here but re-asked there, so this
+  // route's own "is it still outstanding?" check (`answerScope`, below)
+  // disagreed with the screen the customer was actually looking at. A failed
+  // scopes read refuses outright (503), same posture as the render pages —
+  // "we could not read what these answers were about" must never be treated
+  // as "they have no scope", which would apply every stored answer as still
+  // current.
+  const answerScopes = await store.listAnswerScopes(leadId);
+  if (answerScopes === null) {
+    return NextResponse.json(
+      { error: "answer_scopes_unavailable" },
+      { status: 503 },
+    );
+  }
+  const { inScope: scopedStoredAnswers } = splitByScope(
+    storedAnswers,
+    proposals,
+    answerScopes,
+  );
+  // ⚠️ `scopedStoredAnswers` ALONE, NOT `[...storedAnswers, answer]` — the
+  // PRE-save outstanding set. Folding `answer` in first would mark its own
   // questionId answered and remove it from `outstanding`, making every
   // legitimate `apportionment` answer read as illegitimate.
   const outstanding = buildQuestions(
     proposals,
-    storedAnswers,
+    scopedStoredAnswers,
     existingLocks,
     ownedVehicles,
   );
