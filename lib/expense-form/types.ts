@@ -5,7 +5,13 @@ import type {
   MerchantGroup,
 } from "@/lib/expense-categorise/types";
 import type { Pence } from "@/lib/statement-parse/money";
+import type { ExclusionReason } from "./exclusion-reason";
 import type { WorkUsePercent } from "./percent";
+
+// Re-exported from the same module as `ExpenseCard`, so a consumer of the
+// card type gets the reason type from one place rather than reaching into
+// exclusion-reason.ts directly.
+export type { ExclusionReason } from "./exclusion-reason";
 
 /** Rich's rule version, stamped on every answer this form saves. */
 export const EXPENSE_FORM_RULE_VERSION = "3.3";
@@ -134,6 +140,27 @@ export interface ExpenseCard {
   /** Rich's constant. See `FORM_COPY.amountMeaning`. */
   amountMeaning: string;
   status: CardStatus;
+  /**
+   * WHY this card is not claimed, or null when it is claimable.
+   *
+   * ⚠️ Read `status === "excluded"` for WHETHER; read this for WHY. The two are
+   * separate because the reason decides which control the card carries and the
+   * status does not: a customer's own decline is theirs to reverse with the
+   * card's ordinary choice control, while a deny-list match needs the matched
+   * phrase, a warning, and a correction that never disputes the rule.
+   */
+  exclusionReason: ExclusionReason | null;
+  /**
+   * The deny-list phrase that matched, for a `never_allowable` card only; null
+   * everywhere else.
+   *
+   * Carried on the card because the CARD shows it to the customer
+   * (`FORM_COPY.denyListWarning`) and `fieldsFor` is not given the outcome.
+   * Showing the trigger is what makes the correction informed — a customer who
+   * can see we objected to the words "payment on account" can tell us it was
+   * their builders' merchant; one shown only "not allowable" cannot.
+   */
+  matchedPhrase: string | null;
   /**
    * What it WOULD claim, shown separately while held. Null when the card is not
    * held — and ALSO null when held but not yet quantifiable: Arco with no

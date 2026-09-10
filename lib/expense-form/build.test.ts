@@ -3,10 +3,11 @@ import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
   asProposal,
   type CandidateLine,
+  type MerchantGroup,
   type Proposal,
 } from "@/lib/expense-categorise/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
-import type { Answer } from "@/lib/live-questions/types";
+import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
 import { buildExpenseForm } from "./build";
 import { visibleCardFields } from "./fields";
@@ -36,6 +37,20 @@ function proposal(
       reason: "Test proposal.",
     },
   });
+}
+
+/**
+ * A bare `MerchantGroup`, for building a non-`proposed` fixture directly
+ * (`proposal()` above always wraps a `proposed` outcome, which these need to
+ * NOT have).
+ */
+function group(merchantKey: string, totalPence: number): MerchantGroup {
+  return {
+    merchantKey,
+    exampleDescription: merchantKey.toUpperCase(),
+    lines: [],
+    totalPence,
+  };
 }
 
 /** One candidate line, for building a group whose scope digest is meaningful. */
@@ -151,6 +166,135 @@ describe("buildExpenseForm", () => {
       "Spending found; not an approved tax deduction.",
     );
     expect(card?.fields[0].help).toContain("Travis Perkins");
+  });
+
+  // ── Task 4: real cards for excluded groups, carrying WHY ────────────────────
+  it("gives an excluded group a real card, so its payments can be inspected", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("dvla", 60_00),
+          outcome: { kind: "never_allowable", matched: "parking fine" },
+        },
+      ] as Proposal[],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "dvla");
+    expect(card?.exclusionReason).toBe("never_allowable");
+    expect(card?.status).toBe("excluded");
+    // The 12-payments requirement: GroupLines needs `groups`, which the old
+    // fabricated card left empty.
+    expect(card?.groups).toHaveLength(1);
+    expect(card?.statementTotalPence).toBe(60_00);
+  });
+
+  // ⚠️ TODO(Task 5): this task passes `fields: []` on every excluded card
+  // provisionally — Task 5 adds `fieldsFor`'s exclusion field sets (including
+  // `personal_spend`), at which point this assertion starts passing and
+  // should move back to a plain `it`.
+  it.todo("gives a classifier personal call a card with a personal_spend field", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 40_00),
+          // ⚠️ `personal` carries `confidence` as well as `reason` —
+          // verified against `ProposalOutcome` in
+          // lib/expense-categorise/types.ts. It is there for AUDIT (how
+          // often the classifier reaches for this), never for the claim,
+          // but it is required and a fixture without it will not
+          // typecheck. `unplaceable` likewise requires `reason`.
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "tesco");
+    expect(card?.exclusionReason).toBe("personal");
+    expect(card?.fields.map((f) => f.questionId)).toContain(
+      questionId("personal_spend", "tesco"),
+    );
+  });
+
+  it("marks a claimable card with no exclusion reason", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("screwfix", "materials", 50_000)],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      form.cards.find((c) => c.id === "screwfix")?.exclusionReason,
+    ).toBeNull();
+  });
+
+  // ⚠️ THE CASE THE THREE-WAY CONDITION MUST NOT DROP. `personal_spend` is a
+  // real `Question` the still-mounted runner already asks (independent of
+  // Task 5's card fields), so a customer can RESCUE a `personal` call today.
+  // Rescued, `effectiveCategory` returns the customer's category (non-null)
+  // and `applyAnswers` confirms it — `exclusionReasonFor` must never be
+  // consulted for this group (it would say "personal" unconditionally,
+  // mislabelling a real claim as excluded), and the group must reach the
+  // ordinary claimable path rather than vanishing because its outcome kind
+  // is not `proposed`.
+  it("still produces a real, claimable card for a personal call the customer rescued", () => {
+    const rescued: Answer = {
+      questionId: questionId("personal_spend", "tesco"),
+      kind: "personal_spend",
+      category: "materials",
+    };
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 40_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [rescued],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "tesco");
+    expect(card?.exclusionReason).toBeNull();
+    expect(card?.status).toBe("ready_for_draft");
+    expect(card?.claimablePence).toBe(40_00);
+    expect(card?.claimCategory).toBe("materials");
+  });
+
+  // ⚠️ A DECLINED `proposed` GROUP MUST KEEP ITS REAL CHOICE FIELD — it does
+  // NOT go through `excludedCard`'s provisional `fields: []`, unlike
+  // never_allowable/personal/unplaceable. Two reasons this is pinned here:
+  // Rich's own wording says the decline is reversible with "the card's
+  // ordinary choice control" (which only exists if the field survives), and
+  // `POST /api/dashboard/answers`' visibility check reads "no card carries
+  // this questionId" as always-answerable — stripping this field would have
+  // silently let a work amount past a declined confirmation.
+  it("keeps a declined group's real choice field, marking the card excluded/declined rather than fabricating an empty one", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("screwfix", "materials", 50_000)],
+      answers: [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "materials",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "screwfix");
+    expect(card?.exclusionReason).toBe("declined");
+    expect(card?.status).toBe("excluded");
+    expect(card?.claimablePence).toBeNull();
+    const choiceField = card?.fields.find((f) => f.id === "business_use");
+    expect(choiceField?.answer).toEqual({ kind: "choice", value: "none" });
   });
 
   it("produces no card for suppressed food spending, and no claim either", () => {

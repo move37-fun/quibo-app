@@ -10,12 +10,18 @@
  */
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
+import { isCashWithdrawal } from "@/lib/live-questions/cash";
+import {
+  decidingAnswer,
+  effectiveCategory,
+} from "@/lib/live-questions/effective-category";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 import { questionId } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { CARD_TITLES, FORM_COPY, vehicleCardTitle } from "./copy";
+import { type ExclusionReason, exclusionReasonFor } from "./exclusion-reason";
 import { fieldsFor } from "./fields";
 import {
   applyWorkUse,
@@ -304,6 +310,43 @@ function confirmQuestionIdForOutcome(
   );
 }
 
+/**
+ * The card for a merchant group that is NOT being claimed — a deny-list hit,
+ * a classifier `personal` call, an unplaceable merchant, or the customer's own
+ * decline — real now, not the old fabricated stand-in (`fields: []`,
+ * `claimCategory: "other"`, empty `groups`) that gave a wrongly-excluded
+ * subbie no control anywhere on the page to put it right.
+ *
+ * `fields: []` and the merchant's own description as the title are
+ * PROVISIONAL: Task 5 adds the per-reason field sets (the choice to reverse a
+ * decline, the correction for a deny-list match, …) and the real copy. Until
+ * then this card is inspectable (`groups`/`lines` are real, so `GroupLines`
+ * can show the payments behind it) but not yet actionable.
+ */
+function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
+  return {
+    id: p.group.merchantKey,
+    presentationCategory: "other",
+    claimCategory: "other",
+    title: p.group.exampleDescription,
+    merchants: [p.group.exampleDescription],
+    groups: [p.group],
+    statementTotalPence: p.group.totalPence,
+    amountMeaning: FORM_COPY.amountMeaning,
+    status: "excluded",
+    exclusionReason: reason,
+    possiblePence: null,
+    claimablePence: null,
+    fields: [],
+    lines: p.group.lines,
+    // Only a deny-list hit has a phrase; `matched` lives on that outcome
+    // alone, so this is a type-narrowed read, never an optional-chain over a
+    // union that might not carry it.
+    matchedPhrase:
+      p.outcome.kind === "never_allowable" ? p.outcome.matched : null,
+  };
+}
+
 export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const { answers, proposals, taxYear } = input;
   const locks = input.locks ?? [];
@@ -324,29 +367,55 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
 
   // ── Non-motor cards, one per merchant group ────────────────────────────────
   for (const p of proposals) {
-    if (p.outcome.kind !== "proposed") {
-      // `never_allowable` and `personal` belong in the collapsed "Not counted as
-      // expenses" list, not among the questions — Rich: "No routine question.
-      // Let the customer correct an incorrect classification."
-      cards.push({
-        id: p.group.merchantKey,
-        presentationCategory: "other",
-        claimCategory: "other",
-        title: p.group.exampleDescription,
-        merchants: [p.group.exampleDescription],
-        groups: [p.group],
-        statementTotalPence: p.group.totalPence,
-        amountMeaning: FORM_COPY.amountMeaning,
-        status: "excluded",
-        possiblePence: null,
-        claimablePence: null,
-        fields: [],
-        lines: p.group.lines,
-      });
+    // The category this group's spend is EFFECTIVELY filed under — the
+    // customer's own answer where they gave one, the categoriser's guess
+    // otherwise, and null when there is nothing claimable at all. Always
+    // read through `decidingAnswer`/`effectiveCategory` (never `p.outcome`
+    // directly) so this agrees with `applyAnswers`, which decides the actual
+    // claim from the identical pair.
+    const deciding = decidingAnswer(p, byId);
+    const effective = effectiveCategory(p.outcome, deciding);
+    // `applyAnswers`' own verdict for this group — the single source of
+    // truth for EXCLUSION, per `exclusionReasonFor`'s module doc.
+    const excludedByApply = applied.excluded.some(
+      (e) => e.group.merchantKey === p.group.merchantKey,
+    );
+    // ⚠️ BOTH HALVES LOAD-BEARING, evaluated in this order. `effective ===
+    // null` catches an unanswered `personal`, a `personal` call the customer
+    // confirmed as personal, and an uncorrected deny-list hit — none of these
+    // has a category to file under. `excludedByApply` catches what
+    // `effective` cannot: a DECLINED `proposed` group. There
+    // `effectiveCategory` returns `answer.category ?? proposed` — non-null
+    // even on a decline, because the decline lives in `accepted: false` while
+    // the category stays stamped on the answer for the evidence row. Reading
+    // only `effective` would render a declined card as claimable.
+    const reason =
+      effective === null || excludedByApply
+        ? exclusionReasonFor(p.outcome, deciding, isCashWithdrawal(p.group))
+        : null;
+
+    // ⚠️ DECLINED IS THE ONE REASON THAT DOES NOT TAKE THIS BRANCH. A declined
+    // group is still a `proposed` outcome with a real `confirm_batch` /
+    // `confirm_group` choice field — "None for work" is what recorded the
+    // decline in the first place — so it falls through to the ordinary path
+    // below and keeps that field, rather than losing it to `excludedCard`'s
+    // provisional `fields: []`. Two things depend on that field surviving:
+    // Rich's own wording ("a customer's own decline is theirs to reverse with
+    // the card's ordinary choice control" — there is no Task 5 control for
+    // this reason, because the existing one already works), and
+    // `POST /api/dashboard/answers`' visibility check (`findFieldCard`), which
+    // reads "no card carries this questionId" as UNCONDITIONALLY ANSWERABLE —
+    // correct for a kind the form never renders, wrong for a merchant whose
+    // card exists but was stripped of its fields. Only `never_allowable`,
+    // `personal` and `unplaceable` reach `excludedCard`: none of them is ever
+    // a `proposed` outcome, so none of them had a real field to lose.
+    if (reason !== null && p.outcome.kind !== "proposed") {
+      cards.push(excludedCard(p, reason));
       continue;
     }
+    if (effective === null) continue; // nothing claimable and no reason: leave it out entirely
 
-    const claimCategory = p.outcome.category;
+    const claimCategory = effective;
     if (claimCategory === "motor_and_fuel") continue; // aggregated below
 
     const presentation = presentationCategoryFor(claimCategory, p.group);
@@ -358,26 +427,39 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // stale-answer suggestion, and the field the card writes to — so the id
     // read back can never drift from the id written. That drift is exactly
     // what made a high-confidence group's "Some for work" amount unsavable.
-    const confirmQuestionId = confirmQuestionIdForOutcome(
-      p.outcome,
-      p.group.merchantKey,
-    );
-    const prior = priorAnswersForGroup(
-      p.group.merchantKey,
-      presentation,
-      confirmQuestionId,
-      byId,
-    );
+    //
+    // ⚠️ NULL FOR A RESCUED group (a `personal`/`unplaceable`/`never_allowable`
+    // outcome the customer has put back into a category via its OWN answer —
+    // `personal_spend`, `place_unknown`, `cash_withdrawal` are already
+    // askable through the still-mounted question runner today, ahead of
+    // Task 5's card fields). There is no `confirm_batch`/`confirm_group`
+    // question for such a group — the confirmation already happened through
+    // that other answer — so it carries no prefill and no choice field here,
+    // only the figure `cardStatusFor` derives from `applied.confirmed`.
+    const confirmQuestionId =
+      p.outcome.kind === "proposed"
+        ? confirmQuestionIdForOutcome(p.outcome, p.group.merchantKey)
+        : null;
+    const prior = confirmQuestionId
+      ? priorAnswersForGroup(
+          p.group.merchantKey,
+          presentation,
+          confirmQuestionId,
+          byId,
+        )
+      : new Map<string, CardAnswerValue>();
     // What a STALE (filtered-out) confirm/group_work_amount/apportionment
     // answer for this exact merchant would have rendered as — computed from
     // `staleAnswers` alone, which is disjoint from `byId` above, so a field
     // never carries both a real `answer` and a `suggestion` at once.
-    const suggestions = priorAnswersForGroup(
-      p.group.merchantKey,
-      presentation,
-      confirmQuestionId,
-      staleAnswers,
-    );
+    const suggestions = confirmQuestionId
+      ? priorAnswersForGroup(
+          p.group.merchantKey,
+          presentation,
+          confirmQuestionId,
+          staleAnswers,
+        )
+      : new Map<string, CardAnswerValue>();
     const status = cardStatusFor({
       merchantKeys: [p.group.merchantKey],
       vehicleId: null,
@@ -401,6 +483,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      // `reason` here is null for a claimable/held card and "declined" for
+      // the one exclusion reason that still reaches this path — see the
+      // comment above the loop's guard.
+      exclusionReason: reason,
+      matchedPhrase: null,
       claimablePence: status.claimablePence,
       // Quantifiable only when a share is already known. Null otherwise —
       // Arco with no clothing answer has no possible figure, and inventing one
@@ -410,20 +497,22 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         workShare?.kind !== "work_use_percent"
           ? status.possiblePence
           : applyWorkUse(p.group.totalPence, workShare.percent),
-      fields: withSuggestions(
-        fieldsFor({
-          presentation,
-          merchantKey: p.group.merchantKey,
-          merchants: [p.group.exampleDescription],
-          statementTotalPence: p.group.totalPence,
-          vehicleId: null,
-          vehicleKind: null,
-          arrangementEstablished: false,
-          answers: prior,
-          confirmQuestionId,
-        }),
-        suggestions,
-      ),
+      fields: confirmQuestionId
+        ? withSuggestions(
+            fieldsFor({
+              presentation,
+              merchantKey: p.group.merchantKey,
+              merchants: [p.group.exampleDescription],
+              statementTotalPence: p.group.totalPence,
+              vehicleId: null,
+              vehicleKind: null,
+              arrangementEstablished: false,
+              answers: prior,
+              confirmQuestionId,
+            }),
+            suggestions,
+          )
+        : [],
       lines: p.group.lines,
     });
   }
@@ -474,6 +563,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: total,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      // A vehicle card is never one of the `excludedCard` cards — either it
+      // is claimable (possibly held) or nothing motor-related exists at all,
+      // in which case this card is never pushed.
+      exclusionReason: null,
+      matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:
         status.status === "ready_for_draft" ||
@@ -531,6 +625,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     statementTotalPence: 0,
     amountMeaning: FORM_COPY.amountMeaning,
     status: "needs_answer",
+    // Optional, never excluded — there is nothing here to have a reason.
+    exclusionReason: null,
+    matchedPhrase: null,
     possiblePence: null,
     claimablePence: null,
     fields: [
