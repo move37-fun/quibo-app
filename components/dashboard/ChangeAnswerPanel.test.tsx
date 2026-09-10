@@ -46,7 +46,12 @@ const ok = () =>
   );
 
 function renderPanel(editable: readonly EditableAnswer[]) {
-  return render(<ChangeAnswerPanel leadId="lead-1" editable={editable} />);
+  return render(
+    <ChangeAnswerPanel
+      ownership={{ kind: "session", leadId: "lead-1" }}
+      editable={editable}
+    />,
+  );
 }
 
 describe("ChangeAnswerPanel", () => {
@@ -122,7 +127,7 @@ describe("ChangeAnswerPanel", () => {
         // The SAME questionId — which is what makes this an edit rather than a
         // second answer: live_question_answers is read latest-per-question.
         body: JSON.stringify({
-          leadId: "lead-1",
+          ownership: { kind: "session", leadId: "lead-1" },
           answer: {
             questionId: "use_of_home_hours",
             kind: "use_of_home_hours",

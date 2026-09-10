@@ -1041,12 +1041,15 @@ describe("QuestionRunner", () => {
 });
 
 describe("LiveQuestionsFlow", () => {
-  it("POSTs each answer against the leadId it was given", async () => {
+  it("POSTs each answer against the ownership proof it was given", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+      <LiveQuestionsFlow
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        initialQuestions={[homeQuestion]}
+      />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
       target: { value: "10" },
@@ -1058,7 +1061,7 @@ describe("LiveQuestionsFlow", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
-          leadId: "lead-1",
+          ownership: { kind: "session", leadId: "lead-1" },
           answer: {
             questionId: "use_of_home_hours",
             kind: "use_of_home_hours",
@@ -1079,7 +1082,10 @@ describe("LiveQuestionsFlow", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+      <LiveQuestionsFlow
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        initialQuestions={[homeQuestion]}
+      />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
       target: { value: "10" },
@@ -1096,7 +1102,7 @@ describe("LiveQuestionsFlow", () => {
 
     render(
       <LiveQuestionsFlow
-        leadId="lead-1"
+        ownership={{ kind: "session", leadId: "lead-1" }}
         initialQuestions={[homeQuestion, secondGroupQuestion]}
       />,
     );
@@ -1121,7 +1127,10 @@ describe("LiveQuestionsFlow", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+      <LiveQuestionsFlow
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        initialQuestions={[homeQuestion]}
+      />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
       target: { value: "10" },

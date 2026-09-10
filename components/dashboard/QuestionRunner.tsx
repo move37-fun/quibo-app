@@ -59,6 +59,7 @@ import {
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import {
   describeAnswer,
   replaceability,
@@ -2368,8 +2369,16 @@ function DisposalAssetKindQuestion({
 }
 
 export interface LiveQuestionsFlowProps {
-  /** The case this visit's answers belong to — already verified server-side (see page.tsx). */
-  leadId: string;
+  /**
+   * How this caller proves it may write to the case — a signed-in session
+   * carrying its claimed lead, or the case's upload token.
+   *
+   * ⚠️ THIS COMPONENT'S OWN CLAIM, exactly like the request body it becomes.
+   * The route re-derives and checks ownership before writing anything; this
+   * component is display only, and passing the wrong value here can only ever
+   * produce a 404, never a write to someone else's case.
+   */
+  ownership: AnswerOwnership;
   /**
    * The outstanding set as derived server-side for the current render. Named
    * "initial" for the first paint only — every saved answer triggers a
@@ -2396,12 +2405,12 @@ export interface LiveQuestionsFlowProps {
  * answer is asked again next visit — but skipping ahead on the strength of an
  * answer that was never recorded shows the customer progress they did not make.
  *
- * `leadId` is this component's own CLAIM, exactly like the request body the
+ * `ownership` is this component's own CLAIM, exactly like the request body the
  * API route receives — the route is what actually re-derives and checks
- * session ownership before writing anything; this component is display only.
+ * ownership before writing anything; this component is display only.
  */
 export function LiveQuestionsFlow({
-  leadId,
+  ownership,
   initialQuestions,
 }: LiveQuestionsFlowProps) {
   const router = useRouter();
@@ -2413,7 +2422,7 @@ export function LiveQuestionsFlow({
       const res = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId, answer }),
+        body: JSON.stringify({ ownership, answer }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {

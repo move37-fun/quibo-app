@@ -294,7 +294,7 @@ subsets.
 | A5b | Read the token from Supabase (query below) and open `/upload/<token>` | **Two things on one page: the progress bar says "We've got your documents", AND the UTR/NI form is still below it.** See the checklist under *What to look at on that page* |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
-| A7 | Wait for the auto pipeline | Parse then categorise, no operator click. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
+| A7 | **Watch the done screen** — the per-file list reports the pipeline as it runs | Each file moves *Waiting to be read* → *Read and checked*, above a running *"N of 24 statements read"*; then *"Sorting the payments we found into categories…"*, then *"Sorted into categories — N places ready for you to check"*. **Nothing to click and no operator step**: it polls every 4s and resumes a stalled batch itself. If it looks stuck, press **Check again** — that re-dispatches a dropped hop, which is the observed failure (§9 finding 11), and is **not** a re-parse. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
 | A8 | `file_help` → `declaration` | Declaration gate renders. Reachable **only** because A2 filled expenses in |
 | A9 | Complete the declaration | `return_declarations` row written |
 | A10 | `prepare_return` | The SA100 detail form. ⚠️ **Unreachable by URL** — `clampStep` never returns it, so a cold reload lands on `declaration` or `file_help` |
@@ -462,7 +462,11 @@ That ±1p on the CIS deduction is the **only** tolerance anywhere in the parse l
 `invalid_response`. **Reconciliation is re-derived on read, never trusted from the stored
 column.**
 
-⚠️ **The pipeline never retries.** It stops, by explicit design. A stop is not a hang.
+⚠️ **The pipeline never retries A PARSE.** A terminal file (`failed`, `no_file`) stops the
+run by explicit design — re-sending is a fresh disclosure of a customer's document — and a
+stop is not a hang. **A DROPPED HOP is now retried**, from the batch's current hop, by
+`resumeBatch` and its scheduled sweep. So "nothing has moved" no longer means "nothing
+ever will": give it a sweep interval before calling it stalled.
 
 ### 5.4 Manual fallback, if the auto pipeline is dark
 
@@ -658,6 +662,8 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided** |
 | 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
 | 12 | The upload screens never say a subbie can sign in and come back | **DECIDED 9 Sep 2026 — Gabriel: surface it.** Not built |
+| 13 | The calculator prepares a real return from self-reported figures — no documents, no second check, no charge | **No — never raised** (found 10 Sep 2026) |
+| 14 | A refresh removes the subbie's only route back to their own case, and keeps the progress panel showing | **No — never raised** (found 10 Sep 2026) |
 
 ### Finding 1 — £90k: a dead end, two contradictory messages, and one ungated door
 
@@ -800,6 +806,11 @@ what nobody decided** — and the same redesign cut the strapline that used to t
 screen that everything else is a trade average, so the honesty now rests entirely on the range
 copy. Most likely way a real customer loses the filing flow without ever knowing it existed.
 
+⛔ **Do not fix this one on its own — read finding 13 first.** The obvious remedy (tell people to
+press "Edit my numbers" so the branch lights up) sends them to a return built from self-reported
+figures, with no second check and no charge. The guard described here is currently the main thing
+keeping that path hard to reach.
+
 ### Finding 10 — the done screen tells a subbie nothing about their documents
 
 ⛔ **First, kill the tempting wrong version of this.** The pipeline does **not** depend on the
@@ -840,11 +851,22 @@ cap (300, this was 14), and parse failure (all 14 succeeded and reconciled).
 and Cloudflare's are ephemeral without Logpush — **so run `npx wrangler tail --env preview` before
 the next upload if you want to catch it live.**
 
-⚠️ **Two things this exposes beyond the stall itself.** The pipeline **never retries, by design**,
-so a dropped hop ends the run permanently — correct, but it means a stall is invisible until
-someone looks. And **the tester had no way to tell**: every screen said the upload succeeded, which
-is the precise scenario those ops alerts exist for. Check whether `OPS_ALERT_NUMBER` is set on
-staging; unset, the alert is a silent no-op and the only trace is a `console.error`.
+⚠️ **Two things this exposes beyond the stall itself.** The pipeline never retried, by design, so
+a dropped hop ended the run permanently — correct as a rule about *parses*, but it meant a stall
+was invisible until someone looked. And **the tester had no way to tell**: every screen said the
+upload succeeded, which is the precise scenario those ops alerts exist for. Check whether
+`OPS_ALERT_NUMBER` is set on staging; unset, the alert is a silent no-op and the only trace is a
+`console.error`.
+
+✅ **THIS FINDING IS ADDRESSED** — `resumeBatch` plus the scheduled sweep
+(`.github/workflows/pipeline-sweep.yml`) now re-dispatch a dropped hop from the batch's current
+hop, within ~15 minutes for a batch nobody is watching. **A failed parse is still never re-run**:
+the rule was right about parses and over-broad about transport. Two things to re-test rather than
+assume: that the sweep is pointed at the right environment (`PIPELINE_SWEEP_BASE_URL`), and that a
+`200` reporting `resumed: 0` with everything `idle` is read correctly — that means the target has
+`AUTO_PIPELINE_ENABLED` set but **no `PIPELINE_TOKEN`**. ⚠️ **Both environments are fully
+configured as of #516**, so seeing that now means the sweep is pointed somewhere unexpected, not
+that a secret is missing.
 
 **Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
 the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.
@@ -882,10 +904,100 @@ a refresh removes it. `/login` works throughout (capture created the account, an
    prompt for that event before writing it** — silently inflating `shown` would break the metric
    without breaking any test.
 
+⚠️ **Read finding 14 alongside this one.** Copy telling a subbie they can sign in and come back is
+worth little while the button that does it disappears on refresh. Fixing this one alone produces a
+screen that *promises* a way back next to a control that is no longer there.
+
 **Cheapest honest version:** copy only, no new CTA, not wired to `account_prompt_*` — so it informs
 without changing the measured funnel. The two adjacent fixes (mount `CaseProgress` on the done
 screen per finding 10, and stop the sign-in button vanishing on reload) close most of the same gap
 and touch no decision at all.
+
+### Finding 13 — the calculator prepares a real return from self-reported figures, free and unexamined
+
+**This is finding 7 seen from the other side.** Finding 7 is about what happens when the
+`expensesWereDefaulted` guard *fires*. This is about what it opens when it does **not**.
+
+`POST /api/prepared-return` has **two figure sources and one output**, and its own header says why:
+
+> The calculator posts `figures` — the subbie's own estimate. The dashboard posts
+> `authorisedCase: { leadId }` and no figures, and the money is then loaded SERVER-SIDE from the
+> `return_authorisations` snapshot they already authorised, **so an evidence-backed box 20 reaches
+> the form instead of a self-reported one.**
+
+On the dashboard path boxes 9, 20, 25, 24.1 and 38 all come from the authorised snapshot — the
+product as sold: upload, parse, categorise, confirm, authorise, pay. On the **calculator** path the
+entire guard is `paperPostEnabled && estimate && !estimate.expensesWereDefaulted`, and that path:
+
+- requires **no documents at all** — nothing in the guard mentions an upload, a batch or a parse;
+- runs **no second check** — that lives on the authorise path (`409 second_check_flags`), so the
+  30%-of-turnover and £5,000-single-claim rules never see these figures;
+- takes **no payment** — there is no `billing`, `mandate`, `payment`, `charge`, `stripe` or
+  `cohort` reference anywhere in `app/api/prepared-return/route.ts`, and `isBillingEligible` is
+  called only from `app/dashboard/questions/page.tsx` and `lib/billing/mandate.ts`.
+
+So the deliverable priced at **£49 / £99** (`bandedFeePence`) is obtainable free, from figures the
+subbie typed, with nothing examining them — and it is **live in production**, since
+`PAPER_POST_FLOW_ENABLED` is `true` in both environments.
+
+**Nobody chose this either; it is a chronology.** Paper-post shipped **21–23 Jul 2026** (#100,
+#111), when the calculator path was the *only* route to a return and had no choice but to ask for
+expenses. The pipeline only began running unattended on **9–10 Sep 2026**. The calculator branch
+was never revisited against the product that grew up beside it.
+
+⚠️ **Findings 7 and 13 pull in OPPOSITE directions — do not fix 7 in isolation.** The obvious
+remedy for 7 is to nudge people toward "Edit my numbers" so the filing branch lights up on the
+default path. That **widens this one**: more subbies reaching a free, unevidenced return instead of
+the document journey. Today the finding-7 guard is the main thing keeping this path hard to find —
+an accident that happens to be protecting the paid product, not a control anyone designed.
+
+**The decision needed is a product one, not an engineering one:** is a document-free,
+self-reported return something Quibo offers at all? If yes it needs a price and a second check; if
+no, the calculator's prepare-return CTA should route into the document journey rather than around
+it. Either answer makes finding 7 straightforward. Neither can be settled in the code.
+
+### Finding 14 — a refresh deletes the way back, and leaves the progress panel showing
+
+**Sibling of finding 12, but a different mechanism.** Finding 12 is that we never *tell* a subbie
+they can sign in and come back. This is that the one control which would let them **disappears on
+reload**, silently, while the screen still looks healthy.
+
+`Calculator.tsx` states the asymmetry itself:
+
+> `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts persists the id and
+> deliberately excludes the token as a credential. That asymmetry is the whole reason this panel is
+> keyed on the id while the sign-in button below is keyed on the token — **a refresh loses the
+> button and keeps the progress.**
+
+So after a refresh on the done screen the subbie sees their case progress — because
+`DoneCaseProgress` is keyed on `leadId`, which `resume.ts` persists — and **no** "Email me a
+sign-in link" button, because `onSendSignInLink` is withheld without `uploadToken`, which is
+in-memory only. The screen reads as working. The only route back is gone.
+
+**Close the tab and it is worse:** `sessionStorage` (`qb_calc_v2`) is per-tab and dies with it, so
+returning through browser history gives `?step=done` and nothing else — no figures, no `leadId`.
+
+⚠️ **The data is NOT lost, and that is the point.** `provisionCapturedLead` has already written the
+lead, created the customer account and minted the upload token with a **90-day** TTL
+(`UPLOAD_TOKEN_TTL_HOURS = 2160`). The case is sitting there, linked and waiting. What is missing is
+purely the subbie's route to it — and no mail is sent at capture (deliberate: a session granted on a
+typed address would open an existing subbie's claim, and auth email is capped at 30/hour project-wide
+shared with `/login`), and the upload URL is never shown on web capture.
+
+⛔ **THE OBVIOUS FIX IS THE WRONG ONE — do not put the token in the URL.** It is tempting, and the
+opaque-token pattern already exists (`/estimate/[token]`, `/upload/[token]`, the same token). But
+`fbq` sends the **full document URL** in its PageView payload — the very reason `resume.ts` keeps
+figures out of the query string — so Meta would receive a live credential that opens
+`/upload/[token]`, and any shared or pasted link would become an account-opening link. That trades a
+recoverability problem for a security one. The WhatsApp path can carry the token precisely because
+it delivers to a **verified number**, not to a browser address bar.
+
+**The narrow fix** is to key the done-screen CTA on `leadId` — which already survives a reload —
+rather than on `uploadToken`, and let the server resolve the token. **The question that has to be
+answered first is a credential one:** is a `leadId` sufficient proof to cause an email to be sent to
+the address already on that lead? It grants no read access, and the mail goes to the lead's own
+inbox, so the worst case is rate-limitable nuisance mail rather than disclosure — but that is a
+judgement to record, not to slip into a commit.
 
 ### Finding 8 — `needs_review` is unreachable
 

@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test/dom-stubs";
 import { Calculator } from "@/components/Calculator";
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import { SCOTTISH_RATES_SIGNED_OFF } from "@/config/tax-rates";
 import { getTradeById, type Trade } from "@/config/trades";
 import {
@@ -219,11 +220,189 @@ describe("Calculator resume", () => {
     });
   });
 
-  it("lands on the declaration gate, never inside the PII form", async () => {
+  it("floors a prepare_return token to file_help while the branch is closed", async () => {
+    // Was "lands on the declaration gate, never inside the PII form". Both halves of
+    // the self-reported filing branch are now unreachable (SELF_REPORTED_FILING_OPEN
+    // is false — finding 13), so the token floors one step further, to the file-help
+    // intro. The original invariant it guarded — a restore must never mount
+    // PrepareReturnForm and assert four declarations nobody made — holds a fortiori.
     seed(stored({ captured: true, leadId: "lead-1" }));
     await mountAt(`/${trade.slug}?step=prepare_return`, true);
-    expect(screen.getByText("Before we prepare your return")).toBeDefined();
-    expect(currentUrl()).toBe(`/${trade.slug}?step=declaration`);
+    if (SELF_REPORTED_FILING_OPEN) {
+      expect(screen.getByText("Before we prepare your return")).toBeDefined();
+      expect(currentUrl()).toBe(`/${trade.slug}?step=declaration`);
+    } else {
+      expect(screen.getByText("We'll help you file it")).toBeDefined();
+      expect(currentUrl()).toBe(`/${trade.slug}?step=file_help`);
+    }
+  });
+
+  it("offers the document journey on file_help, not a self-reported return", async () => {
+    // The bypass this closes (finding 13). The old "Prepare my return →" CTA led to a
+    // real, signable SA100 + SA103S built from figures the subbie TYPED — no documents
+    // behind them, no second check, and no charge for the £49/£99 deliverable. This
+    // context is the strongest case for it: paper post enabled AND real, non-defaulted
+    // expenses. The CTA must still be absent, and the one that replaced it must reach
+    // the bank-statement step.
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=file_help`, true);
+    expect(screen.getByText("We'll help you file it")).toBeDefined();
+
+    if (SELF_REPORTED_FILING_OPEN) {
+      expect(screen.queryByText("Prepare my return →")).not.toBeNull();
+      return;
+    }
+
+    expect(screen.queryByText("Prepare my return →")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByText("Send us your statements →"));
+    });
+    expect(currentUrl()).toBe(`/${trade.slug}?step=upload`);
+  });
+
+  it("withholds the document-journey CTA when there is no lead to bind an upload to", async () => {
+    // `{step === "upload" && leadId}` renders NOTHING without a lead, and file_help IS
+    // reachable with a null leadId — onCaptured sends a capture with no id straight to
+    // "done", one click away. Offering the CTA there would land the subbie on a blank
+    // screen, which is worse than the bypass this change closes.
+    seed(stored({ captured: true }));
+    await mountAt(`/${trade.slug}?step=file_help`, true);
+    expect(screen.getByText("We'll help you file it")).toBeDefined();
+    expect(screen.queryByText("Send us your statements →")).toBeNull();
+  });
+
+  it("keeps the sign-in-link button after a reload, alongside the case progress", async () => {
+    // FINDING 14, and the reason this test exists rather than an assertion inside
+    // another one. The button used to be keyed on the upload token, which is a
+    // credential and so is deliberately absent from resume.ts's allow-list. A refresh
+    // therefore withdrew the subbie's ONLY route back to their own case, while
+    // DoneCaseProgress — keyed on the persisted `leadId` — carried on rendering: the
+    // screen looked completely healthy with the way back silently gone.
+    //
+    // A restore is exactly the state that used to fail: nothing is in memory, every
+    // value comes from sessionStorage.
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: true }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(screen.getByText(/Email me a sign-in link/)).toBeDefined();
+  });
+
+  /**
+   * Capture now hands the subbie straight to their own tokenised page, where every
+   * document goes and where the AI's progress is shown.
+   */
+  describe("after capture", () => {
+    /**
+     * ⚠️ ASSERTED THROUGH BEHAVIOUR, NOT A MOCKED `location`. jsdom refuses to
+     * redefine `location` or `location.assign` (`vi.spyOn` throws "Cannot redefine
+     * property", and `vi.stubGlobal` does not take either), so the navigation itself
+     * cannot be observed here. What CAN be observed is that the redirect branch ran:
+     * the flow leaves capture and does NOT render the in-flow CIS step.
+     *
+     * That the navigation is a DOCUMENT one is guarded where it belongs — as source
+     * shape, in test/no-soft-nav-into-internal-routes.test.ts, which fails if any
+     * public file soft-navigates into a credential-bearing route. A mock here would
+     * have proven less and broken on the next jsdom upgrade.
+     */
+    it("leaves the in-flow journey when a token came back", async () => {
+      await captureThenCisStep({
+        captureResponse: {
+          ok: true,
+          id: "lead-1",
+          token: "tok_abc",
+          account: true,
+        },
+      });
+
+      // The redirect branch returns before `setStep("cis")`, so the CIS step is
+      // absent — the subbie is on their way to /upload/tok_abc instead.
+      expect(screen.queryByText("Send us your CIS statements")).toBeNull();
+    });
+
+    it("falls back to the in-flow CIS step when no token came back", async () => {
+      // A REAL STATE, not a hypothetical: provisionCapturedLead is best-effort and
+      // never throws, so a GoTrue outage returns a lead id and no token. Redirecting
+      // anyway would land a subbie on /upload/undefined having just handed over their
+      // name and phone.
+      await captureThenCisStep();
+
+      expect(screen.getByText("Send us your CIS statements")).toBeDefined();
+    });
+
+    it("still never stores the token", async () => {
+      // Finding 14's rule survives the new use: the token goes straight into the
+      // navigation and never enters component state or sessionStorage.
+      await captureThenCisStep({
+        captureResponse: {
+          ok: true,
+          id: "lead-1",
+          token: "tok_abc",
+          account: true,
+        },
+      });
+
+      expect(
+        window.sessionStorage.getItem(RESUME_STORAGE_KEY) ?? "",
+      ).not.toContain("tok_abc");
+    });
+  });
+
+  it("shows the per-file statement list on the done screen after a reload", async () => {
+    // WHY THIS IS THE TEST THAT MATTERS. The list has existed since B2 shipped, but
+    // only on /upload/[token] — the calculator's done screen showed the coarse
+    // three-stage card alone, so a subbie who had just uploaded 24 files and wanted
+    // to know which of them we had read was on the one screen that could not say.
+    // It renders here off the PERSISTED `leadId`, so a refresh keeps it.
+    const parseStatus = {
+      ok: true,
+      progress: {
+        files: [
+          { name: "march.pdf", state: "read" },
+          { name: "april.pdf", state: "waiting" },
+        ],
+        read: 1,
+        total: 2,
+        spendLines: 0,
+        merchants: 0,
+        categorised: "pending",
+        restarted: false,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url === "/api/upload/parse-status"
+                ? parseStatus
+                : // The coarse panel's own route. Answered so this test exercises the
+                  // list rather than a screen where every fetch failed.
+                  { ok: true, stage: "documents_received" },
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        ),
+      ),
+    );
+
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: true }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(await screen.findByText("march.pdf")).toBeDefined();
+    expect(screen.getByText("april.pdf")).toBeDefined();
+    expect(screen.getByText(/1 of 2 statements read/i)).toBeDefined();
+    vi.unstubAllGlobals();
+  });
+
+  it("still withholds the sign-in-link button when no account was provisioned", async () => {
+    // The other half: `accountReady` is persisted too, so a restore must not start
+    // promising an account that provisioning never created. provisionCapturedLead is
+    // best-effort and never throws, so this is a real state, not a hypothetical.
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: false }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(screen.queryByText(/Email me a sign-in link/)).toBeNull();
   });
 
   it("fires no analytics on any restore", async () => {
@@ -258,300 +437,313 @@ describe("Calculator resume", () => {
  * once the server has accepted"). Everything up to "file_help" is seeded via
  * sessionStorage, as the resume tests above do, rather than replayed through the
  * input step — nothing about this wiring depends on how file_help was reached.
+ *
+ * ⛔ DORMANT, NOT DELETED. `filing_route_chosen` fires only from Calculator.tsx's
+ * `prepare_return` step, and that step is unreachable while the self-reported filing
+ * branch is closed (SELF_REPORTED_FILING_OPEN — finding 13). The wiring below is still
+ * correct and still shipped, so the suite is gated rather than removed: flip the
+ * constant and it runs again. If the branch is ever deleted outright rather than
+ * closed, delete this block with it — a permanently-skipped suite reads as coverage
+ * and is not.
  */
-describe("Calculator — filing_route_chosen", () => {
-  /** The input a field's visible <label> points at. Duplicated from
-   * PrepareReturnForm.test.tsx (module-private there) rather than imported. */
-  function labelled(text: string) {
-    const label = screen.getByText(text, { selector: "label" });
-    return document.getElementById(label.getAttribute("for") ?? "");
-  }
-
-  /** Answer one Yes/No question by clicking its segmented control. Duplicated from
-   * PrepareReturnForm.test.tsx for the same reason as `labelled` above. */
-  function answer(question: string, choice: "Yes" | "No") {
-    const group = screen.getByRole("radiogroup", { name: question });
-    fireEvent.click(
-      Array.from(group.querySelectorAll('[role="radio"]')).find(
-        (radio) => radio.textContent?.trim() === choice,
-      ) as HTMLElement,
-    );
-  }
-
-  // Minimal stand-in for the route's real response. `satisfies` so a rename in
-  // HandoverAction breaks this fixture at compile time, not by leaving the test
-  // green while the live flow renders nothing.
-  const HANDOVER = {
-    taxYear: "2025/26",
-    business: [
-      {
-        box: "1",
-        label: "Description of business",
-        action: { kind: "answer", display: "Plumber" },
-      },
-    ],
-    figures: [
-      {
-        box: "9",
-        label: "Your turnover",
-        action: { kind: "copy", display: "£42,000", copyValue: "42000" },
-      },
-    ],
-  } satisfies OnlineHandover;
-
-  /**
-   * Answers BOTH endpoints this flow hits, by URL: the declaration gate's POST
-   * /api/return-declaration, and the prepare-return form's POST
-   * /api/prepared-return?format=boxes. A single blanket response would hand the
-   * declaration gate the boxes payload, which has no `id` — DeclarationGate reads
-   * that as a failed confirmation and never calls onConfirmed, so the two have to
-   * be told apart.
-   */
-  function stubFetch() {
-    return vi.fn().mockImplementation((url: string) => {
-      if (url === "/api/return-declaration") {
-        return Promise.resolve(
-          new Response(JSON.stringify({ ok: true, id: "decl-1" }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
-      }
-      if (url === "/api/prepared-return?format=boxes") {
-        return Promise.resolve(
-          new Response(JSON.stringify({ ok: true, handover: HANDOVER }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
-      }
-      throw new Error(`stubFetch: unexpected request to ${url}`);
-    });
-  }
-
-  /** From "file_help", click through to the declaration gate. */
-  async function goToDeclaration() {
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /prepare my return/i }),
-      );
-    });
-    await screen.findByText("Before we prepare your return");
-  }
-
-  /** Tick every declaration checkbox and submit, landing on the (blank) prepare-return form. */
-  async function confirmDeclarationAndContinue() {
-    for (const checkbox of screen.getAllByRole("checkbox")) {
-      fireEvent.click(checkbox);
+describe.skipIf(!SELF_REPORTED_FILING_OPEN)(
+  "Calculator — filing_route_chosen",
+  () => {
+    /** The input a field's visible <label> points at. Duplicated from
+     * PrepareReturnForm.test.tsx (module-private there) rather than imported. */
+    function labelled(text: string) {
+      const label = screen.getByText(text, { selector: "label" });
+      return document.getElementById(label.getAttribute("for") ?? "");
     }
-    await act(async () => {
+
+    /** Answer one Yes/No question by clicking its segmented control. Duplicated from
+     * PrepareReturnForm.test.tsx for the same reason as `labelled` above. */
+    function answer(question: string, choice: "Yes" | "No") {
+      const group = screen.getByRole("radiogroup", { name: question });
       fireEvent.click(
-        screen.getByRole("button", { name: /confirm and continue/i }),
+        Array.from(group.querySelectorAll('[role="radio"]')).find(
+          (radio) => radio.textContent?.trim() === choice,
+        ) as HTMLElement,
       );
-    });
-    await screen.findByText("Prepare your return");
-  }
+    }
 
-  /**
-   * Fill every field on a freshly-rendered (blank) prepare-return form and submit it,
-   * ending on the filing route choice screen ("Show me my figures" / "Download my
-   * return (PDF)" both visible). The nine TR2 answers mirror
-   * PrepareReturnForm.test.tsx's fillAndSubmit: Self Employment "Yes", every other
-   * question "No" — the only combination the route accepts. Extracted so the
-   * round-trip test below can call it TWICE, once per PrepareReturnForm instance —
-   * going back out to "file_help" and back in mounts a genuinely new, blank form.
-   */
-  async function fillAndSubmitPrepareReturnForm() {
-    // The region question, which THIS route has to answer because the calculator no
-    // longer asks it upstream (2026-09-03). The dashboard route supplies it as a prop
-    // and is not asked. Base UI's select needs the full pointer sequence in jsdom — a
-    // bare click opens nothing, and a bare click on an option selects nothing.
-    const regionTrigger = screen.getByRole("combobox", { name: /main home/i });
-    fireEvent.pointerDown(regionTrigger);
-    fireEvent.pointerUp(regionTrigger);
-    fireEvent.click(regionTrigger);
-    const regionOption = await screen.findByRole("option", {
-      name: "England, Wales or Northern Ireland",
-    });
-    fireEvent.pointerDown(regionOption);
-    fireEvent.pointerUp(regionOption);
-    fireEvent.click(regionOption);
+    // Minimal stand-in for the route's real response. `satisfies` so a rename in
+    // HandoverAction breaks this fixture at compile time, not by leaving the test
+    // green while the live flow renders nothing.
+    const HANDOVER = {
+      taxYear: "2025/26",
+      business: [
+        {
+          box: "1",
+          label: "Description of business",
+          action: { kind: "answer", display: "Plumber" },
+        },
+      ],
+      figures: [
+        {
+          box: "9",
+          label: "Your turnover",
+          action: { kind: "copy", display: "£42,000", copyValue: "42000" },
+        },
+      ],
+    } satisfies OnlineHandover;
 
-    for (const [label, value] of [
-      ["Full name", "Dave Smith"],
-      ["Unique Taxpayer Reference (UTR)", "1234567890"],
-      ["National Insurance number", "AB123456C"],
-      ["Date of birth", "1985-06-01"],
-      ["Address line 1", "1 Example Street"],
-      ["Town or city", "Newcastle"],
-      ["Postcode", "NE1 4ST"],
-      ["Postcode of your business address", "NE1 4ST"],
-      ["What work do you do?", "Plumber"],
-    ] as const) {
-      fireEvent.change(labelled(label) as HTMLInputElement, {
-        target: { value },
+    /**
+     * Answers BOTH endpoints this flow hits, by URL: the declaration gate's POST
+     * /api/return-declaration, and the prepare-return form's POST
+     * /api/prepared-return?format=boxes. A single blanket response would hand the
+     * declaration gate the boxes payload, which has no `id` — DeclarationGate reads
+     * that as a failed confirmation and never calls onConfirmed, so the two have to
+     * be told apart.
+     */
+    function stubFetch() {
+      return vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/return-declaration") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, id: "decl-1" }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url === "/api/prepared-return?format=boxes") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, handover: HANDOVER }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        throw new Error(`stubFetch: unexpected request to ${url}`);
       });
     }
-    answer("Did this business start after 5 April 2025?", "No");
-    answer("Did this business cease before 6 April 2026?", "No");
-    for (const { key, number, label } of SA100_TR2_QUESTIONS) {
-      answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
+
+    /** From "file_help", click through to the declaration gate. */
+    async function goToDeclaration() {
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: /prepare my return/i }),
+        );
+      });
+      await screen.findByText("Before we prepare your return");
     }
 
-    await act(async () => {
-      fireEvent.submit(
-        screen
-          .getByRole("button", { name: /prepare/i })
-          .closest("form") as HTMLFormElement,
-      );
-    });
-    await screen.findByRole("button", { name: /download/i });
-  }
+    /** Tick every declaration checkbox and submit, landing on the (blank) prepare-return form. */
+    async function confirmDeclarationAndContinue() {
+      for (const checkbox of screen.getAllByRole("checkbox")) {
+        fireEvent.click(checkbox);
+      }
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: /confirm and continue/i }),
+        );
+      });
+      await screen.findByText("Prepare your return");
+    }
 
-  /**
-   * Drive an already-captured calculator from "file_help" through the declaration
-   * gate and a fully-answered prepare-return form, ending on the finished return —
-   * the one page carrying both ways to file (Rich's page 8).
-   */
-  async function mountAtFinishedReturn() {
-    seed(stored({ captured: true, leadId: "lead-1" }));
-    await mountAt(`/${trade.slug}?step=file_help`, true);
-    await goToDeclaration();
-    await confirmDeclarationAndContinue();
-    await fillAndSubmitPrepareReturnForm();
-  }
+    /**
+     * Fill every field on a freshly-rendered (blank) prepare-return form and submit it,
+     * ending on the filing route choice screen ("Show me my figures" / "Download my
+     * return (PDF)" both visible). The nine TR2 answers mirror
+     * PrepareReturnForm.test.tsx's fillAndSubmit: Self Employment "Yes", every other
+     * question "No" — the only combination the route accepts. Extracted so the
+     * round-trip test below can call it TWICE, once per PrepareReturnForm instance —
+     * going back out to "file_help" and back in mounts a genuinely new, blank form.
+     */
+    async function fillAndSubmitPrepareReturnForm() {
+      // The region question, which THIS route has to answer because the calculator no
+      // longer asks it upstream (2026-09-03). The dashboard route supplies it as a prop
+      // and is not asked. Base UI's select needs the full pointer sequence in jsdom — a
+      // bare click opens nothing, and a bare click on an option selects nothing.
+      const regionTrigger = screen.getByRole("combobox", {
+        name: /main home/i,
+      });
+      fireEvent.pointerDown(regionTrigger);
+      fireEvent.pointerUp(regionTrigger);
+      fireEvent.click(regionTrigger);
+      const regionOption = await screen.findByRole("option", {
+        name: "England, Wales or Northern Ireland",
+      });
+      fireEvent.pointerDown(regionOption);
+      fireEvent.pointerUp(regionOption);
+      fireEvent.click(regionOption);
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+      for (const [label, value] of [
+        ["Full name", "Dave Smith"],
+        ["Unique Taxpayer Reference (UTR)", "1234567890"],
+        ["National Insurance number", "AB123456C"],
+        ["Date of birth", "1985-06-01"],
+        ["Address line 1", "1 Example Street"],
+        ["Town or city", "Newcastle"],
+        ["Postcode", "NE1 4ST"],
+        ["Postcode of your business address", "NE1 4ST"],
+        ["What work do you do?", "Plumber"],
+      ] as const) {
+        fireEvent.change(labelled(label) as HTMLInputElement, {
+          target: { value },
+        });
+      }
+      answer("Did this business start after 5 April 2025?", "No");
+      answer("Did this business cease before 6 April 2026?", "No");
+      for (const { key, number, label } of SA100_TR2_QUESTIONS) {
+        answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
+      }
 
-  it("tracks which filing route the subbie chose, with no figure in the payload", async () => {
-    vi.stubGlobal("fetch", stubFetch());
-    const calls: Array<{ event: TrackEvent; payload?: TrackPayload }> = [];
-    setTracker({
-      track: (event, payload) => {
-        calls.push({ event, payload });
-      },
-    });
+      await act(async () => {
+        fireEvent.submit(
+          screen
+            .getByRole("button", { name: /prepare/i })
+            .closest("form") as HTMLFormElement,
+        );
+      });
+      await screen.findByRole("button", { name: /download/i });
+    }
 
-    await mountAtFinishedReturn();
-    // The "online" route is reported by following HMRC's own link now the route-choice
-    // screen is gone — see ReturnReadyView's `onSignInToHmrc`.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
-    });
+    /**
+     * Drive an already-captured calculator from "file_help" through the declaration
+     * gate and a fully-answered prepare-return form, ending on the finished return —
+     * the one page carrying both ways to file (Rich's page 8).
+     */
+    async function mountAtFinishedReturn() {
+      seed(stored({ captured: true, leadId: "lead-1" }));
+      await mountAt(`/${trade.slug}?step=file_help`, true);
+      await goToDeclaration();
+      await confirmDeclarationAndContinue();
+      await fillAndSubmitPrepareReturnForm();
+    }
 
-    const fired = calls.filter((c) => c.event === "filing_route_chosen");
-    expect(fired.length).toBe(1);
-    expect(fired[0]?.payload).toEqual({
-      product: "plumber",
-      source: "plumber-tax-calculator",
-      town: undefined,
-      route: "online",
-      // Stamped by track() on every event: whether the id on this row joins to
-      // the rest of the session. False here — no analytics consent in this test.
-      sessionKnown: false,
-    });
-    // Trade and town + the route only — never a monetary, tax or personal figure,
-    // even though this screen is displaying the subbie's real return figures.
-    expect(Object.keys(fired[0]?.payload as object).sort()).toEqual([
-      "product",
-      "route",
-      "sessionKnown",
-      "source",
-      "town",
-    ]);
-  });
-
-  it("fires at most once per route, even after going back and re-choosing it", async () => {
-    // Task 7b's Back button is the first REPEATABLE path to this screen: without
-    // the guard in Calculator.tsx, going back to the form and following HMRC's link
-    // again would double-count the only signal this event exists to produce.
-    vi.stubGlobal("fetch", stubFetch());
-    const events: TrackEvent[] = [];
-    setTracker({
-      track: (event) => {
-        events.push(event);
-      },
-    });
-
-    await mountAtFinishedReturn();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
-    });
-
-    // Back out of the finished return to the (still filled-in) form and resubmit it —
-    // the same route round-trip a second time. ONE hop now, not two: the box list and
-    // the choice screen are the same page.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
-    await act(async () => {
-      fireEvent.submit(
-        screen
-          .getByRole("button", { name: /prepare/i })
-          .closest("form") as HTMLFormElement,
-      );
-    });
-    await screen.findByRole("button", { name: /download/i });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+    afterEach(() => {
+      vi.unstubAllGlobals();
     });
 
-    expect(
-      events.filter((event) => event === "filing_route_chosen").length,
-    ).toBe(1);
-  });
+    it("tracks which filing route the subbie chose, with no figure in the payload", async () => {
+      vi.stubGlobal("fetch", stubFetch());
+      const calls: Array<{ event: TrackEvent; payload?: TrackPayload }> = [];
+      setTracker({
+        track: (event, payload) => {
+          calls.push({ event, payload });
+        },
+      });
 
-  it("counts a subbie once per calculator session, even after a full exit through file_help and back in", async () => {
-    // The guard's scope, pinned. It is deliberately the WHOLE calculator session,
-    // not one PrepareReturnForm instance: a subbie who backs all the way out to
-    // file_help, re-confirms the declaration (mounting a genuinely NEW, blank
-    // form) and picks "online" again is still the same subbie making the same
-    // choice about the same return. Counting that second choice would inflate the
-    // metric exactly as the simpler back-and-forth in the test above would — the
-    // event answers "how many subbies chose the online route", not "how many
-    // times was the button pressed". So this asserts the event STILL fires only
-    // once, even across the fuller round trip — the opposite of what a
-    // "per form" reading of the guard would predict.
-    vi.stubGlobal("fetch", stubFetch());
-    const events: TrackEvent[] = [];
-    setTracker({
-      track: (event) => {
-        events.push(event);
-      },
+      await mountAtFinishedReturn();
+      // The "online" route is reported by following HMRC's own link now the route-choice
+      // screen is gone — see ReturnReadyView's `onSignInToHmrc`.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+      });
+
+      const fired = calls.filter((c) => c.event === "filing_route_chosen");
+      expect(fired.length).toBe(1);
+      expect(fired[0]?.payload).toEqual({
+        product: "plumber",
+        source: "plumber-tax-calculator",
+        town: undefined,
+        route: "online",
+        // Stamped by track() on every event: whether the id on this row joins to
+        // the rest of the session. False here — no analytics consent in this test.
+        sessionKnown: false,
+      });
+      // Trade and town + the route only — never a monetary, tax or personal figure,
+      // even though this screen is displaying the subbie's real return figures.
+      expect(Object.keys(fired[0]?.payload as object).sort()).toEqual([
+        "product",
+        "route",
+        "sessionKnown",
+        "source",
+        "town",
+      ]);
     });
 
-    await mountAtFinishedReturn();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+    it("fires at most once per route, even after going back and re-choosing it", async () => {
+      // Task 7b's Back button is the first REPEATABLE path to this screen: without
+      // the guard in Calculator.tsx, going back to the form and following HMRC's link
+      // again would double-count the only signal this event exists to produce.
+      vi.stubGlobal("fetch", stubFetch());
+      const events: TrackEvent[] = [];
+      setTracker({
+        track: (event) => {
+          events.push(event);
+        },
+      });
+
+      await mountAtFinishedReturn();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+      });
+
+      // Back out of the finished return to the (still filled-in) form and resubmit it —
+      // the same route round-trip a second time. ONE hop now, not two: the box list and
+      // the choice screen are the same page.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /back/i }));
+      });
+      await act(async () => {
+        fireEvent.submit(
+          screen
+            .getByRole("button", { name: /prepare/i })
+            .closest("form") as HTMLFormElement,
+        );
+      });
+      await screen.findByRole("button", { name: /download/i });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+      });
+
+      expect(
+        events.filter((event) => event === "filing_route_chosen").length,
+      ).toBe(1);
     });
 
-    // TWO "Back"s in sequence: out of the finished return to the (still filled-in)
-    // form, then the FORM'S OWN Back — out to "file_help" entirely, unmounting
-    // PrepareReturnForm. It was three while the route choice sat in the middle.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
-    await screen.findByText("We'll help you file it");
+    it("counts a subbie once per calculator session, even after a full exit through file_help and back in", async () => {
+      // The guard's scope, pinned. It is deliberately the WHOLE calculator session,
+      // not one PrepareReturnForm instance: a subbie who backs all the way out to
+      // file_help, re-confirms the declaration (mounting a genuinely NEW, blank
+      // form) and picks "online" again is still the same subbie making the same
+      // choice about the same return. Counting that second choice would inflate the
+      // metric exactly as the simpler back-and-forth in the test above would — the
+      // event answers "how many subbies chose the online route", not "how many
+      // times was the button pressed". So this asserts the event STILL fires only
+      // once, even across the fuller round trip — the opposite of what a
+      // "per form" reading of the guard would predict.
+      vi.stubGlobal("fetch", stubFetch());
+      const events: TrackEvent[] = [];
+      setTracker({
+        track: (event) => {
+          events.push(event);
+        },
+      });
 
-    // Re-enter through the declaration gate — a fresh PrepareReturnForm, fields
-    // blank again — and choose "online" a second time.
-    await goToDeclaration();
-    await confirmDeclarationAndContinue();
-    await fillAndSubmitPrepareReturnForm();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
-    });
+      await mountAtFinishedReturn();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+      });
 
-    expect(
-      events.filter((event) => event === "filing_route_chosen").length,
-    ).toBe(1);
-  });
-});
+      // TWO "Back"s in sequence: out of the finished return to the (still filled-in)
+      // form, then the FORM'S OWN Back — out to "file_help" entirely, unmounting
+      // PrepareReturnForm. It was three while the route choice sat in the middle.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /back/i }));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /back/i }));
+      });
+      await screen.findByText("We'll help you file it");
+
+      // Re-enter through the declaration gate — a fresh PrepareReturnForm, fields
+      // blank again — and choose "online" a second time.
+      await goToDeclaration();
+      await confirmDeclarationAndContinue();
+      await fillAndSubmitPrepareReturnForm();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
+      });
+
+      expect(
+        events.filter((event) => event === "filing_route_chosen").length,
+      ).toBe(1);
+    });
+  },
+);
 
 /**
  * Drive a REAL capture through to the CIS step, stopping there.
@@ -574,10 +766,18 @@ async function captureThenCisStep(
     signInLink?: { status: number; body: Record<string, unknown> };
   } = {},
 ) {
+  // ⚠️ NO `token`, DELIBERATELY, AND THE OMISSION IS THE POINT.
+  //
+  // Since 10 Sep 2026 a capture that returns a token REDIRECTS to /upload/<token>
+  // instead of advancing to the in-flow "cis" step, so a fixture carrying one would
+  // never reach the steps every test below this helper is about. A capture with a lead
+  // id and NO token is a real state — `provisionCapturedLead` is best-effort and never
+  // throws — and it is exactly the fallback path these steps now serve.
+  //
+  // The redirect itself is covered in its own describe block ("after capture").
   const captureResponse = over.captureResponse ?? {
     ok: true,
     id: "lead-1",
-    token: "tok_1",
     account: true,
   };
   const signInLink = over.signInLink ?? {
@@ -760,7 +960,9 @@ describe("Calculator — account prompt events", () => {
       captureResponse: {
         ok: true,
         id: "lead-1",
-        token: "tok_1",
+        // No token: with one, capture now redirects to /upload/<token> and the done
+        // screen is never reached, which would make this assertion pass for the wrong
+        // reason. `account: false` is what these tests are actually about.
         account: false,
       },
     });
@@ -830,7 +1032,7 @@ describe("Calculator — step ordering around the cis step", () => {
 });
 
 describe("Calculator — the done screen's sign-in link", () => {
-  it("posts the upload token to the sign-in-link route", async () => {
+  it("posts the LEAD ID to the sign-in-link route, not the upload token", async () => {
     const fetchMock = await captureThenSkipToDone();
     await pressSignInLink();
 
@@ -838,9 +1040,15 @@ describe("Calculator — the done screen's sign-in link", () => {
       ([url]) => url === "/api/upload/sign-in-link",
     );
     if (!call) throw new Error("the sign-in-link route was never called");
-    // The token is the ONLY thing in the body — no email, no lead id, no figure.
+    // The lead id is the ONLY thing in the body — no email, no token, no figure.
+    //
+    // It used to be the token, and the swap is the fix for finding 14 rather than a
+    // preference: the token is in-memory only (a credential resume.ts refuses to
+    // persist), so a reload withdrew this button while the case-progress panel — keyed
+    // on the PERSISTED lead id — kept rendering. The route accepts either and the
+    // tokenised page still posts a token.
     expect(JSON.parse((call[1] as { body: string }).body)).toEqual({
-      token: "tok_1",
+      leadId: "lead-1",
     });
   });
 
@@ -883,7 +1091,9 @@ describe("Calculator — the done screen's sign-in link", () => {
       captureResponse: {
         ok: true,
         id: "lead-1",
-        token: "tok_1",
+        // No token: with one, capture now redirects to /upload/<token> and the done
+        // screen is never reached, which would make this assertion pass for the wrong
+        // reason. `account: false` is what these tests are actually about.
         account: false,
       },
     });

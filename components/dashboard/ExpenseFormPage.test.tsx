@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildExpenseForm } from "@/lib/expense-form/build";
@@ -56,7 +56,12 @@ function form() {
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
   it("shows Rich's title and the amount found on every card", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(
       screen.getByRole("heading", { name: "Check your main work costs" }),
     ).toBeTruthy();
@@ -64,7 +69,12 @@ describe("ExpenseFormPage", () => {
   });
 
   it("reveals the work-amount box only after Some is chosen", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
     await userEvent.selectOptions(
       screen.getByLabelText("Were these purchases for work?"),
@@ -74,35 +84,187 @@ describe("ExpenseFormPage", () => {
   });
 
   it("shows the private remainder live as the work share is typed", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
-    // The van's identical "What percentage was for work?" field is HELD and
-    // collapsed by default (see ExpenseFormPage's held-bucket doc), so this
-    // uniquely resolves to the phone card's — the only one open by default.
-    const percent = screen.getByLabelText("What percentage was for work?");
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
+    // ⚠️ NO LONGER UNIQUE, and that is the fix rather than a regression. The
+    // van's identical "What percentage was for work?" field used to be
+    // collapsed inside "Still being checked"; it is `needs_answer`, so it now
+    // renders OPEN under the subbie's own heading. Both fields are on screen,
+    // so this picks the phone card's by its card rather than by page-wide
+    // uniqueness — which was only ever true because the other one was hidden.
+    const phoneCard = screen.getByText("Phone").closest("[data-card-id]");
+    if (!(phoneCard instanceof HTMLElement)) throw new Error("no phone card");
+    const percent = within(phoneCard).getByLabelText(
+      "What percentage was for work?",
+    );
     await userEvent.clear(percent);
     await userEvent.type(percent, "80");
-    expect(screen.getByText("20% private")).toBeTruthy();
+    // Scoped for the same reason as the field above: the van card is on screen
+    // now and carries its own remainder line.
+    expect(within(phoneCard).getByText("20% private")).toBeTruthy();
   });
 
   it("keeps the two totals apart and never shows a combined figure", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
-    expect(screen.getByText("Still being checked")).toBeTruthy();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
+    // ⚠️ NOT "Still being checked" any more. Every held card in this fixture is
+    // `needs_answer` — waiting on the SUBBIE — and in production that is the
+    // only held status that occurs, since no caller supplies `reviewReasons`.
+    // Calling it "still being checked" told people to wait for their own
+    // homework, so the heading now counts what they have to do.
+    expect(screen.getByText("3 things to check")).toBeTruthy();
+    expect(screen.queryByText("Still being checked")).toBeNull();
     // BOTH totals are on screen now — the held one was computed by
     // `buildExpenseForm` and rendered nowhere, so the spec's "two totals
     // displayed separately" was half met.
     expect(screen.getByText("£10,519.20")).toBeTruthy();
     expect(screen.getByText("Held so far:")).toBeTruthy();
-    // TWICE, and that is right rather than a duplicate: the van is the only
-    // quantifiable held card in this fixture, so its own row and the held
-    // total legitimately carry the same figure.
-    expect(screen.getAllByText("£1,488.00")).toHaveLength(2);
+    // ONCE now, where it used to be twice. The van is the only quantifiable
+    // held card in this fixture, and its figure used to appear both on its
+    // COLLAPSED SUMMARY ROW and in the held total. That summary row existed
+    // only because the card was collapsed; `needs_answer` cards now render open,
+    // so the figure is the held total alone. Fewer duplicates of the same number
+    // on screen is an improvement, not a loss of coverage — the held total is
+    // still asserted directly above.
+    expect(screen.getAllByText("£1,488.00")).toHaveLength(1);
     // ⚠️ £10,519.20 + £1,488 must appear NOWHERE. A combined total is the number
     // someone would put on a return, and it would be wrong.
     expect(screen.queryByText("£12,007.20")).toBeNull();
   });
 
+  /**
+   * ⛔ THE DEFECT THESE PIN, in one sentence: every question the subbie had to
+   * answer was filed under "Still being checked" — copy describing OUR
+   * processing — collapsed behind rows with no hover, cursor, focus ring or
+   * chevron. Observed live 10 Sep 2026 on a case with 19 proposals: eleven such
+   * cards, a £0.00 total, and the person who built the pipeline concluded it
+   * had failed. It had completed perfectly.
+   */
+  describe("the subbie's own questions", () => {
+    it("renders them open, not collapsed behind a click nobody sees", () => {
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      // The van is `needs_answer`. Its field must be reachable WITHOUT first
+      // discovering that a row of text is a button.
+      const van = screen.getByText("Van costs").closest("[data-card-id]");
+      if (!(van instanceof HTMLElement)) throw new Error("no van card");
+      expect(
+        within(van).getByLabelText("What percentage was for work?"),
+      ).toBeTruthy();
+    });
+
+    it("counts them in the heading", () => {
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      // A count is what makes it a task list rather than a status. "Some
+      // things" moves nobody.
+      expect(screen.getByText("3 things to check")).toBeTruthy();
+    });
+
+    it("never files them under copy about our own processing", () => {
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      expect(screen.queryByText("Still being checked")).toBeNull();
+      expect(
+        screen.queryByText(
+          "We've found these but can't include them yet. They're not in the total above.",
+        ),
+      ).toBeNull();
+    });
+
+    it("keeps the held total on screen even though its old section is gone", () => {
+      // The figure spans BOTH held statuses and used to live inside the
+      // "Still being checked" section. `needs_review` is unreachable in
+      // production, so leaving it there would have deleted the figure from
+      // every real screen.
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      expect(screen.getByText("Held so far:")).toBeTruthy();
+    });
+  });
+
+  describe("confirming with work outstanding", () => {
+    it("names what is left instead of silently re-fetching", async () => {
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Confirm answers" }),
+      );
+
+      // The refresh still happens — it is how a FINISHED form moves on — but a
+      // press that changes nothing visible reads as a dead button, which is
+      // exactly how it was reported.
+      expect(refresh).toHaveBeenCalled();
+      expect(
+        screen.getByText(
+          "3 questions still to answer — they’re in the list above.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("still promises no filing", async () => {
+      // ⛔ FORM_COPY is regulated. Explaining what is outstanding must not turn
+      // this into a button that files something.
+      const { container } = render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Confirm answers" }),
+      );
+
+      expect((container.textContent ?? "").toLowerCase()).not.toContain(
+        "file your return",
+      );
+      expect((container.textContent ?? "").toLowerCase()).not.toContain(
+        "submit to hmrc",
+      );
+    });
+  });
+
   it("says confirming does not file anything", () => {
-    render(<ExpenseFormPage leadId="lead-1" form={form()} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={form()}
+      />,
+    );
     expect(
       screen.getByRole("button", { name: "Confirm answers" }),
     ).toBeTruthy();
@@ -135,7 +297,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   };
 
   it("prefills a saved item and CARRIES IT into the next save", async () => {
-    render(<ExpenseFormPage leadId="lead-1" form={formWith([SAVED_ITEM])} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWith([SAVED_ITEM])}
+      />,
+    );
 
     // Visible again, rather than an empty row where the earlier answer was.
     const items = screen.getAllByLabelText("Item") as HTMLInputElement[];
@@ -163,7 +330,7 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   it("shows a stored home-working figure rather than a blank box", () => {
     render(
       <ExpenseFormPage
-        leadId="lead-1"
+        ownership={{ kind: "session", leadId: "lead-1" }}
         form={formWith([
           {
             questionId: "use_of_home_hours",
@@ -193,7 +360,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     // Controller ruling 25: `additional_expenses` is RECORD-ONLY in this
     // release (nothing in lib/recompute reads it), so the copy must not imply
     // the amount reaches the total.
-    render(<ExpenseFormPage leadId="lead-1" form={formWith([])} />);
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWith([])}
+      />,
+    );
     expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
     expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
   });

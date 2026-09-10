@@ -1,0 +1,343 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type {
+  CustomerFileState,
+  ParseProgress,
+} from "@/lib/upload/parse-progress";
+import { cn } from "@/lib/utils";
+
+/** What the route returns: the projection plus what this request's resume did. */
+type WatchedProgress = ParseProgress & { restarted: boolean };
+
+/** How often to ask again while anything is still waiting to be read. */
+const POLL_MS = 4_000;
+
+/**
+ * A hard stop on a tab left open.
+ *
+ * NOT a timeframe promise and never shown: nothing on screen changes when it is
+ * reached, the component simply stops asking. A tab left open overnight would
+ * otherwise poll ~21,000 times.
+ */
+const MAX_POLLS = 150;
+
+/**
+ * What each state says. A Record over the union, so adding a `CustomerFileState`
+ * without writing its copy is a compile error rather than a blank row on a
+ * customer's screen — the same guard CASE_STAGE_COPY uses.
+ *
+ * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
+ * A parse that failed fails identically on a second run — a password-protected PDF
+ * is the clearest case — so a retry button would spend a model call to show the same
+ * message. The bank-statement form below this list is the answer, and it already
+ * exists.
+ *
+ * APOSTROPHES ARE THE LITERAL ’ THROUGHOUT, never `&apos;` — an entity in a JSX text
+ * node that opens with a space after an expression and wraps onto a second line
+ * makes Turbopack drop the leading space and weld two words together in live copy,
+ * and Vitest cannot reproduce it. See .claude/rules/design-system.md.
+ */
+const STATE_COPY: Record<CustomerFileState, string> = {
+  waiting: "Waiting to be read",
+  read: "Read and checked",
+  unreadable:
+    "We couldn’t read this one — send it again below and we’ll try the new copy",
+  missing: "This one didn’t reach us — send it again below",
+};
+
+/**
+ * "How far have you got with my statements?" — the watched per-file list.
+ *
+ * ---------------------------------------------------------------------------
+ * THIS IS WHERE THE PRODUCT'S CLAIM LANDS, NOT A PROGRESS WIDGET.
+ * ---------------------------------------------------------------------------
+ * The subbie reviews their spending as question cards, not as a line-level table, so
+ * they never see the underlying transactions — which means the "AI did this for you"
+ * transparency has to be carried here, in real figures: files read, payments found,
+ * merchants grouped. The sub-line is also the AI disclosure itself. The consent tick
+ * box at upload says only "so we can store and check your statements"; this is where
+ * a subbie is told that an AI reads them, and that the check is theirs.
+ *
+ * ⛔ NO PERCENTAGE, NO PROGRESS BAR, NO SPINNER-AS-PROGRESS. A file is unparsed or
+ * parsed; there is no fraction inside one to report, and inventing one would promise
+ * precision the pipeline cannot produce.
+ *
+ * ⛔ NO "KEEP THIS TAB OPEN". The pipeline is entirely server-side —
+ * `kickOffStatementPipeline` is awaited inside the upload route and every later hop
+ * is a server-to-server POST — so closing the tab changes nothing, and a warning
+ * would state a dependency that does not exist. Polling is how this SCREEN learns
+ * what happened, not how the work gets done.
+ *
+ * ⛔ NO TIMEFRAME. `CASE_RESPONSE_TIME` is null until somebody sets one.
+ *
+ * IT RENDERS NOTHING ON EVERY FAILURE, for the reason `loadCaseArtefacts` gives: an
+ * empty list reads as "nothing has happened", which to someone whose statements were
+ * read last week says we lost them. Absent is strictly better.
+ */
+/**
+ * Which proof of ownership this instance holds. A UNION, so a caller can pass
+ * neither neither nor both: the token page has a token, and the calculator's done
+ * screen — after a reload — has only a lead id.
+ */
+export type ParseProgressCredential = { token: string } | { leadId: string };
+
+/** Is there anything left for a later poll to discover? */
+function outstanding(p: WatchedProgress | null): boolean {
+  if (!p) return false;
+  // ⚠️ THE CATEGORISE HALF IS NOT OPTIONAL. Polling used to stop as soon as every
+  // file was read, which was right when reading was all this screen reported. With
+  // a categorise line below the list, stopping there freezes it on "sorting" and it
+  // never reaches "sorted" — the batch finishes and the screen never says so.
+  return (
+    p.files.some((f) => f.state === "waiting") || p.categorised === "running"
+  );
+}
+
+export function ParseProgressList(props: ParseProgressCredential) {
+  const [progress, setProgress] = useState<WatchedProgress | null>(null);
+  /** True between pressing "Check again" and that request answering. */
+  const [checking, setChecking] = useState(false);
+  /**
+   * "Check again", as a handle on the RUNNING poll loop rather than a second fetch
+   * path beside it. The effect publishes a closure here that clears the pending
+   * timer, resets the `polls` ceiling and ticks immediately.
+   *
+   * A ref and not an effect dependency: an unused dep is what Biome's
+   * useExhaustiveDependencies calls out, and re-running the whole effect to make one
+   * request would tear down and rebuild a loop that is working.
+   */
+  const restartRef = useRef<(() => void) | null>(null);
+
+  // Destructured to PRIMITIVES before the effect, never passed as the props object:
+  // a `{ token }` literal would be a new reference on every render and would
+  // restart the poll loop continuously.
+  const token = "token" in props ? props.token : null;
+  const leadId = "leadId" in props ? props.leadId : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let polls = 0;
+
+    const tick = async () => {
+      polls += 1;
+      try {
+        const response = await fetch("/api/upload/parse-status", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          // EITHER CREDENTIAL, IN THE BODY, NEVER THE URL. The token is a
+          // credential outright; the lead id is the weaker proof the done screen
+          // still holds after a reload. Only one is ever sent — the route prefers
+          // the token when both arrive, but this never makes it choose.
+          body: JSON.stringify(token ? { token } : { leadId }),
+        });
+        if (!response.ok) return;
+        const body = (await response.json()) as {
+          progress?: WatchedProgress | null;
+        };
+        if (cancelled) return;
+
+        const next = body?.progress ?? null;
+        setProgress(next);
+
+        // Only while something is still outstanding. A finished batch stops the
+        // poll on its own, so a subbie who leaves the page open costs nothing.
+        if (outstanding(next) && polls < MAX_POLLS)
+          timer = setTimeout(tick, POLL_MS);
+      } catch {
+        // Absent is the fallback, and the poll stops: a browser that cannot reach
+        // us will not be helped by asking every four seconds.
+      } finally {
+        // In `finally`, so a non-ok response and a thrown fetch both release the
+        // button. Leaving it disabled would strand the one control that recovers
+        // this screen exactly when the screen is failing.
+        if (!cancelled) setChecking(false);
+      }
+    };
+
+    // Published for the button. It resets `polls` as well as clearing the pending
+    // timer, so a screen that had reached MAX_POLLS gets a whole fresh cycle rather
+    // than one lonely request — a tab left open overnight is exactly where this
+    // button earns its place.
+    restartRef.current = () => {
+      if (timer) clearTimeout(timer);
+      polls = 0;
+      setChecking(true);
+      void tick();
+    };
+
+    void tick();
+    return () => {
+      cancelled = true;
+      restartRef.current = null;
+      if (timer) clearTimeout(timer);
+    };
+    // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
+    // of the component, so Biome's useExhaustiveDependencies treats listing it as an
+    // unnecessary dependency. The credentials are the only things that may restart
+    // this loop.
+  }, [token, leadId]);
+
+  if (!progress) return null;
+
+  /**
+   * The list's row identity, named once here rather than reached for inside the JSX.
+   *
+   * THE POSITION IS THE IDENTITY, and that is a fact about the data rather than a
+   * shortcut: `progress.files` is index-aligned with the batch's own file list — the
+   * alignment `summariseParsedFiles` and `buildParseProgress` both preserve
+   * deliberately — so it is fixed-length, never reordered and never spliced, and
+   * position i is the same document on every poll.
+   *
+   * The filename alone cannot serve, because two files in one batch can share a name
+   * ("march.pdf" from two accounts), and colliding keys would swap two rows' state.
+   */
+  const rows = progress.files.map((file, i) => ({
+    ...file,
+    key: `${i}-${file.name}`,
+  }));
+
+  return (
+    <section
+      data-slot="parse-progress"
+      aria-label="Reading your statements"
+      className="border-border bg-card rounded-xl border p-5"
+    >
+      <h2 className="text-lg font-semibold">Reading your statements</h2>
+
+      {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
+          Categorisation emits a proposal and never a claim — only the questions step
+          produces a confirmed one — so "you check them" is a property of the type
+          system, not a reassurance. Do not soften it into a general statement about
+          AI, and do not drop the second half. */}
+      <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+        Our AI reads every statement you send, finds the payments that count and
+        suggests a category for each one. You check them — nothing goes on your
+        return until you say so.
+      </p>
+
+      {progress.read > 0 && (
+        <p className="mt-3 text-sm font-medium">
+          {progress.read} of {progress.total} statements read
+        </p>
+      )}
+      {/* Only once there is something to report. Grouping needs the whole batch, so
+          a zero here would read as "we found nothing" rather than "not yet". */}
+      {progress.merchants > 0 && (
+        <p className="text-muted-foreground mt-1 text-sm">
+          {progress.spendLines} payments found, grouped into{" "}
+          {progress.merchants} places you buy from
+        </p>
+      )}
+
+      <ul className="mt-4 space-y-2">
+        {rows.map((file) => (
+          <li
+            key={file.key}
+            className="border-border flex flex-col gap-0.5 border-b pb-2 last:border-b-0 last:pb-0"
+          >
+            <span className="text-sm font-medium">{file.name}</span>
+            <span
+              className={cn(
+                "text-xs",
+                file.state === "read" || file.state === "waiting"
+                  ? "text-muted-foreground"
+                  : "text-destructive",
+              )}
+            >
+              {STATE_COPY[file.state]}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
+          badge. Categorising runs once over every file's grouped payments, so
+          "this statement has been categorised" is not a fact that exists; see
+          CategoriseState in lib/upload/parse-progress.ts.
+
+          `pending` and `unknown` both render NOTHING, for different reasons that
+          land in the same place: pending has nothing to report yet, and unknown
+          could not read the table and may not guess.
+
+          ⚠️ "Ready for you to check" is the strongest claim available here.
+          Categorisation emits proposals and never claims; only the questions step
+          confirms one. Do not upgrade this copy to say anything is agreed, applied,
+          or on the return. */}
+      {progress.categorised === "running" && (
+        <p className="text-muted-foreground mt-4 text-sm" role="status">
+          Sorting the payments we found into categories…
+        </p>
+      )}
+      {progress.categorised === "done" && (
+        <p className="mt-4 text-sm font-medium" role="status">
+          {progress.merchants > 0
+            ? `Sorted into categories — ${progress.merchants} places ready for you to check`
+            : "Sorted into categories — ready for you to check"}
+        </p>
+      )}
+
+      {/* THE ENDING — the answer to "nothing happened".
+          Until this link existed, the line above was the last thing that ever
+          happened to a subbie on this screen: they were told N places were
+          ready to check and given nothing to check them with. Gabriel, 10 Sep
+          2026, on reaching exactly that state: *"That was it."*
+
+          ⛔ TOKEN CREDENTIAL ONLY. The destination is `/upload/<token>/questions`,
+          which proves ownership by the token — so this can only be offered where
+          we HAVE one. On the calculator's done screen the credential is a bare
+          `leadId`, which is not an ownership proof and must never be put in a
+          URL; that surface keeps the sign-in route instead.
+
+          ⛔ A RELATIVE HREF, and `<a>` rather than <Link>. This page carries the
+          token in its own URL, and the Meta Pixel reads the full document URL on
+          load with no uninstall API — a SOFT navigation would carry a resident
+          pixel onto the destination and send the credential to Meta, undoing the
+          leak PR #526 closed. `/upload` is in CONSENT.CREDENTIAL_ROUTE_PREFIXES
+          so the pixel is suppressed on both ends, and a document navigation keeps
+          it that way. */}
+      {progress.categorised === "done" && token && (
+        <a
+          href={`/upload/${encodeURIComponent(token)}/questions`}
+          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+        >
+          Check what we found
+        </a>
+      )}
+
+      {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
+          A file that failed to parse fails identically on a second run, and
+          re-sending it is a fresh disclosure of the subbie's bank statement to a
+          third-party processor — so the two failure states above offer a re-upload
+          instead, which is the action that can actually succeed.
+
+          What this DOES do is real: every poll calls `resumeBatch` server-side, so
+          pressing it picks up a batch whose next hop was dropped. That is the exact
+          failure that strands a batch part-read (staging, 9 Sep 2026: 14 of 24),
+          and it is why the button is offered only while something is still
+          outstanding — once everything is read and sorted there is nothing left for
+          it to find, and a button that cannot change anything is a lie about
+          control. */}
+      {outstanding(progress) && (
+        <button
+          type="button"
+          onClick={() => restartRef.current?.()}
+          disabled={checking}
+          className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
+        >
+          {checking ? "Checking…" : "Check again"}
+        </button>
+      )}
+
+      {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
+          from the resume's own outcome. A batch past the hop ceiling gets no line
+          here, because nothing automatic is coming and ops has been alerted instead. */}
+      {progress.restarted && (
+        <p className="text-muted-foreground mt-4 text-sm" role="status">
+          This was taking longer than usual, so we’ve just picked it back up.
+        </p>
+      )}
+    </section>
+  );
+}

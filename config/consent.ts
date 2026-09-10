@@ -54,6 +54,31 @@ export const CONSENT = {
   INTERNAL_ROUTE_PREFIXES: ["/admin", "/login"],
 
   /**
+   * Routes whose PATH IS ITSELF A SECRET.
+   *
+   * ⛔ FINDING 15, 10 Sep 2026. The Meta Pixel's PageView payload carries the
+   * full document URL, and these paths ARE credentials: `/upload/<token>` opens
+   * a subbie's case for 90 days, `/estimate/<token>` is deliberately THE SAME
+   * token (one token, so revoking it shuts both doors), and `/connect/<token>`
+   * is the bank-feed link. None was on any suppression list, so every subbie who
+   * granted analytics handed Meta a live credential to their own documents.
+   *
+   * ⚠️ SEPARATE FROM `INTERNAL_ROUTE_PREFIXES`, AND THE TWO MUST NEVER BE
+   * MERGED. That list also suppresses the consent BANNER, which is right for
+   * staff — "staff are not the data subjects" — and wrong here: a subbie on
+   * their own upload page IS the data subject and must still be offered a
+   * choice. Folding these together would stop collecting consent from every
+   * customer who lands on a token link, trading a privacy bug for a PECR one.
+   * This list suppresses ANALYTICS ONLY (lib/consent/context.tsx).
+   *
+   * ⚠️ A NEW TOKENISED ROUTE MUST JOIN THIS LIST. There is no way to derive
+   * "this path is a secret" from the router, so it is a list, and
+   * test/no-soft-nav-into-internal-routes.test.ts is what stops a public page
+   * carrying a resident pixel into one.
+   */
+  CREDENTIAL_ROUTE_PREFIXES: ["/upload", "/estimate", "/connect"],
+
+  /**
    * Categories. `necessary` is always on and shown locked (no toggle);
    * `analytics_ads` is the single opt-in that gates the Meta Pixel.
    */

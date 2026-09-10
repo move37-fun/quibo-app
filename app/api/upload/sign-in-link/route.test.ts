@@ -20,7 +20,14 @@ const h = vi.hoisted(() => ({
   // The lead `findLeadForUnexpiredToken` resolves VALID_TOKEN to.
   lead: { email: "dave@example.com" as string | null },
   store: { findLeadForUnexpiredToken: vi.fn() },
-  leadStore: { emailFor: vi.fn() },
+  leadStore: {
+    emailFor: vi.fn(),
+    // The throttle pair. `lastSignInLinkSentAt` defaults to null — never sent — in
+    // the reset below, so the existing cases keep exercising the send path; the
+    // throttle has its own case.
+    lastSignInLinkSentAt: vi.fn(),
+    recordSignInLinkSent: vi.fn(),
+  },
   auth: { signInWithOtp: vi.fn() },
 }));
 
@@ -56,7 +63,7 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => h.leadStore,
 }));
 
-import { maskEmail, POST } from "./route";
+import { maskEmail, POST, SIGN_IN_LINK_THROTTLE_MS } from "./route";
 
 const VALID_TOKEN = "a-real-upload-token";
 
@@ -78,6 +85,10 @@ beforeEach(() => {
   // `h.lead.email`, and the send succeeds — each test overrides just what it needs.
   h.store.findLeadForUnexpiredToken.mockResolvedValue("lead-1");
   h.leadStore.emailFor.mockImplementation(async () => h.lead.email);
+  // Never sent before, so the throttle is open and every existing case still
+  // exercises the send path it was written for.
+  h.leadStore.lastSignInLinkSentAt.mockResolvedValue(null);
+  h.leadStore.recordSignInLinkSent.mockResolvedValue(undefined);
   h.auth.signInWithOtp.mockResolvedValue({ error: null });
 });
 
@@ -213,6 +224,119 @@ describe("POST /api/upload/sign-in-link", () => {
     const res = await POST(jsonRequest({ token: "nonsense" }));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+  });
+});
+
+/**
+ * The `leadId` credential and the per-lead throttle, both added for finding 14: the
+ * calculator's done screen lost its sign-in button on reload because the upload token
+ * is in-memory only, so the button is now keyed on the leadId and posts that instead.
+ */
+describe("POST /api/upload/sign-in-link — leadId credential", () => {
+  it("accepts a leadId in place of a token and sends to that lead", async () => {
+    const res = await POST(jsonRequest({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      maskedEmail: "d••••@example.com",
+    });
+    expect(h.auth.signInWithOtp).toHaveBeenCalledTimes(1);
+    // The token path is not consulted at all when a leadId is supplied.
+    expect(h.store.findLeadForUnexpiredToken).not.toHaveBeenCalled();
+  });
+
+  it("prefers the token when both are supplied", async () => {
+    h.store.findLeadForUnexpiredToken.mockResolvedValue("lead-from-token");
+
+    await POST(jsonRequest({ token: VALID_TOKEN, leadId: "lead-from-body" }));
+
+    // The token is the stronger claim — it proves the holder was given a link — and
+    // it is the pre-existing contract, so it wins rather than the body's leadId.
+    expect(h.leadStore.emailFor).toHaveBeenCalledWith("lead-from-token");
+  });
+
+  it("refuses a request carrying neither credential", async () => {
+    const res = await POST(jsonRequest({}));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
+  });
+
+  it("gives an UNKNOWN leadId the same answer as an unknown token", async () => {
+    // The no-enumeration property, extended to the new credential. An unknown lead
+    // has no email, so it collapses into the identical branch — which is why adding
+    // this credential could not introduce an oracle for probing which leads exist.
+    h.leadStore.emailFor.mockResolvedValue(null);
+
+    const viaLead = await POST(jsonRequest({ leadId: "no-such-lead" }));
+    h.store.findLeadForUnexpiredToken.mockResolvedValue(null);
+    const viaToken = await POST(jsonRequest({ token: "nonsense" }));
+
+    expect(viaLead.status).toBe(viaToken.status);
+    expect(await viaLead.json()).toEqual(await viaToken.json());
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/upload/sign-in-link — per-lead throttle", () => {
+  it("does not send again inside the window, and says so as a SUCCESS", async () => {
+    h.leadStore.lastSignInLinkSentAt.mockResolvedValue(
+      new Date(Date.now() - 60_000).toISOString(),
+    );
+
+    const res = await POST(jsonRequest({ leadId: "lead-1" }));
+
+    // Shaped exactly like a real send on purpose. A distinct "throttled" reply would
+    // be an enumeration oracle — a throttled lead would answer differently from an
+    // unknown one — and it would also be a lie in the other direction: a link WAS
+    // sent within the window and Supabase magic links live about an hour, so the one
+    // in the subbie's inbox still works.
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      maskedEmail: "d••••@example.com",
+    });
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("sends again once the window has passed", async () => {
+    h.leadStore.lastSignInLinkSentAt.mockResolvedValue(
+      new Date(Date.now() - SIGN_IN_LINK_THROTTLE_MS - 1_000).toISOString(),
+    );
+
+    const res = await POST(jsonRequest({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(200);
+    expect(h.auth.signInWithOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it("stamps the send only AFTER it succeeded", async () => {
+    await POST(jsonRequest({ leadId: "lead-1" }));
+    expect(h.leadStore.recordSignInLinkSent).toHaveBeenCalledWith("lead-1");
+  });
+
+  it("does NOT stamp when the send failed, so a retry is not silently swallowed", async () => {
+    // The whole reason the stamp is written after the send rather than claimed
+    // before it. Stamping a failed send would consume the window, and the next press
+    // would take the throttle branch above and report success for mail that never
+    // left — the route telling a subbie their link is coming when nothing was sent.
+    h.auth.signInWithOtp.mockResolvedValue({
+      error: { status: 500, message: "boom" },
+    });
+
+    const res = await POST(jsonRequest({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(502);
+    expect(h.leadStore.recordSignInLinkSent).not.toHaveBeenCalled();
+  });
+
+  it("does NOT stamp when the send was rate limited", async () => {
+    h.auth.signInWithOtp.mockResolvedValue({ error: { status: 429 } });
+
+    const res = await POST(jsonRequest({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(429);
+    expect(h.leadStore.recordSignInLinkSent).not.toHaveBeenCalled();
   });
 });
 

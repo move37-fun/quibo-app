@@ -16,10 +16,15 @@ vi.mock("@/lib/bank-statements/store", () => ({
 
 import { POST } from "./route";
 
-function post(fields: Record<string, string>, files: File[] = []): Request {
+function post(
+  fields: Record<string, string>,
+  files: File[] = [],
+  cardFiles: File[] = [],
+): Request {
   const body = new FormData();
   for (const [k, v] of Object.entries(fields)) body.set(k, v);
   for (const f of files) body.append("files", f);
+  for (const f of cardFiles) body.append("cardFiles", f);
   return new Request("http://localhost/api/bank-statements/submit-by-token", {
     method: "POST",
     body,
@@ -113,5 +118,65 @@ describe("POST /api/bank-statements/submit-by-token", () => {
     const res = await POST(post({ token: "tok-123", consent: "true" }, [exe]));
     expect(res.status).toBe(400);
     expect(submitStatementsByToken).not.toHaveBeenCalled();
+  });
+
+  /**
+   * ⚠️ THIS DOOR TOOK BANK FILES ONLY UNTIL 10 Sep 2026. The journey now sends every
+   * captured subbie here, retiring the calculator's session door for the web path —
+   * and that session door was the ONLY surface accepting credit-card statements. So
+   * without these, "upload all your documents" would be false.
+   */
+  describe("credit-card statements", () => {
+    const card = () =>
+      new File([new Uint8Array([4, 5, 6])], "card-march.pdf", {
+        type: "application/pdf",
+      });
+
+    it("stores card files tagged credit_card, alongside the bank ones", async () => {
+      const res = await POST(
+        post({ token: "tok-123", consent: "true" }, [pdf()], [card()]),
+      );
+
+      expect(res.status).toBe(201);
+      const arg = submitStatementsByToken.mock.calls[0]?.[0] as {
+        files: { name: string; sourceType: string }[];
+      };
+      expect(arg.files).toHaveLength(2);
+      expect(
+        arg.files.find((f) => f.name === "card-march.pdf")?.sourceType,
+      ).toBe("credit_card");
+      expect(
+        arg.files.find((f) => f.name === "statement.pdf")?.sourceType,
+      ).toBe("bank");
+    });
+
+    it("accepts a card-only submission", async () => {
+      // Rich, 2026-09-04: "also/instead". A card statement stands alone, so the
+      // emptiness check must span BOTH fields rather than requiring `files`.
+      const res = await POST(
+        post({ token: "tok-123", consent: "true" }, [], [card()]),
+      );
+
+      expect(res.status).toBe(201);
+    });
+
+    it("still refuses a submission with neither zone filled", async () => {
+      const res = await POST(post({ token: "tok-123", consent: "true" }));
+
+      expect(res.status).toBe(400);
+      expect(submitStatementsByToken).not.toHaveBeenCalled();
+    });
+
+    it("rejects a bad card file the same way it rejects a bad bank file", async () => {
+      const exe = new File([new Uint8Array([1])], "virus.exe", {
+        type: "application/x-msdownload",
+      });
+      const res = await POST(
+        post({ token: "tok-123", consent: "true" }, [pdf()], [exe]),
+      );
+
+      expect(res.status).toBe(400);
+      expect(submitStatementsByToken).not.toHaveBeenCalled();
+    });
   });
 });

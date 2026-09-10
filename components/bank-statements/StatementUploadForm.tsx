@@ -16,10 +16,15 @@
  * still carries only one accountLabel/period for the whole thing, which could not
  * describe a mixed batch on its own. A card statement is accepted with NO bank statement
  * at all: neither zone is individually required at submit, only that the batch overall
- * isn't empty. The card zone (CardStatementZone) is gated to the SESSION ownership door
- * (page 5) — the token and dashboard doors stay bank-only, matching their routes, which
- * do not yet read a `cardFiles` field (see the module doc on
+ * isn't empty. The card zone (CardStatementZone) renders on the SESSION and TOKEN doors,
+ * whose routes both read a `cardFiles` field; the signed-in DASHBOARD door stays
+ * bank-only because its route does not (see the module doc on
  * lib/bank-statements/store.ts).
+ *
+ * ⚠️ THE TOKEN DOOR GAINED IT ON 10 Sep 2026, and not as an enhancement. The journey now
+ * redirects every captured subbie to /upload/<token> after capture, which retires the
+ * session door for the web path — so leaving the card zone there alone would have left
+ * credit-card statements with NO door anywhere in the product.
  *
  * The flow is repeatable — one account/batch at a time — so the success panel offers
  * "Add another account" (reset for a fresh batch). Uploading is optional in every host.
@@ -134,7 +139,11 @@ export function StatementUploadForm({
   // zone itself renders only for the "session" ownership door; on the other two doors
   // this simply never receives any files.
   const selectedCard = useSelectedFiles(MAX_CARD_STATEMENT_FILES);
-  const showCardZone = ownership.kind === "session";
+  // Wherever the ENDPOINT can store card files. ⚠️ Not simply "not case": the
+  // dashboard route still does not read `cardFiles`, so rendering the zone there
+  // would silently drop every file dropped into it.
+  const showCardZone =
+    ownership.kind === "session" || ownership.kind === "token";
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const consentGiven = form.watch("consent");
