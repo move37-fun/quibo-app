@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
@@ -645,11 +646,15 @@ function FieldRow({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {field.label}
-      </label>
-      <p className="text-sm text-muted-foreground">{field.help}</p>
+    // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
+    // before; `FieldLabel` still wraps a plain `<label htmlFor>` (it wraps
+    // `components/ui/label.tsx`'s `Label`), so `getByLabelText` keeps working
+    // unchanged. The `suggestion` banner is NOT a `FieldDescription` — it is
+    // a "you previously said…" prompt, not this field's help text — so it
+    // stays a plain paragraph between the description and the control.
+    <Field>
+      <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+      <FieldDescription data-testid="field-help">{field.help}</FieldDescription>
       {field.suggestion !== null ? (
         <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
           You previously said{" "}
@@ -660,7 +665,7 @@ function FieldRow({
         </p>
       ) : null}
       {control}
-    </div>
+    </Field>
   );
 }
 

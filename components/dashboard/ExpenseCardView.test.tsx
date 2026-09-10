@@ -55,6 +55,16 @@ describe("ExpenseCardView", () => {
     expect(
       materials.fields.find((f) => f.id === "business_use")?.answer,
     ).toEqual({ kind: "choice", value: "all" });
+
+    // FieldRow now builds on the shared `Field`/`FieldLabel`/`FieldDescription`
+    // primitives (components/ui/field.tsx) rather than a hand-rolled
+    // label/paragraph pair. The control must still be reachable by its label
+    // text — that's what the tests select controls by — and its help text
+    // must still render as this field's own paragraph.
+    expect(
+      screen.getByLabelText("Were these purchases for work?"),
+    ).toBeTruthy();
+    expect(screen.getByTestId("field-help").textContent).toMatch(/We found/);
   });
 
   /**
