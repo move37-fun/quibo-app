@@ -213,10 +213,32 @@ export async function advancePipeline(input: {
       return;
     }
 
-    const batch = await getBankStatementStore().getBatch(batchId);
-    if (!batch) {
-      // null means "no such batch" OR "the read failed", and neither is a state to
-      // transmit a customer's document from.
+    // `readBatch`, NOT `getBatch`: the two outcomes below need different
+    // investigations and must not share a reason. This used to be one `if (!batch)`
+    // reporting `batch_missing`, and every long staging batch stopped here with its
+    // row present and readable the whole time — sending whoever read the alert
+    // looking for a deleted row while the real failure stayed invisible.
+    // Neither outcome is a state to transmit a customer's document from.
+    const read = await getBankStatementStore().readBatch(batchId);
+    if (read.kind === "unreadable") {
+      // The error travels with the alert because that is the DURABLE record — see
+      // `detail` on notifyOpsPipelineStalled. The console line below is gone in
+      // minutes, and the failing invocations are precisely the ones a live
+      // `wrangler tail` was observed to drop.
+      console.error("[pipeline] batch unreadable; stopping", {
+        batchId,
+        hop,
+        error: read.error,
+      });
+      await notifyOpsPipelineStalled({
+        batchId,
+        leadId: null,
+        reason: "batch_unreadable",
+        detail: read.error,
+      });
+      return;
+    }
+    if (read.kind === "absent") {
       await notifyOpsPipelineStalled({
         batchId,
         leadId: null,
@@ -224,6 +246,7 @@ export async function advancePipeline(input: {
       });
       return;
     }
+    const batch = read.batch;
     leadId = batch.leadId;
 
     const counts = await countPipelineClaims(batchId, leadId);
