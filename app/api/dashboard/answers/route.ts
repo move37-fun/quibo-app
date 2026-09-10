@@ -53,7 +53,11 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { splitByScope } from "@/lib/expense-form/answer-scope";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import {
+  groupScopedMerchantKey,
+  splitByScope,
+} from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
@@ -550,15 +554,24 @@ function findFieldCard(
 }
 
 /**
- * The merchant key a `group_work_amount` or `apportionment` answer belongs
- * to, or null for every other kind. `group_work_amount` carries its own
- * `merchantKey`; `apportionment`'s only lives in its `questionId` suffix
+ * The merchant key of an answer that is a CANDIDATE FOR REFUSAL on a
+ * `findFieldCard` miss — `group_work_amount` and `apportionment` only, null
+ * for every other kind. `group_work_amount` carries its own `merchantKey`;
+ * `apportionment`'s only lives in its `questionId` suffix
  * (`apportionment:<key>`, `lib/live-questions/types.ts` `questionId()`).
  *
- * Used by `answerScope` alone — see the warning on `findFieldCard` above for
- * why only these two kinds need this check at all.
+ * ⛔ DELIBERATELY NARROWER THAN THE SCOPE SET, and it must stay that way.
+ * `groupScopedMerchantKey` (lib/expense-form/answer-scope.ts) covers four
+ * prefixes, because four kinds of answer carry a scope `splitByScope` later
+ * compares. Only these TWO are gated by a prior confirm/rescue field or
+ * question, so only these two can ever be illegitimate on a miss — see the
+ * warning on `findFieldCard` above. WIDENING WHAT GETS A SCOPE STAMPED MUST
+ * NOT WIDEN WHAT GETS REFUSED: folding the two together would either 400 a
+ * legitimate `confirm_batch` (no card carries one for a motor group, and none
+ * ever will) or, read the other way, reopen the fail-open the scope stamp
+ * closed. Two decisions, two derivations, on purpose.
  */
-function groupScopedMerchantKey(answer: Answer): string | null {
+function refusalMerchantKey(answer: Answer): string | null {
   if (answer.kind === "group_work_amount") return answer.merchantKey;
   if (answer.kind === "apportionment") {
     return answer.questionId.slice("apportionment:".length);
@@ -583,26 +596,85 @@ function priorFromCard(
   return out;
 }
 
-/**
- * The scope to stamp for an answer settled by `card` — shared by both
- * branches of `answerScope` (a field found on the card, and a
- * `group_work_amount`/`apportionment` miss resolved to the card by merchant
- * key alone) so the digest/line-count computation cannot drift between them.
- * A stale/null scope on EITHER branch is the same defect: `splitByScope`
- * reads it as "predates the scope columns" and re-asks the group on the very
- * next render, with no card field able to answer it a second time.
- */
-function scopeFromCard(card: ExpenseCard): {
+/** What the three scope columns are stamped with, or nothing at all. */
+interface AnswerScopeStamp {
   scopeDigest: string;
   scopeLineCount: number;
   ruleVersion: string;
-} {
+}
+
+/**
+ * ⛔ THE ONE CORRECT SOURCE OF A GROUP-SCOPED ANSWER'S SCOPE: THE MERCHANT
+ * GROUP ITSELF, straight off the proposal.
+ *
+ * `splitByScope` (lib/expense-form/answer-scope.ts) only ever compares a
+ * stored digest against `scopeDigest(lineKeys(oneGroup.lines))` for a SINGLE
+ * merchant group — the one named by the question id's own suffix. So the
+ * digest stamped here has to be over that same one group's lines and nothing
+ * else. Any wider set (a card's aggregated `lines`, say) produces a digest
+ * that can NEVER equal what the read side computes, which is not a harmless
+ * mismatch: an unmatched digest reads as stale, the group is aged out on the
+ * very next render, the question is re-asked, and — because a motor group has
+ * no card field able to answer it — it is re-asked for ever.
+ */
+function scopeFromGroup(group: MerchantGroup): AnswerScopeStamp {
   return {
-    // `card.lines` rather than a single group's `.lines`: a vehicle card
-    // aggregates several merchant groups, and `ExpenseCard.lines` is
-    // already defined as exactly their flattened concatenation (see its own
-    // doc), so this covers both the ordinary one-group card and the
-    // aggregated vehicle card with the same call.
+    scopeDigest: scopeDigest(lineKeys(group.lines)),
+    scopeLineCount: scopeLineCount(group),
+    ruleVersion: EXPENSE_FORM_RULE_VERSION,
+  };
+}
+
+/**
+ * The scope for a group-scoped answer, derived from its OWN merchant group in
+ * `proposals` — never from a card.
+ *
+ * ⚠️ A CARD IS THE WRONG SOURCE, not merely a less convenient one, and this
+ * function exists so no branch can reach for one:
+ *
+ *  - A MOTOR group has no per-merchant card at all. `buildExpenseForm` pushes
+ *    it onto `motorGroups` and `continue`s (lib/expense-form/build.ts), and
+ *    the vehicle card that aggregates it is keyed on the VEHICLE id with
+ *    `merchantKey: ""` fields — so `findFieldCard` misses it AND
+ *    `form.cards.find(c => c.id === merchantKey)` returns nothing. Scoping
+ *    from a card therefore stamped NOTHING for the everyday motor case, which
+ *    is the defect this closes.
+ *  - The aggregated vehicle card's `lines` are several groups' concatenated
+ *    lines, so a digest over them could never match the single-group digest
+ *    `splitByScope` computes — it would read stale immediately.
+ *
+ * Returns null when the id is not group-scoped (case-level or per-vehicle:
+ * nothing goes stale, nothing is compared), or when this case has no proposal
+ * for that merchant at all — a proposals-read outage or an unknown merchant,
+ * where there is genuinely nothing to scope against and `null` is the honest
+ * answer, per lib/expense-form/scope.ts's own contract.
+ */
+function scopeForGroupScopedAnswer(
+  proposals: readonly Proposal[],
+  questionId: string,
+): AnswerScopeStamp | null {
+  const merchantKey = groupScopedMerchantKey(questionId);
+  if (merchantKey === null) return null;
+  const proposal = proposals.find((p) => p.group.merchantKey === merchantKey);
+  return proposal ? scopeFromGroup(proposal.group) : null;
+}
+
+/**
+ * The scope for an answer settled by a field found on `card` whose question id
+ * is NOT group-scoped — the vehicle card's `vehicle_private_use:<id>`,
+ * `vehicle_finance_type:<id>` and `vehicle_roster` fields (`fields.ts`'s
+ * "vehicle" case mints only those three).
+ *
+ * ⚠️ DIAGNOSTIC ONLY. `splitByScope` never looks at a non-group-scoped id, so
+ * nothing ever compares this digest — which is exactly why the aggregation
+ * over `card.groups` is acceptable HERE and nowhere else. A group-scoped id
+ * must go through `scopeForGroupScopedAnswer` instead; the comment that used
+ * to sit here claimed this call "covers both the ordinary one-group card and
+ * the aggregated vehicle card", and that claim is what invited scoping a real
+ * group from a card.
+ */
+function scopeFromCard(card: ExpenseCard): AnswerScopeStamp {
+  return {
     scopeDigest: scopeDigest(lineKeys(card.lines)),
     scopeLineCount: card.groups.reduce((sum, g) => sum + scopeLineCount(g), 0),
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
@@ -635,40 +707,57 @@ function scopeFromCard(card: ExpenseCard): {
  * Also enforces the money bounds `isValidAnswer` cannot: a shape check has no
  * visibility into the group total.
  *
- * `outstanding` is `buildQuestions` run over the SAME `(proposals, answers,
- * locks, knownVehicles)` the caller built `form` from (BEFORE `answer` is
- * folded in — unlike `form`, this is the state the runner rendered this
- * question against). It is the legitimacy test for a `group_work_amount`/
- * `apportionment` miss below: see that branch's comment for why a "does a
- * card exist" proxy is wrong.
+ * `outstanding` is `buildQuestions` run over the same `(proposals, locks,
+ * knownVehicles)` the caller built `form` from, but over a DIFFERENT answer
+ * set — it differs from the form's in TWO ways, both load-bearing:
+ *
+ *  1. `answer` is NOT folded in. This is the state the runner rendered the
+ *     question against; folding the just-posted answer in would mark its own
+ *     question answered and remove it from `outstanding`, so the check meant
+ *     to admit it would refuse it.
+ *  2. It is SCOPE-FILTERED (`splitByScope`). The rendering surfaces filter,
+ *     so an unfiltered set here let the route and the customer's screen
+ *     disagree about what was still outstanding.
+ *
+ * It is the legitimacy test for a `group_work_amount`/`apportionment` miss
+ * below: see that branch's comment for why a "does a card exist" proxy is
+ * wrong on its own.
+ *
+ * `proposals` is here for one reason only: a group-scoped answer's scope comes
+ * from its own merchant group, never from a card. See
+ * `scopeForGroupScopedAnswer`.
  */
 function answerScope(
   form: ExpenseForm,
   outstanding: readonly Question[],
+  proposals: readonly Proposal[],
   answer: Answer,
-):
-  | {
-      ok: true;
-      scope: {
-        scopeDigest: string;
-        scopeLineCount: number;
-        ruleVersion: string;
-      } | null;
-    }
-  | { ok: false } {
+): { ok: true; scope: AnswerScopeStamp | null } | { ok: false } {
   if (CASE_LEVEL_ANSWER_KINDS.has(answer.kind)) {
     // No group to be scoped to — null correctly means "scope unknown", per
     // lib/expense-form/scope.ts's own contract.
     return { ok: true, scope: null };
   }
 
+  // The scope this answer must carry if it is allowed, computed the SAME way
+  // for both branches below and from the SAME source — its own merchant
+  // group. Null for a per-vehicle id, or for a merchant this case has no
+  // proposal for.
+  const groupScope = scopeForGroupScopedAnswer(proposals, answer.questionId);
+
   const found = findFieldCard(form, answer.questionId);
   if (!found) {
     // ⚠️ NOT a blanket allow for `group_work_amount`/`apportionment` — see
     // `findFieldCard`'s doc for the two tests, BOTH required, before
-    // refusing. `merchantKey` is null for every other kind, so this whole
-    // block is a no-op for them — they keep the generic allow below.
-    const merchantKey = groupScopedMerchantKey(answer);
+    // refusing. `refusalMerchantKey` is null for every other kind, so this
+    // whole block is a no-op for them — they keep the generic allow below.
+    //
+    // ⛔ THE REFUSAL SET IS NARROWER THAN THE SCOPE SET, DELIBERATELY. It is
+    // derived from `refusalMerchantKey` (two kinds) and NOT from
+    // `groupScope` (four prefixes), so stamping a scope for a
+    // `confirm_batch`/`confirm_group` miss below does not make one refusable
+    // here. See `refusalMerchantKey`'s own doc.
+    const merchantKey = refusalMerchantKey(answer);
     const card =
       merchantKey !== null
         ? (form.cards.find((c) => c.id === merchantKey) ?? null)
@@ -679,21 +768,24 @@ function answerScope(
     if (card !== null && !stillOutstanding) {
       return { ok: false };
     }
-    // ⚠️ STAMP A REAL SCOPE WHEN A CARD WAS LOCATED — not `scope: null`. This
-    // is the rescued-and-still-outstanding case: a `personal`/`unplaceable`/
-    // `never_allowable` group rescued into a category that needs
-    // apportioning gets a real card with `fields: []`, so `findFieldCard`
-    // above missed even though the group IS genuinely answerable here.
-    // Persisting `scope_digest: null` was the actual defect this branch used
-    // to have: `splitByScope` reads a PRESENT key with a null digest as
-    // "predates the scope columns" and re-asks the group on the very next
-    // render — the card still has no field for it, so the runner asks
-    // again, and the re-answer would arrive back at this SAME branch, where
-    // the (now scope-aware) `outstanding` computation above would read the
-    // first, null-scoped row as already answered and refuse the second POST
-    // too, permanently. A real scope here means the group is never stale in
-    // the first place, so there is no second POST to strand.
-    return { ok: true, scope: card === null ? null : scopeFromCard(card) };
+    // ⚠️ STAMP A REAL SCOPE FOR ANY GROUP-SCOPED ANSWER — not `scope: null`,
+    // and NOT conditioned on a card being found. Persisting
+    // `scope_digest: null` was the defect this branch kept having, one step
+    // further downstream each time it was patched: `splitByScope` reads a
+    // PRESENT key with a null digest as "predates the scope columns", so the
+    // group is stale on the very NEXT render, `deriveReviewSurface` re-asks
+    // the question, the card has no field able to answer it, the runner asks
+    // it again, and the re-answer saves with a null scope again —
+    // `questions.length > 0` stays true for ever and the customer can never
+    // authorise their return.
+    //
+    // ⚠️ THE MOTOR CASE IS WHY "a card was found" WAS THE WRONG CONDITION,
+    // and motor is the everyday case, not a corner: a motor group has NO
+    // per-merchant card (`build.ts` aggregates it onto the vehicle card,
+    // whose id is the vehicle's), so `confirm_batch:<key>` and
+    // `apportionment:<key>` both persisted unscoped. Reachable with one van
+    // on actuals and one fuel merchant.
+    return { ok: true, scope: groupScope };
   }
 
   const { card, field } = found;
@@ -712,7 +804,9 @@ function answerScope(
     return { ok: false };
   }
 
-  return { ok: true, scope: scopeFromCard(card) };
+  // The group's own scope wins wherever there is one; `scopeFromCard` covers
+  // only the vehicle card's per-vehicle field ids, which nothing compares.
+  return { ok: true, scope: groupScope ?? scopeFromCard(card) };
 }
 
 export async function POST(request: Request) {
@@ -991,6 +1085,33 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
+  // ⚠️ READ BEFORE THE METHOD LOCK IS WRITTEN, and that ordering is the whole
+  // point of reading it here rather than beside its use below.
+  //
+  // A `motor_method` answer writes a PERMANENT, append-only mileage-vs-actuals
+  // lock (`saveMethodLock`, a few lines down). If this read were left where it
+  // is used, a failed scopes read would 503 AFTER that lock had committed: the
+  // customer is told the save failed, retries with the other method, and gets
+  // a 409 `method_locked` for ever — for a choice they were told was not
+  // recorded. Hoisting the read costs nothing and makes the refusal come
+  // before the only irreversible write on this path.
+  //
+  // ⚠️ THE 503 STAYS A REFUSAL — do not weaken it to a fail-open.
+  // lib/live-questions/store.ts's `listAnswerScopes` returns `null` ONLY on a
+  // failed read, never for "no answers" (that is an empty map), and its doc
+  // requires every caller to refuse: "we could not read what these answers
+  // were about" must never be treated as "they have no scope", which would
+  // apply every stored answer as still current and reopen the claim-widening
+  // defect. `POST /api/dashboard/authorise` already returns this same
+  // `answer_scopes_unavailable` 503.
+  const answerScopes = await store.listAnswerScopes(leadId);
+  if (answerScopes === null) {
+    return NextResponse.json(
+      { error: "answer_scopes_unavailable" },
+      { status: 503 },
+    );
+  }
+
   // THE LOCK IS ENFORCED HERE, and this is the only place it can be.
   //
   // Under the old per-person key the lock was enforced by SILENCE — questions.ts
@@ -1055,18 +1176,9 @@ export async function POST(request: Request) {
   // against the SCOPE-FILTERED set: a group-scoped answer with a null or
   // stale scope digest reads as answered here but re-asked there, so this
   // route's own "is it still outstanding?" check (`answerScope`, below)
-  // disagreed with the screen the customer was actually looking at. A failed
-  // scopes read refuses outright (503), same posture as the render pages —
-  // "we could not read what these answers were about" must never be treated
-  // as "they have no scope", which would apply every stored answer as still
-  // current.
-  const answerScopes = await store.listAnswerScopes(leadId);
-  if (answerScopes === null) {
-    return NextResponse.json(
-      { error: "answer_scopes_unavailable" },
-      { status: 503 },
-    );
-  }
+  // disagreed with the screen the customer was actually looking at.
+  // `answerScopes` was read (and its failure refused) above the method-lock
+  // write — see the comment there for why that ordering matters.
   const { inScope: scopedStoredAnswers } = splitByScope(
     storedAnswers,
     proposals,
@@ -1082,7 +1194,7 @@ export async function POST(request: Request) {
     existingLocks,
     ownedVehicles,
   );
-  const answerability = answerScope(form, outstanding, answer);
+  const answerability = answerScope(form, outstanding, proposals, answer);
   if (!answerability.ok) {
     return NextResponse.json({ error: "not_answerable" }, { status: 400 });
   }
@@ -1096,10 +1208,15 @@ export async function POST(request: Request) {
     taxYear,
     answer,
   };
-  // Stamped ONLY when a card was actually found (a genuine group-scoped
-  // answer) — omitted entirely, not set to null, for a case-level answer or a
-  // kind the new form doesn't render, so a caller inspecting the exact save
-  // payload sees no scope fields at all rather than three nulls.
+  // Stamped whenever there is a real group (or vehicle card) to scope
+  // against — omitted entirely, not set to null, for a case-level answer or a
+  // merchant this case has no proposal for, so a caller inspecting the exact
+  // save payload sees no scope fields at all rather than three nulls.
+  // ⚠️ The column still reads back as NULL either way (`listAnswerScopes`
+  // returns `scope_digest ?? null` for every current row), and a NULL on a
+  // GROUP-SCOPED id is what `splitByScope` treats as stale — which is why
+  // `answerScope` above stamps from the merchant group rather than from a
+  // card that may not exist.
   if (answerability.scope) {
     saveInput.scopeDigest = answerability.scope.scopeDigest;
     saveInput.scopeLineCount = answerability.scope.scopeLineCount;

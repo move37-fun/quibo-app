@@ -187,6 +187,27 @@ const listAnswerScopes = vi.fn(
     state.answerScopes,
 );
 /**
+ * What `listAnswerScopes` would return after this test's own POSTs — the real
+ * store's reduction, rebuilt from `saveAnswer`'s call history.
+ *
+ * ⚠️ EVERY SAVED QUESTION ID IS PRESENT, with `null` where the route stamped
+ * no scope. That is what both store implementations do (`scope_digest ?? null`
+ * over every current row — lib/live-questions/store.ts), and it is the whole
+ * mechanism of the defect this exists to catch: `splitByScope` reads a PRESENT
+ * key with a null digest as "predates the scope columns" and re-asks the group
+ * on the very next render. A test that seeds an EMPTY map instead — which
+ * every other route and page test does — can never observe that, because
+ * `answerScopes.has()` is false and staleness never fires at all.
+ */
+function persistedAnswerScopes(): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const call of saveAnswer.mock.calls) {
+    const row = call[0] as { answer: Answer; scopeDigest?: string };
+    out.set(row.answer.questionId, row.scopeDigest ?? null);
+  }
+  return out;
+}
+/**
  * The batch proposals Task 13's route rebuilds the form from. `none` when
  * `state.proposals` is empty (the pre-existing default), `ready` once a test
  * opts a merchant in — mirrors `loadCaseProposals`'s own real return shape
@@ -334,6 +355,35 @@ const EE_MOBILE_PROPOSAL: Proposal = asProposal({
     kind: "personal",
     confidence: "high",
     reason: "Looks like a personal mobile contract.",
+  },
+});
+
+/**
+ * A fuel merchant — the everyday MOTOR case, and the one no scope test used to
+ * cover. `buildExpenseForm` gives a motor group NO per-merchant card at all
+ * (`build.ts` pushes it onto `motorGroups` and `continue`s), and the vehicle
+ * card that aggregates it is keyed on the VEHICLE id with `merchantKey: ""`
+ * fields — so neither `findFieldCard` nor a `form.cards.find(c => c.id ===
+ * merchantKey)` can reach it. Every scope assertion before this one used
+ * `travis perkins`, a non-motor group that DOES have a card field, which is
+ * why the null-scope defect survived three fix rounds.
+ */
+const SHELL_GROUP = {
+  merchantKey: "shell",
+  exampleDescription: "SHELL FUEL",
+  totalPence: 24_000,
+  lines: [
+    { date: "2025-04-20", description: "SHELL FUEL", moneyOutPence: 9_000 },
+    { date: "2025-06-14", description: "SHELL FUEL", moneyOutPence: 15_000 },
+  ],
+};
+const SHELL_PROPOSAL: Proposal = asProposal({
+  group: SHELL_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "motor_and_fuel",
+    confidence: "high",
+    reason: "Fuel station.",
   },
 });
 
@@ -1198,6 +1248,33 @@ describe("POST /api/dashboard/answers", () => {
     expect((await res.json()).error).toBe("answer_scopes_unavailable");
     expect(saveAnswer).not.toHaveBeenCalled();
   });
+
+  /**
+   * ⚠️ THE 503 MUST COME BEFORE THE METHOD LOCK IS WRITTEN. The lock is
+   * append-only and permanent, and the store keeps the FIRST one per vehicle,
+   * so a lock committed under a 503 is unrecoverable from the customer's
+   * side: they are told the save failed, retry with the other method, and get
+   * `409 method_locked` for ever — for a choice they were told was not
+   * recorded. The scopes read used to sit below this write.
+   */
+  it("writes no method lock when the answer-scopes read fails", async () => {
+    listAnswerScopes.mockResolvedValueOnce(null);
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
+          kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
+          method: "mileage",
+          businessMiles: 4_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect(saveMethodLock).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
 });
 
 describe("isValidAnswer — the new expense-form kinds", () => {
@@ -1423,6 +1500,43 @@ describe("the visibility refusal", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("not_answerable");
     expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  /**
+   * THE OTHER SIDE OF THE SAME SET, pinned so the two decisions cannot be
+   * conflated later.
+   *
+   * `confirm_batch:` is one of the four GROUP-SCOPED prefixes, so it now gets
+   * a real scope stamped (that is the round-4 fix). It is NOT one of the two
+   * REFUSAL kinds, and must not become one: `refusalMerchantKey` covers
+   * `group_work_amount` and `apportionment` only, because only those two are
+   * gated by a prior confirm/rescue field. Deriving the refusal from the
+   * scope set instead — the obvious "simplification", now that both need a
+   * merchant key — would 400 this POST, and with it every confirmation on a
+   * fieldless card.
+   *
+   * DVLA is the sharpest shape available: its card exists (`excludedCard`)
+   * with `fields: []`, and no `confirm_batch:dvla` question is ever asked (a
+   * deny-list hit is never interrogated), so BOTH halves of the refusal test
+   * hold — card present, question not outstanding — and only the narrowness
+   * of the kind set keeps this a 201.
+   */
+  it("still accepts a confirm_batch on a fieldless card — the scope set is wider than the refusal set", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_batch:dvla",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ scopeDigest?: string }];
+    // And it carries the group's OWN scope, so it cannot read stale next render.
+    expect(saved.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 
   // ⚠️ THE BLOCKING FIX (fix round 2). A `personal`/`unplaceable`/
@@ -1680,6 +1794,137 @@ describe("answer scope", () => {
     ];
     expect(saved.scopeDigest).toBeUndefined();
     expect(saved.ruleVersion).toBeUndefined();
+  });
+
+  /**
+   * ⚠️ THE TEST THIS WHOLE MECHANISM TURNS ON, and the shape every earlier
+   * scope test was missing: the NEXT RENDER is judged against what a real save
+   * ACTUALLY PERSISTED (`persistedAnswerScopes()`), never against an empty map.
+   *
+   * A motor group is the everyday case with no per-merchant card
+   * (`build.ts` aggregates it onto the vehicle card, whose id is the VEHICLE's
+   * and whose fields carry `merchantKey: ""`), so BOTH of its group-scoped
+   * answers miss `findFieldCard` AND miss `form.cards.find(c => c.id ===
+   * merchantKey)`. Saved with a null digest, each one reads stale on the very
+   * next render — `deriveReviewSurface` re-asks it, the card has no field to
+   * answer it with, so it lands in the runner, the customer answers again, and
+   * it saves with a null scope again. `questions.length > 0` stays true for
+   * ever and the customer can NEVER authorise their return.
+   *
+   * Reachable with one van on actuals and one fuel merchant — nothing exotic.
+   */
+  it("stamps a real scope for a MOTOR group's confirmation and apportionment, so neither reads stale on the next render", async () => {
+    state.proposals = [SHELL_PROPOSAL];
+
+    // buildQuestions asks nothing else about motor spend until every rostered
+    // vehicle has a method, so these two come first exactly as they do on the
+    // page. One vehicle on ACTUALS ⇒ motorDisposition "claim", so the group's
+    // confirmation is asked and its apportionment follows it.
+    expect(
+      (
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: "vehicle_roster",
+              kind: "vehicle_roster",
+              vehicles: [
+                {
+                  id: OWNED_VEHICLE.id,
+                  label: OWNED_VEHICLE.label,
+                  kind: "van",
+                },
+              ],
+            },
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: `motor_method:${OWNED_VEHICLE.id}`,
+              kind: "motor_method",
+              vehicleId: OWNED_VEHICLE.id,
+              method: "actuals",
+              businessMiles: null,
+            },
+          }),
+        )
+      ).status,
+    ).toBe(201);
+
+    // SHELL_PROPOSAL is high confidence, so the confirmation is asked under
+    // `confirm_batch:<key>` — a group-scoped id, and one no card carries for a
+    // motor merchant.
+    expect(
+      (
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: "confirm_batch:shell",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "motor_and_fuel",
+            },
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: "apportionment:shell",
+              kind: "apportionment",
+              privateUsePercent: 20,
+            },
+          }),
+        )
+      ).status,
+    ).toBe(201);
+
+    // Both group-scoped answers must carry a REAL digest of the group's own
+    // lines. A null on either one is enough to age the whole group out, since
+    // `splitByScope` decides staleness once per merchant group.
+    const onRecord = persistedAnswerScopes();
+    // `not.toBeNull()` first, deliberately: a null digest is what the defect
+    // persisted, and `toMatch` reports it only as "expected a string, got
+    // object" — which reads as a broken assertion rather than as the bug.
+    // `not.toBeNull()` first, deliberately: a null digest is what the defect
+    // persisted, and `toMatch` reports it only as "expected a string, got
+    // object" — which reads as a broken assertion rather than as the bug.
+    expect(onRecord.get("confirm_batch:shell")).not.toBeNull();
+    expect(onRecord.get("apportionment:shell")).not.toBeNull();
+    expect(onRecord.get("confirm_batch:shell")).toMatch(/^[0-9a-f]{64}$/);
+    expect(onRecord.get("apportionment:shell")).toMatch(/^[0-9a-f]{64}$/);
+
+    // THE NEXT RENDER, against exactly what was persisted: the group is not
+    // stale, and neither question is asked again.
+    const { inScope, stale } = splitByScope(
+      currentAnswers(),
+      [SHELL_PROPOSAL],
+      onRecord,
+    );
+    expect(stale.size).toBe(0);
+    const nextRenderOutstanding = buildQuestions(
+      [SHELL_PROPOSAL],
+      inScope,
+      [],
+      [OWNED_VEHICLE],
+    );
+    expect(nextRenderOutstanding.map((q) => q.id)).not.toContain(
+      "confirm_batch:shell",
+    );
+    expect(nextRenderOutstanding.map((q) => q.id)).not.toContain(
+      "apportionment:shell",
+    );
   });
 });
 
