@@ -133,7 +133,7 @@ a dead end.
 | Where credit-card statements are uploaded | **The token door too** — the card zone moves with the flow |
 | What happens at the end | **Sub-project C** — the question cards on the token surface |
 | When C goes live | **For the campaign** — the freeze is overridden, see below |
-| Whether authorise stays session-gated | **No — a one-time SMS code to the captured phone instead.** No session is minted, see P5 |
+| Whether authorise stays session-gated | **No.** A one-time SMS code replaces it — designed, but ⏸️ **deferred past the campaign**, so the campaign ships token-only payment as an owned risk acceptance. See P5 |
 
 ⛔ **Suppressing the banner on `/upload` would be a bug, not a shortcut.** The provider forces
 `bannerOpen` false wherever `suppressed` is true, and the justification on record is that
@@ -357,7 +357,31 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
 - **It ships live**, per the override above — no flag defaulting closed.
 - **It is the destination of P3's ending.** Once `categorised === "done"`, the screen offers
   "Review what we found" pointing at the token surface. That is the answer to "nothing happened".
-- ✅ **DECIDED 10 Sep 2026 (Gabriel): a one-time code to the captured phone, before authorise.**
+- ⏸️ **DEFERRED PAST THE CAMPAIGN — 10 Sep 2026, Gabriel.** *"Let's not bother too much with the
+  message code for now. We will launch the campaign and see what happens. Probably very few users
+  will pay."*
+
+  **So the campaign ships with token-only payment**, which is the risk acceptance the previous
+  revision said needed a named owner. It has one: **Gabriel, 10 Sep 2026**, on the reasoning that
+  payment volume during the campaign will be small enough that the exposure is bounded by the
+  number of people who actually reach step 7.
+
+  ⚠️ **WHAT IS BEING ACCEPTED, STATED SO IT CANNOT BE MISREMEMBERED AS AN OVERSIGHT:** until the
+  code lands, anyone holding a forwarded `/upload/<token>` link can reach payment and, after it, a
+  PDF carrying UTR, NI number, DOB, address and bank details. The design below is agreed; only its
+  *timing* is deferred.
+
+  ⚠️ **THE TRIGGER FOR BUILDING IT IS VOLUME, NOT A DATE.** "Very few users will pay" is the whole
+  basis of the acceptance, so it stops holding the moment payments become routine. Revisit when
+  `payments` carries its first handful of real rows — not at some later review that may never be
+  scheduled.
+
+  ⚠️ **It must not be quietly dropped.** Deferring a control whose justification is low volume, in
+  a product built to grow that volume, is the exact shape of a gap nobody re-opens. Keep it in the
+  plan as a real task, not a note.
+
+- ✅ **THE DESIGN, AGREED AND READY TO BUILD WHEN THE TRIGGER FIRES: a one-time code to the
+  captured phone, before authorise.**
   The reasoning and the alternatives that were declined are kept below, because the decision only
   makes sense with the risk it answers. Implementation notes:
 
@@ -414,6 +438,49 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
   payment**, so everything before step 7 — the uploaded statements, the merchant-level spending,
   the answers — remains reachable by anyone holding the link. That is the accepted residual risk,
   and it is the reason the 90-day TTL question below is now worth answering rather than carrying.
+
+⚠️ **"Confirm answers" is `router.refresh()` and nothing else** — found live, 10 Sep 2026
+([components/dashboard/ExpenseFormPage.tsx](../../../components/dashboard/ExpenseFormPage.tsx)).
+The behaviour is deliberate — `FORM_COPY` is regulated and confirming the *form* must never read
+as filing — but on a page with nothing outstanding it is a button that visibly does nothing when
+pressed, and a tester reasonably read that as broken. **P5 owns the fix**, because P5 is what gives
+the page somewhere to go: once a case is complete the primary action should carry the subbie on to
+authorise rather than silently re-fetch. ⛔ **Do not "fix" it by relabelling.**
+
+⛔ **THE QUESTIONS ARE GATED AND THE GATING IS INVISIBLE.** Found live, 10 Sep 2026, and it cost
+an hour of debugging a system that was working correctly.
+
+`buildQuestions` ([lib/live-questions/questions.ts](../../../lib/live-questions/questions.ts))
+takes an **early return** when there is motor spend and no vehicle roster:
+
+```ts
+if (motorSpend && roster.length === 0) {
+  questions.push({ id: rosterId, kind: "vehicle_roster", allowNone: false });
+  return questions;          // nothing motor-related can be asked yet
+}
+```
+
+That is **correct** — HMRC's rule is per vehicle, so the apportionment questions have nothing to
+hang on until "which vehicles?" is answered, and asking out of order would show questions we may
+withdraw. Verified against the live case: 19 proposals, three `motor_and_fuel` groups, no
+`vehicle_roster` row in `live_question_answers` — so exactly one question was emitted.
+
+⚠️ **What the screen showed instead:** one question, a collapsed *"Still being checked"* pile, and
+a "Confirm answers" button that re-fetches and changes nothing. **Indistinguishable from a broken
+page**, and the tester reasonably concluded the parse had failed when it had completed perfectly.
+
+**P5 owns this**, and it is a copy-and-affordance fix, not a logic change:
+- say that this question unlocks others — a count is enough (*"answer this to unlock 4 more"*);
+- do not present a gating question as though it were the whole form;
+- ⛔ **do not remove the early return.** It is load-bearing and documented; the defect is that the
+  screen never explains it.
+
+⚠️ **Nothing on the questions page says WHICH case it is showing.** Also found live: four test
+leads under four aliases delivering to one inbox meant an older sign-in link opened an **empty**
+case, and that screen — the `awaiting_processing` notice plus a lone turnover question — is
+indistinguishable from a parsing failure. A real subbie with one address will rarely hit it, but
+the page naming the documents it was built from would have turned a confusing hour into seconds.
+Cheap, and it belongs with the surface P5 already touches.
 
 ⚠️ **`account_prompt_shown` is still the denominator of the only surviving intent metric.** New
 copy with no CTA must not be wired to it. With the gate moving for the campaign, whether that
