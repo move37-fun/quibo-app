@@ -182,4 +182,19 @@ describe("fieldsFor", () => {
     );
     expect(fields.find((f) => f.id === "business_use")?.control).toBe("choice");
   });
+
+  // Regression: before this dispatch existed, a `claimed_elsewhere` vehicle card
+  // still rendered `workUsePercent`'s `vehicle_private_use:<id>` control whenever a
+  // vehicle was named, regardless of method — a control pointing at a question
+  // `questions.ts` only ever asks for a vehicle on ACTUALS, so a mileage-locked
+  // vehicle showed a live-looking field for a question that was never outstanding.
+  // There is nothing to correct on a double-claim refusal (see the `fieldsFor`
+  // dispatch's own comment), so this reason must produce no fields at all.
+  it("gives a claimed-elsewhere vehicle card no fields", () => {
+    expect(
+      fieldsFor(
+        ctx({ presentation: "vehicle", exclusionReason: "claimed_elsewhere" }),
+      ),
+    ).toEqual([]);
+  });
 });

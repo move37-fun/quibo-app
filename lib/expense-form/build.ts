@@ -645,12 +645,28 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
               vehicleKind: null,
               arrangementEstablished: false,
               answers: prior,
-              // `reason` here is `null` (claimable/held) or `"declined"` — the
-              // only two reasons this call site can carry, since this branch
-              // is reached only for a `proposed` outcome (see the guard
-              // above the loop). Both are cases `fieldsFor`'s
-              // exclusion-reason switch falls through on, so the ordinary
-              // per-presentation fields below are unaffected.
+              // ⚠️ THREE reasons reach this call site, not two — `null`
+              // (claimable/held), `"declined"`, AND `"claimed_elsewhere"`.
+              // The third is easy to miss because this branch only ever sees
+              // a `proposed` outcome (see the guard above the loop), and a
+              // `proposed` group excluded outright (never_allowable/
+              // personal/unplaceable) never reaches here — but
+              // `refusalAfterAnswering` (lib/live-questions/apply.ts) fires
+              // the SAME double-claim refusal for ANY merchant group whose
+              // effective category is `use_of_home`, not only for motor
+              // groups under a mileage lock. `use_of_home` is an ordinary
+              // proposable category, so an accepted household-bill merchant
+              // — `outcome.kind === "proposed"`, `excludedByApply === true`
+              // — reaches `exclusionReasonFor` and falls through to
+              // `claimed_elsewhere` exactly like this. `fieldsFor`'s
+              // exclusion-reason switch already returns `[]` for that
+              // reason (there is nothing to correct — see that switch's own
+              // comment), and `"declined"` separately falls through to the
+              // ordinary per-presentation fields below — both already
+              // correct, so this needs no code change, only naming the
+              // third reason here, so a future reader does not reason from
+              // "this card can never be claimed_elsewhere" and build on
+              // that wrong premise.
               exclusionReason: reason,
               confirmQuestionId,
             }),
