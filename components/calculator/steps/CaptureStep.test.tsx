@@ -107,6 +107,35 @@ describe("CaptureStep", () => {
     expect(screen.getByText(WEB_CONSENT_STATEMENT.text)).toBeTruthy();
   });
 
+  /**
+   * Art. 13 wants the privacy information reachable where the data is collected, so the
+   * footer's copy of this link is not enough — it has to be on this step. See
+   * docs/consent-wording-decision.md, which closed the long-standing TODO(consent-copy).
+   */
+  it("links the Privacy Policy at the point of collection", () => {
+    renderStep();
+    const link = screen.getByRole("link", { name: /Privacy Policy/i });
+    expect(link.getAttribute("href")).toBe("/privacy");
+  });
+
+  /**
+   * The checkbox's accessible name is what a screen-reader user is agreeing to, and it
+   * must stay EXACTLY the wording recorded against the lead as
+   * `consent_statement_version`. Moving the Privacy Policy link inside <FormLabel> would
+   * silently fold "Privacy Policy" into that name (and make the link toggle the box), so
+   * the shown consent would no longer match the recorded one.
+   */
+  it("keeps the privacy link out of the checkbox's accessible name", () => {
+    renderStep();
+    const box = screen.getByRole("checkbox", { name: /I agree that Quibo/i });
+    expect(box.getAttribute("aria-labelledby")).toBeTruthy();
+    const label = document.getElementById(
+      box.getAttribute("aria-labelledby") as string,
+    );
+    expect(label?.textContent).toBe(WEB_CONSENT_STATEMENT.text);
+    expect(label?.querySelector("a")).toBeNull();
+  });
+
   it("gives every input a visible label", () => {
     renderStep();
     for (const text of ["Full name", "Mobile number", "Email"]) {
