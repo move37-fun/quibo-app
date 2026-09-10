@@ -111,12 +111,38 @@ export function maskEmail(email: string): string {
   return `${local[0]}${"•".repeat(local.length)}@${domain}`;
 }
 
+/**
+ * How long one lead must wait between sign-in emails.
+ *
+ * Exists because this route now accepts a `leadId` as well as a token (finding 14),
+ * which widens who can drive it — and GoTrue's auth-email cap is a measured 30/hour
+ * PROJECT-WIDE, shared with staff `/login`. Without a per-lead limit, one lead pressed
+ * repeatedly could exhaust the budget and lock staff out of the admin dashboard.
+ *
+ * Ten minutes is chosen against the thing it protects, not picked round: a Supabase
+ * magic link lives about an hour, so a subbie throttled here still holds a WORKING
+ * link, which is what makes the throttle branch honest rather than a silent refusal.
+ */
+export const SIGN_IN_LINK_THROTTLE_MS = 10 * 60 * 1000;
+
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
+    leadId?: unknown;
   } | null;
   const token = body?.token;
-  if (!isNonEmptyString(token)) {
+  const claimedLeadId = body?.leadId;
+  // TWO CREDENTIALS, ONE ROUTE. `token` is the original: forwardable, arrives in a
+  // WhatsApp URL, resolved through findLeadForUnexpiredToken. `leadId` was added for
+  // the calculator's done screen, whose token is in-memory only and so is lost on a
+  // reload — the button vanished while the progress panel stayed (finding 14).
+  //
+  // The leadId is NOT the weaker of the two despite looking like it: the token is
+  // DESIGNED to travel and be forwarded, while the leadId never leaves sessionStorage.
+  // Neither grants read access; both only cause mail to go to the address already on
+  // the lead. What the leadId does widen is who can burn the shared auth-email budget,
+  // which is what SIGN_IN_LINK_THROTTLE_MS below answers.
+  if (!isNonEmptyString(token) && !isNonEmptyString(claimedLeadId)) {
     return NextResponse.json(
       { ok: false, error: "bad_request" },
       { status: 400 },
@@ -152,9 +178,20 @@ export async function POST(request: Request) {
     );
   }
 
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(
-    token.trim(),
-  );
+  // A token is resolved through the store; a leadId is taken at face value and
+  // collapses at the `emailFor` check below, which returns null for an unknown id
+  // exactly as it does for a known lead with no address. That is deliberate reuse
+  // rather than a missing existence check: it means an unknown leadId and an unknown
+  // token produce the identical response through the identical branch, so adding the
+  // second credential could not introduce an enumeration oracle.
+  //
+  // Token wins when both are supplied — it is the stronger claim (it proves the
+  // holder was given a link) and it is the pre-existing contract.
+  const leadId = isNonEmptyString(token)
+    ? await getCisDocumentStore().findLeadForUnexpiredToken(token.trim())
+    : isNonEmptyString(claimedLeadId)
+      ? claimedLeadId.trim()
+      : null;
   // A bogus, expired or revoked token gets the SAME response as a good one —
   // findLeadForUnexpiredToken already refuses to say which of the three it was.
   // Anything else here would turn this route into an oracle for probing which
@@ -168,6 +205,30 @@ export async function POST(request: Request) {
   // this must read exactly like an unknown token to anyone holding the token.
   if (!email) {
     return NextResponse.json({ ok: true, maskedEmail: null }, { status: 200 });
+  }
+
+  // PER-LEAD THROTTLE — and note it returns the SAME body as a successful send.
+  //
+  // A distinct "throttled" response would be an enumeration oracle: probing random
+  // ids, a throttled one would answer differently from an unknown one, disclosing
+  // that the lead exists. Property 1 in the file header is the thing this route is
+  // built around, so the throttle branch is shaped exactly like the success branch.
+  //
+  // It is not a white lie either. This point is only reachable when a link genuinely
+  // WAS sent within the window, and a Supabase magic link lives about an hour — so
+  // "we've sent a link to d••••@x.com" is true, and the one in the subbie's inbox
+  // still works. That equivalence is why the stamp is written AFTER a successful send
+  // rather than claimed before one: a failed send must not consume the window, or
+  // this branch would start reporting success for mail that never left.
+  const lastSentAt = await getLeadStore().lastSignInLinkSentAt(leadId);
+  if (
+    lastSentAt &&
+    Date.now() - Date.parse(lastSentAt) < SIGN_IN_LINK_THROTTLE_MS
+  ) {
+    return NextResponse.json(
+      { ok: true, maskedEmail: maskEmail(email) },
+      { status: 200 },
+    );
   }
 
   // A plain, cookie-free anon client: this call only sends mail, it never
@@ -203,6 +264,12 @@ export async function POST(request: Request) {
     console.error("[upload] sign-in link send failed", error.message);
     return NextResponse.json({ ok: false, error: "failed" }, { status: 502 });
   }
+
+  // Stamped only now, on the success path, so the throttle above can only ever
+  // withhold a send from someone who already has a live link. Awaited but
+  // self-swallowing (see the store): the mail has gone, and a failed stamp must not
+  // turn a delivered link into a 502.
+  await getLeadStore().recordSignInLinkSent(leadId);
 
   return NextResponse.json(
     { ok: true, maskedEmail: maskEmail(email) },
