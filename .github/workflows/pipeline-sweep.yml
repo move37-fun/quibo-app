@@ -50,6 +50,22 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      # ⛔ PIPELINE_SWEEP_TOKEN MUST BE A **REPOSITORY** SECRET, NOT AN ENVIRONMENT
+      # ONE — and this repo's own convention points the other way, which is why it is
+      # written down here rather than left to be discovered. Every other secret lives
+      # on the `staging` / `production` GitHub Environments (CLOUDFLARE_API_TOKEN,
+      # SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD); there are ZERO repo-level
+      # secrets besides this one. A job with no `environment:` can only read
+      # repo-level secrets, so a PIPELINE_SWEEP_TOKEN placed in an Environment is
+      # INVISIBLE HERE: the check below reads it as unset, prints "sweep is off" and
+      # exits 0 — green, forever, sweeping nothing. Exactly the silent failure this
+      # whole workflow exists to remove.
+      #
+      # And this job deliberately declares no `environment:`, for two reasons: it
+      # would create a GitHub deployment record every 15 minutes (~96 a day, in the
+      # same Environments view the deploy workflow uses), and `staging` carries a
+      # branch-policy protection rule that has no business gating a poller.
+      #
       # UNSET ⇒ OFF, NOT BROKEN — the rule every gate in this codebase follows. An
       # environment nobody has configured must not produce a red run every quarter
       # of an hour, because a schedule that is always red is a schedule nobody reads.
