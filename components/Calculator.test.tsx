@@ -287,6 +287,66 @@ describe("Calculator resume", () => {
     expect(screen.getByText(/Email me a sign-in link/)).toBeDefined();
   });
 
+  /**
+   * Capture now hands the subbie straight to their own tokenised page, where every
+   * document goes and where the AI's progress is shown.
+   */
+  describe("after capture", () => {
+    /**
+     * ⚠️ ASSERTED THROUGH BEHAVIOUR, NOT A MOCKED `location`. jsdom refuses to
+     * redefine `location` or `location.assign` (`vi.spyOn` throws "Cannot redefine
+     * property", and `vi.stubGlobal` does not take either), so the navigation itself
+     * cannot be observed here. What CAN be observed is that the redirect branch ran:
+     * the flow leaves capture and does NOT render the in-flow CIS step.
+     *
+     * That the navigation is a DOCUMENT one is guarded where it belongs — as source
+     * shape, in test/no-soft-nav-into-internal-routes.test.ts, which fails if any
+     * public file soft-navigates into a credential-bearing route. A mock here would
+     * have proven less and broken on the next jsdom upgrade.
+     */
+    it("leaves the in-flow journey when a token came back", async () => {
+      await captureThenCisStep({
+        captureResponse: {
+          ok: true,
+          id: "lead-1",
+          token: "tok_abc",
+          account: true,
+        },
+      });
+
+      // The redirect branch returns before `setStep("cis")`, so the CIS step is
+      // absent — the subbie is on their way to /upload/tok_abc instead.
+      expect(screen.queryByText("Send us your CIS statements")).toBeNull();
+    });
+
+    it("falls back to the in-flow CIS step when no token came back", async () => {
+      // A REAL STATE, not a hypothetical: provisionCapturedLead is best-effort and
+      // never throws, so a GoTrue outage returns a lead id and no token. Redirecting
+      // anyway would land a subbie on /upload/undefined having just handed over their
+      // name and phone.
+      await captureThenCisStep();
+
+      expect(screen.getByText("Send us your CIS statements")).toBeDefined();
+    });
+
+    it("still never stores the token", async () => {
+      // Finding 14's rule survives the new use: the token goes straight into the
+      // navigation and never enters component state or sessionStorage.
+      await captureThenCisStep({
+        captureResponse: {
+          ok: true,
+          id: "lead-1",
+          token: "tok_abc",
+          account: true,
+        },
+      });
+
+      expect(
+        window.sessionStorage.getItem(RESUME_STORAGE_KEY) ?? "",
+      ).not.toContain("tok_abc");
+    });
+  });
+
   it("shows the per-file statement list on the done screen after a reload", async () => {
     // WHY THIS IS THE TEST THAT MATTERS. The list has existed since B2 shipped, but
     // only on /upload/[token] — the calculator's done screen showed the coarse
@@ -706,10 +766,18 @@ async function captureThenCisStep(
     signInLink?: { status: number; body: Record<string, unknown> };
   } = {},
 ) {
+  // ⚠️ NO `token`, DELIBERATELY, AND THE OMISSION IS THE POINT.
+  //
+  // Since 10 Sep 2026 a capture that returns a token REDIRECTS to /upload/<token>
+  // instead of advancing to the in-flow "cis" step, so a fixture carrying one would
+  // never reach the steps every test below this helper is about. A capture with a lead
+  // id and NO token is a real state — `provisionCapturedLead` is best-effort and never
+  // throws — and it is exactly the fallback path these steps now serve.
+  //
+  // The redirect itself is covered in its own describe block ("after capture").
   const captureResponse = over.captureResponse ?? {
     ok: true,
     id: "lead-1",
-    token: "tok_1",
     account: true,
   };
   const signInLink = over.signInLink ?? {
@@ -892,7 +960,9 @@ describe("Calculator — account prompt events", () => {
       captureResponse: {
         ok: true,
         id: "lead-1",
-        token: "tok_1",
+        // No token: with one, capture now redirects to /upload/<token> and the done
+        // screen is never reached, which would make this assertion pass for the wrong
+        // reason. `account: false` is what these tests are actually about.
         account: false,
       },
     });
@@ -1021,7 +1091,9 @@ describe("Calculator — the done screen's sign-in link", () => {
       captureResponse: {
         ok: true,
         id: "lead-1",
-        token: "tok_1",
+        // No token: with one, capture now redirects to /upload/<token> and the done
+        // screen is never reached, which would make this assertion pass for the wrong
+        // reason. `account: false` is what these tests are actually about.
         account: false,
       },
     });

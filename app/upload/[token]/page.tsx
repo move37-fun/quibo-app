@@ -2,13 +2,12 @@ import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
+import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { CaseProgress } from "@/components/upload/CaseProgress";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -136,14 +135,31 @@ export default async function UploadPage({
           </div>
         )}
 
+        {/*
+          ⚠️ THE IDENTITY FORM IS GONE FROM HERE — 10 Sep 2026, and this is the change
+          the whole redirect depends on. This page used to LEAD with
+          `CisUploadForm`: UTR, NI number, date of birth, address. Every captured subbie
+          now lands here immediately after giving their name and phone, so that form
+          would have put the highest-friction question in the product at the highest-
+          intent moment of the journey — and a subbie rarely has their UTR to hand.
+
+          Identity is not deleted, it MOVED, and it moved to where the dashboard path
+          already asks it: prepare-return, AFTER payment. Gabriel, 10 Sep 2026: "Save
+          the UTR and National Insurance form for last to help convert users."
+
+          ⛔ `CisUploadForm` ITSELF IS NOT DELETED. It is still the identity-bearing
+          submission reached from the lead-form/WhatsApp journey, and it is the only
+          thing that claims the token. Check its other call sites before touching it.
+        */}
         {result.status === "valid" ? (
-          // Only the opaque token crosses to the client — never lead_id or any PII.
-          // accountsEnabled is read here (server) and prop-drilled through, so
-          // NextStepsPanel's "See my refund" button only appears where /dashboard
-          // and /auth/callback actually exist — see its own doc for why.
-          <CisUploadForm
-            token={token}
-            accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+          // Files only, proved by the token: no identity, and the token is NOT spent,
+          // so this link keeps working and the subbie can come back to it.
+          <CisStatementUploadForm
+            ownership={{ kind: "token", token }}
+            // One page, so there is no next step to advance to and nothing to skip
+            // past — both callbacks are the same no-op the page's own layout replaces.
+            onDone={() => {}}
+            onSkip={() => {}}
           />
         ) : result.status === "expired" ? (
           <MessagePanel

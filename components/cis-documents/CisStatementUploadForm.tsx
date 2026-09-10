@@ -59,14 +59,27 @@ type UploadValues = z.infer<typeof uploadSchema>;
 
 const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
 
+/**
+ * How this files-only CIS upload proves it belongs to its lead.
+ *
+ * A DISCRIMINATED UNION, mirroring StatementUploadForm's `ownership` prop field for
+ * field — so a call site cannot supply half of one proof, and the ENDPOINT is derived
+ * from the same value rather than passed beside it.
+ *
+ * ⚠️ The token door was added 10 Sep 2026, when `/upload/[token]` stopped leading with
+ * the identity-bearing form: a subbie sent there straight after capture has no calculator
+ * session, and identity now waits until prepare-return.
+ */
+export type CisStatementOwnership =
+  | { kind: "session"; leadId: string; sessionId: string }
+  | { kind: "token"; token: string };
+
 export function CisStatementUploadForm({
-  leadId,
-  sessionId,
+  ownership,
   onDone,
   onSkip,
 }: {
-  leadId: string;
-  sessionId: string;
+  ownership: CisStatementOwnership;
   /** Continue to the next step (the bank-statement upload). */
   onDone: () => void;
   /** Skip path — the link stays live, so this is not a dead end. */
@@ -94,15 +107,30 @@ export function CisStatementUploadForm({
     if (selected.validate()) return;
 
     const body = new FormData();
-    body.set("leadId", leadId);
-    body.set("sessionId", sessionId);
+    // One switch decides BOTH the proof and the door, so a payload for one can never be
+    // posted at another's. Exhaustive on purpose: a third ownership kind added without
+    // its endpoint is a compile error, not a silently misrouted upload.
+    let endpoint: string;
+    switch (ownership.kind) {
+      case "session":
+        body.set("leadId", ownership.leadId);
+        body.set("sessionId", ownership.sessionId);
+        endpoint = "/api/cis-documents/statements";
+        break;
+      case "token":
+        // NO LEAD ID RIDES ALONG. The token resolves to one server-side, which is what
+        // keeps this door from becoming a case-enumeration door.
+        body.set("token", ownership.token);
+        endpoint = "/api/cis-documents/statements-by-token";
+        break;
+    }
     body.set("consent", values.consent ? "true" : "false");
     for (const file of files) body.append("files", file);
 
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch("/api/cis-documents/statements", {
+      const res = await fetch(endpoint, {
         method: "POST",
         body,
       });

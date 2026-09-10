@@ -26,9 +26,16 @@
  */
 
 import { NextResponse } from "next/server";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+} from "@/config/uploads";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
+import {
+  type UploadFile,
+  validateCombinedTotalSize,
+  validateStatementFiles,
+} from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -63,24 +70,83 @@ export async function POST(request: Request) {
   const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
 
+  // The zone a file was dropped in on the client is its field name: "files" is the
+  // bank-statement zone, "cardFiles" is the credit-card zone.
+  //
+  // ⚠️ THIS DOOR TOOK BANK FILES ONLY UNTIL 10 Sep 2026, and the card zone rendered
+  // for the calculator's SESSION door alone. The journey now redirects every captured
+  // subbie here after capture, which retires the session door for the web path — so
+  // without this, credit-card statements would have NO door anywhere in the product.
+  // Mirrors /api/bank-statements/submit key for key; do not let the two drift.
   const fileEntries = form
     .getAll("files")
     .filter((f): f is File => f instanceof File);
+  const cardFileEntries = form
+    .getAll("cardFiles")
+    .filter((f): f is File => f instanceof File);
 
-  // Cheap shape check before reading bytes into memory (the store re-validates the files
-  // again; this avoids buffering oversized payloads needlessly).
-  const fileError = validateStatementFiles(
-    fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-    MAX_BANK_STATEMENT_FILES,
+  // Cheap shape check per sourceType before reading bytes into memory (the store
+  // re-validates again, keyed the same way). Only run against a non-empty group — an
+  // empty array would trip validateStatementFiles' own "at least one" rule, which is
+  // wrong here: Rich's "also/instead" means one sourceType can legitimately be empty as
+  // long as the other holds something, and that combined check happens below.
+  if (fileEntries.length > 0) {
+    const fileError = validateStatementFiles(
+      fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+      MAX_BANK_STATEMENT_FILES,
+    );
+    if (fileError) {
+      return NextResponse.json(
+        { ok: false, error: fileError },
+        { status: 400 },
+      );
+    }
+  }
+  if (cardFileEntries.length > 0) {
+    const cardFileError = validateStatementFiles(
+      cardFileEntries.map((f) => ({
+        name: f.name,
+        size: f.size,
+        type: f.type,
+      })),
+      MAX_CARD_STATEMENT_FILES,
+    );
+    if (cardFileError) {
+      return NextResponse.json(
+        { ok: false, error: cardFileError },
+        { status: 400 },
+      );
+    }
+  }
+  if (fileEntries.length === 0 && cardFileEntries.length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "Please attach at least one statement." },
+      { status: 400 },
+    );
+  }
+  // The two per-family checks above each sum only their OWN field against
+  // MAX_STATEMENT_TOTAL_MB, so up to 90MB of bank files plus up to 90MB of card files
+  // would each pass while their COMBINED bytes — what the Workers body-size cap
+  // actually bounds — blow past it. Check the union of both fields, once, before
+  // reading any bytes.
+  const combinedError = validateCombinedTotalSize(
+    [...fileEntries, ...cardFileEntries].map((f) => ({
+      name: f.name,
+      size: f.size,
+      type: f.type,
+    })),
   );
-  if (fileError) {
-    return NextResponse.json({ ok: false, error: fileError }, { status: 400 });
+  if (combinedError) {
+    return NextResponse.json(
+      { ok: false, error: combinedError },
+      { status: 400 },
+    );
   }
 
   // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
-  // This door is BANK-ONLY today (no credit-card zone on it yet) — sourceType is tagged
-  // "bank" explicitly rather than left to the store's default, so it reads the same
-  // whether or not that default ever changes.
+  // Each entry is tagged with the sourceType its FIELD carried — built key by key, so an
+  // unexpected field a client might post can never smuggle a file in under the wrong
+  // sourceType.
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({
@@ -89,6 +155,15 @@ export async function POST(request: Request) {
       size: file.size,
       bytes: new Uint8Array(await file.arrayBuffer()),
       sourceType: "bank",
+    });
+  }
+  for (const file of cardFileEntries) {
+    files.push({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+      sourceType: "credit_card",
     });
   }
 
