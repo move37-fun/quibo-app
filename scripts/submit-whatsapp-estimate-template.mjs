@@ -40,12 +40,25 @@
  * could be added here in a later cycle. Weigh that against spending another review round:
  * the deletion is the part that stops us lying to people, and it is already in flight.
  *
+ * (To be exact: the deletion is the only change to the WORDS. `--media` below changes the
+ * HEADER as well, which is a different axis — same BODY, picture added above it.)
+ *
  * ⚠️ DRY RUN BY DEFAULT. This WRITES to Twilio and submits to Meta — pass --yes to do it
  * for real. Both are external, and the submission is visible to Meta's reviewers.
  *
+ * --media SUBMITS THE SAME BODY WITH THE "what to send" PICTURE as a media header, and
+ * that variant is the one the estimate slot should end up on. Reason: intakeTemplateFor
+ * checks the estimate branch FIRST and returns whenever there is a quotable figure, so a
+ * text-only estimate template reaches MOST leads while the picture would only reach the
+ * figure-free minority — backwards, since James Barlow's ask was that subbies do not know
+ * what a CIS statement looks like, which is true of all of them. Both variants share the
+ * ONE `BODY` constant below, so the wording cannot drift between them.
+ *
  * Usage:
- *   npm run submit:whatsapp-estimate-template              # dry run; prints the diff
- *   npm run submit:whatsapp-estimate-template -- --yes     # create + submit for real
+ *   npm run submit:whatsapp-estimate-template                    # dry run, text variant
+ *   npm run submit:whatsapp-estimate-template -- --yes           # submit text variant
+ *   npm run submit:whatsapp-estimate-template -- --media         # dry run, WITH picture
+ *   npm run submit:whatsapp-estimate-template -- --media --yes   # submit WITH picture
  *
  * Credentials come from the environment (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN); load
  * them from .dev.vars the way the other probe scripts do.
@@ -53,12 +66,25 @@
 
 const args = process.argv.slice(2);
 const CONFIRMED = args.includes("--yes");
+const MEDIA = args.includes("--media");
+const baseUrlIdx = args.indexOf("--base-url");
+const BASE_URL =
+  baseUrlIdx !== -1 ? args[baseUrlIdx + 1] : "https://quibo.co.uk";
 
 // The approved template this one corrects. Read at run time so the preflight below
 // compares against what Meta actually holds, not against a copy pasted into this file.
 const SOURCE_SID = "HXa022e76d74e3355faf9453a0598a4a9c";
 
-const TEMPLATE_NAME = "lead_form_intake_estimate_expectations_v2";
+// The SAME picture the fallback template carries, so both intake messages show the
+// subbie the same thing rather than two different illustrations of one request.
+const MEDIA_URL = `${BASE_URL}/whatsapp/what-to-send.png`;
+
+// A WhatsApp template name is unique per WABA, so the two header variants need
+// different names. ⚠️ A rejection burns a name for 30 days — never retry under one
+// that has just been rejected.
+const TEMPLATE_NAME = MEDIA
+  ? "lead_form_intake_estimate_expectations_media"
+  : "lead_form_intake_estimate_expectations_v2";
 const LANGUAGE = "en_GB";
 const CATEGORY = "UTILITY";
 
@@ -163,6 +189,38 @@ async function preflightBody(headers) {
   return true;
 }
 
+/**
+ * --media only: refuse unless the header image really serves an image right now.
+ * WhatsApp FETCHES it during review, so a URL that 404s is a REJECTION rather than a
+ * retry — and a rejection burns the template name for 30 days. A HEAD can be answered by
+ * a CDN edge that would 404 a real GET, so this does a GET and checks the type received.
+ */
+async function preflightMedia() {
+  process.stdout.write(`  · fetching ${MEDIA_URL} … `);
+  let res;
+  try {
+    res = await fetch(MEDIA_URL);
+  } catch (err) {
+    console.log("FAILED");
+    console.error(`\n✗ Could not reach the media URL: ${err.message}`);
+    return false;
+  }
+  const type = res.headers.get("content-type") ?? "";
+  if (!res.ok || !type.startsWith("image/")) {
+    console.log("FAILED");
+    console.error(
+      `\n✗ ${MEDIA_URL}\n` +
+        `  HTTP ${res.status}, content-type "${type}" — expected 200 and image/*.\n\n` +
+        "  WhatsApp fetches this during review, so submitting now would be REJECTED.\n" +
+        "  The image ships in public/, so it is live only where the branch carrying it\n" +
+        "  has been deployed. For quibo.co.uk that means the develop → main release.",
+    );
+    return false;
+  }
+  console.log(`ok (HTTP ${res.status}, ${type})`);
+  return true;
+}
+
 async function main() {
   console.log(
     "WhatsApp estimate template submission (removes the email promise)",
@@ -171,12 +229,14 @@ async function main() {
   console.log(`  language  ${LANGUAGE}`);
   console.log(`  category  ${CATEGORY}`);
   console.log(`  source    ${SOURCE_SID}`);
+  console.log(`  header    ${MEDIA ? `IMAGE — ${MEDIA_URL}` : "text only"}`);
   console.log(`  mode      ${CONFIRMED ? "LIVE — will write" : "DRY RUN"}`);
   console.log();
 
   const headers = { Authorization: auth(), "Content-Type": "application/json" };
 
   if (!(await preflightBody(headers))) process.exit(1);
+  if (MEDIA && !(await preflightMedia())) process.exit(1);
 
   if (!CONFIRMED) {
     console.log(
@@ -193,7 +253,11 @@ async function main() {
       friendly_name: TEMPLATE_NAME,
       language: LANGUAGE,
       variables: SAMPLE_VARIABLES,
-      types: { "twilio/text": { body: BODY } },
+      // Same BODY either way — only the header differs, which is the whole point of
+      // sharing one constant between the two variants.
+      types: MEDIA
+        ? { "twilio/media": { body: BODY, media: [MEDIA_URL] } }
+        : { "twilio/text": { body: BODY } },
     }),
   });
   const created = await createRes.json();
