@@ -1437,15 +1437,18 @@ it("offers the work-use choices as radios, with nothing preselected", () => {
   expect(options.some((o) => (o as HTMLInputElement).checked)).toBe(false);
 });
 
-it("reports the chosen option without saving a bare 'some'", async () => {
-  const onSave = vi.fn();
+it("reports the chosen option to its parent", async () => {
   const onChange = vi.fn();
-  render(<ExpenseCardView card={toolsCard} values={new Map()} onChange={onChange} onSave={onSave} />);
+  render(<ExpenseCardView card={toolsCard} values={new Map()} onChange={onChange} onSave={noop} />);
   await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
   expect(onChange).toHaveBeenCalledWith("business_use", { kind: "choice", value: "some" });
-  expect(onSave).not.toHaveBeenCalled();
 });
 ```
+
+⚠️ **Do NOT also assert `onSave` was not called here.** At this task "some" still
+saves — Task 12 is what stops it — so that assertion would be testing the next task's
+behaviour and would fail. Task 12's first test covers it more directly, at the `fetch`
+layer that owns it.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -1620,6 +1623,38 @@ In `ExpenseFormPage`, add:
 ⚠️ Keep both error strings byte-identical to the ones `handleSave` carries today — they
 are customer-facing copy, and this step is a refactor of where they live, not a rewrite
 of what they say.
+
+- [ ] **Step 4b: Make the draft reseed a MERGE, not a replace**
+
+⚠️ **Without this the task's third test still fails, and the reported bug is only half
+fixed.** `ExpenseFormPage`'s `seededFor !== form` branch calls
+`setDrafts(seedDrafts(form))`, throwing away every local draft. That was safe while
+every choice saved immediately — the incoming form genuinely did reflect them — and
+Step 3 deliberately makes "some" save nothing, so the wholesale reset now discards the
+one piece of state the server cannot hold.
+
+```tsx
+  if (seededFor !== form) {
+    setSeededFor(form);
+    // ⚠️ MERGE, NOT REPLACE. The server seed wins on every field it has an
+    // answer for — a saved answer is the truth, and a local draft contradicting
+    // it must lose. But a field the server has NOTHING for is either untouched
+    // or mid-answer, and "Some for work" is now deliberately in that state
+    // (Step 3): it reveals the amount box and saves nothing until the figure
+    // arrives. Replacing the map wholesale discarded exactly that, re-hiding the
+    // box the customer was about to type in — the reported bug, surviving its
+    // own fix.
+    setDrafts((prev) => {
+      const seeded = seedDrafts(form);
+      for (const [key, value] of Object.entries(prev)) {
+        if (!(key in seeded)) seeded[key] = value;
+      }
+      return seeded;
+    });
+  }
+```
+
+Leave `setPressedWithOutstanding(false)` in this branch for now — Task 16 owns it.
 
 - [ ] **Step 5: Run to verify passing**
 
@@ -2063,9 +2098,10 @@ it("stops handing personal_spend to the runner once a card asks it", () => {
 });
 ```
 
-⚠️ `reachableQuestionIds` is module-private in `page.tsx`. Export it, or assert the
-property through the page's rendered output — do **not** duplicate the function in the
-test, which would assert nothing about the real one.
+⚠️ `reachableQuestionIds` is module-private in `page.tsx`. **Export it** — it is a pure
+helper over a form, exporting costs nothing, and asserting through rendered output tests
+the property far less directly. Do **not** duplicate the function in the test, which
+would assert nothing about the real one.
 
 - [ ] **Step 4: Run the pre-PR gauntlet**
 
