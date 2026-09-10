@@ -620,9 +620,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
-      // `reason` here is null for a claimable/held card and "declined" for
-      // the one exclusion reason that still reaches this path — see the
-      // comment above the loop's guard.
+      // ⚠️ THREE values reach here, not two — `null`, `"declined"`, AND
+      // `"claimed_elsewhere"` (a `use_of_home` double-claim refusal reaches
+      // this same `proposed`-outcome path). See the `fieldsFor` call's own
+      // comment a few lines below for the full derivation — same `reason`
+      // variable, same call frame, so the proof is not repeated here.
       exclusionReason: reason,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
