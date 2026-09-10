@@ -190,7 +190,17 @@ export type QuestionKind =
    * above: the expense-form card asks it directly, so this member exists only
    * to let `questionId` mint its id.
    */
-  | "additional_expenses";
+  | "additional_expenses"
+  /**
+   * The customer's correction to a DENY-LIST MATCH — see the `Answer` member of
+   * the same name for why the rule itself is not theirs to overrule.
+   *
+   * ⚠️ NO `Question` COUNTERPART, AND THERE MUST NOT BE ONE — a stronger
+   * requirement than for the two kinds above rather than the same one.
+   * `buildQuestions` skips `never_allowable` outright; if this ever entered the
+   * outstanding set every subbie would be asked to confirm their own fines.
+   */
+  | "deny_list_correction";
 
 /**
  * A question's stable identity.
@@ -418,6 +428,36 @@ export type Answer =
   | {
       questionId: string;
       kind: "personal_spend";
+      category: ExpenseCategoryId | null;
+    }
+  /**
+   * A correction to a DENY-LIST MATCH, never to the deny-list rule.
+   *
+   * `NEVER_ALLOWABLE` entries are lowercase substrings matched with
+   * `text.includes()` against the merchant key and every line description
+   * (config/expense-categories.ts), and that match is a guess: "payment on
+   * account" is standard builders'-merchant wording as well as HMRC's, so a
+   * subbie paying down a trade account can be denied as personal tax. The rule
+   * ("a parking fine is never deductible", Aaron 5 Aug 2026) is not the
+   * customer's to overrule; the classification is theirs to correct, and they
+   * are the only person who knows what the payment was for. Aaron set the
+   * precedent himself on client entertaining, where no narrative can
+   * distinguish it from subsistence: "2. Agreed with it being a confirmation"
+   * (7 Aug 2026).
+   *
+   * `null` = agreed, leave it out. A category = "that is not what this was".
+   * Same semantics as `personal_spend`, deliberately — see `effectiveCategory`.
+   *
+   * ⚠️ THERE IS NO MATCHING `Question` MEMBER, AND MUST NOT BE. `buildQuestions`
+   * keeps skipping `never_allowable`; if this entered the outstanding set every
+   * subbie would be asked to confirm their own fines and Aaron's "stated, not
+   * negotiable" ruling would be inverted into an interrogation. It is answerable
+   * from a card field whose questionId is never outstanding — the same shape as
+   * `works_from_home` and `additional_expenses`.
+   */
+  | {
+      questionId: string;
+      kind: "deny_list_correction";
       category: ExpenseCategoryId | null;
     }
   | {

@@ -172,6 +172,39 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "turnover_declared")).toBe(true);
   });
 
+  it("never asks a question about a deny-list group, corrected or not", () => {
+    // ⚠️ THE GUARD FOR SPEC §4.3. If this ever fails, every subbie is being
+    // asked to confirm their own parking fines, the "things to check" count has
+    // grown, and Aaron's "stated, not negotiable" ruling has been inverted into
+    // an interrogation. The correction is answerable ONLY from its card.
+    //
+    // Asserted per-merchant and per-id prefix rather than as a total count:
+    // case-level questions (turnover, the vehicle roster) are asked of
+    // everyone, and a corrected group may legitimately produce OTHER questions
+    // (an apportionment, for instance) once it is a real claim.
+    const fine = proposal("dvla", {
+      kind: "never_allowable",
+      matched: "parking fine",
+    });
+    const aboutTheGroup = (questions: ReturnType<typeof ask>) =>
+      questions.filter(
+        (q) =>
+          ("group" in q && q.group.merchantKey === "dvla") ||
+          q.id.startsWith("deny_list_correction:"),
+      );
+
+    expect(aboutTheGroup(ask([fine], [], null))).toEqual([]);
+
+    const corrected: Answer[] = [
+      {
+        questionId: questionId("deny_list_correction", "dvla"),
+        kind: "deny_list_correction",
+        category: "materials",
+      },
+    ];
+    expect(aboutTheGroup(ask([fine], corrected, null))).toEqual([]);
+  });
+
   it("drops a question once it has been answered", () => {
     const unknown = proposal("acme ltd", {
       kind: "unplaceable",
