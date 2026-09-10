@@ -56,7 +56,6 @@ describe("ExpenseCardView", () => {
     );
     const options = screen.getAllByRole("radio");
     expect(options).toHaveLength(4);
-    expect(options.some((o) => (o as HTMLInputElement).checked)).toBe(false);
   });
 
   it("reports the chosen option to its parent", async () => {
@@ -297,6 +296,34 @@ describe("ExpenseCardView", () => {
     expect(
       screen.queryByLabelText("Roughly how many hours a month?"),
     ).toBeNull();
+  });
+
+  /**
+   * The `SegmentedRadio` branch's own "nothing preselected" check. The
+   * vertical-list branch (business_use, above) already gets one from a
+   * from-scratch fixture; `works_from_home` (2 options, no placeholder) is
+   * the `SegmentedRadio` branch, and its answered-state case is already
+   * covered above ("saves a zero-hours answer..." asserts "Yes" checked).
+   * This is the missing unanswered case, so both branches are checked the
+   * same way rather than leaving the omission to wonder about.
+   */
+  it("starts an unanswered SegmentedRadio field with nothing preselected either", () => {
+    const card = anythingElseCardWithHours(null);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+      />,
+    );
+
+    expect(
+      screen
+        .getAllByRole("radio")
+        .every((r) => r.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
   });
 
   /** "Yes" only reveals the hours field — the figure itself is what saves. */
