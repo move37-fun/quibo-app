@@ -287,6 +287,54 @@ describe("Calculator resume", () => {
     expect(screen.getByText(/Email me a sign-in link/)).toBeDefined();
   });
 
+  it("shows the per-file statement list on the done screen after a reload", async () => {
+    // WHY THIS IS THE TEST THAT MATTERS. The list has existed since B2 shipped, but
+    // only on /upload/[token] — the calculator's done screen showed the coarse
+    // three-stage card alone, so a subbie who had just uploaded 24 files and wanted
+    // to know which of them we had read was on the one screen that could not say.
+    // It renders here off the PERSISTED `leadId`, so a refresh keeps it.
+    const parseStatus = {
+      ok: true,
+      progress: {
+        files: [
+          { name: "march.pdf", state: "read" },
+          { name: "april.pdf", state: "waiting" },
+        ],
+        read: 1,
+        total: 2,
+        spendLines: 0,
+        merchants: 0,
+        categorised: "pending",
+        restarted: false,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url === "/api/upload/parse-status"
+                ? parseStatus
+                : // The coarse panel's own route. Answered so this test exercises the
+                  // list rather than a screen where every fetch failed.
+                  { ok: true, stage: "documents_received" },
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        ),
+      ),
+    );
+
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: true }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(await screen.findByText("march.pdf")).toBeDefined();
+    expect(screen.getByText("april.pdf")).toBeDefined();
+    expect(screen.getByText(/1 of 2 statements read/i)).toBeDefined();
+    vi.unstubAllGlobals();
+  });
+
   it("still withholds the sign-in-link button when no account was provisioned", async () => {
     // The other half: `accountReady` is persisted too, so a restore must not start
     // promising an account that provisioning never created. provisionCapturedLead is

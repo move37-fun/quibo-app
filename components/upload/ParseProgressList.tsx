@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   CustomerFileState,
   ParseProgress,
@@ -75,8 +75,45 @@ const STATE_COPY: Record<CustomerFileState, string> = {
  * empty list reads as "nothing has happened", which to someone whose statements were
  * read last week says we lost them. Absent is strictly better.
  */
-export function ParseProgressList({ token }: { token: string }) {
+/**
+ * Which proof of ownership this instance holds. A UNION, so a caller can pass
+ * neither neither nor both: the token page has a token, and the calculator's done
+ * screen — after a reload — has only a lead id.
+ */
+export type ParseProgressCredential = { token: string } | { leadId: string };
+
+/** Is there anything left for a later poll to discover? */
+function outstanding(p: WatchedProgress | null): boolean {
+  if (!p) return false;
+  // ⚠️ THE CATEGORISE HALF IS NOT OPTIONAL. Polling used to stop as soon as every
+  // file was read, which was right when reading was all this screen reported. With
+  // a categorise line below the list, stopping there freezes it on "sorting" and it
+  // never reaches "sorted" — the batch finishes and the screen never says so.
+  return (
+    p.files.some((f) => f.state === "waiting") || p.categorised === "running"
+  );
+}
+
+export function ParseProgressList(props: ParseProgressCredential) {
   const [progress, setProgress] = useState<WatchedProgress | null>(null);
+  /** True between pressing "Check again" and that request answering. */
+  const [checking, setChecking] = useState(false);
+  /**
+   * "Check again", as a handle on the RUNNING poll loop rather than a second fetch
+   * path beside it. The effect publishes a closure here that clears the pending
+   * timer, resets the `polls` ceiling and ticks immediately.
+   *
+   * A ref and not an effect dependency: an unused dep is what Biome's
+   * useExhaustiveDependencies calls out, and re-running the whole effect to make one
+   * request would tear down and rebuild a loop that is working.
+   */
+  const restartRef = useRef<(() => void) | null>(null);
+
+  // Destructured to PRIMITIVES before the effect, never passed as the props object:
+  // a `{ token }` literal would be a new reference on every render and would
+  // restart the poll loop continuously.
+  const token = "token" in props ? props.token : null;
+  const leadId = "leadId" in props ? props.leadId : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -89,8 +126,11 @@ export function ParseProgressList({ token }: { token: string }) {
         const response = await fetch("/api/upload/parse-status", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          // The token is a credential: in the body, never the URL.
-          body: JSON.stringify({ token }),
+          // EITHER CREDENTIAL, IN THE BODY, NEVER THE URL. The token is a
+          // credential outright; the lead id is the weaker proof the done screen
+          // still holds after a reload. Only one is ever sent — the route prefers
+          // the token when both arrive, but this never makes it choose.
+          body: JSON.stringify(token ? { token } : { leadId }),
         });
         if (!response.ok) return;
         const body = (await response.json()) as {
@@ -103,20 +143,41 @@ export function ParseProgressList({ token }: { token: string }) {
 
         // Only while something is still outstanding. A finished batch stops the
         // poll on its own, so a subbie who leaves the page open costs nothing.
-        const waiting = next?.files.some((f) => f.state === "waiting") ?? false;
-        if (waiting && polls < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
+        if (outstanding(next) && polls < MAX_POLLS)
+          timer = setTimeout(tick, POLL_MS);
       } catch {
         // Absent is the fallback, and the poll stops: a browser that cannot reach
         // us will not be helped by asking every four seconds.
+      } finally {
+        // In `finally`, so a non-ok response and a thrown fetch both release the
+        // button. Leaving it disabled would strand the one control that recovers
+        // this screen exactly when the screen is failing.
+        if (!cancelled) setChecking(false);
       }
+    };
+
+    // Published for the button. It resets `polls` as well as clearing the pending
+    // timer, so a screen that had reached MAX_POLLS gets a whole fresh cycle rather
+    // than one lonely request — a tab left open overnight is exactly where this
+    // button earns its place.
+    restartRef.current = () => {
+      if (timer) clearTimeout(timer);
+      polls = 0;
+      setChecking(true);
+      void tick();
     };
 
     void tick();
     return () => {
       cancelled = true;
+      restartRef.current = null;
       if (timer) clearTimeout(timer);
     };
-  }, [token]);
+    // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
+    // of the component, so Biome's useExhaustiveDependencies treats listing it as an
+    // unnecessary dependency. The credentials are the only things that may restart
+    // this loop.
+  }, [token, leadId]);
 
   if (!progress) return null;
 
@@ -190,6 +251,56 @@ export function ParseProgressList({ token }: { token: string }) {
           </li>
         ))}
       </ul>
+
+      {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
+          badge. Categorising runs once over every file's grouped payments, so
+          "this statement has been categorised" is not a fact that exists; see
+          CategoriseState in lib/upload/parse-progress.ts.
+
+          `pending` and `unknown` both render NOTHING, for different reasons that
+          land in the same place: pending has nothing to report yet, and unknown
+          could not read the table and may not guess.
+
+          ⚠️ "Ready for you to check" is the strongest claim available here.
+          Categorisation emits proposals and never claims; only the questions step
+          confirms one. Do not upgrade this copy to say anything is agreed, applied,
+          or on the return. */}
+      {progress.categorised === "running" && (
+        <p className="text-muted-foreground mt-4 text-sm" role="status">
+          Sorting the payments we found into categories…
+        </p>
+      )}
+      {progress.categorised === "done" && (
+        <p className="mt-4 text-sm font-medium" role="status">
+          {progress.merchants > 0
+            ? `Sorted into categories — ${progress.merchants} places ready for you to check`
+            : "Sorted into categories — ready for you to check"}
+        </p>
+      )}
+
+      {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
+          A file that failed to parse fails identically on a second run, and
+          re-sending it is a fresh disclosure of the subbie's bank statement to a
+          third-party processor — so the two failure states above offer a re-upload
+          instead, which is the action that can actually succeed.
+
+          What this DOES do is real: every poll calls `resumeBatch` server-side, so
+          pressing it picks up a batch whose next hop was dropped. That is the exact
+          failure that strands a batch part-read (staging, 9 Sep 2026: 14 of 24),
+          and it is why the button is offered only while something is still
+          outstanding — once everything is read and sorted there is nothing left for
+          it to find, and a button that cannot change anything is a lie about
+          control. */}
+      {outstanding(progress) && (
+        <button
+          type="button"
+          onClick={() => restartRef.current?.()}
+          disabled={checking}
+          className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
+        >
+          {checking ? "Checking…" : "Check again"}
+        </button>
+      )}
 
       {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
           from the resume's own outcome. A batch past the hop ceiling gets no line
