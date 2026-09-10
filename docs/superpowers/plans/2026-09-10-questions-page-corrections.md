@@ -2126,6 +2126,140 @@ it — that string is gone by design.
 
 ---
 
+## Task 19: The accountancy card claims the whole fee
+
+⚠️ **ORDERING: Tasks 19 and 20 run BEFORE Task 18.** Task 18 is the final verification and PR step; it is
+numbered 18 because every brief, ledger line and review package in flight already refers to it that way.
+Renumbering would invalidate those references for no gain.
+
+Found by Task 12's implementer outside its own scope, and independently confirmed by its reviewer as
+reaching `claimablePence` as the **entire fee**. This is not the reported UI reset — it is a wrong figure on
+SA103S box 20.
+
+**The mechanism.** `CHOICE_FIELD_BY_PRESENTATION.accountancy` is
+`{fieldId: "service", amountFieldId: "business_fee_minor", all: "business_accounts", some: "both", none: "personal_tax_return"}`.
+Task 12 stopped a bare "some" from saving by testing the **raw literal** `"some"` — but accountancy's
+some-equivalent raw value is `"both"`, and its none-equivalent is `"personal_tax_return"`. So:
+
+- **`"both"`** falls through and saves `confirm{accepted: true}` on selection. The refresh finds a
+  confirmation and no `group_work_amount`, so `priorAnswersForGroup` emits `spec.all` =
+  `"business_accounts"`, the fee box closes, and `declaredWorkPence` returns null — which its own doc says
+  "claims the whole group". `claimFrom` returns `basePence = group.totalPence`. **The personal-tax-return
+  portion the customer just said was not business is claimed.**
+- **`"personal_tax_return"`** is worse. It fails `rawValue !== "none" && rawValue !== "no"`, so it saves
+  `accepted: true` and also reads back as `business_accounts`. **A customer who declared the fee entirely
+  personal has 100% of it claimed.**
+
+Neither is excluded downstream: accountancy is `professional_fees`, an allowable category, and
+`group_work_amount` is never an outstanding question, so the group reaches `ready_for_draft` and the full
+amount enters the draft total.
+
+**Files:**
+- Modify: `lib/expense-form/build.ts` (export `CHOICE_FIELD_BY_PRESENTATION`, or a lookup over it)
+- Modify: `components/dashboard/ExpenseCardView.tsx` (`choiceAnswerDraft`, `pendingConfirmDraft`)
+- Test: `components/dashboard/ExpenseCardView.test.tsx`, `components/dashboard/ExpenseFormPage.test.tsx`
+
+- [ ] **Step 1: Write the failing tests**
+
+Two, one per raw value, and both must assert the **claimed figure**, not the control state — a test that
+only checks which option is selected cannot fail on an over-claim:
+
+```tsx
+it("does not claim the personal-tax-return part of an accountancy fee", async () => {
+  // Selecting "Both" must save nothing on its own, exactly as "Some for work" does.
+});
+
+it("claims nothing when the accountancy fee was entirely a personal tax return", async () => {
+  // "Personal tax return" is this presentation's NONE. It must decline the group.
+});
+```
+
+⚠️ Build the fixtures from the file's existing helpers; do not invent identifiers. Read the accountancy
+branch of `fieldsFor` for the real field ids (`service`, `business_fee_minor`) and
+`CHOICE_OPTIONS.accountancyService` for the real option values.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Expected: the "both" test shows a confirmation posted on selection; the "personal tax return" test shows
+`accepted: true` where it must be `false`.
+
+- [ ] **Step 3: Key off the presentation's own table, never a raw literal**
+
+⚠️ **This is the fix, and the literal-matching is the defect — do not simply add `"both"` beside `"some"`.**
+Hand-copying a second literal into the component reproduces the same fault the moment a tenth presentation
+is added, and it leaves two sources of truth for one mapping. `CHOICE_FIELD_BY_PRESENTATION` already knows
+each presentation's `some` and `none` values; export it (or a small accessor) and have `choiceAnswerDraft`
+and `pendingConfirmDraft` ask **"is this raw value this card's SOME?"** and **"is it this card's NONE?"**
+rather than comparing against `"some"`/`"none"`/`"no"`.
+
+That also fixes `qualifyingClothing` and any future presentation by construction, and it is why the table
+lives in one place.
+
+- [ ] **Step 4: Run to verify they pass, plus the whole component suite**
+
+- [ ] **Step 5: Commit**
+
+```bash
+/usr/bin/git -C <worktree> add lib/expense-form/build.ts components/dashboard/ExpenseCardView.tsx components/dashboard/ExpenseCardView.test.tsx components/dashboard/ExpenseFormPage.test.tsx
+/usr/bin/git -C <worktree> commit -m "fix(dashboard): stop the accountancy card claiming the personal part of a fee"
+```
+
+---
+
+## Task 20: A SOME→ALL correction is silently ignored
+
+Also found in Task 12's review. Once a `group_work_amount` answer exists, `hasAmount` is true **forever**
+(the log is append-only and read latest-wins), so `priorAnswersForGroup` returns `spec.some` regardless of
+any later confirmation.
+
+So a customer who declared £50 of £200, then realises the whole £200 was for work, selects "All for work" —
+only the confirmation posts, the refresh reads the group back as "Some for work" with £50 still in the box,
+and `claimFrom` keeps claiming £50. **The correction is silently ignored, the control visibly reverts, and
+box 20 is understated.** It is the reported reset symptom in the opposite direction.
+
+⚠️ Before Task 12 a stored amount could only be reached by winning a race, so this was largely theoretical.
+Task 12 makes stored amounts the normal case, which is what promotes this to routine.
+
+**Files:**
+- Modify: `components/dashboard/ExpenseCardView.tsx`
+- Test: `components/dashboard/ExpenseFormPage.test.tsx`
+
+- [ ] **Step 1: Write the failing test**
+
+```tsx
+it("claims the whole group when a customer corrects Some back to All", async () => {
+  // Stored: confirm + group_work_amount of £50 on a £200 group.
+  // Select "All for work" → the claim must become £200, and the card must read back as ALL.
+});
+```
+
+Assert the **claimed figure**, not just the control state.
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Expected: the group still reads back as "Some for work" and the claim stays at £50.
+
+- [ ] **Step 3: Make "all" post an amount that means "all of it"**
+
+Selecting this card's ALL value should post the pair with `group_work_amount = card.statementTotalPence`,
+so `hasAmount` stays true but the figure says the whole group. Reuse Task 12's `onSavePair` — the pair
+machinery already exists and posting a confirmation alone is what loses the correction.
+
+⚠️ Consider and state in a comment why the alternative — a retraction that deletes the amount — is not
+taken: `live_question_answers` is append-only by design, and inventing a delete for one field would be a
+second way to change history.
+
+- [ ] **Step 4: Run to verify it passes, plus the whole component suite**
+
+- [ ] **Step 5: Commit**
+
+```bash
+/usr/bin/git -C <worktree> add components/dashboard/ExpenseCardView.tsx components/dashboard/ExpenseFormPage.test.tsx
+/usr/bin/git -C <worktree> commit -m "fix(dashboard): honour a correction from Some for work back to All"
+```
+
+---
+
 ## Task 18: Golden master, specimen, and full verification
 
 **Files:**
