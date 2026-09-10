@@ -148,6 +148,40 @@ function claimedElsewhereCard(): ExpenseCard {
   return card;
 }
 
+/**
+ * A `cash_withdrawal` card — an `unplaceable` outcome whose merchant text
+ * matches `CASH_WITHDRAWAL_MARKERS` (lib/live-questions/cash.ts), so
+ * `exclusionReasonFor` reads it as cash rather than `place_unknown`. Like
+ * `claimed_elsewhere`, `fieldsFor` gives it NO field at all — the cash's
+ * category is named through the still-mounted question runner instead.
+ */
+function cashWithdrawalCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "atm withdrawal",
+          exampleDescription: "ATM WITHDRAWAL",
+          lines: [
+            {
+              date: "2026-01-01",
+              description: "ATM WITHDRAWAL",
+              moneyOutPence: 5_000,
+            },
+          ],
+          totalPence: 5_000,
+        },
+        outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "atm withdrawal");
+  if (!card) throw new Error("fixture missing the cash-withdrawal card");
+  return card;
+}
+
 describe("ExpenseCardView", () => {
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
@@ -559,6 +593,36 @@ describe("ExpenseCardView", () => {
       />,
     );
     expect(screen.getByText(/already included a different way/)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  /**
+   * Round-1 fix: `claimed_elsewhere` had a dedicated assertion but
+   * `cash_withdrawal` — the other reason with no field at all — did not,
+   * though both go through the same `exclusionOnlyCopy`. Pins the payment
+   * behind the card (Aaron's condition that a subbie can inspect it), the
+   * pointer copy, and — the part worth failing on — NO control: this card
+   * needs an AMOUNT as well as a category (what was the cash spent on, and
+   * how much of it), which is why it stays on the still-mounted question
+   * runner rather than getting a picker here.
+   */
+  it("renders cash_withdrawal with its payment but no control", () => {
+    render(
+      <ExpenseCardView
+        card={cashWithdrawalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/1 payment/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "We've asked about this below, where you can tell us what the cash was spent on.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
   });

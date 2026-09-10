@@ -372,6 +372,76 @@ describe("ExpenseFormPage — excluded cards", () => {
       category: "materials",
     });
   });
+
+  /**
+   * ⛔ THE CUSTOMER'S LITERAL FIRST SENTENCE: "If I accidentally set a group
+   * of expenses to 'None for work', they end up in 'Not counted as
+   * expenses', and there is no way to revert them." Every other test in this
+   * describe block builds a classifier-excluded card; this one is the
+   * customer's OWN decline, and it rests on a different code path end to
+   * end — `applyAnswers`' `!answer.accepted` branch, not
+   * `exclusionReasonFor`'s never_allowable/personal/unplaceable branches —
+   * so it needs its own proof rather than being inferred from the others.
+   */
+  it("puts a customer's own decline inside the excluded section, reversible with its own control", async () => {
+    const declinedForm = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "screwfix",
+            exampleDescription: "Screwfix",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SCREWFIX",
+                moneyOutPence: 2_000,
+              },
+            ],
+            totalPence: 2_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "materials",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={declinedForm}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    const section = screen
+      .getByText(/Not counted as expenses/)
+      .closest('[data-slot="excluded-expenses"]');
+    if (!section) throw new Error("expected the excluded-expenses section");
+    // Scoped to the section: `CHOICE_OPTIONS.toolsBusinessUse` is shared with
+    // every other tools/materials or "other" card, so an unscoped query would
+    // be ambiguous the moment this section sits alongside open cards.
+    const noneForWork = within(section as HTMLElement).getByRole("radio", {
+      name: "None for work",
+    });
+    // `aria-checked`, never `.checked` — Base UI puts the role and the state
+    // on a `<span>`, so `.checked` has no runtime backing there and would
+    // pass whether or not the fix holds.
+    expect(noneForWork.getAttribute("aria-checked")).toBe("true");
+  });
 });
 
 /**
