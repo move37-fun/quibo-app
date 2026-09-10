@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -8,7 +9,12 @@ import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FieldContent, FieldError, FieldGroup } from "@/components/ui/field";
+import {
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+} from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -339,11 +345,26 @@ function CaptureStep({
               <FieldContent>
                 <FormLabel className="text-muted-foreground font-normal leading-snug">
                   {/* Rendered from config so the exact wording is versioned: the lead row
-                      records WEB_CONSENT_STATEMENT.version, so a future rewrite (the copy
-                      is still awaiting legal sign-off) can't retroactively change what
-                      past consents meant. */}
+                      records WEB_CONSENT_STATEMENT.version, so a future rewrite can't
+                      retroactively change what past consents meant. */}
                   {WEB_CONSENT_STATEMENT.text}
                 </FormLabel>
+                {/* Art. 13 wants the privacy information reachable at the point of
+                    collection, so this link has to live on this step and not only in the
+                    footer. Deliberately OUTSIDE <FormLabel>: a link inside the label
+                    would toggle the checkbox when clicked, and would fold "Privacy
+                    Policy" into the box's accessible name — which must stay exactly the
+                    wording recorded against the lead. */}
+                <FieldDescription>
+                  See our{" "}
+                  <Link
+                    href="/privacy"
+                    className="underline underline-offset-4"
+                  >
+                    Privacy Policy
+                  </Link>{" "}
+                  for what we do with your details.
+                </FieldDescription>
                 <FormMessage />
               </FieldContent>
             </FormItem>
