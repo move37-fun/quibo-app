@@ -1,9 +1,17 @@
 # Rich's specimen — the personalised expense form's golden master
 
 ⛔ **FICTIONAL SPECIMEN DATA. It must never be usable as a real claim.** Every file here carries
-`"isSpecimen": true` (or, in `customer-answers.json`, an explicit `context` line saying so), and
-`POST /api/dashboard/authorise` refuses a specimen case. Do not strip those markers, and do not
-copy figures out of here into any customer-facing surface.
+`"isSpecimen": true` (or, in `customer-answers.json`, an explicit `context` line saying so). Do not
+strip those markers, and do not copy figures out of here into any customer-facing surface.
+
+⛔ **`POST /api/dashboard/authorise` does NOT refuse a specimen case — this file used to claim it
+did.** `buildExpenseForm` sets `isSpecimen` and **nothing reads it**; the guard was deliberately
+deferred because "there is no route by which a real case is marked specimen, so a guard would
+today be unreachable code" (the implementation plan's §16). That premise no longer holds: a tester
+running this corpus through the journey **is** that route, which
+[docs/document-intake-test-plan.md](../../../docs/document-intake-test-plan.md) §9 finding 6 now
+does. So **never drive this corpus through authorise on production** — nothing will stop you, and
+the type comments still say `"Blocks authorisation"`.
 
 ## Provenance
 

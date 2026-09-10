@@ -22,6 +22,8 @@
     "backfill:whatsapp": "node scripts/backfill-whatsapp.mjs",
     "gen:statements": "node scripts/gen-statements.mjs",
     "gen:cis-statements": "node scripts/gen-cis-statements.mjs",
+    "gen:card-statements": "node scripts/gen-card-statements.mjs",
+    "gen:intake-fixtures": "node scripts/gen-intake-fixtures.mjs",
     "gen:whatsapp-header": "node scripts/gen-whatsapp-header.mjs",
     "submit:whatsapp-template": "node scripts/submit-whatsapp-template.mjs",
     "import:lead-cohort": "tsx scripts/import-lead-cohort.ts",
