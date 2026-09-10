@@ -233,7 +233,7 @@ The return-declaration gate **is mounted** (calculator `"declaration"` step behi
 | Stage | Gate(s) | In code | staging / production |
 | --- | --- | --- | --- |
 | Statement parsing | `AI_PARSE_ENABLED` | off | **SET in both** |
-| Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **SET on staging** (9 Sep 2026), **unset in production** — and it needs the `PIPELINE_TOKEN` secret too: without it the kickoff returns early and the journey stays manual |
+| Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **SET in both** (staging 9 Sep, production 10 Sep 2026) — but ⚠️ **the flag is not the whole gate**: it needs the `PIPELINE_TOKEN` secret too, and without it `kickOffStatementPipeline` returns early and the journey stays manual. The secret is set on **preview only**, so **production is still effectively manual** until it is put there from a real terminal. "The flag is on" is not evidence the pipeline runs |
 | Categorisation | `EXPENSE_CATEGORISE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
 | Live questions | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | — | built, wired |
 | Recompute | — | — | built, pure |

@@ -140,12 +140,21 @@
         // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447728327316",
         // Twilio Content SID of the APPROVED WhatsApp template the Facebook lead-form
-        // automation sends (non-secret). NOT SET YET — a Content SID is approved against
-        // one WhatsApp Business account, so production and staging need their own, and a
-        // staging SID here would send unapproved wording to real subbies. Until it is
-        // set, the intake still captures the lead, mints the upload link and audits it;
-        // only the message is skipped (messageSent: false) for a human to send by hand.
-        // "LEAD_FORM_TEMPLATE_SID": "HX…",
+        // automation sends (non-secret). Two positional variables — {{1}} first name,
+        // {{2}} upload link — matching intakeTemplateFor's fallback branch. Unset ⇒ the
+        // intake still captures the lead, mints the upload link and audits it, and only
+        // the message is skipped (messageSent: false) for a human to send by hand.
+        //
+        // ✅ SET 2026-09-10, and it is the SAME sid as staging's — the long-standing
+        // "production needs its own" caution here is now DISPROVED, not merely assumed
+        // away. A Content SID's approval is scoped to a WhatsApp Business Account, so
+        // the question was only ever how many WABAs this Twilio account has. Measured
+        // against the live API (GET /v2/Channels/Senders?Channel=whatsapp): all three
+        // senders share ONE WABA, 2210115749786416 — production +447728327316 (ONLINE),
+        // staging +447414145403 (ONLINE) and the Twilio sandbox +14155238886 (OFFLINE).
+        // One WABA ⇒ one approval namespace ⇒ this sid is approved for production too.
+        // Re-measure rather than trusting this line if a second WABA is ever added.
+        "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
         // Twilio Content SID of the lead-form template that QUOTES THE REFUND RANGE
         // (three variables: first name, range, estimate link). NOT SET on production.
         // Set it only to a THREE-variable template: the two-variable sid here would
@@ -158,10 +167,9 @@
         // WORST AVAILABLE STATE, not a partial enablement. "Unset falls through to the
         // figure-free template" describes the OTHER direction and does not hold here:
         // intakeTemplateFor checks the estimate branch FIRST and returns on estimateSid
-        // alone, while only the fallback branch needs LEAD_FORM_TEMPLATE_SID — which is
-        // still commented out above. So this sid on its own would send exactly the
-        // figure-quoting messages to real subbies and silently drop every other lead to
-        // messageSent: false. Set LEAD_FORM_TEMPLATE_SID in the same change.
+        // alone, while only the fallback branch needs LEAD_FORM_TEMPLATE_SID. Both are
+        // set in THIS change, which is what keeps that rule satisfied — if either is
+        // ever removed, remove the other in the same commit.
         //
         // ⚠️ AND THE DOOR IS NO LONGER LOCKED UPSTREAM. LEAD_FORM_TOKEN is now present
         // AND non-empty on production — verified 9 Sep 2026 by an unauthenticated POST
@@ -169,12 +177,45 @@
         // secret produces (readEnv requires length > 0). Real Facebook leads can reach
         // the intake, so this block's config is live rather than theoretical.
         //
-        // Whether ONE sid serves both environments is still the open question tracked in
-        // the campaign-3 cutover: a single account-level ContentAndApprovals query
-        // returns every template, and one Twilio account holds both UK senders, which is
-        // consistent with a single WABA but is not proof. Prove it with a real send to a
-        // known number before trusting it for a batch.
-        // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
+        // ✅ SET 2026-09-10 to `lead_form_intake_estimate_expectations`, and the
+        // one-sid-serves-both question above is now ANSWERED. The previous note could
+        // only say "one Twilio account holds both UK senders, consistent with a single
+        // WABA but not proof" — because ContentAndApprovals is account-level and does
+        // not break approvals down per WABA. The missing measurement is on a different
+        // endpoint: GET /v2/Channels/Senders?Channel=whatsapp returns a waba_id PER
+        // SENDER, and all three share ONE — 2210115749786416, covering production
+        // +447728327316 (ONLINE), staging +447414145403 (ONLINE) and the sandbox
+        // +14155238886 (OFFLINE). Template approval is scoped to a WABA, so one WABA
+        // means these sids are approved for the production sender too.
+        // ⚠️ That proves APPROVAL SCOPE, not delivery: a real send to a known number is
+        // still the end-to-end check worth doing before a batch goes out.
+        //
+        // Every property below was read from the live Content API on the day it was set,
+        // because all of them are mutable and none can be inferred from the sid:
+        //   status   = approved   (a PENDING template's category is what we ASKED for,
+        //                          not Meta's answer — …_hedged sat pending-AND-MARKETING,
+        //                          so the reclassification landed before approval did)
+        //   category = UTILITY    ⛔ NEVER a MARKETING sid. Nothing in code stops it: the
+        //                          category === "UTILITY" rule in lib/whatsapp/templates.ts
+        //                          filters only the admin inbox picker, while
+        //                          runLeadFormIntake passes whatever sid it is given
+        //                          straight to Twilio. Marketing carries stricter opt-in
+        //                          than the lead-form consent covers. allow_category_change
+        //                          is true on these, so Meta can reclassify AFTER approval
+        //                          — re-read rather than trusting this line.
+        //   variables= 3          {{1}} first name, {{2}} range, {{3}} estimate link,
+        //                          matching intakeTemplateFor's estimate branch exactly.
+        //
+        // WHY THIS VARIANT AND NOT ITS THREE SIBLINGS. …_hedged (HX57e3392b…) is approved
+        // but MARKETING, so it is permanently disqualified. …_asserted (HXc5065301…) and
+        // …_attributed (HX62f7752c…) are approved UTILITY, but all three inherited "takes
+        // about two minutes" from the fallback template above, which contradicts Rich.
+        // Only this one carries his expectation-setting points in its APPROVED body:
+        // about 30 minutes, sat down with the paperwork rather than on the go, the
+        // 6 April 2025 to 5 April 2026 tax year, and check the junk folder — plus a STOP
+        // line. It is the same sid staging runs (#509), which is what makes staging a
+        // real rehearsal of this wording rather than of a different one.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HXa022e76d74e3355faf9453a0598a4a9c",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -229,6 +270,35 @@
         // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
         // since Aaron's 5 Aug 2026 sign-off.
         "EXPENSE_CATEGORISE_ENABLED": "true",
+        // Run the parse-and-categorise pipeline with NO operator click, so a subbie's
+        // upload reaches their questions unattended. ON for production 2026-09-10; it
+        // has run on staging since 9 Sep (#503). The two gates above only unlock the
+        // ADMIN routes — this is the one that removes the human, and those admin routes
+        // stay mounted as the fallback rather than being replaced.
+        //
+        // ⚠️ THE FLAG ALONE DOES NOTHING — it needs the PIPELINE_TOKEN secret as well.
+        // kickOffStatementPipeline reads BASE_URL and PIPELINE_TOKEN and returns early
+        // if either is missing (`if (!base || !token) return;`), so the flag without the
+        // secret degrades silently to the manual journey. That is the fail-safe
+        // direction and is why this var can ship ahead of the secret, but it also means
+        // "the flag is set" is NOT evidence the pipeline runs. Set it from a REAL
+        // TERMINAL — with no TTY `wrangler secret put` reads stdin, uploads an EMPTY
+        // string and still prints success:
+        //   npx wrangler secret put PIPELINE_TOKEN --env production
+        //
+        // ⚠️ THIS IS THE FIRST UNBOUNDED SPEND PATH IN PRODUCTION. The admin click has
+        // been doubling as the spend gate, and the trampoline is SELF-INVOKING, so a bug
+        // is a loop rather than a slow leak. What bounds it is config/auto-pipeline.ts's
+        // ceilings — 3 batches per lead per day, 300 steps per rolling 24h, a per-batch
+        // step cap and a 10-minute lease — which are plain constants, reviewable in a
+        // diff and asserted by unit test, not env vars.
+        //
+        // ⚠️ AND THIS IS WHERE ANTHROPIC_API_KEY STOPS BEING THEORETICAL. quibo-live has
+        // run ZERO parses, so the key is proven NON-EMPTY and nothing more; the first
+        // real parse is still the first proof it is VALID. Unattended, that first failure
+        // lands against a customer's own upload rather than an admin's click, so watch
+        // the first live batch through rather than assuming the ceilings cover it.
+        "AUTO_PIPELINE_ENABLED": "true",
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE publishable key (NON-secret — it ships to every browser by
