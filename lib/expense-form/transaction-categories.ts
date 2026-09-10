@@ -30,5 +30,22 @@ export const NOT_BUSINESS = "not_business" as const;
 /** A category control's value: one of the nine, or the not-business sentinel. */
 export type CategoryChoice = ExpenseCategoryId | typeof NOT_BUSINESS;
 
+/**
+ * The transaction-routable subset of a category list.
+ *
+ * ⚠️ EXPORTED AND PARAMETERISED SO THE DERIVATION ITSELF IS TESTABLE. Over the
+ * real nine, `!needsCustomerHours` and a hardcoded `id !== "use_of_home"` omit
+ * the identical set — only one category carries the flag — so no test over
+ * `EXPENSE_CATEGORIES` can tell a predicate from a hardcoded list. A synthetic
+ * list with TWO flagged categories can, which is what pins the promise in this
+ * module's doc: a tenth hours-based category inherits the exclusion by
+ * construction rather than by someone remembering to add it.
+ */
+export function transactionCategoriesFrom(
+  categories: readonly ExpenseCategory[],
+): readonly ExpenseCategory[] {
+  return categories.filter((c) => !c.needsCustomerHours);
+}
+
 export const TRANSACTION_CATEGORIES: readonly ExpenseCategory[] =
-  EXPENSE_CATEGORIES.filter((c) => !c.needsCustomerHours);
+  transactionCategoriesFrom(EXPENSE_CATEGORIES);
