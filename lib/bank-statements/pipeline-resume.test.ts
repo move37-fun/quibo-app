@@ -260,10 +260,12 @@ describe("resumeBatch", () => {
   });
 
   it("claims no dispatch when PIPELINE_TOKEN is unset", async () => {
-    // THE STATE PRODUCTION IS IN TODAY (#512, 10 Sep 2026): the flag is on, the
-    // secret is not set. `dispatchNextHop` returns void either way, so without this
-    // branch the sweep would count resumes that never left and the watched list
-    // would tell a subbie we had picked their batch back up when we had not.
+    // A FLAG-ON, TRANSPORT-UNCONFIGURED environment — production's own state
+    // between #512 and #516, and still what local dev, a fresh environment and a
+    // rotated-away secret look like. `dispatchNextHop` returns void either way, so
+    // without this branch the sweep would count resumes that never left and a
+    // watched list would tell a subbie we had picked their batch back up when we
+    // had not.
     mockEnv.mockImplementation((key) =>
       key === "BASE_URL" ? "https://quibo.co.uk" : undefined,
     );

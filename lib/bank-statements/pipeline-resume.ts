@@ -84,13 +84,20 @@ export type ResumeIdleReason =
   /**
    * BASE_URL or PIPELINE_TOKEN is unset, so a dispatch would be a silent no-op.
    *
-   * ⚠️ NOT THE SAME AS `disabled`, and the distinction is live right now: as of
-   * 10 Sep 2026 production has AUTO_PIPELINE_ENABLED set and PIPELINE_TOKEN NOT
-   * set, which `kickOffStatementPipeline` degrades to the manual journey
-   * (`if (!base || !token) return;`). Without this branch a resume would return
-   * `dispatched` for a hop that never left, so the sweep would report `resumed`
-   * for nothing and a watched list would tell a subbie we had picked their batch
-   * back up when we had not.
+   * ⚠️ NOT THE SAME AS `disabled`. The flag can be on while the transport is not
+   * configured, which `kickOffStatementPipeline` degrades to the manual journey
+   * (`if (!base || !token) return;`) — so without this branch a resume would
+   * return `dispatched` for a hop that never left, the sweep would report
+   * `resumed` for nothing, and a watched list would tell a subbie we had picked
+   * their batch back up when we had not.
+   *
+   * This branch was written against production's real state on 10 Sep 2026
+   * (`AUTO_PIPELINE_ENABLED` set by #512, `PIPELINE_TOKEN` not yet set).
+   * **PRODUCTION IS NOW FULLY CONFIGURED — #516 recorded the secret as set and
+   * proven** — so this is no longer the branch production takes. It stays because
+   * the state it guards is a *configuration* state, not a moment: local dev, a
+   * fresh environment, and a rotated-away secret all reach it, and the failure it
+   * prevents is a false claim on a customer's screen.
    */
   | "not_configured"
   /** A step is claimed and inside its lease: the chain is alive. */
@@ -203,8 +210,11 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // Reading the same two vars is duplication; claiming a dispatch that did not
     // happen is a lie on a customer's screen.
     //
-    // LIVE AS OF 10 SEP 2026: production has AUTO_PIPELINE_ENABLED set and
-    // PIPELINE_TOKEN still unset (#512), so this is the branch production takes.
+    // ⚠️ DO NOT DELETE THIS AS DEAD DEFENSIVENESS. It was written when production
+    // had the flag and not the secret, and #516 has since set and proven that
+    // secret — but the state it guards is a CONFIGURATION state rather than a
+    // moment in time: local dev, a fresh environment and a rotated-away secret all
+    // reach it, and dispatchNextHop's silence is identical in every one.
     if (!readEnv("BASE_URL") || !readEnv("PIPELINE_TOKEN")) {
       return { kind: "idle", reason: "not_configured" };
     }

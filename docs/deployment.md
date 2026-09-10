@@ -193,15 +193,26 @@ match and **fails** the run. A `200` reporting `resumed: 0` with everything `idl
 also mean the target has the flag set but **no `PIPELINE_TOKEN`** — the body says so,
 the status cannot.
 
-**Which environment to point at.** Staging, until production's `PIPELINE_TOKEN` is set
-— production has had `AUTO_PIPELINE_ENABLED` since #512 but not the secret, so its
-pipeline is still effectively manual and a sweep there would resume nothing. **Move the
-variable to production in the same change that sets that secret**, because from that
-moment a dropped hop costs a real customer with no operator click behind them.
+**Which environment to point at: PRODUCTION.** This guidance changed the day it was
+written. It said "staging, until production's `PIPELINE_TOKEN` is set" — and #516 set
+and proved that secret hours later, so **production now runs the pipeline unattended
+end to end and a dropped hop there costs a real customer with no operator click behind
+them.** Staging has nobody waiting on it.
 
-⚠️ **Set `PIPELINE_TOKEN` from a real terminal** — with no TTY `wrangler secret put`
-reads stdin, uploads an **empty string** and still prints success. Distinguishing
-symptom on the routes: **503 means empty, 403 means wrong.**
+⚠️ **One variable/secret pair covers ONE environment**, and both are now fully
+configured, so pointing at production leaves staging unswept. That is the right trade
+today (real customers outrank a test environment), and it is also the condition the plan
+named for revisiting: **a second pair, or a matrix over both, is now justified where it
+was not before.** Left as a deliberate follow-up rather than built speculatively — the
+sweep must earn a second environment by someone actually needing staging's stalls
+recovered.
+
+⚠️ **`PIPELINE_TOKEN` is set on BOTH environments** (staging, then production via #516).
+If you ever re-set one, do it **from a real terminal**: with no TTY `wrangler secret put`
+reads stdin, uploads an **empty string** and still prints success. Distinguishing symptom
+on the routes: **503 means empty, 403 means wrong** — and #516 records the one-request
+proof (`POST /api/internal/statement-pipeline/step` with a bearer token: 401 means the
+token is wrong, 404 means the flag is off, 400 means the credential was accepted).
 
 ⚠️ **Scheduled workflows only run on the default branch** (`develop`), so the file does
 nothing until it is merged there; GitHub also disables schedules after 60 days of
