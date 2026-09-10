@@ -3660,3 +3660,27 @@ Run against the spec with fresh eyes, per the writing-plans checklist.
 2. ⚠️ **Which environment should the sweep point at first?** **Staging** — set `PIPELINE_SWEEP_BASE_URL` to `https://staging.quibo.co.uk`. Production has had `AUTO_PIPELINE_ENABLED` since **#512 (10 Sep 2026)** but **not** `PIPELINE_TOKEN`, so its pipeline is still effectively manual and a sweep there would resume nothing. **Move the sweep to production in the same change that sets that secret** — from that moment the unattended pipeline is live for real customers with nobody watching, which is precisely the case phase A exists for. ⚠️ Set the secret in a **real terminal**: with no TTY `wrangler secret put` reads stdin, uploads an empty string and still prints success. **503 means empty, 403 means wrong.**
 3. ⚠️ **Does `/upload/[token]` draw its bank-statement section for a `used` token?** Task 16 needs the answer to gate the list consistently. A subbie who has already submitted their CIS identity reads as `used` to `resolveToken` and is exactly the person most likely to be watching.
 
+---
+
+## As built — 10 Sep 2026
+
+**All three phases shipped the same day this plan was written: B1 (#515), A (#517), B2 (#519).** C remains unbuilt and blocked on Rich. This section records where execution *departed from* or *answered* the plan above, so the document describes what exists rather than only what was intended. **Where the two disagree, this section wins.**
+
+### The three open items are answered
+
+1. **`OPS_ALERT_NUMBER` was set on NEITHER environment.** Worse than suspected: every ops alert in the pipeline — `kickoff_failed`, `hop_not_scheduled`, `dispatch_failed`, `cap_exceeded`, `parse_failed`, not just the new `resume_hop_ceiling` — had been a silent no-op all along. **That is why the 9 Sep staging stall paged nobody.** Now set on **staging** only; production is still unset. ⚠️ Twilio geo-permissions are a separate, unverified gate on delivery: the name being present is not proof a text arrives.
+2. **The sweep points at staging** (`PIPELINE_SWEEP_BASE_URL` set), and the reasoning in item 2 above is spent — **#516 set and proved production's `PIPELINE_TOKEN` hours after this plan was written**, so "until production's secret is set" has already happened. The remaining reason to prefer staging is that `OPS_ALERT_NUMBER` is only set there. `PIPELINE_SWEEP_TOKEN` is still unset.
+3. **Yes — it draws it for `used`.** `app/upload/[token]/page.tsx` gates the bank-statement section on `result.status !== "expired"`, so ⚠️ **Task 16's `result.status === "valid"` code block above is WRONG as written**; the list ships gated on `!== "expired"`, matching the section it sits with. Gating on `valid` would have hidden it from the one subbie most likely to be watching. Task 16's own warning is what caught this — the plan asked the right question and the answer inverted its draft.
+
+### Three additions execution forced
+
+- **`ResumeOutcome` gained a `not_configured` idle reason** (Task 8). `dispatchNextHop` returns `void` and degrades to a logged no-op when `BASE_URL` or `PIPELINE_TOKEN` is missing — indistinguishable from success to its caller — so without it a resume would report `dispatched` for a hop that never left, the sweep would count resumes that did not happen, and B2's list would tell a subbie we had picked their batch back up when we had not.
+- **⛔ `PIPELINE_SWEEP_TOKEN` must be a REPOSITORY secret, and this repo's convention points the other way** (#520). Every other Actions secret lives on the `staging`/`production` Environments; the sweep job declares no `environment:`, so an Environment-scoped secret is invisible to it — the run would print "sweep is off" and exit 0, green forever.
+- **Tasks 6 and 9 shipped as one commit.** Same module, same fake client, same error contract; splitting them would have split one test file across two commits.
+
+### What the plan got right and is worth reusing
+
+The **cron deviation** (a GitHub schedule, because OpenNext generates a `fetch`-only Worker) and the **sweep's claim-row candidate boundary** both survived contact with the code unchanged. So did every refusal to reuse `ParseFileView` and every prohibition on percentages, tab-open warnings and timeframes — each of which is now pinned by a test asserting an absence.
+
+**Final counts:** 1021 suites, 4138 tests, `numFailedTestSuites: 0`.
+
