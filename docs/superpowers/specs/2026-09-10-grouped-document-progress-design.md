@@ -439,6 +439,26 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
   the answers — remains reachable by anyone holding the link. That is the accepted residual risk,
   and it is the reason the 90-day TTL question below is now worth answering rather than carrying.
 
+✅ **EVERY QUESTION IS ANSWERABLE WITH THE TOKEN — decided 10 Sep 2026 (Gabriel).** Including the
+vehicle roster and motor method, the largest deduction this product produces.
+
+⚠️ **The obstacle, and why the obvious solution is refused.** `vehicles.profile_id` and
+`expense_method_locks.profile_id` are `NOT NULL` and keyed **per person** — deliberately, because
+HMRC's method rule follows a vehicle across tax years and a lock is permanent evidence. A token
+proves ownership of the **lead**, never the identity of the **person**. Resolving a profile from
+the lead's email would put one subbie's vehicles and a permanent lock on a **stranger's** profile
+whenever an address was mistyped at capture, and `createCustomerAccount` reports success for an
+account that already existed — so that association is silent.
+
+**Delivered instead by scoping to the lead and promoting on first verified adoption:** a nullable
+`profile_id`, a new `lead_id`, a one-owner CHECK, and an idempotent promotion that **never
+overwrites** a lock the profile already holds. Nothing a token-holder does can reach a stranger's
+record, and per-person semantics resume exactly when identity is verified.
+
+⚠️ **Bounded cost, recorded not solved:** a customer who pays by token and never signs in leaves
+the lock lead-scoped, so a return next tax year under a new lead finds none. It cannot bite before
+then, and the fix when it matters is to key the lookup on the UTR collected at prepare-return.
+
 ⚠️ **"Confirm answers" is `router.refresh()` and nothing else** — found live, 10 Sep 2026
 ([components/dashboard/ExpenseFormPage.tsx](../../../components/dashboard/ExpenseFormPage.tsx)).
 The behaviour is deliberate — `FORM_COPY` is regulated and confirming the *form* must never read

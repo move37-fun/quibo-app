@@ -22,7 +22,42 @@
 
 ---
 
-## ⛔ BLOCKING DECISION before Task 5 — read this first
+## ✅ DECIDED — everything is answerable with the token
+
+**Gabriel, 10 Sep 2026: *"I want everything doable with the token."*** So the token surface asks
+**every** question, vehicles and motor method included. That rules out option 1 below, and the way
+it is delivered is **option 4**, added after the decision: per-person artefacts are written against
+the **lead**, and **promoted to the profile** the first time a verified session adopts the case.
+
+⛔ **It is NOT delivered by resolving a profile from the lead's email (option 3).** That is the one
+route to this goal that can silently corrupt a third party, and the goal does not require it — see
+the analysis below, which is kept because a future reader will otherwise reach for option 3 as the
+obvious shortcut.
+
+**Why the lead, then promote:**
+
+- **Nothing a token-holder does can ever touch a stranger's profile.** A lead-scoped row is
+  reachable only through the token minted for that lead.
+- **Per-person semantics resume the moment identity is verified.** Adoption already matches on a
+  magic-link-verified address, so promotion happens exactly when we are entitled to say who the
+  person is — not before.
+- **It needs no new trust rule**, only a nullable column and a promotion step.
+
+⚠️ **The bounded cost, stated so nobody discovers it in a year.** A method lock exists to keep a
+vehicle's method consistent **across tax years**. A customer who pays by token and **never signs
+in** leaves the lock lead-scoped, so returning next year under a new lead finds no lock and could
+choose a different method — the inconsistency the lock exists to prevent. It cannot bite before
+the next tax year, and the fix when it matters is to key the lookup on the UTR collected at
+prepare-return. **Do not build that now; record it.**
+
+⚠️ **Promotion must never overwrite.** If the adopting profile already holds a lock for that
+vehicle, the profile's own lock **wins** and the lead-scoped one is discarded — a lock is permanent
+evidence, and the verified one is the older and better-attested claim. Promotion is idempotent and
+must be safe to run on every adoption.
+
+---
+
+### The analysis this decision came from — kept deliberately
 
 **Per-person artefacts cannot be written from a token surface without a decision.**
 
@@ -34,9 +69,15 @@ Resolving a profile from the lead's email would invert the safety property the c
 
 1. **Token surface asks per-CASE questions only.** The merchant apportionment cards need no profile. Vehicle roster and motor method stay behind the sign-in that already happens before payment. **Smallest and safest; recommended for the campaign.** Cost: motor questions — often the largest deduction — are not answered on the token path.
 2. **Key per-person artefacts on `leadId` for the token path.** Safe against contamination, but breaks the per-person semantics the lock depends on and creates a merge problem the first time that subbie signs in.
-3. **Resolve the profile by the lead's email.** Simplest to write, and it is the option that can silently corrupt a third party's tax evidence. ⛔ Do not take this one without Gabriel's explicit, recorded decision.
+3. **Resolve the profile by the lead's email.** Simplest to write, and the one option that can silently corrupt a third party's tax evidence. ⛔ **REJECTED.**
+4. **Write against the lead; promote to the profile on first verified adoption.** ✅ **CHOSEN** — delivers "everything doable with the token" with no contamination path. Costs one migration, one promotion step, and the cross-year caveat above.
 
-**This plan assumes option 1.** Task 5 is written for per-case questions only, and Task 5 Step 1 is where a different choice must be recorded.
+⚠️ **Why option 3 is rejected even though it reaches the same goal.** `createCustomerAccount`
+reports success for an account that **already existed**, so a mistyped address at capture silently
+associates the lead with a stranger's existing profile. Writing per-person rows from a token then
+puts that subbie's vehicles and a **permanent** method lock on the stranger's record, visible to
+them at their next legitimate sign-in. Option 4 reaches the identical user-visible outcome and
+cannot do this.
 
 ---
 
@@ -48,7 +89,10 @@ Resolving a profile from the lead's email would invert the safety property the c
 | `components/dashboard/ExpenseFormPage.tsx` | Two buckets, real affordances, open-by-default for answerable cards |
 | `app/dashboard/questions/page.tsx` | Name the case; give the primary action something true to say |
 | `app/api/dashboard/answers/route.ts` | Accept a token ownership proof beside the session |
-| `app/upload/[token]/questions/page.tsx` | **New** — the token-scoped review surface |
+| `supabase/migrations/…_lead_scoped_vehicles_and_locks.sql` | **New** — let vehicles and locks belong to a lead |
+| `lib/live-questions/store.ts` | An owner discriminant: profile or lead |
+| `lib/live-questions/promote.ts` | **New** — move lead-scoped rows to the profile on adoption |
+| `app/upload/[token]/questions/page.tsx` | **New** — the token-scoped review surface, asking everything |
 
 ---
 
@@ -335,15 +379,131 @@ git commit -m "feat(questions): accept the upload token as an ownership proof"
 
 ---
 
-### Task 5: The token-scoped review page
+### Task 4b: Let per-person artefacts belong to a lead
+
+**Files:**
+- Create: `supabase/migrations/20260911090000_lead_scoped_vehicles_and_locks.sql`
+- Modify: `lib/live-questions/store.ts` (reads and writes for vehicles and locks)
+- Test: `lib/live-questions/store.test.ts`
+
+**Interfaces:**
+- Produces: an owner discriminant on both stores — `{kind:"profile", profileId}` | `{kind:"lead", leadId}` — used by Task 5 and by the promotion in Task 4c.
+
+⚠️ **Both `profile_id` columns are `NOT NULL` today** (verified against quibo-test, 10 Sep 2026), so this migration is unavoidable for the chosen option.
+
+- [ ] **Step 1: Write the migration**
+
+```sql
+-- Per-person artefacts may now belong to a LEAD until a verified session claims
+-- the case. A token proves ownership of the LEAD, never the identity of the
+-- PERSON, so writing profile-scoped rows from a token could put one subbie's
+-- vehicles — and a PERMANENT method lock — on a stranger's profile whenever an
+-- email was mistyped at capture. See the decision at the top of
+-- docs/superpowers/plans/2026-09-10-p5-token-review-and-question-surface.md.
+alter table public.vehicles
+  alter column profile_id drop not null,
+  add column if not exists lead_id uuid references public.leads(id) on delete cascade;
+
+alter table public.expense_method_locks
+  alter column profile_id drop not null,
+  add column if not exists lead_id uuid references public.leads(id) on delete cascade;
+
+-- Exactly one owner, always. A row with neither is unreachable; a row with both
+-- would be promoted twice and could contradict itself.
+alter table public.vehicles
+  add constraint vehicles_one_owner
+  check ((profile_id is null) <> (lead_id is null));
+
+alter table public.expense_method_locks
+  add constraint expense_method_locks_one_owner
+  check ((profile_id is null) <> (lead_id is null));
+```
+
+⚠️ **Do NOT apply this to quibo-test from the branch.** Applying a migration to the shared test project before merge is what makes the develop deploy fail at "Apply database migrations".
+
+- [ ] **Step 2: Write the failing store test**
+
+```ts
+it("reads and writes vehicles owned by a lead", async () => {
+  await store.saveVehicle({ kind: "lead", leadId: LEAD }, { label: "Transit", kind: "van" });
+
+  const mine = await store.vehiclesFor({ kind: "lead", leadId: LEAD });
+  expect(mine).toHaveLength(1);
+  // And it must be invisible to a profile that has not adopted the case.
+  expect(await store.vehiclesFor({ kind: "profile", profileId: OTHER })).toEqual([]);
+});
+```
+
+- [ ] **Step 3: Run it, watch it fail, thread the discriminant through, re-run**
+
+Run: `npx vitest run lib/live-questions/store.test.ts`
+Make the owner an **exhaustive switch**, so a third owner kind is a compile error rather than a silently unscoped query.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add supabase/migrations lib/live-questions/store.ts lib/live-questions/store.test.ts
+git commit -m "feat(questions): let vehicles and method locks belong to a lead"
+```
+
+---
+
+### Task 4c: Promote on first verified adoption
+
+**Files:**
+- Create: `lib/live-questions/promote.ts`
+- Test: `lib/live-questions/promote.test.ts`
+- Modify: the adoption call site that runs when a verified session claims a case
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+it("moves lead-scoped vehicles and locks onto the adopting profile", async () => {
+  await promoteLeadArtefacts(LEAD, PROFILE);
+
+  expect(await store.vehiclesFor({ kind: "profile", profileId: PROFILE })).toHaveLength(1);
+  expect(await store.vehiclesFor({ kind: "lead", leadId: LEAD })).toEqual([]);
+});
+
+it("NEVER overwrites a lock the profile already holds", async () => {
+  // A lock is PERMANENT EVIDENCE and the profile's own is the older, verified
+  // claim. Promotion discards the lead-scoped one rather than replacing it.
+  await givenProfileLock(PROFILE, VEHICLE, "mileage");
+  await givenLeadLock(LEAD, VEHICLE, "actual_cost");
+
+  await promoteLeadArtefacts(LEAD, PROFILE);
+
+  expect(await lockFor(PROFILE, VEHICLE)).toBe("mileage");
+});
+
+it("is idempotent", async () => {
+  await promoteLeadArtefacts(LEAD, PROFILE);
+  await promoteLeadArtefacts(LEAD, PROFILE);
+
+  expect(await store.vehiclesFor({ kind: "profile", profileId: PROFILE })).toHaveLength(1);
+});
+```
+
+- [ ] **Step 2: Run it, watch it fail, implement, re-run, commit**
+
+Run: `npx vitest run lib/live-questions/promote.test.ts`
+
+```bash
+git add lib/live-questions/promote.ts lib/live-questions/promote.test.ts
+git commit -m "feat(questions): promote lead-scoped artefacts when a session adopts the case"
+```
+
+---
+
+### Task 5: The token-scoped review page — every question
 
 **Files:**
 - Create: `app/upload/[token]/questions/page.tsx`
 - Create: `app/upload/[token]/questions/page.test.tsx`
 
-⛔ **Record the answer to the [blocking decision](#-blocking-decision-before-task-5--read-this-first) in this page's header before writing it.** This plan assumes **option 1 — per-case questions only** — so this page renders the apportionment cards and **omits** the vehicle roster and motor method, which stay behind the sign-in that already precedes payment.
+⛔ **This page asks EVERYTHING** — apportionment cards, vehicle roster, motor method, turnover — per Gabriel's decision. Per-person artefacts are written with `{kind:"lead", leadId}` from Task 4b, never against a profile.
 
-⚠️ **Which flag gates it.** It must **not** ride `CUSTOMER_DASHBOARD_ENABLED` — that is the dashboard's flag and this is not the dashboard. Use `EXPENSE_TAXONOMY_SIGNED_OFF` alone, which is the gate that actually protects the regulated claim.
+⚠️ **Which flag gates it.** It must **not** ride `CUSTOMER_DASHBOARD_ENABLED` — that is the dashboard's flag and this is not the dashboard. Use `EXPENSE_TAXONOMY_SIGNED_OFF` alone, the gate that actually protects the regulated claim.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -354,14 +514,18 @@ it("renders the apportionment cards for the token holder", async () => {
   expect(screen.getByRole("heading", { name: /things to check/i })).toBeTruthy();
 });
 
-it("omits the per-person vehicle questions", async () => {
-  // Option 1. vehicles.profile_id and expense_method_locks.profile_id are keyed
-  // per PERSON and a method lock is permanent evidence; there is no verified
-  // profile here, and resolving one from an unverified email could write a
-  // stranger's tax evidence.
+it("asks the vehicle questions too, scoped to the lead", async () => {
+  // "Everything doable with the token" — including the largest deduction this
+  // product produces. Safe because the answer is written against the LEAD.
   render(await TokenQuestionsPage({ params: Promise.resolve({ token: TOKEN }) }));
 
-  expect(screen.queryByText(/which vehicles/i)).toBeNull();
+  expect(screen.getByText(/which vehicles/i)).toBeTruthy();
+});
+
+it("writes a vehicle against the lead and never a profile", async () => {
+  await answerRoster(TOKEN, [{ label: "Transit", kind: "van" }]);
+
+  expect(savedOwner()).toEqual({ kind: "lead", leadId: LEAD_FROM_TOKEN });
 });
 
 it("404s for an unknown token", async () => {
@@ -374,7 +538,7 @@ it("404s for an unknown token", async () => {
 - [ ] **Step 2: Run it and watch it fail, then implement, then re-run**
 
 Run: `npx vitest run "app/upload/[token]/questions/page.test.tsx"`
-Reuse `buildExpenseForm` and `ExpenseFormPage` unchanged — the four statuses, the two totals and the deliberate absence of a combined total all stay as they are.
+Reuse `buildExpenseForm`, `ExpenseFormPage` and `LiveQuestionsFlow` unchanged — the four statuses, the two totals and the deliberate absence of a combined total all stay as they are. The only difference from the signed-in page is the **owner** passed to the stores.
 
 - [ ] **Step 3: Point the parse list at it**
 
@@ -415,7 +579,9 @@ If that is more than a handful, stop and raise it before shipping anything else 
 
 **Spec coverage.** P5's items each have a task: the ownership discriminant with the lead resolved server-side (Task 4), the token surface rendering `ExpenseFormPage` unchanged (Task 5), the ending for the parse list (Task 5 Step 3), the held-bucket copy and affordance defect (Task 1), "Confirm answers" (Task 2), naming the case (Task 3), and the deferred OTP (Task 6). The flag question the spec left open is answered in Task 5 (`EXPENSE_TAXONOMY_SIGNED_OFF`, not `CUSTOMER_DASHBOARD_ENABLED`).
 
-**Gap found and raised rather than papered over.** The spec did not notice that `vehicles` and `expense_method_locks` are keyed on `profile_id`, which a token surface cannot supply. That is now a blocking decision at the top with three options and a recommendation; Task 5 is scoped to the recommended one and says where to record a different choice.
+**Gap found, raised, and decided.** The spec did not notice that `vehicles` and `expense_method_locks` are keyed on `profile_id`, which a token surface cannot supply. Raised as a blocking decision; Gabriel chose *"everything doable with the token"*, delivered by **option 4** — lead-scoped rows promoted on first verified adoption (Tasks 4b and 4c). ⛔ The obvious shortcut, resolving a profile from the lead's email, is **rejected and the reasoning kept**, because it is what a future reader will reach for.
+
+**One consequence recorded rather than solved:** a customer who pays by token and never signs in leaves their method lock lead-scoped, so a return visit next tax year under a new lead finds no lock. It cannot bite before the next tax year and the fix, when it matters, is to key the lookup on the UTR collected at prepare-return.
 
 **Placeholders.** None. Where a matcher or a data attribute is illustrative, the step says so and names the file to check.
 
