@@ -278,13 +278,27 @@
         //
         // ⚠️ THE FLAG ALONE DOES NOTHING — it needs the PIPELINE_TOKEN secret as well.
         // kickOffStatementPipeline reads BASE_URL and PIPELINE_TOKEN and returns early
-        // if either is missing (`if (!base || !token) return;`), so the flag without the
-        // secret degrades silently to the manual journey. That is the fail-safe
-        // direction and is why this var can ship ahead of the secret, but it also means
-        // "the flag is set" is NOT evidence the pipeline runs. Set it from a REAL
-        // TERMINAL — with no TTY `wrangler secret put` reads stdin, uploads an EMPTY
-        // string and still prints success:
-        //   npx wrangler secret put PIPELINE_TOKEN --env production
+        // if either is missing (`if (!base || !token) return;`), so a flag-only
+        // environment degrades silently to the manual journey. That is the fail-safe
+        // direction, and it means "the flag is set" is NOT evidence the pipeline runs.
+        //
+        // ✅ PIPELINE_TOKEN IS SET ON PRODUCTION (10 Sep 2026), so this is genuinely
+        // unattended rather than merely flagged. It was PIPED rather than typed —
+        // `wrangler secret put … < file` — which is the documented way round the
+        // no-TTY trap, where an empty stdin uploads an EMPTY STRING and still prints
+        // "✨ Success!". Because that success line is worthless on its own, it was
+        // proven afterwards rather than assumed. To re-prove after any rotation:
+        //
+        //   curl -X POST $BASE_URL/api/internal/statement-pipeline/step \
+        //        -H "Authorization: Bearer <token>" -d '{}'
+        //
+        // The route's order is bearer (401) → AUTO_PIPELINE_ENABLED (404) → body (400),
+        // so `400 {"error":"batchId must be a uuid"}` proves the secret is non-empty AND
+        // correct AND the flag is on, in one request that schedules nothing and
+        // transmits nothing. 401 means empty or wrong. Wait ~90s after a put and require
+        // a CONSISTENT answer — each put publishes a new version and colos flap while it
+        // propagates. Production answered 400 five times running, with a wrong-token
+        // control returning 401.
         //
         // ⚠️ THIS IS THE FIRST UNBOUNDED SPEND PATH IN PRODUCTION. The admin click has
         // been doubling as the spend gate, and the trampoline is SELF-INVOKING, so a bug
