@@ -241,14 +241,31 @@
         // sentence and otherwise byte-identical is with Meta now
         // (lead_form_intake_estimate_expectations_v2, HX2e262fbd…). Do NOT re-add it.
         //
-        // ⬆️ MOVED 2026-09-10 to that corrected template — approved by Meta the same day,
-        // and its category RE-READ as UTILITY after approval rather than trusted from the
-        // pending state, per the warning further down. Still three variables in the same
-        // order, so intakeTemplateFor is unchanged: the body is the old approved one minus
-        // that single sentence and byte-identical otherwise, which the submitting script
-        // asserts against the LIVE approved body rather than a pasted copy (530 → 448
-        // chars). See scripts/submit-whatsapp-estimate-template.mjs.
-        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX2e262fbd8be8271a2732bd62e26379ba",
+        // ⬆️ MOVED 2026-09-10 to the corrected wording, and specifically to its PICTURE
+        // variant: lead_form_intake_estimate_expectations_media (HX9419d328…),
+        // twilio/media, approved the same day with its category RE-READ as UTILITY after
+        // approval rather than trusted from the pending state, per the warning further
+        // down. Still three variables in the same order, so intakeTemplateFor is
+        // unchanged. The body is the old approved one minus that single sentence and
+        // byte-identical otherwise — asserted by the submitting script against the LIVE
+        // approved body rather than a pasted copy (530 → 448 chars).
+        //
+        // WHY THE PICTURE BELONGS HERE AND NOT ONLY ON THE FALLBACK. intakeTemplateFor
+        // checks THIS branch first and returns whenever there is a quotable figure, so
+        // the fallback's image was only ever reaching the figure-free minority (VAT gate,
+        // unsupported region, no refund due, unparseable pay). James Barlow's ask — that
+        // subbies do not know what a "CIS statement" looks like — is true of all of them.
+        //
+        // ⚠️ BEING twilio/media THIS ONE IS INVISIBLE TO THE STAFF PICKER TOO, and
+        // whatsapp_messages records its rendered text WITHOUT the image — see the
+        // LEAD_FORM_TEMPLATE_SID block above for why that is harmless for the send path.
+        // Note it now applies to the MAJORITY of sends, not just the fallback's minority.
+        //
+        // The text-only sibling HX2e262fbd… (…_v2) is approved too and is the drop-in if
+        // this one ever has to be backed out. Both were built from ONE body constant in
+        // scripts/submit-whatsapp-estimate-template.mjs (--media switches the header), so
+        // the two cannot disagree about the wording.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX9419d328a778466d1a7746627286d61c",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -445,7 +462,9 @@
         // block for the full reasoning.
         //
         // Full state as at 9 Sep 2026, and it is NOT static:
-        //   HX2e262fbd8be8271a2732bd62e26379ba  …_expectations_v2  approved, UTILITY ⬅️ SET
+        //   HX9419d328a778466d1a7746627286d61c  …_expectations_media  approved, UTILITY ⬅️ SET
+        //   HX2e262fbd8be8271a2732bd62e26379ba  …_expectations_v2  approved, UTILITY
+        //     ↑ same wording, text header only — the drop-in if the picture is backed out
         //   HXa022e76d74e3355faf9453a0598a4a9c  …_expectations  approved, UTILITY
         //     ↑ superseded 2026-09-10: same body carrying the junk-folder sentence
         //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed    approved, UTILITY
@@ -485,11 +504,13 @@
         // fixes the wording at approval, so any copy change is a NEW submission and a
         // new sid to set here — and a rejection burns the friendly_name for 30 days.
         //
-        // ⬆️ MOVED 2026-09-10 to lead_form_intake_estimate_expectations_v2
-        // (HX2e262fbd…), same as production: the old body minus the junk-folder sentence
-        // and byte-identical otherwise. Approved the same day, category re-read as
-        // UTILITY after approval per the warning above. See the production block.
-        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX2e262fbd8be8271a2732bd62e26379ba",
+        // ⬆️ MOVED 2026-09-10 to lead_form_intake_estimate_expectations_media
+        // (HX9419d328…), same as production: the old body minus the junk-folder sentence
+        // and byte-identical otherwise, now WITH the what-to-send picture as a media
+        // header. Approved the same day, category re-read as UTILITY after approval per
+        // the warning above. The text-only …_v2 (HX2e262fbd…) is approved as the drop-in
+        // if this ever has to be backed out. See the production block.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX9419d328a778466d1a7746627286d61c",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a
