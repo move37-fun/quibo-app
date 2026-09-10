@@ -61,6 +61,53 @@ export interface ExpenseFormPageProps {
   form: ExpenseForm;
 }
 
+/**
+ * The request bodies `POST /api/dashboard/answers` accepts, as a union.
+ *
+ * ⚠️ NOT `object`. The route checks `body.answers` FIRST and never falls back
+ * to `body.answer`, so a body carrying a malformed `answers` is a hard 400 with
+ * no second chance — see its own comment. A union makes the malformed body a
+ * compile error here instead, which is the only place that can still choose.
+ */
+type AnswersRequest =
+  | { ownership: AnswerOwnership; answer: AnswerDraft }
+  | {
+      ownership: AnswerOwnership;
+      answers: readonly [AnswerDraft, AnswerDraft];
+    };
+
+/** The answers a request carries, whichever of the two shapes it is. */
+function answersOf(body: AnswersRequest): readonly AnswerDraft[] {
+  return "answers" in body ? body.answers : [body.answer];
+}
+
+/**
+ * Which draft keys a set of answers covers — the fields whose `questionId` the
+ * server has just been told about.
+ *
+ * Keyed by questionId rather than reported by the control, because the control
+ * that fires a save is not always the field the answer lands on: the
+ * home-working toggle has no `questionId` of its own and writes
+ * `use_of_home_hours`. A field with a null `questionId` therefore matches
+ * nothing here and stays dirty, which is the safe direction — its draft keeps
+ * winning over a seed that cannot contradict it anyway.
+ */
+function draftKeysForAnswers(
+  form: ExpenseForm,
+  answers: readonly AnswerDraft[],
+): readonly string[] {
+  const answered = new Set(answers.map((a) => a.questionId));
+  const keys: string[] = [];
+  for (const card of form.cards) {
+    for (const field of card.fields) {
+      if (field.questionId !== null && answered.has(field.questionId)) {
+        keys.push(`${card.id}:${field.id}`);
+      }
+    }
+  }
+  return keys;
+}
+
 /** Every field's saved answer, keyed `${cardId}:${fieldId}` — the initial draft. */
 function seedDrafts(form: ExpenseForm): Record<string, CardAnswerValue> {
   const out: Record<string, CardAnswerValue> = {};
@@ -135,20 +182,47 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
   const [drafts, setDrafts] = useState<Record<string, CardAnswerValue>>(() =>
     seedDrafts(form),
   );
+  /**
+   * The draft keys the customer has TOUCHED since the last successful save —
+   * the only ones a fresh server seed does not overwrite.
+   *
+   * ⛔ "STALE" MEANS "NOT TOUCHED SINCE THE LAST SAVE", NOT "THE SERVER HAS AN
+   * OPINION". The first rule here was the latter, and it reproduced the
+   * reported bug on any group already stored as ALL: the customer picks "Some
+   * for work" (which deliberately saves nothing), ANY other card's save fires
+   * `router.refresh()`, the seed still says "all" because that is what is
+   * stored, the server "wins", and the choice snaps back with the amount box
+   * gone — verbatim the customer's report, on a page where working down the
+   * cards fires refreshes constantly. A draft made one interaction ago is not
+   * stale.
+   *
+   * Cleared per key by `post` when a request carrying that field's question
+   * lands, so a saved answer goes back to being the server's to own.
+   */
+  const [dirtyKeys, setDirtyKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   if (seededFor !== form) {
     setSeededFor(form);
-    // ⚠️ MERGE, NOT REPLACE. The server seed wins on every field it has an
-    // answer for — a saved answer is the truth, and a local draft contradicting
-    // it must lose. But a field the server has NOTHING for is either untouched
-    // or mid-answer, and "Some for work" is now deliberately in that state
-    // (`choiceAnswerDraft`): it reveals the amount box and saves nothing until
-    // the figure arrives. Replacing the map wholesale discarded exactly that,
-    // re-hiding the box the customer was about to type in — the reported bug,
-    // surviving its own fix.
+    // ⚠️ MERGE, NOT REPLACE — and the merge is keyed on DIRTINESS, not on what
+    // the server happens to hold. A saved answer is the truth and an untouched
+    // draft must lose to it, including when the server's answer is now NOTHING:
+    // a group whose lines changed has its answers demoted to `field.suggestion`
+    // (`splitByScope`), and preserving the old draft through that would show
+    // "you previously said X — please check it again" above a control already
+    // showing X, with the old figure still in the money box for a blur to
+    // re-post against the new scope.
+    //
+    // A key the customer has touched since their last save is a different
+    // thing entirely: it is what they are in the middle of saying. "Some for
+    // work" lives exactly there — it reveals the amount box and stores nothing
+    // until the figure arrives (`choiceAnswerDraft`) — so a reseed that drops
+    // it re-hides the box the customer was about to type in.
     setDrafts((prev) => {
       const seeded = seedDrafts(form);
-      for (const [key, value] of Object.entries(prev)) {
-        if (!(key in seeded)) seeded[key] = value;
+      for (const key of dirtyKeys) {
+        const value = prev[key];
+        if (value !== undefined) seeded[key] = value;
       }
       return seeded;
     });
@@ -173,6 +247,13 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     value: CardAnswerValue | null,
   ) {
     const key = `${card.id}:${fieldId}`;
+    // Touched, whichever way — this is the ONLY thing that marks a key dirty,
+    // so "dirty" means precisely "the customer has changed this since their
+    // last save". A cleared field (`value === null`) leaves no draft to
+    // preserve, so marking it changes nothing today; it is marked anyway
+    // because the alternative is a definition of "touched" with an exception
+    // in it.
+    setDirtyKeys((prev) => new Set(prev).add(key));
     setDrafts((prev) => {
       if (value === null) {
         const next = { ...prev };
@@ -192,7 +273,7 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
    * for work" and claims the group's full total — see the route's
    * `parseAnswerPair`.
    */
-  async function post(body: object) {
+  async function post(body: AnswersRequest) {
     setError(null);
     try {
       const res = await fetch("/api/dashboard/answers", {
@@ -212,6 +293,17 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
       );
       return;
     }
+    // SAVED, so these keys go back to being the server's to own — the refresh
+    // below will re-seed them from what actually landed. Only on success: a
+    // failed save must leave the customer's value on screen AND still winning
+    // the next reseed, or a refresh triggered elsewhere would silently revert
+    // the value they can see the error about.
+    const saved = draftKeysForAnswers(form, answersOf(body));
+    setDirtyKeys((prev) => {
+      const next = new Set(prev);
+      for (const key of saved) next.delete(key);
+      return next;
+    });
     router.refresh();
   }
 

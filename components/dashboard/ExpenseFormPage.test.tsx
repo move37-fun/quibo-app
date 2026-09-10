@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
   specimenAnswers,
@@ -439,7 +447,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
    * did. With nothing posted the content is identical and only the object
    * identity is new, which is the case the merge has to survive.
    */
-  function formAfterPostedAnswers() {
+  function formAfterPostedAnswers(alreadyStored: readonly Answer[] = []) {
     const posted = vi.mocked(fetch).mock.calls.flatMap((call) => {
       const body = JSON.parse((call[1] as RequestInit).body as string) as {
         answer?: Answer;
@@ -447,7 +455,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       };
       return body.answers ?? (body.answer ? [body.answer] : []);
     });
-    return toolsForm(posted);
+    return toolsForm([...alreadyStored, ...posted]);
   }
 
   /**
@@ -537,37 +545,209 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
-  it("still lets the server's own answer win over a stale local draft", async () => {
-    // The other half of the merge rule, and the one that keeps it honest: a
-    // SAVED answer is the truth. A form arriving with this group confirmed —
-    // which `priorAnswersForGroup` reads back as "All for work", since no
-    // `group_work_amount` accompanies it — must beat the local "some" draft
-    // and take its amount box away with it.
+  /**
+   * ⛔ THE SYMPTOM SURVIVED THE FIRST FIX, and the rule meant to be safe was
+   * why. "The server wins on every key it has an answer for" reads a draft made
+   * ONE INTERACTION AGO as stale, so on a group already stored as ALL —
+   * a confirmation with no amount — the reported reset came straight back:
+   * pick "Some for work" (saves nothing, by design), let ANY other card's save
+   * fire `router.refresh()`, and the seed still says "all" because that is what
+   * is stored. On a page of eleven cards that is not a corner, it is the
+   * ordinary way through.
+   *
+   * "Stale" now means "not touched since the last successful save".
+   */
+  it("keeps a fresh 'some' on a group already stored as ALL, across another card's save", async () => {
+    const storedAll: Answer = {
+      questionId: "confirm_batch:materials",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
     const { rerender } = render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
-        form={toolsForm()}
+        form={toolsForm([storedAll])}
       />,
+    );
+    // The premise: a confirmation with no amount reads back as ALL, so this is
+    // a group whose key the server genuinely has an answer for.
+    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
+      "true",
     );
 
     await userEvent.click(businessUse("Some for work"));
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+
+    // AN UNRELATED SAVE, on the "Anything else?" card — the refresh the
+    // customer never asked for and cannot avoid. Nothing about the materials
+    // group is posted here.
+    const items = screen.getAllByLabelText("Item") as HTMLInputElement[];
+    await userEvent.type(items[0], "Ladder");
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalled();
+    });
+
     rerender(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
-        form={toolsForm([
-          {
-            questionId: "confirm_batch:materials",
-            kind: "confirm_batch",
-            accepted: true,
-            category: "materials",
-          },
-        ])}
+        form={formAfterPostedAnswers([storedAll])}
+      />,
+    );
+
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  it("lets the server win over a draft nobody has touched since it was saved", () => {
+    // The property the merge must NOT lose. This draft is seeded from stored
+    // answers and untouched in this render — genuinely stale — so whatever the
+    // server's next rebuild says for that key wins, and takes the revealed
+    // amount box with it.
+    const confirm: Answer = {
+      questionId: "confirm_batch:materials",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    const amount: Answer = {
+      questionId: "group_work_amount:materials",
+      kind: "group_work_amount",
+      merchantKey: "materials",
+      workPence: 5_000,
+    };
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([confirm, amount])}
+      />,
+    );
+    // Confirmation PLUS an amount is what `priorAnswersForGroup` reads back as
+    // SOME — the seeded draft this test then leaves alone.
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([confirm])}
       />,
     );
 
     expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
       "true",
     );
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+  });
+
+  /**
+   * ⚠️ THE DEMOTED-ANSWER CASE, which the first merge got wrong in the other
+   * direction. When a group's lines change, `splitByScope` demotes its answers
+   * to `field.suggestion` and `field.answer` becomes null — so the key leaves
+   * the seed. Preserving an untouched draft through that showed "you previously
+   * said X — this group has changed, please check it again" above a control
+   * already showing X, with the old figure sitting in the money box for a blur
+   * to re-post against the new scope. The form's own rule is that a suggestion
+   * is never preselected as a fact.
+   */
+  it("drops a demoted answer's draft rather than showing it as a value again", () => {
+    const line = {
+      date: "2026-01-01",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 20_000,
+    };
+    const proposal = asProposal({
+      group: {
+        merchantKey: "materials",
+        exampleDescription: "TRAVIS PERKINS",
+        lines: [line],
+        totalPence: 20_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Builders' merchant.",
+      },
+    });
+    const stored: readonly Answer[] = [
+      {
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+      {
+        questionId: "group_work_amount:materials",
+        kind: "group_work_amount",
+        merchantKey: "materials",
+        workPence: 5_000,
+      },
+    ];
+    /**
+     * The page's own composition: `splitByScope` first, then
+     * `buildExpenseForm` over the in-scope half with the stale half passed
+     * through as each field's suggestion — so `digest` decides whether these
+     * answers apply or are merely offered.
+     */
+    function formScopedTo(digest: string) {
+      const { inScope, stale } = splitByScope(
+        stored,
+        [proposal],
+        new Map(stored.map((a) => [a.questionId, digest])),
+      );
+      return buildExpenseForm({
+        proposals: [proposal],
+        answers: inScope,
+        staleAnswers: stale,
+        taxYear: "2025/26",
+      });
+    }
+
+    const applied = formScopedTo(scopeDigest(lineKeys([line])));
+    const demoted = formScopedTo(scopeDigest(["an-earlier-transaction"]));
+    // Both premises checked, or this test proves nothing: the first form really
+    // applies the answers, the second really demotes them.
+    const appliedField = applied.cards
+      .find((c) => c.id === "materials")
+      ?.fields.find((f) => f.id === "business_use");
+    const demotedField = demoted.cards
+      .find((c) => c.id === "materials")
+      ?.fields.find((f) => f.id === "business_use");
+    expect(appliedField?.answer).not.toBeNull();
+    expect(demotedField?.answer).toBeNull();
+    expect(demotedField?.suggestion).not.toBeNull();
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={applied}
+      />,
+    );
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={demoted}
+      />,
+    );
+
+    // NOTHING preselected, and no money box carrying the old figure.
+    for (const option of [
+      "All for work",
+      "Some for work",
+      "None for work",
+      "Not sure",
+    ]) {
+      expect(businessUse(option).getAttribute("aria-checked")).toBe("false");
+    }
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 });
