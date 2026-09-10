@@ -2149,3 +2149,46 @@ field in this PR**, so nothing ships asking a question it cannot record.
 the reasoning (it trades a safe under-claim for an unsafe over-claim). ⚠️ **Do not
 "tidy" `"payment on account"` while implementing any task in this plan.** Aaron is to be
 told what we found and what we built instead; that is a message, not a code change.
+
+**⛔ NEWLY FOUND, NOT FIXED BY THIS PLAN — a phone or vehicle group is asked twice and
+cannot be completed from the cards page.** Reported from staging 10 Sep 2026 (the
+"1 quick one to confirm" sweep card showing `VODAFONE LTD MOBILE — £456.00, Phone &
+internet`). Diagnosis, traced end to end:
+
+- `buildQuestions` emits `confirm_batch:<key>` (high confidence) or `confirm_group:<key>`
+  for **every** `proposed` group, with no category exemption — `lib/live-questions/questions.ts:327-329`.
+- But `fieldsFor`'s `"phone"` case returns **only** `workUsePercent(...)`, and the vehicle
+  case never calls `split()`. `CHOICE_FIELD_BY_PRESENTATION` says so outright: "`phone`,
+  `vehicle` and `subsistence` have no choice field and are absent from this table on purpose."
+- So `confirm_batch:<phone-key>` is **not** in `reachableQuestionIds`, falls through to
+  `runnerQuestions`, and renders in `QuestionRunner`'s `confirm_batch` sweep below the cards.
+- Meanwhile `cardStatusFor`'s `touchesCard` matches that outstanding question on the card's
+  own merchant key, so the Phone card reads `needs_answer` **forever** — and carries no
+  control that could answer it.
+
+Net effect: the same merchant appears twice on one page, and the copy contradicts itself —
+a card asking "What percentage was for work?" above a checklist saying "check they look
+right". The customer can only clear it in the runner. Motor groups have the same shape
+(aggregated into one vehicle card, their confirms left to the runner).
+
+⚠️ **This is NOT the same gap as §3.3.** That one is about non-`proposed` outcomes
+(`personal`, `place_unknown`) having no card field. This one is a **`proposed`** group whose
+*presentation category* has no confirm field — a different cause with the same symptom.
+
+**Why it is not bolted onto this plan:** every candidate fix touches the regulated answer
+path and needs a design decision, not an implementation guess.
+1. *Pair-post the confirm with the percentage* (reuses Task 8/9's `saveAnswers`) — but the
+   percentage travels as a **work-use draft** converted server-side by
+   `answerFromWorkUseDraft`, deliberately, so the client never computes the private share
+   (`lib/expense-form/percent.ts`). Task 9's `parseAnswerPair` accepts only
+   `[confirm_*, group_work_amount]` and would have to learn about drafts.
+2. *Give phone/vehicle cards a confirm control* — changes a question shape the product owner
+   designed, on a surface where the percentage IS meant to be the whole question.
+3. *Treat an arriving apportionment as satisfying the confirm* — implicit state on the path
+   that mints claims; `applyAnswers` requires a real confirm answer to mint one, and faking
+   one server-side is the kind of second source of truth `effective-category.ts` warns about.
+
+Recommendation: (1), scoped as its own task with `parseAnswerPair` widened deliberately.
+Needs Gabriel's nod first. **Task 15's highlighting does make the stuck state visible**
+(the card will read "Needs your answer" instead of looking merely unfinished), which is a
+mitigation, not a fix.
