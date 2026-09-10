@@ -73,10 +73,18 @@
  * enables OpenNext's ISR queue or tag cache, with an error pointing at wrangler
  * rather than at this file.
  */
-// @ts-expect-error - generated at build time by `opennextjs-cloudflare build`
+// ⚠️ @ts-ignore, NOT @ts-expect-error, and the difference is load-bearing.
+// tsconfig sets allowJs and excludes only node_modules, so this import RESOLVES once a
+// build has run and FAILS before one has. @ts-expect-error would therefore be an unused
+// directive — itself an error — on any machine that has built, while passing in CI where
+// typecheck runs first. @ts-ignore is tolerant of both states. The biome-ignore is
+// required because the linter runs the `recommended` preset, which forbids @ts-ignore.
+// biome-ignore lint/suspicious/noTsIgnore: the generated entry exists only after a build
+// @ts-ignore
 import worker from "../.open-next/worker.js";
 
-// @ts-expect-error - generated at build time
+// biome-ignore lint/suspicious/noTsIgnore: as above
+// @ts-ignore
 export {
   BucketCachePurge,
   DOQueueHandler,
@@ -104,13 +112,37 @@ Expected: the build completes and the worker serves locally on workerd. Open the
 
 ⛔ **If `opennextjs-cloudflare` overwrites `main`, errors that it cannot find its entry, or the page does not render: STOP.** Revert `main` to `".open-next/worker.js"`, delete `worker/index.ts`, and report that approach B is not viable with `@opennextjs/cloudflare@1.20.4`. The fallback is to keep the GitHub Action and tighten its interval, which is a different plan.
 
-- [ ] **Step 4: Confirm the deploy path too**
+- [ ] **Step 4: Typecheck and lint in BOTH states — this is the flip-flop guard**
+
+The build has now run, so `.open-next/worker.js` exists. Run:
+
+```bash
+npm run typecheck
+npm run lint
+```
+
+Expected: typecheck clean, lint clean apart from the pre-existing unused `Profile`
+warning from #491.
+
+Then prove the other state — the one CI sees, where no build has happened:
+
+```bash
+rm -rf .open-next
+npm run typecheck
+```
+
+Expected: **also clean.** If either state errors on the import, the suppression is the
+wrong one; fix it before continuing rather than leaving a check that only passes on one
+machine.
+
+- [ ] **Step 5: Confirm the deploy path too**
 
 Run: `npx wrangler deploy --env preview --dry-run`
 
 Expected: completes without error and reports the bundled entry. A dry run uploads nothing.
+(It rebuilds what step 4 deleted, which is fine.)
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add worker/index.ts wrangler.jsonc
