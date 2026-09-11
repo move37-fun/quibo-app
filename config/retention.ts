@@ -71,19 +71,19 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     kind: "our_workings",
     years: RETURN_RECORD_RETENTION_YEARS,
     decidedBy:
-      "Aaron, 2026-08-11 — the HMRC enquiry window, so it is how long we need to be able to show how a figure was reached.",
+      "Aaron, 2026-08-11. The HMRC enquiry window, so it is how long we need to be able to show how a figure was reached.",
   },
   {
     kind: "cis_statements",
     years: RETURN_RECORD_RETENTION_YEARS,
     decidedBy:
-      'Rich, 2026-08-14 — approved the carve-out outright: "Yes we can keep as cost nearly 0." They are the evidence of the deductions the whole claim rests on.',
+      'Rich, 2026-08-14. Approved the carve-out outright: "Yes we can keep as cost nearly 0." They are the evidence of the deductions the whole claim rests on.',
   },
   {
     kind: "customer_source_documents",
     years: null,
     decidedBy:
-      'Rich, 2026-08-14 — handed the sequencing question back ("at present we just do whats easy"), and download-only is the easier build, so NO six-year promise about bank statements and receipts is made on day one. The live risk that creates is a subbie binning a statement because they assumed we held it, so every surface must tell them plainly to keep their own copies.',
+      'Rich, 2026-08-14. Handed the sequencing question back ("at present we just do whats easy"), and download-only is the easier build, so NO six-year promise about bank statements and receipts is made on day one. The live risk that creates is a subbie binning a statement because they assumed we held it, so every surface must tell them plainly to keep their own copies.',
   },
 ] as const;
 

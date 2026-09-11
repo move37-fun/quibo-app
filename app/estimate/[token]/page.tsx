@@ -38,7 +38,7 @@ import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Your refund estimate — Quibo",
+  title: "Your refund estimate | Quibo",
   description:
     "See what HMRC may owe you on your CIS deductions, then send your statements for the exact figure.",
   // A private link, like /upload/[token]: never indexed.

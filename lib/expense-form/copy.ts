@@ -84,9 +84,9 @@ export const FORM_COPY = {
    * outstanding re-fetched, found the same state and said NOTHING —
    * indistinguishable from a dead button.
    */
-  stillOutstandingOne: "1 question still to answer — it’s in the list above.",
+  stillOutstandingOne: "1 question still to answer. It’s in the list above.",
   stillOutstandingOther:
-    "{count} questions still to answer — they’re in the list above.",
+    "{count} questions still to answer. They’re in the list above.",
   yoursHelp:
     "Quick questions about what we found. Answering them is what puts these costs in your total.",
 
@@ -99,7 +99,7 @@ export const FORM_COPY = {
   // substituted at the call site, so this stays a plain string and the
   // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
   denyListWarning:
-    "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out — none of which can go on a tax return.",
+    "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out, none of which can go on a tax return.",
   denyListCorrect: "That's not what this was",
   // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
   // three warnings below are written about a group we LEFT OUT. Once the
@@ -110,7 +110,7 @@ export const FORM_COPY = {
   // the point: the correction has to be reversible, or a mis-tap puts a
   // non-deductible payment on the return with no way to take it off.
   correctionMade:
-    "You told us what this payment really was. If that's not right, change it here — including putting it back to “not for the business”.",
+    "You told us what this payment really was. If that's not right, change it here, including putting it back to “not for the business”.",
   personalWarning:
     "This looked like personal or household spending, so we left it out.",
   cashWithdrawalPointer:
@@ -133,7 +133,7 @@ export const FORM_COPY = {
   // a customer who reads "not counted" about a cost that IS counted will try to
   // add it again. Say where it went.
   claimedElsewhere:
-    "This is already included a different way — through the mileage rate or the working-from-home rate — so we've left it out here to avoid claiming it twice.",
+    "This is already included a different way (through the mileage rate or the working-from-home rate), so we've left it out here to avoid claiming it twice.",
   // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
   // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
   // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
@@ -218,7 +218,7 @@ export const CHOICE_OPTIONS = {
     { value: "", label: "Choose, or leave for checking" },
     { value: "hp_or_finance", label: "Buying it with finance / hire purchase" },
     { value: "bought_outright", label: "I bought it outright" },
-    { value: "ordinary_rental", label: "Rent / lease — I return the van" },
+    { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
   vehicleKind: [

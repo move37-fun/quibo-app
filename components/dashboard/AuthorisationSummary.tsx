@@ -35,7 +35,7 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
   // under-claims or adds it back by hand at the car rate — which is the
   // over-claim this whole question exists to prevent.
   mileage_motorcycle_not_supported:
-    "Motorcycles are paid at a different rate from cars and vans, so we work those miles out by hand. They're not in this total yet — we'll come back to you with the figure.",
+    "Motorcycles are paid at a different rate from cars and vans, so we work those miles out by hand. They're not in this total yet. We'll come back to you with the figure.",
   use_of_home_below_minimum:
     "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
   use_of_home_months_not_answered:
@@ -72,7 +72,7 @@ const CAPITAL_ALLOWANCE_WITHHELD_TEXT: Record<
   // declined to decide these from the customer's own label for the agreement, so
   // this copy must not imply the answer in either direction.
   capital_allowance_finance_type_for_review:
-    "We need to check your car finance agreement before we can work out its capital allowance. One of us will look at it — it isn't included in this total yet.",
+    "We need to check your car finance agreement before we can work out its capital allowance. One of us will look at it. It isn't included in this total yet.",
 };
 
 /**
@@ -116,7 +116,7 @@ function basisNote(claim: ConfirmedClaim): string | null {
       ? ""
       : `, of which ${100 - basis.privateUsePercent}% is business use`;
 
-  return `${gross}${declared}${share} — so ${formatPence(claimablePence)} is claimed.`;
+  return `${gross}${declared}${share}, so ${formatPence(claimablePence)} is claimed.`;
 }
 
 /**
@@ -264,12 +264,12 @@ export function AuthorisationSummary({
             </p>
             <p data-slot="reclaim-owed-note" className="text-sm">
               These figures suggest you may owe this rather than being due a
-              refund. Nothing is filed on that — one of us will go through it
+              refund. Nothing is filed on that. One of us will go through it
               with you first.
             </p>
           </>
         )}
-        <CardDescription>Estimate — confirm before you file.</CardDescription>
+        <CardDescription>Estimate: confirm before you file.</CardDescription>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-6">
@@ -343,7 +343,7 @@ export function AuthorisationSummary({
                 invites them to wait for a box number that is already settled. */}
             {result.withheldDisposalReason === "capital_allowance_asset"
               ? `You told us you sold a car, or something else you claim a capital allowance on, for ${formatPence(result.withheldDisposalPence)}. That isn't in these figures: selling it has to be worked out against the allowance on the car rather than added as income, so one of us will do that with you before anything is filed.`
-              : `You told us you sold ${formatPence(result.withheldDisposalPence)} of tools or equipment. That counts as income, and it isn't in these figures yet — we're confirming how it should be shown on your return and will come back to you before anything is filed.`}
+              : `You told us you sold ${formatPence(result.withheldDisposalPence)} of tools or equipment. That counts as income, and it isn't in these figures yet. We're confirming how it should be shown on your return and will come back to you before anything is filed.`}
           </p>
         )}
 
@@ -364,7 +364,7 @@ export function AuthorisationSummary({
             >
               Your CIS statements show{" "}
               {formatPence(result.declaredCisMaterialsPence)} of materials. That
-              is part of what you were paid, so it is in your turnover — but we
+              is part of what you were paid, so it is in your turnover, but we
               don't treat it as a cost, because the statement isn't proof you
               paid for anything. Materials you actually bought are claimed from
               your own receipts and payments instead.

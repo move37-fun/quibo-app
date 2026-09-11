@@ -364,7 +364,7 @@ export function ChatThread({
         // silently retrying against a thread the staff member hasn't actually seen.
         setPendingHandled(null);
         setHandledError(
-          "A new message arrived — review it before marking this thread as needing no reply.",
+          "A new message arrived. Review it before marking this thread as needing no reply.",
         );
         router.refresh();
         return;
@@ -475,7 +475,7 @@ export function ChatThread({
                       {m.channel ?? "whatsapp"}
                     </Badge>
                     <span className="tabular-nums">
-                      {at ? timeFmt.format(at) : "—"}
+                      {at ? timeFmt.format(at) : "–"}
                     </span>
                     {/* Labelled rather than a bare "· queued": a delivery failure is how
                         a UK SMS geo-permission block becomes visible, so it has to read
@@ -686,7 +686,7 @@ function ChatThreadHeader({
               disabled={handledSending}
               aria-label={
                 isHandled
-                  ? "Undo — this thread needs a reply after all"
+                  ? "Undo: this thread needs a reply after all"
                   : undefined
               }
               onClick={() => onSetHandled(!isHandled)}
@@ -825,7 +825,7 @@ function TemplateComposer({
   if (templates === null) {
     return (
       <p className="mt-3 text-sm text-muted-foreground">
-        Outside the 24-hour window — loading approved templates…
+        Outside the 24-hour window: loading approved templates…
       </p>
     );
   }

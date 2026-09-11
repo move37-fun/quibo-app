@@ -74,7 +74,7 @@ function ResultStep({
           </h2>
           <p className="text-muted-foreground mt-2 text-sm">
             Based on what you entered, your CIS deductions roughly match the tax
-            due — so there may be little or nothing to reclaim. Real expenses
+            due, so there may be little or nothing to reclaim. Real expenses
             often change this. Want us to check properly?
           </p>
         </>
@@ -94,13 +94,13 @@ function ResultStep({
               <span className="text-foreground font-semibold">
                 {formatGBP(band.low)}–{formatGBP(band.high)}
               </span>{" "}
-              in total — we work out each year separately on your real figures.
+              in total. We work out each year separately on your real figures.
             </p>
           )}
           {showNudge && (
             <p className="text-muted-foreground mt-3 text-sm">
-              At this level, once our fee comes off, the gain may be small —
-              it&rsquo;s your call. The figure above is free and yours to check.
+              At this level, once our fee comes off, the gain may be small.
+              It&rsquo;s your call. The figure above is free and yours to check.
             </p>
           )}
         </>
@@ -119,7 +119,7 @@ function ResultStep({
             label has to say "not deducted" or the arithmetic looks broken. */}
         {breakdown.materials > 0 && (
           <Row
-            label="Materials (no CIS — not deducted)"
+            label="Materials (no CIS, not deducted)"
             value={formatGBP(breakdown.materials)}
           />
         )}
@@ -169,8 +169,8 @@ function ResultStep({
       )}
 
       <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided —
-        not a filed tax return.
+        These figures are an estimate based on the information you provided, not
+        a filed tax return.
       </p>
 
       {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
@@ -205,7 +205,7 @@ function ResultStep({
       {assetsEntered && (
         <p className="text-muted-foreground mt-3 text-xs">
           We&rsquo;ve recorded your asset purchases/disposals for your
-          accountant. They&rsquo;re not reflected in this estimate — capital
+          accountant. They&rsquo;re not reflected in this estimate. Capital
           items (e.g. the Annual Investment Allowance) are handled case by case.
         </p>
       )}

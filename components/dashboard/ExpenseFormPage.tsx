@@ -304,13 +304,13 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
       });
       if (!res.ok) {
         setError(
-          "We couldn't save that answer — please try again, or come back later and we'll ask again.",
+          "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
         return;
       }
     } catch {
       setError(
-        "Network error — please try again, or come back later and we'll ask again.",
+        "Network error. Please try again, or come back later and we'll ask again.",
       );
       return;
     }

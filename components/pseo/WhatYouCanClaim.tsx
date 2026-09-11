@@ -26,7 +26,7 @@ export function WhatYouCanClaim({
         {heading ?? `What ${tradeName}s can claim`}
       </h2>
       <p className="text-muted-foreground mt-2 max-w-xl">
-        The everyday costs of being on the tools come off your taxable profit —
+        The everyday costs of being on the tools come off your taxable profit,
         and most of these get missed. That&rsquo;s where your refund hides.
       </p>
 

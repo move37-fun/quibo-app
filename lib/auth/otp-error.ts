@@ -73,7 +73,7 @@ export type OtpSendContext =
   | { surface: "signup" };
 
 export const RATE_LIMITED_MESSAGE =
-  "Too many emails have gone out in the last hour — there's nothing wrong with your address. Please try again in a few minutes.";
+  "Too many emails have gone out in the last hour: there's nothing wrong with your address. Please try again in a few minutes.";
 
 export const GENERIC_SEND_FAILURE_MESSAGE =
   "Could not send the link. Check the address and try again.";

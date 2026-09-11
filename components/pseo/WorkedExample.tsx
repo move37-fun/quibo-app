@@ -27,8 +27,8 @@ export function WorkedExample({ trade }: { trade: Trade }) {
         ) : (
           <p className="text-muted-foreground mt-3 max-w-xl">
             We&rsquo;re finalising the conservative, accountant-set figures for{" "}
-            {trade.name}s. A full worked example — every step from what you were
-            paid to what you could be owed — will appear here once they&rsquo;re
+            {trade.name}s. A full worked example (every step from what you were
+            paid to what you could be owed) will appear here once they&rsquo;re
             signed off. In the meantime, the estimate above is free to check.
           </p>
         )}
@@ -87,8 +87,8 @@ function SignedOffExample({ trade }: { trade: Trade }) {
 
       <p className="text-muted-foreground mt-3 text-xs">
         {example.disclaimer} Illustrative figures for a{" "}
-        {formatGBP(ILLUSTRATIVE_TOTAL)} year — your real numbers will differ.
-        Not a guarantee. You can also claim free at gov.uk.
+        {formatGBP(ILLUSTRATIVE_TOTAL)} year. Your real numbers will differ. Not
+        a guarantee. You can also claim free at gov.uk.
       </p>
     </>
   );

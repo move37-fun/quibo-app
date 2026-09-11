@@ -120,7 +120,7 @@ export function evaluateSecondCheck(
         // message must not read as an accusation — and the one action worth
         // naming is finding the invoices, because we do not claim materials
         // from the CIS statement on their behalf.
-        message: `You told us your CIS statements show ${formatPence(declaredMaterials)} of materials, but only ${formatPence(claimedMaterialsPence)} of materials spending has been claimed. We do not claim the figure on your statements — it is not proof you paid for anything. If you have merchant invoices or payments for the rest, add them so they are not missed.`,
+        message: `You told us your CIS statements show ${formatPence(declaredMaterials)} of materials, but only ${formatPence(claimedMaterialsPence)} of materials spending has been claimed. We do not claim the figure on your statements. It is not proof you paid for anything. If you have merchant invoices or payments for the rest, add them so they are not missed.`,
         merchantKey: null,
       });
     }

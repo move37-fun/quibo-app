@@ -145,7 +145,7 @@ export function ContactForm() {
         <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
           <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
-        <h2 className="mt-4 text-xl font-bold">Thanks — message received</h2>
+        <h2 className="mt-4 text-xl font-bold">Thanks. Message received</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           A real person will read this and get back to you, usually within a
           working day. No bots, no call centre.

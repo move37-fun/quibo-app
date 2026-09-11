@@ -40,7 +40,7 @@ function messageFor(code: string | undefined): string {
     // Retryable and deliberate: the link was withheld because it couldn't be logged, which
     // is not the same as anything being broken with the lead.
     case "audit_unavailable":
-      return "Can't log this — retry";
+      return "Can't log this. Retry";
     // A deployment problem, not a data one: without BASE_URL there is no absolute link to
     // build, and the store refuses rather than mint a localhost URL that reaches WhatsApp.
     case "not_configured":

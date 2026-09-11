@@ -59,7 +59,7 @@ export default function Confirmation() {
       </Text>
       <Text style={linkFallbackStyle}>{"{{ .ConfirmationURL }}"}</Text>
       <Text style={{ ...mutedNoteStyle, margin: "16px 0 0" }}>
-        If you didn't sign up to Quibo, you can safely ignore this email — the
+        If you didn't sign up to Quibo, you can safely ignore this email: the
         address won't be confirmed and nobody can sign in with it.
       </Text>
     </QuiboEmailLayout>

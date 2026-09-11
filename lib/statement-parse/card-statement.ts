@@ -67,8 +67,8 @@ const CARD_SHAPE = `{
 const CARD_RULES = `Credit card specific rules:
 - "documentKind": say what this document actually is. If it is not a credit card statement, set it accordingly and return an empty "transactions" array. Do not try to transcribe it as one.
 - "date" is the PURCHASE or TRANSACTION date printed for that line, NOT the posting date. Many statements print both; use the purchase date. If only a posting date is printed for a line, record that line in "unreadable" instead.
-- "purchase" is a purchase, charge, fee or interest — anything that INCREASES the amount owed.
-- "paymentOrCredit" is a payment, refund or credit — anything that REDUCES the amount owed. Statements often mark these "CR".
+- "purchase" is a purchase, charge, fee or interest: anything that INCREASES the amount owed.
+- "paymentOrCredit" is a payment, refund or credit: anything that REDUCES the amount owed. Statements often mark these "CR".
 - Exactly one of "purchase" and "paymentOrCredit" per line. Never both, never neither.
 - Some statements print a single amount column with credits marked "CR" rather than two columns. Use the "CR" marker to decide which field a line belongs in. If a line's direction is not marked and not otherwise clear, record it in "unreadable" rather than choosing.
 - "previousBalance" is the balance brought forward; "newBalance" is the balance carried forward.`;
@@ -448,7 +448,7 @@ export function reconcileCardBatch(
         code: "chain_break",
         detail: `statement ${index + 1}'s new balance is not statement ${
           index + 2
-        }'s previous balance — a statement is missing between them, or one was misread`,
+        }'s previous balance: a statement is missing between them, or one was misread`,
         discrepancyPence: next.previous - current.next,
       });
     }

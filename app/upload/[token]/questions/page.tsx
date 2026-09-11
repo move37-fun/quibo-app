@@ -62,7 +62,7 @@ import { getLiveQuestionStore } from "@/lib/live-questions/store";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Check what we found — Quibo",
+  title: "Check what we found | Quibo",
   description: "Review the work costs we found in your statements.",
   // The URL IS the credential. No public/shared link should be indexed.
   robots: { index: false, follow: false },
@@ -86,7 +86,7 @@ function LoadFailureNotice() {
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         <p>
-          Something went wrong on our side. Please refresh in a minute — nothing
+          Something went wrong on our side. Please refresh in a minute: nothing
           you&apos;ve already answered has been lost.
         </p>
       </CardContent>

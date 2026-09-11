@@ -118,9 +118,9 @@ function EstimatePanel({
             We worked that out from{" "}
             {formatGBP(outcome.estimate.breakdown.totalPaidBeforeDeductions)} of
             pay across the year before CIS came off, with{" "}
-            {formatGBP(outcome.estimate.breakdown.expenses)} of expenses assumed
-            — the average for someone in your line of work. Your real statements
-            will change it.
+            {formatGBP(outcome.estimate.breakdown.expenses)} of expenses
+            assumed: the average for someone in your line of work. Your real
+            statements will change it.
           </p>
 
           {/* `render`, not `asChild` — this repo is on shadcn/ui base-nova over Base UI,
@@ -161,7 +161,7 @@ function EstimatePanel({
               on both projects, 2026-09-03). The junk-folder line belongs where mail is
               actually sent: NextStepsPanel, after "See my refund". */}
           <p className="text-muted-foreground mt-4 text-center text-xs">
-            No password needed — your account&rsquo;s already set up, and this
+            No password needed: your account&rsquo;s already set up, and this
             link stays live for 90 days. Anything you send us is saved against
             your claim, so you can stop and pick it up later.
           </p>

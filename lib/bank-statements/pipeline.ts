@@ -529,7 +529,7 @@ export async function runParseFile(
   });
   if (!recorded) {
     console.error(
-      "[audit] statement parse withheld — audit row could not be written",
+      "[audit] statement parse withheld: audit row could not be written",
       { actor: actor?.email ?? null, path: file.path },
     );
     return { kind: "refused", code: "audit_unavailable", status: 503 };
@@ -957,7 +957,7 @@ export async function runCategorise(
   });
   if (!recorded) {
     console.error(
-      "[audit] categorise withheld — audit row could not be written",
+      "[audit] categorise withheld: audit row could not be written",
       { actor: actor?.email ?? null, batchId },
     );
     return { kind: "refused", code: "audit_unavailable", status: 503 };

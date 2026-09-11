@@ -87,10 +87,10 @@ export function FileHelpIntro({
       <h2 className="mt-4 text-2xl font-bold">We&apos;ll help you file it</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
         Filing it yourself? We can show you exactly which figure from your
-        estimate goes in which box on the HMRC self-employment form — in plain
+        estimate goes in which box on the HMRC self-employment form, in plain
         English, no guessing. You copy each one across and file it yourself. Or,
         if you&apos;d rather we got it ready for you, send us your statements
-        and we&apos;ll work your figures out from them — you choose how you file
+        and we&apos;ll work your figures out from them. You choose how you file
         it from there.
       </p>
 
@@ -129,7 +129,7 @@ export function FileHelpIntro({
 
       <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-xs">
         Prefer us to walk you through the whole thing step by step? That fully
-        guided service is coming soon — we&apos;ll be in touch.
+        guided service is coming soon. We&apos;ll be in touch.
       </p>
 
       <Button variant="subtle-link" onClick={onDone} className="w-full mt-3">

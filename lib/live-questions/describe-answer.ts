@@ -67,7 +67,7 @@ export function replaceability(answer: AnswerDraft): Replaceability {
       return {
         replaceable: false,
         reason:
-          "Your vehicles stay on your account, so this isn't something to answer again — you can add another one at any time.",
+          "Your vehicles stay on your account, so this isn't something to answer again. You can add another one at any time.",
       };
     // Ordinary answers, like everything else that falls to the default below —
     // spelled out explicitly rather than left to fall through, so a reviewer
@@ -116,7 +116,7 @@ export function describeAnswer(answer: AnswerDraft): string {
         ? `Mileage rate${
             answer.businessMiles === null
               ? ""
-              : ` — ${answer.businessMiles.toLocaleString("en-GB")} business miles`
+              : `: ${answer.businessMiles.toLocaleString("en-GB")} business miles`
           }`
         : "Actual running costs";
 
@@ -157,7 +157,7 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "confirm_batch":
     case "confirm_group":
       return answer.accepted
-        ? `Yes — ${categoryLabel(answer.category)}`
+        ? `Yes: ${categoryLabel(answer.category)}`
         : "Not for the business";
 
     case "place_unknown":
@@ -170,7 +170,7 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "deny_list_correction":
       return answer.category === null
         ? "Not for the business"
-        : `For work — ${categoryLabel(answer.category)}`;
+        : `For work: ${categoryLabel(answer.category)}`;
 
     case "cash_withdrawal":
       return answer.category === null

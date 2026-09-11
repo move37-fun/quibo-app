@@ -1048,8 +1048,9 @@ function FieldRow({
           You previously said{" "}
           <span className="text-foreground">
             {describeSuggestion(field, field.suggestion)}
-          </span>{" "}
-          — this group has changed since then, so please check it again.
+          </span>
+          {": "}
+          this group has changed since then, so please check it again.
         </p>
       ) : null}
       {control}

@@ -28,7 +28,7 @@ export const inputSchema = z
     monthlyPay: z
       .string()
       .refine((v) => v.trim() !== "" && parseMoney(v) !== null, {
-        message: "Enter what you usually get paid in a month — numbers only.",
+        message: "Enter what you usually get paid in a month: numbers only.",
       })
       .refine((v) => parseMoney(v) === null || (parseMoney(v) as number) > 0, {
         message: "Monthly pay must be more than 0.",

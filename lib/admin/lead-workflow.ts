@@ -204,7 +204,7 @@ export async function updateLeadWorkflow(
   // Trail entry for the status move only. Labels come from statusStyle so the row
   // reads the same in the timeline, in a badge, and in raw SQL.
   if (typeof update.status === "string") {
-    const from = currentStatus ? statusStyle(currentStatus).label : "—";
+    const from = currentStatus ? statusStyle(currentStatus).label : "–";
     const to = statusStyle(update.status).label;
     await addLeadNote(
       leadId,

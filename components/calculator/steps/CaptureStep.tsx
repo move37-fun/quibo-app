@@ -50,7 +50,7 @@ const captureSchema = z.object({
     // Allow digits + the usual separators, but require at least 7 actual digits.
     .refine(
       (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number — digits only." },
+      { message: "Please enter a valid mobile number: digits only." },
     ),
   email: z
     .string()
@@ -277,7 +277,7 @@ function CaptureStep({
         <h2 className="text-2xl font-bold">Want your exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Leave your details and we&apos;ll work it out on your real numbers.
-          Checking stays free — the fixed fee, from £49, applies only if you go
+          Checking stays free: the fixed fee, from £49, applies only if you go
           ahead.
         </p>
 

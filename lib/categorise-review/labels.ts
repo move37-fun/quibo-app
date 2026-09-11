@@ -68,14 +68,14 @@ export function labelFor(status: LineStatus): StatusLabel {
         // The one state that is a PROBLEM rather than an outcome: spend here is
         // neither proposed nor excluded, so it silently leaves the tax year.
         explanation:
-          "Nothing has been worked out for this merchant yet — it won't be asked about, and won't be claimed.",
+          "Nothing has been worked out for this merchant yet. It won't be asked about, and won't be claimed.",
         tone: "attention",
       };
     case "income":
       return {
         short: "Money in",
         explanation:
-          "Money received, not spending — it isn't categorised as an expense.",
+          "Money received, not spending: it isn't categorised as an expense.",
         tone: "neutral",
       };
     default: {
@@ -103,25 +103,25 @@ export function nextActionsFor(input: {
 
   if (!input.attempted) {
     actions.push(
-      "Run Categorise on this batch — nothing has been worked out for it yet.",
+      "Run Categorise on this batch: nothing has been worked out for it yet.",
     );
     return actions;
   }
 
   if (input.notCategorisedCount > 0) {
     actions.push(
-      `${input.notCategorisedCount} merchant${input.notCategorisedCount === 1 ? "" : "s"} could not be read back from storage. That spend will be neither claimed nor asked about — re-run Categorise to fix it.`,
+      `${input.notCategorisedCount} merchant${input.notCategorisedCount === 1 ? "" : "s"} could not be read back from storage. That spend will be neither claimed nor asked about. Re-run Categorise to fix it.`,
     );
   }
 
   if (input.unplaceableCount > 0) {
     actions.push(
-      `${input.unplaceableCount} merchant${input.unplaceableCount === 1 ? "" : "s"} the model could not place. The subbie will be asked about ${input.unplaceableCount === 1 ? "it" : "them"} — no action needed here unless you can correct the category yourself.`,
+      `${input.unplaceableCount} merchant${input.unplaceableCount === 1 ? "" : "s"} the model could not place. The subbie will be asked about ${input.unplaceableCount === 1 ? "it" : "them"}. No action needed here unless you can correct the category yourself.`,
     );
   }
 
   actions.push(
-    "Check the categories below and correct any that are wrong — the subbie is asked about whatever is proposed here.",
+    "Check the categories below and correct any that are wrong: the subbie is asked about whatever is proposed here.",
   );
   actions.push(
     "Then nudge them to answer their questions. Nothing reaches a return until they do.",

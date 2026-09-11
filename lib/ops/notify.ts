@@ -163,7 +163,7 @@ export async function notifyOpsPipelineStalled(input: {
   const withCap = input.cap ? `${input.reason} (${input.cap})` : input.reason;
   const detail = input.detail?.trim();
   const because = detail
-    ? `${withCap} — ${detail.slice(0, MAX_ALERT_DETAIL_CHARS)}`
+    ? `${withCap}: ${detail.slice(0, MAX_ALERT_DETAIL_CHARS)}`
     : withCap;
   try {
     const result = await sendSmsMessage(

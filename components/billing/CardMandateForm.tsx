@@ -223,7 +223,7 @@ function MandateFields({
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         By saving your card, you authorise Quibo to charge{" "}
         {formatGBP(amountPence / 100)} to this card once we hand you your
-        completed return to file with HMRC. This is a one-off charge — no
+        completed return to file with HMRC. This is a one-off charge: no
         subscription, and nothing is taken before then. If we never produce your
         return, you are never charged.
       </p>
@@ -242,8 +242,9 @@ function MandateFields({
         <span className="text-foreground font-semibold">
           {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
           {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}
-        </span>{" "}
-        — {QUIBO_STATEMENT_DESCRIPTOR_PREFIX} is the payment account Quibo bills
+        </span>
+        {": "}
+        {QUIBO_STATEMENT_DESCRIPTOR_PREFIX} is the payment account Quibo bills
         through.
       </p>
 

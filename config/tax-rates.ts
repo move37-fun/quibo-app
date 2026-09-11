@@ -16,7 +16,7 @@
  *  The income-tax bands, Class 4 NIC thresholds/rates and personal allowance
  *  are the confirmed HMRC 2025/26 figures. The per-trade expense averages are
  *  accountant-endorsed. Output is still an ESTIMATE and the UI says so
- *  ("Estimate — confirm before you file.").
+ *  ("Estimate: confirm before you file.").
  */
 
 /** A marginal tax band. `from` is the lower bound of taxable income it applies

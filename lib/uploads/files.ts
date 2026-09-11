@@ -111,7 +111,7 @@ export function validateStatementFiles(
   }
 
   if (sum > totalBytes) {
-    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+    return `Your files add up to too much: keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
   }
   return null;
 }
@@ -137,7 +137,7 @@ export function validateCombinedTotalSize(
   const totalBytes = MAX_STATEMENT_TOTAL_MB * 1024 * 1024;
   const sum = files.reduce((acc, file) => acc + file.size, 0);
   if (sum > totalBytes) {
-    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+    return `Your files add up to too much: keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
   }
   return null;
 }

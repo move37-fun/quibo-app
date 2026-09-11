@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     // the attempt would destroy the very record this policy exists to guarantee, and the
     // Worker log is the only place left to put it.
     console.error(
-      "[audit] upload link withheld — audit row could not be written",
+      "[audit] upload link withheld: audit row could not be written",
       { actor: profile.email, lead: leadId },
     );
     return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });

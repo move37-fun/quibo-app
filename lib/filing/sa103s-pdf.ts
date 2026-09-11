@@ -359,7 +359,7 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     26,
   );
   line(
-    `SA100 with SA103S (Self-employment, short) — tax year ${prepared.sa100.taxYear}`,
+    `SA100 with SA103S (Self-employment, short), tax year ${prepared.sa100.taxYear}`,
     11,
     StandardFonts.Helvetica,
     30,
@@ -372,7 +372,7 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     rgb(0.7, 0.1, 0.1),
   );
   line(
-    "This page is from Quibo, not HMRC. Keep it — post only the SA100 and SA103S pages that follow.",
+    "This page is from Quibo, not HMRC. Keep it: post only the SA100 and SA103S pages that follow.",
     10,
     StandardFonts.Helvetica,
     34,
@@ -433,7 +433,7 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
   const boxSummary = prepared.sa103s
     .map((b) => `Box ${b.box}: ${b.value}`)
     .join("    ");
-  page.drawText(`SA103S figures — ${boxSummary}`, {
+  page.drawText(`SA103S figures: ${boxSummary}`, {
     x: left,
     y,
     size: 10,
@@ -768,7 +768,7 @@ function stampDraft(
   pages: { drawText: (text: string, options: object) => unknown }[],
 ): void {
   for (const page of pages) {
-    page.drawText("DRAFT — layout pending sign-off", {
+    page.drawText("DRAFT: layout pending sign-off", {
       x: 60,
       y: 500,
       size: 22,

@@ -71,7 +71,7 @@ export default async function SignupPage() {
               Create your account
             </h2>
             <p className="text-sm text-muted-foreground">
-              No password — we&apos;ll email you a one-time link.
+              No password. We&apos;ll email you a one-time link.
             </p>
           </div>
 

@@ -76,7 +76,7 @@ const BANK_RULES = `Bank statement rules:
 - Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
 - If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
 - Record the account number as its last four digits only. Never write the full account number or the sort code.
-- "documentKind": if you can tell what this document actually is, say so — "bank_statement" for a current/savings account statement, "credit_card_statement" for a credit card statement, or "other" for anything else. If you are not sure, leave this field out rather than guessing.`;
+- "documentKind": if you can tell what this document actually is, say so: "bank_statement" for a current/savings account statement, "credit_card_statement" for a credit card statement, or "other" for anything else. If you are not sure, leave this field out rather than guessing.`;
 
 /** The instruction sent alongside the statement file. */
 export function buildBankStatementPrompt(): string {
@@ -473,7 +473,7 @@ export function reconcileBankBatch(
         code: "chain_break",
         detail: `statement ${index + 1}'s closing balance is not statement ${
           index + 2
-        }'s opening balance — a statement is missing between them, or one was misread`,
+        }'s opening balance: a statement is missing between them, or one was misread`,
         discrepancyPence: next.opening - current.closing,
       });
     }

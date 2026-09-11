@@ -53,14 +53,14 @@ type LiveState =
 function messageFor(code: string | undefined, status: number): string {
   switch (code) {
     case "audit_unavailable":
-      return "Can't log this — retry";
+      return "Can't log this. Retry";
     case "not_configured":
       return "ANTHROPIC_API_KEY isn't set";
     case "read_failed":
       // True of either read the CIS route can fail on (the document itself, or its
       // parsed rows) as well as the bank route's one — never named more specifically,
       // since the caller can't tell which read failed from the code alone.
-      return "Can't check this file's parse state — retry";
+      return "Can't check this file's parse state. Retry";
     case "already_reconciled":
       return "Already parsed (another tab got there first)";
     case "not_found":
@@ -196,7 +196,7 @@ export function ParseRunner({
   if (readFailed) {
     return (
       <p className="mt-2 text-xs text-destructive" role="alert">
-        Couldn't load parse state — retry.
+        Couldn't load parse state. Retry.
       </p>
     );
   }
@@ -210,7 +210,7 @@ export function ParseRunner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">
           AI parse
-          {batchVerdict ? ` — batch ${batchVerdict}` : ""}
+          {batchVerdict ? `: batch ${batchVerdict}` : ""}
         </span>
         <div className="flex items-center gap-2">
           {running ? (
@@ -319,7 +319,7 @@ function describe(
       // The document WAS transmitted but nothing persisted, so a reload will show this
       // file as outstanding again. Saying "reconciled" here would be a success claim
       // with no row behind it.
-      return { text: "Parsed but not recorded — retry", tone: "bad" };
+      return { text: "Parsed but not recorded. Retry", tone: "bad" };
     }
     return r.outcome === "reconciled"
       ? { text: "Reconciled", tone: "ok" }
@@ -340,6 +340,6 @@ function describe(
 
 /** "code — detail", falling back to whichever is present. */
 function detailText(code: string | null, detail: string | null): string {
-  if (code && detail) return `${code} — ${detail}`;
+  if (code && detail) return `${code}: ${detail}`;
   return code ?? detail ?? "Failed";
 }

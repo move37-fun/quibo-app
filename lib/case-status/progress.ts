@@ -90,12 +90,12 @@ export const CASE_STAGE_COPY: Record<CaseStage, CaseStageCopy> = {
   awaiting_documents: {
     label: "Your documents",
     title: "We're waiting for your documents",
-    body: "Send your CIS statements and your bank statements using the forms below. You can come back to this link at any time — nothing is lost if you stop halfway.",
+    body: "Send your CIS statements and your bank statements using the forms below. You can come back to this link at any time: nothing is lost if you stop halfway.",
   },
   documents_received: {
     label: "Received",
     title: "We've got your documents",
-    body: "They're safe with us and in the queue to be checked. You don't need to do anything else for now — we'll be in touch.",
+    body: "They're safe with us and in the queue to be checked. You don't need to do anything else for now. We'll be in touch.",
   },
   checking: {
     label: "Checking",

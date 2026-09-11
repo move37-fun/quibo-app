@@ -131,7 +131,7 @@ export function HmrcBoxGuide({
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           Filing your own {taxYear} return? Here's where each figure from your
           estimate goes on the HMRC SA103S (self-employment, short) form. Copy
-          each one across — you stay in control and file it yourself.
+          each one across. You stay in control and file it yourself.
         </p>
       </div>
 
@@ -149,7 +149,7 @@ export function HmrcBoxGuide({
           </p>
           <p className="text-muted-foreground mt-1">
             The figures below are yours to use, but check each one against the
-            box labels on your own SA103S form before you enter it — the box
+            box labels on your own SA103S form before you enter it: the box
             numbers here are being confirmed and aren&apos;t final yet.
           </p>
         </div>
@@ -172,7 +172,7 @@ export function HmrcBoxGuide({
       </ul>
 
       <p className="text-muted-foreground mt-5 text-center text-xs">
-        These are estimates based on what you entered — not a filed tax return.
+        These are estimates based on what you entered, not a filed tax return.
         You can also file free at{" "}
         <a
           href={HMRC_SA103S_URL}
@@ -267,9 +267,9 @@ function BoxRow({
           // a box the form says no such thing about.
           <p className="text-muted-foreground text-xs font-semibold">
             {boxValue.unavailableReason === "onlyIfPositive"
-              ? "Leave this box empty — the form only wants it filled in if you made a profit."
+              ? "Leave this box empty: the form only wants it filled in if you made a profit."
               : boxValue.unavailableReason === "notApplicable"
-                ? "Leave blank — this estimate doesn't cover vehicles, so there's no figure for this box."
+                ? "Leave blank: this estimate doesn't cover vehicles, so there's no figure for this box."
                 : "You'll enter this one yourself, from your own records."}
           </p>
         )}

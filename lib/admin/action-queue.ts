@@ -302,7 +302,7 @@ export function buildActionQueue(input: ActionQueueInput): ActionQueue {
       key: "drift",
       label: "Documents in, status not advanced",
       description:
-        "Paperwork has arrived but the pipeline stage was never moved — these leads are under-reported in the funnel.",
+        "Paperwork has arrived but the pipeline stage was never moved: these leads are under-reported in the funnel.",
       href: "/admin/leads",
       items: buildStatusDrift(leads, docsLeadIds, declarationLeadIds),
     },

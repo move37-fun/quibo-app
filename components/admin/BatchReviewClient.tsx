@@ -135,7 +135,7 @@ function messageFor(code: string | undefined, status: number): string {
     case "not_found":
       return "That batch no longer exists.";
     case "unknown_merchant":
-      return "That merchant isn't in this batch any more — reload the page.";
+      return "That merchant isn't in this batch any more. Reload the page.";
     case "batch_not_ready":
       return "This batch isn't fully parsed and chained, so its merchants can't be grouped yet.";
     case "lead_missing_tax_year":
@@ -144,11 +144,11 @@ function messageFor(code: string | undefined, status: number): string {
       return "This batch isn't attached to a lead.";
     case "read_failed":
     case "write_failed":
-      return "Couldn't save that just now — nothing was changed. Try again.";
+      return "Couldn't save that just now: nothing was changed. Try again.";
     // Revert, when the batch holds no model proposal for that merchant. Says what to
     // do instead, because the category is still correctable by hand.
     case "no_model_proposal":
-      return "There's no AI proposal to go back to for this merchant — set the category directly instead.";
+      return "There's no AI proposal to go back to for this merchant: set the category directly instead.";
     // Opening a statement. `not_available` means the object is missing from the
     // bucket, which is a different problem from a permissions or audit failure and
     // sends someone to look somewhere else.

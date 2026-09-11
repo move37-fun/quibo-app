@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 // Static route: a fixed `contact` segment, which takes precedence over the
 // dynamic `[slug]` trade pages, so there's no publish/notFound gate here.
 export const metadata: Metadata = {
-  title: "Contact Quibo — get in touch",
+  title: "Contact Quibo: get in touch",
   description:
     "Got a question about claiming back your CIS tax? Drop us a message and a real person will get back to you, usually within a working day.",
 };
@@ -47,7 +47,7 @@ export default function Contact() {
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
             Got a question before you get started? Send us a message and a real
-            person will get back to you — usually within a working day. No bots,
+            person will get back to you, usually within a working day. No bots,
             no call centre.
           </p>
         </div>
@@ -60,8 +60,8 @@ export default function Contact() {
           {/* TODO(aaron): confirm regulated claim — keep this to "we'll reply",
               never a promise of a refund or tax outcome. */}
           We&apos;ll only use your details to reply to your enquiry. Checking
-          your refund estimate is always free — you don&apos;t need to contact
-          us to try it.
+          your refund estimate is always free. You don&apos;t need to contact us
+          to try it.
         </p>
       </section>
 

@@ -114,7 +114,7 @@ describe("calculateRefund", () => {
     expect(r.noRefundDue).toBe(false);
     expect(r.cisWasDefaulted).toBe(true);
     expect(r.expensesWereDefaulted).toBe(true);
-    expect(r.disclaimer).toBe("Estimate — confirm before you file.");
+    expect(r.disclaimer).toBe("Estimate: confirm before you file.");
   });
 
   it("returns low ≤ central ≤ high spanning the configured spread", () => {

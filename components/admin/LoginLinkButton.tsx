@@ -60,7 +60,7 @@ export function LoginLinkButton({ profileId }: { profileId: string }) {
         kind: "error",
         message:
           data?.error === "audit_unavailable"
-            ? "Can't log this — retry"
+            ? "Can't log this. Retry"
             : "Could not generate a link.",
       });
     } catch {
