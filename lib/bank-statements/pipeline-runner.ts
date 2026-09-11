@@ -181,6 +181,7 @@ export async function dispatchNextHop(input: {
 export async function advancePipeline(input: {
   batchId: string;
   hop: number;
+  chainDepth?: number;
 }): Promise<void> {
   const { batchId, hop } = input;
 
