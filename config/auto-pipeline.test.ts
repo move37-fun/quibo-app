@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   isWithinPipelineCaps,
+  MAX_CHAIN_DEPTH,
   MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
   MAX_PIPELINE_RESUMES_PER_SWEEP,
   MAX_PIPELINE_STEPS_PER_BATCH,
   MAX_PIPELINE_STEPS_PER_DAY,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_STALL_AFTER_MS,
+  PIPELINE_SWEEP_PATH,
 } from "./auto-pipeline";
 import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
@@ -119,5 +121,36 @@ describe("resume ceilings", () => {
     expect(MAX_PIPELINE_RESUMES_PER_SWEEP).toBeLessThan(
       MAX_PIPELINE_STEPS_PER_DAY / 10,
     );
+  });
+});
+
+describe("MAX_CHAIN_DEPTH", () => {
+  it("leaves at least two invocations of margin below Cloudflare's limit", () => {
+    // Cloudflare's CF-EW-Via header tracks self-invocation depth and refuses at
+    // invocation 16 (error 1019). Observed on staging: hop 13 succeeded, hop 14 was
+    // refused — 15 usable invocations per chain. If N invocations are spent before
+    // the first hop, then first hop is at N+1 and last hop (at chainDepth MAX) is at
+    // N+1+MAX. The cron path (the one every long batch takes) spends 2 invocations
+    // before the first hop. A 2-hop margin keeps us comfortably under the limit.
+    const USABLE_INVOCATIONS_PER_CHAIN = 15; // the 16th is refused (error 1019)
+    const CRON_INVOCATIONS_BEFORE_FIRST_HOP = 2; // scheduled handler, then sweep route
+    const MARGIN = 2;
+    const firstHopInvocation = CRON_INVOCATIONS_BEFORE_FIRST_HOP + 1;
+    const lastHopInvocation = firstHopInvocation + MAX_CHAIN_DEPTH;
+    expect(lastHopInvocation).toBeLessThanOrEqual(
+      USABLE_INVOCATIONS_PER_CHAIN - MARGIN,
+    );
+  });
+
+  it("is large enough that a full batch takes a handful of legs, not dozens", () => {
+    // 24 files + categorise = 25 steps. Each leg costs a cron tick, so a tiny bound
+    // would turn one batch into a minutes-long crawl.
+    expect(MAX_CHAIN_DEPTH).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe("PIPELINE_SWEEP_PATH", () => {
+  it("is the sweep route's real path", () => {
+    expect(PIPELINE_SWEEP_PATH).toBe("/api/internal/statement-pipeline/sweep");
   });
 });

@@ -57,7 +57,8 @@ function renderForm() {
   return fileInputIn(container);
 }
 
-/** Session ownership — the only door page 5's credit-card zone renders on. */
+/** Session ownership — one of the TWO doors the credit-card zone renders on (see the
+ *  token-door case below); the dashboard door is the only one without it. */
 function renderSessionForm() {
   return render(
     <StatementUploadForm
@@ -218,10 +219,12 @@ describe("StatementUploadForm — credit-card zone", () => {
     expect(screen.getByLabelText(/credit card statements/i)).toBeTruthy();
   });
 
-  it("does NOT render the card zone on the dashboard (case) door either", () => {
-    // The gate is `ownership.kind === "session"`, which excludes BOTH "token" and
-    // "case" — the dashboard door is the second one the requirement named, so it
-    // gets its own assertion rather than being assumed from the token case above.
+  it("does NOT render the card zone on the dashboard (case) door", () => {
+    // The gate is `ownership.kind === "session" || ownership.kind === "token"`, so
+    // "case" is the ONE kind it excludes — and it is excluded for a reason, not by
+    // omission: /api/dashboard/bank-statements/submit reads no `cardFiles`, so a zone
+    // shown here would silently drop every file. Its own assertion rather than an
+    // inference from the token case above, which now asserts the opposite.
     render(
       <StatementUploadForm ownership={{ kind: "case", leadId: "lead-1" }} />,
     );

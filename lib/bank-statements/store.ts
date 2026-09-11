@@ -186,6 +186,26 @@ export interface BatchRow {
   }[];
 }
 
+/**
+ * The outcome of reading one batch, with "there is no such batch" kept APART from
+ * "the read failed".
+ *
+ * ⚠️ THIS DISTINCTION IS THE WHOLE POINT, and it was learned the expensive way.
+ * `getBatch` collapses both into null, and `advancePipeline` rendered that null as
+ * the ops alert `batch_missing` — so five staging batches reported a row that was
+ * present and readable the entire time as MISSING, and the real failure (whatever
+ * makes the read fail ~14 hops into a chain) stayed invisible for two days while
+ * three different mechanisms were blamed for it.
+ *
+ * `error` carries the underlying message so a caller can put it somewhere durable.
+ * A Worker log is not durable enough here: the failing invocations are exactly the
+ * ones `wrangler tail` dropped when this was investigated live.
+ */
+export type BatchRead =
+  | { kind: "found"; batch: BatchRow }
+  | { kind: "absent" }
+  | { kind: "unreadable"; error: string };
+
 export interface BankStatementStore {
   /** Accept one batch of statements for a lead: validate, store files, record the batch. */
   submitStatements(
@@ -228,9 +248,24 @@ export interface BankStatementStore {
    * error, or an unexpected throw) — never throws, mirroring
    * listBatchIdsForLead/getParsedStatementsForBatch's contract. A caller that
    * needs to distinguish "no such batch" from "could not look" cannot do so
-   * from this method alone.
+   * from this method alone — use `readBatch` for that, which this delegates to.
    */
   getBatch(uploadId: string): Promise<BatchRow | null>;
+
+  /**
+   * The same read as `getBatch`, with "no such batch" kept apart from "the read
+   * failed". See `BatchRead`.
+   *
+   * ⚠️ THE PIPELINE MUST USE THIS ONE, not `getBatch`. `advancePipeline` and
+   * `resumeBatch` decide whether to alert an operator and how to name the stop, and
+   * a read failure reported as `batch_missing` sends whoever reads that alert
+   * looking for a deleted row that is sitting there intact. Every other caller can
+   * keep using `getBatch`: an admin page or a file-URL route has nothing different
+   * to do about the two cases, and widening them all would be churn.
+   *
+   * Never throws, exactly like `getBatch`.
+   */
+  readBatch(uploadId: string): Promise<BatchRead>;
 
   /**
    * Short-lived signed URLs for a batch's files, index-aligned with `files` —
@@ -375,8 +410,9 @@ function validateCaseSubmission(
 
 /**
  * Metadata recorded per file (never the bytes) so the parse task knows what to
- * fetch. `sourceType` defaults to "bank" for callers that never set it (the token and
- * dashboard doors, which are bank-only today). `lib/bank-statements/pipeline.ts`'s
+ * fetch. `sourceType` defaults to "bank" for callers that never set it — the DASHBOARD
+ * door only, now that the token door threads it for both families as the session door
+ * does (10 Sep 2026). `lib/bank-statements/pipeline.ts`'s
  * `runParseFile` reads this field to dispatch each file to its own family's transport
  * door, parser and reconciliation gate — the "later task" this comment used to point
  * to is done.
@@ -478,6 +514,13 @@ class MemoryBankStatementStore implements BankStatementStore {
   async getBatch(): Promise<BatchRow | null> {
     // The stub persists nothing across calls, so there is no batch to return.
     return null;
+  }
+
+  async readBatch(): Promise<BatchRead> {
+    // ABSENT, never `unreadable`: the stub is perfectly healthy and genuinely holds
+    // no batch. Reporting a read failure here would make an unconfigured Supabase
+    // look like a broken database, and would alert an operator about it.
+    return { kind: "absent" };
   }
 
   async createSignedUrls(): Promise<(string | null)[]> {
@@ -712,6 +755,14 @@ export class SupabaseBankStatementStore implements BankStatementStore {
    * staff member is actually misled by a `not_found`, not before.
    */
   async getBatch(uploadId: string): Promise<BatchRow | null> {
+    // Delegates rather than repeating the query: two copies of this read would be
+    // two places to keep the column list and the coercions in step, and they would
+    // drift about which one a caller is looking at.
+    const read = await this.readBatch(uploadId);
+    return read.kind === "found" ? read.batch : null;
+  }
+
+  async readBatch(uploadId: string): Promise<BatchRead> {
     try {
       const { data, error } = await this.client
         .from("bank_statement_uploads")
@@ -721,25 +772,31 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       if (error) {
         // Message only — never the row.
         console.error("[bank-statements] getBatch read failed", error.message);
-        return null;
+        return { kind: "unreadable", error: error.message };
       }
-      if (!data) return null;
+      if (!data) return { kind: "absent" };
       return {
-        id: String(data.id),
-        leadId: data.lead_id ? String(data.lead_id) : null,
-        // NOT NULL with a database default, so a row always has one; coerced rather
-        // than trusted so a malformed value cannot reach a Date comparison as
-        // `undefined` and silently make every batch look infinitely stale.
-        uploadedAt: String(data.uploaded_at),
-        files: (data.files ?? []) as BatchRow["files"],
+        kind: "found",
+        batch: {
+          id: String(data.id),
+          leadId: data.lead_id ? String(data.lead_id) : null,
+          // NOT NULL with a database default, so a row always has one; coerced rather
+          // than trusted so a malformed value cannot reach a Date comparison as
+          // `undefined` and silently make every batch look infinitely stale.
+          uploadedAt: String(data.uploaded_at),
+          files: (data.files ?? []) as BatchRow["files"],
+        },
       };
     } catch (err) {
       // Belt and braces, same contract as the rest of this class: never throws.
+      // ⚠️ THIS IS THE BRANCH A NETWORK-LEVEL FAILURE TAKES, and returning `absent`
+      // here would recreate the bug this method exists to fix.
+      const message = err instanceof Error ? err.message : String(err);
       console.error(
         "[bank-statements] unexpected failure reading batch",
-        err instanceof Error ? err.message : String(err),
+        message,
       );
-      return null;
+      return { kind: "unreadable", error: message };
     }
   }
 

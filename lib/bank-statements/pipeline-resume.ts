@@ -110,7 +110,16 @@ export type ResumeIdleReason =
 /** Something could not be established, or the batch is beyond automatic help. */
 export type ResumeBlockedReason =
   | "activity_unreadable"
+  /** The row is genuinely not there. Distinct from `batch_unreadable`. */
   | "batch_missing"
+  /**
+   * The batch read FAILED — the row's existence is unknown, not disproved.
+   *
+   * Split out from `batch_missing` after five staging batches stopped on a read
+   * failure and were reported as missing rows, which is a different investigation
+   * entirely.
+   */
+  | "batch_unreadable"
   | "state_unreadable"
   | "hop_ceiling";
 
@@ -136,10 +145,20 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // Before the batch is even read: the cheapest possible "no".
     if (activity.liveClaim) return { kind: "idle", reason: "in_flight" };
 
-    const batch = await getBankStatementStore().getBatch(batchId);
-    // null means "no such batch" OR "the read failed", and neither is a state to ask
-    // for a hop from.
-    if (!batch) return { kind: "blocked", reason: "batch_missing" };
+    // `readBatch`, not `getBatch`: the sweep counts these outcomes, and a database
+    // read failure counted as a missing row points an investigation at deleted data
+    // that is sitting there intact. Neither is a state to ask for a hop from.
+    const read = await getBankStatementStore().readBatch(batchId);
+    if (read.kind === "unreadable") {
+      // Not alerted, for the same reason `activity_unreadable` is not: a read
+      // failure is not a stall, and `advancePipeline` alerts for its own reads. A
+      // sweep that alerted here would page ops every fifteen minutes for one batch.
+      return { kind: "blocked", reason: "batch_unreadable" };
+    }
+    if (read.kind === "absent") {
+      return { kind: "blocked", reason: "batch_missing" };
+    }
+    const batch = read.batch;
 
     // `lastActivityAt` when the pipeline has ever touched this batch, its upload
     // time when it has not — the kickoff-never-ran case, which has no activity to
@@ -222,7 +241,15 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // Awaited, and it alerts ops itself on a refused, unscheduled or thrown
     // dispatch — the three reasons that already exist. Nothing is added to that
     // vocabulary here.
-    await dispatchNextHop({ batchId, hop, leadId: batch.leadId });
+    //
+    // 0 — a resume is a FRESH chain. Its invocation budget is new, so continuing the
+    // previous leg's count would stop it early for no reason.
+    await dispatchNextHop({
+      batchId,
+      hop,
+      chainDepth: 0,
+      leadId: batch.leadId,
+    });
     return { kind: "dispatched", hop };
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but a

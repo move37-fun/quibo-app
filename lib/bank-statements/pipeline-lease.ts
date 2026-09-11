@@ -33,6 +33,7 @@
  */
 
 import {
+  MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_STALL_AFTER_MS,
   type PipelineCapCounts,
@@ -457,6 +458,18 @@ export async function readBatchClaimActivity(
  * (MAX_PIPELINE_RESUMES_PER_SWEEP): under a cap, the customer likeliest to still be
  * waiting should be served first.
  *
+ * ⛔ A BATCH AT THE HOP CEILING IS EXCLUDED FROM THE CANDIDATE SET ENTIRELY. The sweep
+ * exists to restart batches a fresh chain can actually finish; one that has already
+ * claimed MAX_PIPELINE_STEPS_PER_BATCH steps cannot be advanced by another hop —
+ * `resumeBatch` would only refuse it again and fire `notifyOpsPipelineStalled`, a
+ * billed SMS with no throttling. At the old 15-minute schedule that was 96 alerts a
+ * day for one exhausted batch; at this file's one-minute cron it would be 1,440 — a
+ * cost that repeats forever with no chance of ever succeeding, not a genuine signal.
+ * Filtering it out here, at the SOURCE of candidacy, is a fix at cause rather than a
+ * throttle bolted onto the alert: the batch stays visible to the admin fallback, which
+ * takes no lease and reads the claim table directly rather than going through this
+ * function.
+ *
  * FAIL-CLOSED and never throws, like everything else in this module.
  */
 export async function listStalledPipelineBatches(): Promise<string[] | null> {
@@ -504,7 +517,10 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
     const liveAfter = Date.now() - PIPELINE_LEASE_TTL_MS;
     const quietBefore = Date.now() - PIPELINE_STALL_AFTER_MS;
 
-    const perBatch = new Map<string, { live: boolean; lastAt: string }>();
+    const perBatch = new Map<
+      string,
+      { live: boolean; lastAt: string; stepCount: number }
+    >();
     for (const row of rows) {
       const at = row.finished_at ?? row.created_at;
       const live =
@@ -512,16 +528,25 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
         new Date(row.created_at).getTime() > liveAfter;
       const seen = perBatch.get(row.batch_id);
       if (!seen) {
-        perBatch.set(row.batch_id, { live, lastAt: at });
+        perBatch.set(row.batch_id, { live, lastAt: at, stepCount: 1 });
         continue;
       }
       // A live claim anywhere in the batch wins: the chain is alive.
       if (live) seen.live = true;
       if (at > seen.lastAt) seen.lastAt = at;
+      seen.stepCount += 1;
     }
 
     return [...perBatch.entries()]
-      .filter(([, s]) => !s.live && new Date(s.lastAt).getTime() <= quietBefore)
+      .filter(
+        ([, s]) =>
+          !s.live &&
+          new Date(s.lastAt).getTime() <= quietBefore &&
+          // A batch at the ceiling cannot be finished by another hop — see the
+          // header comment. Excluding it here, rather than letting `resumeBatch`
+          // refuse it every sweep, is what stops the unthrottled alert.
+          s.stepCount < MAX_PIPELINE_STEPS_PER_BATCH,
+      )
       .sort((a, b) => b[1].lastAt.localeCompare(a[1].lastAt))
       .map(([batchId]) => batchId);
   } catch (err) {

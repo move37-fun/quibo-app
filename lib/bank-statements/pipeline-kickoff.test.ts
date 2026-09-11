@@ -167,6 +167,10 @@ describe("kickOffStatementPipeline", () => {
       "https://quibo.co.uk/api/internal/statement-pipeline/step",
     );
     expect(init.headers.authorization).toBe("Bearer pipeline-secret");
-    expect(JSON.parse(init.body)).toEqual({ batchId: BATCH, hop: 0 });
+    expect(JSON.parse(init.body)).toEqual({
+      batchId: BATCH,
+      hop: 0,
+      chainDepth: 0,
+    });
   });
 });

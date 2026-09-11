@@ -833,6 +833,84 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
   });
 });
 
+describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () => {
+  // `getBatch` collapses "no such batch" and "the read failed" into one null, and
+  // `advancePipeline` renders that as `batch_missing` — which is how five staging
+  // batches reported a row that was present and readable the whole time as missing.
+  // `readBatch` is the same query with the two outcomes kept apart; `getBatch` stays
+  // as it is for the ten callers that genuinely do not care which it was.
+  const clientReturning = (result: unknown) =>
+    ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => result }),
+        }),
+      }),
+    }) as unknown as SupabaseClient;
+
+  it("reports a query error as unreadable, carrying the message", async () => {
+    const store = new SupabaseBankStatementStore(
+      clientReturning({ data: null, error: { message: "boom" } }),
+    );
+
+    await expect(store.readBatch("batch-1")).resolves.toEqual({
+      kind: "unreadable",
+      error: "boom",
+    });
+  });
+
+  it("reports a rejected promise as unreadable, carrying the thrown message", async () => {
+    // The network-level throw — the shape the hop-14 failure is suspected to take,
+    // and the one that must not be reported as a missing batch.
+    const store = new SupabaseBankStatementStore({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("network unreachable");
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient);
+
+    await expect(store.readBatch("batch-1")).resolves.toEqual({
+      kind: "unreadable",
+      error: "network unreachable",
+    });
+  });
+
+  it("reports a genuinely missing row as absent", async () => {
+    const store = new SupabaseBankStatementStore(
+      clientReturning({ data: null, error: null }),
+    );
+
+    await expect(store.readBatch("batch-1")).resolves.toEqual({
+      kind: "absent",
+    });
+  });
+
+  it("returns the row as found", async () => {
+    const store = new SupabaseBankStatementStore(
+      clientReturning({
+        data: {
+          id: "batch-1",
+          lead_id: "lead-1",
+          uploaded_at: "2026-09-09T10:00:00.000Z",
+          files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
+        },
+        error: null,
+      }),
+    );
+
+    const read = await store.readBatch("batch-1");
+    expect(read.kind).toBe("found");
+    expect(read).toMatchObject({
+      batch: { id: "batch-1", leadId: "lead-1" },
+    });
+  });
+});
+
 /**
  * Fake client serving all THREE doors at once: a `leads` lookup for the session
  * door, a `cis_documents` lookup for the token door, and no lookup at all for the

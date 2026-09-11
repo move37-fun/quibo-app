@@ -5,7 +5,7 @@
   // `wrangler deploy` is unambiguous when more than one account is authed,
   // instead of failing in non-interactive mode. Inherited by all environments.
   "account_id": "cfed206b3690d5baeb89e248191f81af",
-  "main": ".open-next/worker.js",
+  "main": "worker/index.ts",
   "compatibility_date": "2025-03-25",
   // enable_weak_ref exposes WeakRef + FinalizationRegistry on the Workers runtime (default
   // only from compatibility_date 2025-05-05). @libpdf/core — the paper-post PDF filler
@@ -393,7 +393,24 @@
         // handover — for a PAID-cohort lead only. See the block at the top of this
         // file for what still holds the charge back (the write-once free cohort).
         "STRIPE_PUBLISHABLE_KEY": "pk_live_51T6DGUAnoseFtqQtmPKKNDj7pgN2EvuzVmqkUVM0Ea9WnP1X1H3g5sdmrVpfPPJNojiWnDEJIAs05U0AvaNc653c00jRBLfYMv"
-      }
+      },
+      // Restarts any statement batch whose chain ended at MAX_CHAIN_DEPTH, within a
+      // minute. Declared PER ENVIRONMENT on purpose: this replaces a GitHub schedule
+      // whose target lived in ONE repository variable, which could point at staging or
+      // production but never both — so production had no backstop at all.
+      //
+      // The handler is worker/index.ts's `scheduled`. ⚠️ A cron declared on a Worker
+      // with no `scheduled()` export fires into nothing and reports success; that is
+      // why the entry is ours rather than OpenNext's generated one.
+      //
+      // ⚠️ NO CONCURRENCY GUARD, UNLIKE THE DELETED WORKFLOW (which carried
+      // `concurrency: { group: pipeline-sweep }`). Cloudflare does not serialise cron
+      // invocations, and a sweep awaiting up to MAX_PIPELINE_RESUMES_PER_SWEEP
+      // sequential round trips can exceed 60 seconds, so two sweeps can overlap. This
+      // was considered, not overlooked: overlap is harmless, because the partial
+      // unique index on live claims (bank_statement_pipeline_steps) makes a duplicate
+      // dispatch a silent `already_claimed` rather than a double transmission.
+      "triggers": { "crons": ["* * * * *"] }
     },
 
     // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
@@ -634,7 +651,9 @@
         // works under `npm run dev` too — but only if GOOGLE_AUTH_ENABLED is set in
         // .dev.vars as well, which this file cannot do.
         "GOOGLE_AUTH_ENABLED": "true"
-      }
+      },
+      // Same as production; see the note there.
+      "triggers": { "crons": ["* * * * *"] }
     }
   }
 }

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_PIPELINE_STEPS_PER_BATCH } from "@/config/auto-pipeline";
+import {
+  MAX_CHAIN_DEPTH,
+  MAX_PIPELINE_STEPS_PER_BATCH,
+} from "@/config/auto-pipeline";
 
 /**
  * `advancePipeline` is the loop body of a SELF-INVOKING chain with a third-party model
@@ -31,6 +34,7 @@ const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
   getBatch: vi.fn(),
+  readBatch: vi.fn(),
   countPipelineClaims: vi.fn(),
   claimPipelineStep: vi.fn(),
   finishPipelineStep: vi.fn(),
@@ -75,7 +79,10 @@ vi.mock("./pipeline-lease", async (importOriginal) => ({
 }));
 
 vi.mock("./store", () => ({
-  getBankStatementStore: () => ({ getBatch: h.getBatch }),
+  getBankStatementStore: () => ({
+    getBatch: h.getBatch,
+    readBatch: h.readBatch,
+  }),
 }));
 
 vi.mock("./parsed-store", () => ({
@@ -122,6 +129,7 @@ beforeEach(() => {
   for (const fn of [
     h.fetch,
     h.getBatch,
+    h.readBatch,
     h.countPipelineClaims,
     h.claimPipelineStep,
     h.finishPipelineStep,
@@ -148,17 +156,20 @@ beforeEach(() => {
     status: 202,
     json: async () => ({ ok: true, scheduled: true }),
   });
-  h.getBatch.mockResolvedValue({
-    id: BATCH,
-    leadId: LEAD,
-    files: [
-      {
-        name: "jan.pdf",
-        type: "application/pdf",
-        size: 10,
-        path: "l/1/jan.pdf",
-      },
-    ],
+  h.readBatch.mockResolvedValue({
+    kind: "found",
+    batch: {
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        {
+          name: "jan.pdf",
+          type: "application/pdf",
+          size: 10,
+          path: "l/1/jan.pdf",
+        },
+      ],
+    },
   });
   h.countPipelineClaims.mockResolvedValue({
     stepsForBatch: 0,
@@ -212,7 +223,7 @@ describe("advancePipeline — what it refuses to do", () => {
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
 
-    expect(h.getBatch).not.toHaveBeenCalled();
+    expect(h.readBatch).not.toHaveBeenCalled();
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
   });
@@ -282,10 +293,8 @@ describe("advancePipeline — what it refuses to do", () => {
     );
   });
 
-  it("stops when the batch cannot be read", async () => {
-    // getBatch returns null for BOTH "no such batch" and "the read failed", and
-    // neither is a state to transmit a document from.
-    h.getBatch.mockResolvedValue(null);
+  it("stops with batch_missing when there is genuinely no such batch", async () => {
+    h.readBatch.mockResolvedValue({ kind: "absent" });
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
 
@@ -293,6 +302,31 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "batch_missing" }),
+    );
+  });
+
+  it("stops with batch_unreadable, and the error, when the READ failed", async () => {
+    // ⚠️ THE DISTINCTION THIS WHOLE BRANCH EXISTS FOR. Five staging batches stopped
+    // here with a row that was present and readable throughout, and the alert said
+    // `batch_missing` — sending whoever read it looking for a deleted row. The two
+    // outcomes need different investigations, so they must not share a reason, and
+    // the underlying error has to travel with it: the Worker log that already holds
+    // it is gone in minutes and `wrangler tail` dropped these very invocations.
+    h.readBatch.mockResolvedValue({
+      kind: "unreadable",
+      error: "fetch failed",
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+
+    expect(h.countPipelineClaims).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "batch_unreadable",
+        detail: "fetch failed",
+      }),
     );
   });
 
@@ -387,7 +421,11 @@ describe("advancePipeline — the lease and the hop", () => {
     expect(url).toBe(
       "https://quibo.co.uk/api/internal/statement-pipeline/step",
     );
-    expect(JSON.parse(init.body)).toEqual({ batchId: BATCH, hop: 3 });
+    expect(JSON.parse(init.body)).toEqual({
+      batchId: BATCH,
+      hop: 3,
+      chainDepth: 1,
+    });
   });
 
   it("names the resolved lead, not 'unknown', when dispatching the next hop fails", async () => {
@@ -510,7 +548,9 @@ describe("advancePipeline — the lease and the hop", () => {
   });
 
   it("never rejects, even when a read throws before any claim", async () => {
-    h.getBatch.mockRejectedValue(new Error("supabase down"));
+    // readBatch's own contract is "never throws", so this is belt-and-braces on
+    // advancePipeline's outer catch rather than a reachable store behaviour.
+    h.readBatch.mockRejectedValue(new Error("supabase down"));
 
     await expect(
       advancePipeline({ batchId: BATCH, hop: 0 }),
@@ -583,11 +623,42 @@ describe("advancePipeline — the lease and the hop", () => {
       attempted: true,
     });
   });
+
+  it("carries an incremented chainDepth to the next hop", async () => {
+    await advancePipeline({ batchId: BATCH, hop: 0, chainDepth: 2 });
+
+    const [, init] = h.fetch.mock.calls[0];
+    expect(JSON.parse(init.body)).toMatchObject({ hop: 1, chainDepth: 3 });
+  });
+
+  it("stops dispatching at the chain-depth bound, without alerting", async () => {
+    // Reaching the bound is ROUTINE for any batch over ~14 files — it is how a leg
+    // ends. Alerting here would page ops once per leg per batch and train them to
+    // ignore the channel. The step itself still completes; only the dispatch stops.
+    await advancePipeline({
+      batchId: BATCH,
+      hop: 0,
+      chainDepth: MAX_CHAIN_DEPTH,
+    });
+
+    expect(h.runParseFile).toHaveBeenCalled();
+    // The lease is released as normal — the step SUCCEEDED, only the dispatch stopped.
+    expect(h.finishPipelineStep.mock.calls[0][1]).toBe("succeeded");
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
+  });
+
+  it("defaults chainDepth to 0 when a caller omits it", async () => {
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+
+    const [, init] = h.fetch.mock.calls[0];
+    expect(JSON.parse(init.body)).toMatchObject({ chainDepth: 1 });
+  });
 });
 
 describe("dispatchNextHop", () => {
   it("POSTs the next hop with the bearer token", async () => {
-    await dispatchNextHop({ batchId: BATCH, hop: 1 });
+    await dispatchNextHop({ batchId: BATCH, hop: 1, chainDepth: 0 });
 
     const [url, init] = h.fetch.mock.calls[0];
     expect(url).toBe(
@@ -595,7 +666,11 @@ describe("dispatchNextHop", () => {
     );
     expect(init.method).toBe("POST");
     expect(init.headers.authorization).toBe("Bearer pipeline-secret");
-    expect(JSON.parse(init.body)).toEqual({ batchId: BATCH, hop: 1 });
+    expect(JSON.parse(init.body)).toEqual({
+      batchId: BATCH,
+      hop: 1,
+      chainDepth: 0,
+    });
   });
 
   it.each([
@@ -608,7 +683,7 @@ describe("dispatchNextHop", () => {
     h.env[key] = undefined;
 
     await expect(
-      dispatchNextHop({ batchId: BATCH, hop: 1 }),
+      dispatchNextHop({ batchId: BATCH, hop: 1, chainDepth: 0 }),
     ).resolves.toBeUndefined();
     expect(h.fetch).not.toHaveBeenCalled();
   });
@@ -617,7 +692,7 @@ describe("dispatchNextHop", () => {
     h.fetch.mockResolvedValue({ ok: false, status: 503 });
 
     await expect(
-      dispatchNextHop({ batchId: BATCH, hop: 2 }),
+      dispatchNextHop({ batchId: BATCH, hop: 2, chainDepth: 0 }),
     ).resolves.toBeUndefined();
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
@@ -634,7 +709,12 @@ describe("dispatchNextHop", () => {
   it("names the caller's lead id, when it gave one, in the alert", async () => {
     h.fetch.mockResolvedValue({ ok: false, status: 503 });
 
-    await dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD });
+    await dispatchNextHop({
+      batchId: BATCH,
+      hop: 2,
+      chainDepth: 0,
+      leadId: LEAD,
+    });
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "dispatch_failed", leadId: LEAD }),
@@ -675,7 +755,12 @@ describe("dispatchNextHop", () => {
       h.fetch.mockResolvedValue(response);
 
       await expect(
-        dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD }),
+        dispatchNextHop({
+          batchId: BATCH,
+          hop: 2,
+          chainDepth: 0,
+          leadId: LEAD,
+        }),
       ).resolves.toBeUndefined();
 
       expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
@@ -686,7 +771,7 @@ describe("dispatchNextHop", () => {
 
   it("stays silent on a hop the route confirms it scheduled", async () => {
     await expect(
-      dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD }),
+      dispatchNextHop({ batchId: BATCH, hop: 2, chainDepth: 0, leadId: LEAD }),
     ).resolves.toBeUndefined();
 
     expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
@@ -697,7 +782,12 @@ describe("dispatchNextHop", () => {
     // two SMSs for one failure would make the alert channel noise.
     h.fetch.mockResolvedValue({ ok: false, status: 503 });
 
-    await dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD });
+    await dispatchNextHop({
+      batchId: BATCH,
+      hop: 2,
+      chainDepth: 0,
+      leadId: LEAD,
+    });
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledTimes(1);
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
@@ -709,7 +799,7 @@ describe("dispatchNextHop", () => {
     h.fetch.mockRejectedValue(new Error("network"));
 
     await expect(
-      dispatchNextHop({ batchId: BATCH, hop: 2 }),
+      dispatchNextHop({ batchId: BATCH, hop: 2, chainDepth: 0 }),
     ).resolves.toBeUndefined();
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalled();
@@ -718,7 +808,7 @@ describe("dispatchNextHop", () => {
   it("tolerates a trailing slash on BASE_URL rather than doubling it", async () => {
     h.env.BASE_URL = "https://quibo.co.uk/";
 
-    await dispatchNextHop({ batchId: BATCH, hop: 1 });
+    await dispatchNextHop({ batchId: BATCH, hop: 1, chainDepth: 0 });
 
     const [url] = h.fetch.mock.calls[0];
     expect(url).toBe(
