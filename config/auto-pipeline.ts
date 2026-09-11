@@ -68,17 +68,21 @@ export const PIPELINE_SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
  *
  * WHY 10. Cloudflare's `CF-EW-Via` header tracks self-invocation depth and refuses
  * at invocation 16 (error 1019, "Worker hit loop limit"). Observed on staging: hop 13
- * succeeded and hop 14 was refused, meaning 15 usable invocations per chain. The two
- * entry paths spend invocations before the first hop runs:
+ * succeeded and hop 14 was refused, meaning 15 usable invocations per chain.
  *
- *   upload  -> hop 0                          1 invocation spent
- *   cron    -> scheduled -> sweep -> hop 0    2 invocations spent
+ * General rule: if N invocations are spent before the first hop, then:
+ *   first hop is invocation N + 1
+ *   hop at chainDepth d is invocation N + 1 + d
+ *   last hop (d = MAX) is invocation N + 1 + MAX
  *
- * The depth guard stops dispatch when chainDepth >= MAX_CHAIN_DEPTH, so hops run at
- * depth 0..MAX inclusive = MAX+1 hops per leg. On the cron path, the last hop lands on
- * invocation (2 + MAX). Keeping that comfortably below 15 with a 2-hop margin gives:
- * 2 + 10 = 12 < 15 − 2. The cron path is the one every batch over ~14 files actually
- * takes, so sizing against the upload path alone would look safe and be wrong.
+ * The two entry paths spend different counts before the first hop:
+ *
+ *   upload  1 invocation spent  -> last hop at 2 + MAX = 12 (for MAX = 10)
+ *   cron    2 invocations spent -> last hop at 3 + MAX = 13 (for MAX = 10)
+ *
+ * The cron path is the one every batch over ~14 files actually takes. Keeping the
+ * last hop at 3 + 10 = 13 leaves a 2-hop margin: 15 − 13 = 2. Sizing against the
+ * upload path alone would look safe and be wrong.
  *
  * It is a plain constant rather than an env var for the reason the ceilings above give:
  * reviewable in a diff, and asserted by a unit test.
