@@ -13,6 +13,13 @@
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { ChoiceOption, PresentationCategory } from "./types";
 
+// Hoisted so `accommodationTripCosts` can name this section by referencing the
+// SAME constant `FORM_COPY.anythingElse` is built from, rather than retyping
+// "Anything else?" a second time — a plain object literal can't reference a
+// sibling property (`FORM_COPY.anythingElse`) while it is still being
+// constructed, so this is the one place both can point at.
+const ANYTHING_ELSE = "Anything else?";
+
 export const FORM_COPY = {
   title: "Check your main work costs",
   subtitle: "These questions are based on the payments in your statements.",
@@ -22,7 +29,7 @@ export const FORM_COPY = {
   leftOut: "This group will be left out.",
   savedForChecking: "Saved for checking.",
   optional: "Optional",
-  anythingElse: "Anything else?",
+  anythingElse: ANYTHING_ELSE,
   // Task 15: the highlight badge a card carries while its own question is
   // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
   // counts (and the one card excluded from it).
@@ -109,13 +116,13 @@ export const FORM_COPY = {
   // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
   // so a subbie reading that question had nowhere to put an answer. Linking
   // the trip's own parsed food and travel lines is a separate PR (spec §8);
-  // until then "Anything else?" is the honest route. The `{anythingElse}`
-  // placeholder is substituted with `FORM_COPY.anythingElse` at the call site
-  // (fields.ts) — same pattern as `denyListWarning`'s `{matched}` — so this
-  // string names the section by reference rather than by a retyped copy that
-  // could drift from it.
-  accommodationTripCosts:
-    "Travel or meals for the same trip go in “{anythingElse}” at the bottom of this page.",
+  // until then "Anything else?" is the honest route — named here via the
+  // SAME `ANYTHING_ELSE` constant `anythingElse` above is built from (not a
+  // `{placeholder}` substituted elsewhere: unlike `denyListWarning`'s
+  // `{matched}`, which defers to a per-card runtime value `fields.ts` cannot
+  // know, this value is fully known here, statically, so there is nothing to
+  // defer), so the two strings cannot drift apart.
+  accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

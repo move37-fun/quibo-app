@@ -366,7 +366,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           questionId: confirmQuestionIdFor(ctx),
           label: "Was this an overnight work trip?",
           control: "choice",
-          help: `${found} Confirm whether it was for staying away for work. ${FORM_COPY.accommodationTripCosts.replace("{anythingElse}", FORM_COPY.anythingElse)}`,
+          help: `${found} Confirm whether it was for staying away for work. ${FORM_COPY.accommodationTripCosts}`,
           when: null,
           options: CHOICE_OPTIONS.overnightWork,
         }),
