@@ -64,23 +64,26 @@ export const PIPELINE_SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
  * ⚠️ THIS IS NOT MAX_PIPELINE_STEPS_PER_BATCH, and the two must never be merged.
  * That one bounds the WORK a batch may ever do, counted in claim rows. This one bounds
  * how deep a single self-invoking chain goes, and resets every time a fresh chain
- * starts. A batch of 25 steps runs as three legs of 12, 12 and 1 under this bound.
+ * starts. A batch of 25 steps runs as multiple legs, each with MAX+1 hops.
  *
- * WHY 12. Cloudflare refuses a self-invocation chain past 16 (error 1019, "Worker hit
- * loop limit" — `CF-EW-Via` decrements per invocation). Invocations are spent before
- * hop 0 even runs, and the two entry paths differ:
+ * WHY 10. Cloudflare's `CF-EW-Via` header tracks self-invocation depth and refuses
+ * at invocation 16 (error 1019, "Worker hit loop limit"). Observed on staging: hop 13
+ * succeeded and hop 14 was refused, meaning 15 usable invocations per chain. The two
+ * entry paths spend invocations before the first hop runs:
  *
- *   upload  -> hop 0                              1 spent, 14 hops available
- *   cron    -> sweep route -> step route -> hop N 3 spent, 14 hops available
+ *   upload  -> hop 0                          1 invocation spent
+ *   cron    -> scheduled -> sweep -> hop 0    2 invocations spent
  *
- * Both leave 14, so 12 keeps a margin of two either way. Sizing this against the
- * upload path alone would look safe and be wrong on the resumed path, which is the one
- * every batch over ~14 files takes.
+ * The depth guard stops dispatch when chainDepth >= MAX_CHAIN_DEPTH, so hops run at
+ * depth 0..MAX inclusive = MAX+1 hops per leg. On the cron path, the last hop lands on
+ * invocation (2 + MAX). Keeping that comfortably below 15 with a 2-hop margin gives:
+ * 2 + 10 = 12 < 15 − 2. The cron path is the one every batch over ~14 files actually
+ * takes, so sizing against the upload path alone would look safe and be wrong.
  *
  * It is a plain constant rather than an env var for the reason the ceilings above give:
  * reviewable in a diff, and asserted by a unit test.
  */
-export const MAX_CHAIN_DEPTH = 12;
+export const MAX_CHAIN_DEPTH = 10;
 
 /**
  * Steps one batch may ever claim: every file parsed, then categorise, plus two

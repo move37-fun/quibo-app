@@ -126,14 +126,17 @@ describe("resume ceilings", () => {
 
 describe("MAX_CHAIN_DEPTH", () => {
   it("leaves at least two invocations of margin below Cloudflare's limit", () => {
-    // Cloudflare refuses a self-invocation chain past 16 with error 1019. Both entry
-    // paths spend invocations before hop 0 — the upload spends 1, the cron spends 3
-    // (scheduled -> sweep route -> step route) — so each leaves 14 hops. A bound
-    // derived from the upload path alone would look safe and be wrong on the path
-    // every long batch actually takes.
-    const CLOUDFLARE_LOOP_LIMIT = 16;
-    const HOPS_AVAILABLE = CLOUDFLARE_LOOP_LIMIT - 2;
-    expect(MAX_CHAIN_DEPTH).toBeLessThanOrEqual(HOPS_AVAILABLE - 2);
+    // Cloudflare's CF-EW-Via header tracks self-invocation depth and refuses at
+    // invocation 16 (error 1019). Observed on staging: hop 13 succeeded, hop 14 was
+    // refused — 15 usable invocations per chain. The cron path (the one every long
+    // batch takes) spends 2 invocations before the first hop, so the last hop lands on
+    // invocation (2 + MAX). A 2-hop margin keeps us comfortably under the limit.
+    const USABLE_INVOCATIONS_PER_CHAIN = 15; // the 16th is refused (error 1019)
+    const CRON_INVOCATIONS_BEFORE_FIRST_HOP = 2; // scheduled handler, then sweep route
+    const MARGIN = 2;
+    expect(
+      CRON_INVOCATIONS_BEFORE_FIRST_HOP + MAX_CHAIN_DEPTH,
+    ).toBeLessThanOrEqual(USABLE_INVOCATIONS_PER_CHAIN - MARGIN);
   });
 
   it("is large enough that a full batch takes a handful of legs, not dozens", () => {
