@@ -832,7 +832,20 @@ git rm .github/workflows/pipeline-sweep.yml
 - [ ] **Step 3: Verify the config parses and the triggers are seen**
 
 Run: `npx wrangler deploy --env preview --dry-run`
-Expected: completes, and reports the cron trigger. A dry run uploads nothing.
+Expected: completes without a config error. A dry run uploads nothing.
+
+⚠️ **This step proves the file parses and NOTHING MORE — it cannot prove the trigger is
+registered.** Measured on 2026-09-11: replacing the cron with the literal
+`definitely-not-a-cron` and re-running this exact command still **exits 0 and never
+mentions the value**. The dry run neither names nor validates cron expressions, so a green
+run here cannot tell a correct trigger from a garbage one. (Wrangler's config schema does
+recognise `triggers`/`crons`, so the key is at least valid config — that is the whole of
+what this check establishes.)
+
+**The only proof of registration is Task 7 step 3**: after a real deploy, `wrangler tail`
+must show a `[pipeline-cron] swept` line within ~60 seconds. Do not treat this step's
+success as evidence — "a cron that fires into nothing reports success" is the exact failure
+this task exists to prevent, and this command cannot see it.
 
 - [ ] **Step 4: Commit**
 
