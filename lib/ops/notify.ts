@@ -128,17 +128,43 @@ export async function notifyOpsDocumentsReceived(
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be
  * an unattributable crash in background work rather than a failed response.
  */
+/**
+ * How much of an underlying error may ride along in the SMS.
+ *
+ * An SMS is billed and segmented by length and a driver error can be a wall of text,
+ * so this bounds one stalled batch to a sensible message. The head is what carries
+ * the diagnosis — "fetch failed", "too many subrequests" — so truncating the tail
+ * loses little.
+ */
+const MAX_ALERT_DETAIL_CHARS = 120;
+
 export async function notifyOpsPipelineStalled(input: {
   batchId: string;
   leadId: string | null;
   reason: string;
   cap?: string;
+  /**
+   * The underlying error, when the stop had one.
+   *
+   * ⚠️ THIS IS THE DURABLE RECORD, and that is not a nicety. Twilio's message
+   * history is queryable months later; a Worker's console log is gone in minutes,
+   * and when the hop-14 stall was investigated live `wrangler tail` dropped exactly
+   * the failing invocations. The reason code alone says a read failed — this says
+   * which failure it was.
+   *
+   * Never a customer figure or identifier: callers pass a driver/network message.
+   */
+  detail?: string;
 }): Promise<void> {
   const to = readEnv("OPS_ALERT_NUMBER");
   // Unset means "alerts are off", not an error — see the module header.
   if (!to) return;
 
-  const because = input.cap ? `${input.reason} (${input.cap})` : input.reason;
+  const withCap = input.cap ? `${input.reason} (${input.cap})` : input.reason;
+  const detail = input.detail?.trim();
+  const because = detail
+    ? `${withCap} — ${detail.slice(0, MAX_ALERT_DETAIL_CHARS)}`
+    : withCap;
   try {
     const result = await sendSmsMessage(
       to,

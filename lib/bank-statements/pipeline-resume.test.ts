@@ -54,10 +54,14 @@ const batchWith = (n = 2) => ({
   })),
 });
 
-const withBatch = (batch: unknown) =>
+const withBatchRead = (read: unknown) =>
   mockStore.mockReturnValue({
-    getBatch: vi.fn().mockResolvedValue(batch),
+    readBatch: vi.fn().mockResolvedValue(read),
   } as unknown as ReturnType<typeof getBankStatementStore>);
+
+/** `null` keeps its old meaning at the call sites: no such batch. */
+const withBatch = (batch: unknown) =>
+  withBatchRead(batch === null ? { kind: "absent" } : { kind: "found", batch });
 
 /**
  * A row for file `index` that FAILED to reconcile.
@@ -114,6 +118,7 @@ describe("resumeBatch", () => {
     expect(mockDispatch).toHaveBeenCalledWith({
       batchId: BATCH,
       hop: 1,
+      chainDepth: 0,
       leadId: LEAD,
     });
   });
@@ -299,12 +304,24 @@ describe("resumeBatch", () => {
     expect(mockDispatch).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the batch cannot be read", async () => {
+  it("does nothing when there is genuinely no such batch", async () => {
     withBatch(null);
 
     await expect(resumeBatch(BATCH)).resolves.toEqual({
       kind: "blocked",
       reason: "batch_missing",
+    });
+  });
+
+  it("reports a failed READ as batch_unreadable, not as a missing batch", async () => {
+    // The sweep counts these, so conflating them would attribute a database read
+    // failure to rows that had been deleted — two very different investigations
+    // behind one number.
+    withBatchRead({ kind: "unreadable", error: "fetch failed" });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "batch_unreadable",
     });
   });
 
@@ -329,8 +346,10 @@ describe("resumeBatch", () => {
 
   it("checks the live claim before reading the batch at all", async () => {
     // The cheapest possible no: a live claim ends it before a batch is fetched.
-    const getBatch = vi.fn().mockResolvedValue(batchWith());
-    mockStore.mockReturnValue({ getBatch } as unknown as ReturnType<
+    const readBatch = vi
+      .fn()
+      .mockResolvedValue({ kind: "found", batch: batchWith() });
+    mockStore.mockReturnValue({ readBatch } as unknown as ReturnType<
       typeof getBankStatementStore
     >);
     mockActivity.mockResolvedValue({
@@ -341,12 +360,12 @@ describe("resumeBatch", () => {
 
     await resumeBatch(BATCH);
 
-    expect(getBatch).not.toHaveBeenCalled();
+    expect(readBatch).not.toHaveBeenCalled();
   });
 
   it("never throws, whatever the store does", async () => {
     mockStore.mockReturnValue({
-      getBatch: vi.fn().mockRejectedValue(new Error("boom")),
+      readBatch: vi.fn().mockRejectedValue(new Error("boom")),
     } as unknown as ReturnType<typeof getBankStatementStore>);
 
     await expect(resumeBatch(BATCH)).resolves.toMatchObject({

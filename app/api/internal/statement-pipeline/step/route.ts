@@ -36,6 +36,12 @@
  * document to re-transmit, and the hop counter — the belt-and-braces bound on a
  * mutating loop — would be a number the loop sets for itself.
  *
+ * `chainDepth` joins it as the third and last field. It describes POSITION IN THIS
+ * CHAIN, never which step to run, so the rule above is intact: the step is still
+ * derived server-side by `nextStep`. It is not the same number as `hop` — `hop` is the
+ * batch's claim-row count and survives a resume; `chainDepth` resets to 0 whenever a
+ * fresh chain starts.
+ *
  * Order: bearer (401) → AUTO_PIPELINE_ENABLED (404) → body (400) → schedule → 202.
  * Bearer first so the 404/401 pair can never be read as a flag oracle by someone with
  * no credential at all.
@@ -61,16 +67,29 @@ function isAuthorised(request: Request): boolean {
 }
 
 /**
- * Read the only two fields this endpoint accepts.
+ * Read the three fields this endpoint accepts.
  *
  * `hop` is a strict non-negative integer, never coerced: a string "0" that silently
  * became 0 would let `hop + 1` produce "01" further down the chain, and the ceiling
  * comparison that bounds a runaway loop would then compare a string to a number.
+ *
+ * `chainDepth` joins it as the third field, also a strict non-negative integer with
+ * the same coercion guard. It is OPTIONAL and defaults to 0, unlike `hop` which is
+ * required, and that is deliberate. During a deploy, a hop dispatched by the previous
+ * version of the code arrives at the new route carrying no `chainDepth`, and refusing
+ * it would break every in-flight batch at the moment of release. A value that IS
+ * present is validated exactly as strictly, and never coerced.
  */
 function readStepBody(
   body: unknown,
-): { ok: true; batchId: string; hop: number } | { ok: false; error: string } {
-  const raw = (body ?? {}) as { batchId?: unknown; hop?: unknown };
+):
+  | { ok: true; batchId: string; hop: number; chainDepth: number }
+  | { ok: false; error: string } {
+  const raw = (body ?? {}) as {
+    batchId?: unknown;
+    hop?: unknown;
+    chainDepth?: unknown;
+  };
   if (!isUuid(raw.batchId)) {
     return { ok: false, error: "batchId must be a uuid" };
   }
@@ -81,7 +100,28 @@ function readStepBody(
   ) {
     return { ok: false, error: "hop must be a non-negative integer" };
   }
-  return { ok: true, batchId: raw.batchId, hop: raw.hop };
+  // OPTIONAL, unlike `hop`: a hop dispatched by the previous deploy carries none, and
+  // refusing it would break every in-flight batch at the moment of release. A value
+  // that IS present is validated exactly as strictly, and never coerced — a string
+  // "0" that silently became 0 would make `chainDepth + 1` produce "01" downstream.
+  if (raw.chainDepth !== undefined) {
+    if (
+      typeof raw.chainDepth !== "number" ||
+      !Number.isInteger(raw.chainDepth) ||
+      raw.chainDepth < 0
+    ) {
+      return {
+        ok: false,
+        error: "chainDepth must be a non-negative integer",
+      };
+    }
+  }
+  return {
+    ok: true,
+    batchId: raw.batchId,
+    hop: raw.hop,
+    chainDepth: raw.chainDepth ?? 0,
+  };
 }
 
 export async function POST(request: Request) {
@@ -119,10 +159,12 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const { batchId, hop } = parsed;
+  const { batchId, hop, chainDepth } = parsed;
 
   // NOT AWAITED — see this file's header. The work runs after the response.
-  const scheduled = scheduleBackground(() => advancePipeline({ batchId, hop }));
+  const scheduled = scheduleBackground(() =>
+    advancePipeline({ batchId, hop, chainDepth }),
+  );
   if (!scheduled) {
     // No Cloudflare ctx (local dev, or a Node host). Still a 202, because the caller
     // has nothing to do differently about THIS request — but said plainly, so nobody

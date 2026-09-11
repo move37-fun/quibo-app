@@ -168,74 +168,62 @@ npm run deploy:production   # build + deploy the production env (quibo.co.uk)
 Run staging first, smoke-test the lead flow end to end (submit a test lead, then
 confirm the row landed in the **test** Supabase project), then promote to production.
 
-## Statement pipeline sweep (GitHub Actions)
+## Statement pipeline sweep (Cloudflare cron)
 
-[.github/workflows/pipeline-sweep.yml](../.github/workflows/pipeline-sweep.yml) runs
-every 15 minutes and POSTs to `/api/internal/statement-pipeline/sweep`, which resumes
-statement batches whose pipeline stalled on a dropped hop. It needs **two** GitHub
-settings, and **either one unset means the sweep is off** (the job logs why and exits
-0 — a schedule that is always red is a schedule nobody reads):
+Each environment declares its own Cloudflare **cron trigger** in
+[wrangler.jsonc](../wrangler.jsonc) — `"triggers": { "crons": ["* * * * *"] }` under
+`env.production` and `env.preview` — which fires once a minute and POSTs to
+`/api/internal/statement-pipeline/sweep`, resuming any statement batch whose pipeline
+stalled on a dropped hop. This replaced a GitHub Actions schedule
+(`pipeline-sweep.yml`, deleted) whose target lived in a single repository variable, so
+it could point at staging or production but never both — production had **no
+backstop at all** until this change. Declaring the cron per environment closes that
+gap: each environment restarts its own stalled batches independently.
 
-| Setting | Where | Value |
-| --- | --- | --- |
-| `PIPELINE_SWEEP_BASE_URL` | repository **variable** | the environment to sweep, e.g. `https://staging.quibo.co.uk` |
-| `PIPELINE_SWEEP_TOKEN` | repository **secret** | **must equal that environment's `PIPELINE_TOKEN` Worker secret** |
+**The handler is `worker/index.ts`'s `scheduled()` export.** OpenNext generates a
+`fetch`-only Worker entry, and a cron trigger declared on a Worker with no
+`scheduled()` handler fires into nothing and reports success — so `worker/index.ts`
+takes ownership of the generated entry (spreading the default export, adding
+`scheduled`) rather than deploying OpenNext's own. `scheduled()` calls
+`worker/sweep-tick.ts`'s `sweepStalledBatches`, which POSTs to the sweep route with the
+`PIPELINE_TOKEN` bearer credential — it does **not** call pipeline code directly,
+because `scheduled()` runs outside the async-local context `getCloudflareContext()`
+needs, so any flag or secret read from inside it would silently read as unset.
+
+**Reading a run:** the status code is the result, logged as `[pipeline-cron] swept`
+(200/404) or `[pipeline-cron] sweep failed` (401/other). `200` swept (the body's four
+counts say what happened); `404` means `AUTO_PIPELINE_ENABLED` is unset in the target
+environment, a reported no-op; `401` means `PIPELINE_TOKEN` does not match. A `200`
+reporting `resumed: 0` with everything `idle` can also mean the flag is set but
+`PIPELINE_TOKEN` is missing — the body says so, the status cannot.
+
+⚠️ **`PIPELINE_TOKEN` is set on BOTH environments.** If you ever re-set it, do it
+**from a real terminal**: with no TTY `wrangler secret put` reads stdin, uploads an
+**empty string** and still prints success. Distinguishing symptom on the routes:
+**503 means empty, 403/401 means wrong**.
+
+### Verifying the cron is actually registered
+
+⛔ **A `wrangler` dry run CANNOT prove this, and measurably so.** Even
+`npx wrangler deploy --env preview --dry-run` completes without error against a
+`wrangler.jsonc` whose cron expression has been replaced with the literal
+`definitely-not-a-cron` — the dry run neither names nor validates cron expressions, so
+a clean dry run (or a clean typecheck/test/build) is not evidence the trigger will ever
+fire.
+
+**The only real proof is watching a tick land**, after an actual deploy:
 
 ```bash
-gh variable set PIPELINE_SWEEP_BASE_URL --body "https://staging.quibo.co.uk"
-gh secret set PIPELINE_SWEEP_TOKEN        # paste at the prompt, or add < file
+npx wrangler tail --env preview
 ```
 
-⛔ **`PIPELINE_SWEEP_TOKEN` IS A REPOSITORY SECRET, AND THIS REPO'S CONVENTION POINTS
-THE OTHER WAY** — so putting it where the others live silently breaks the sweep. Every
-other Actions secret here is an **Environment** secret on `staging` / `production`
-(`CLOUDFLARE_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`), and there
-are otherwise **zero** repo-level secrets. A job with no `environment:` can only read
-repo-level secrets, so a `PIPELINE_SWEEP_TOKEN` added to an Environment is **invisible
-to this workflow**: it reads as unset, the run prints "sweep is off" and exits 0 —
-green, forever, sweeping nothing.
+Expected: within ~60 seconds, a log line reading `[pipeline-cron] swept` (with
+`status: 200`, or `404` if `AUTO_PIPELINE_ENABLED` is unset in that environment).
+Seeing that line is the evidence; a green deploy on its own is not.
 
-The sweep job declares no `environment:` deliberately: it would create a GitHub
-deployment record every 15 minutes in the same view the deploy workflow uses, and
-`staging` carries a branch-policy protection rule that has no business gating a poller.
-`gh secret set` with no `--env` flag is repo-level, which is what you want.
-
-⚠️ **It is a GitHub schedule and not a Cloudflare cron trigger for a reason.** A cron
-trigger needs a `scheduled()` handler on the Worker, and OpenNext generates a
-`fetch`-only entry — so a cron declared without one fires into nothing *and reports
-success*. The workflow's own header carries the evidence.
-
-**Reading a run:** the status code is the result. `200` swept (the body's four counts
-say what happened); `404` means `AUTO_PIPELINE_ENABLED` is unset in the target
-environment, which is a reported no-op and stays green; `401` means the token does not
-match and **fails** the run. A `200` reporting `resumed: 0` with everything `idle` can
-also mean the target has the flag set but **no `PIPELINE_TOKEN`** — the body says so,
-the status cannot.
-
-**Which environment to point at: PRODUCTION.** This guidance changed the day it was
-written. It said "staging, until production's `PIPELINE_TOKEN` is set" — and #516 set
-and proved that secret hours later, so **production now runs the pipeline unattended
-end to end and a dropped hop there costs a real customer with no operator click behind
-them.** Staging has nobody waiting on it.
-
-⚠️ **One variable/secret pair covers ONE environment**, and both are now fully
-configured, so pointing at production leaves staging unswept. That is the right trade
-today (real customers outrank a test environment), and it is also the condition the plan
-named for revisiting: **a second pair, or a matrix over both, is now justified where it
-was not before.** Left as a deliberate follow-up rather than built speculatively — the
-sweep must earn a second environment by someone actually needing staging's stalls
-recovered.
-
-⚠️ **`PIPELINE_TOKEN` is set on BOTH environments** (staging, then production via #516).
-If you ever re-set one, do it **from a real terminal**: with no TTY `wrangler secret put`
-reads stdin, uploads an **empty string** and still prints success. Distinguishing symptom
-on the routes: **503 means empty, 403 means wrong** — and #516 records the one-request
-proof (`POST /api/internal/statement-pipeline/step` with a bearer token: 401 means the
-token is wrong, 404 means the flag is off, 400 means the credential was accepted).
-
-⚠️ **Scheduled workflows only run on the default branch** (`develop`), so the file does
-nothing until it is merged there; GitHub also disables schedules after 60 days of
-repository inactivity.
+The old repository variable and secret (`PIPELINE_SWEEP_BASE_URL`,
+`PIPELINE_SWEEP_TOKEN`) are unused now that the workflow is gone, and are removed
+separately from this change.
 
 ## Smoke test after deploy
 

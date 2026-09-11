@@ -385,8 +385,9 @@ expired link and is not one.
 
 ## 4. Walk B — door limits
 
-Five endpoints, four doors. Only the **session** door (the calculator's bank step) reads
-`cardFiles`; the token page and the dashboard **silently ignore** that field rather than erroring.
+Five endpoints, four doors. The **session** door (the calculator's bank step) and the
+**token** page both read `cardFiles`; only the dashboard **silently ignores** that field
+rather than erroring.
 
 ⚠️ **Validation order is count → per-file MIME → per-file size (first offending file wins) →
 total.** Case B8 exists purely to prove it.
@@ -858,15 +859,17 @@ upload succeeded, which is the precise scenario those ops alerts exist for. Chec
 `OPS_ALERT_NUMBER` is set on staging; unset, the alert is a silent no-op and the only trace is a
 `console.error`.
 
-✅ **THIS FINDING IS ADDRESSED** — `resumeBatch` plus the scheduled sweep
-(`.github/workflows/pipeline-sweep.yml`) now re-dispatch a dropped hop from the batch's current
-hop, within ~15 minutes for a batch nobody is watching. **A failed parse is still never re-run**:
-the rule was right about parses and over-broad about transport. Two things to re-test rather than
-assume: that the sweep is pointed at the right environment (`PIPELINE_SWEEP_BASE_URL`), and that a
-`200` reporting `resumed: 0` with everything `idle` is read correctly — that means the target has
+✅ **THIS FINDING IS ADDRESSED** — `resumeBatch` plus the scheduled sweep, now driven by a
+**Cloudflare cron trigger** declared per environment in `wrangler.jsonc`
+(`"triggers": { "crons": ["* * * * *"] }`, handled by `scheduled()` in `worker/index.ts`), re-dispatch
+a dropped hop from the batch's current hop, within ~1 minute for a batch nobody is watching. **A
+failed parse is still never re-run**: the rule was right about parses and over-broad about
+transport. Two things to re-test rather than assume: that the cron is actually registered on the
+environment under test (a `wrangler` dry run cannot prove this — `npx wrangler tail --env preview`
+must show a `[pipeline-cron] swept` line within ~60 seconds of a real deploy), and that a `200`
+reporting `resumed: 0` with everything `idle` is read correctly — that means the target has
 `AUTO_PIPELINE_ENABLED` set but **no `PIPELINE_TOKEN`**. ⚠️ **Both environments are fully
-configured as of #516**, so seeing that now means the sweep is pointed somewhere unexpected, not
-that a secret is missing.
+configured as of #516**, so seeing that now means a secret has rotated away, not that it was never set.
 
 **Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
 the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.
@@ -1063,9 +1066,10 @@ link, and the done-screen button that offers it **disappears on reload**. `/logi
 exists), but nothing on any screen tells them that is the way back.
 
 ⚠️ **`/dashboard` is bank-only.** Its door reads no `cardFiles` field, so a subbie returning that
-way cannot send credit-card statements — only the calculator's session door accepts those. Decided
-for this launch, not an oversight, but it means "come back later and finish uploading" silently
-excludes one document family.
+way cannot send credit-card statements — the calculator's session door and the tokenised
+`/upload/[token]` page accept those. Decided for this launch, not an oversight, but it means
+coming back *this* way silently excludes one document family, where coming back via the
+tokenised link does not.
 
 ## 12. n8n is a separate pass, and this plan deliberately excludes it
 

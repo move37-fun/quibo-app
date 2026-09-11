@@ -209,4 +209,36 @@ describe("notifyOpsPipelineStalled", () => {
     expect(body).toContain("unknown");
     expect(body).toContain("batch-2");
   });
+
+  it("carries the underlying error when one is given", async () => {
+    // The SMS is the DURABLE record of why a chain stopped — Twilio's history is
+    // queryable months later, where a Worker log is gone in minutes and, when this
+    // was investigated live, `wrangler tail` dropped the failing invocations
+    // outright. Without this the reason code alone says "the read failed" and never
+    // which failure it was.
+    await notifyOpsPipelineStalled({
+      batchId: "batch-3",
+      leadId: "lead-3",
+      reason: "batch_unreadable",
+      detail: "fetch failed: too many subrequests",
+    });
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toContain("batch_unreadable");
+    expect(body).toContain("fetch failed: too many subrequests");
+  });
+
+  it("truncates a long error rather than sending an unbounded SMS", async () => {
+    // An SMS is billed and segmented by length, and a driver error can be a wall of
+    // text. Truncation keeps the useful head of the message without letting one
+    // stalled batch send a dozen segments.
+    await notifyOpsPipelineStalled({
+      batchId: "batch-4",
+      leadId: "lead-4",
+      reason: "batch_unreadable",
+      detail: "E".repeat(500),
+    });
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toContain("EEE");
+    expect(body.length).toBeLessThan(400);
+  });
 });
