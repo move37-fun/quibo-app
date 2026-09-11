@@ -402,6 +402,14 @@
       // The handler is worker/index.ts's `scheduled`. ⚠️ A cron declared on a Worker
       // with no `scheduled()` export fires into nothing and reports success; that is
       // why the entry is ours rather than OpenNext's generated one.
+      //
+      // ⚠️ NO CONCURRENCY GUARD, UNLIKE THE DELETED WORKFLOW (which carried
+      // `concurrency: { group: pipeline-sweep }`). Cloudflare does not serialise cron
+      // invocations, and a sweep awaiting up to MAX_PIPELINE_RESUMES_PER_SWEEP
+      // sequential round trips can exceed 60 seconds, so two sweeps can overlap. This
+      // was considered, not overlooked: overlap is harmless, because the partial
+      // unique index on live claims (bank_statement_pipeline_steps) makes a duplicate
+      // dispatch a silent `already_claimed` rather than a double transmission.
       "triggers": { "crons": ["* * * * *"] }
     },
 

@@ -15,6 +15,13 @@
  * today, so dropping them would appear to work — and would break the moment anyone
  * enables OpenNext's ISR queue or tag cache, with an error pointing at wrangler
  * rather than at this file.
+ *
+ * THE SAME REASONING APPLIES TO THE DEFAULT EXPORT, so it is SPREAD rather than
+ * cherry-picked property by property. Copying out `fetch` alone would appear to work
+ * today (the generated default currently exports only `fetch`, and it does not use
+ * `this`) and would silently drop any future property — `queue`, `tail` — the moment
+ * `@opennextjs/cloudflare` adds one, with the same "looks fine, breaks later" failure
+ * shape this file already argues against for the named exports above.
  */
 // ts-ignore, NOT ts-expect-error, and the difference is load-bearing. tsconfig sets
 // allowJs and excludes only node_modules, so this import RESOLVES once a build has run
@@ -44,7 +51,10 @@ export {
 } from "../.open-next/worker.js";
 
 export default {
-  fetch: worker.fetch,
+  // Spread, not `fetch: worker.fetch` — see the header comment on why cherry-picking
+  // one property off the generated default export is the same mistake this file
+  // already refuses to make for the named DO re-exports above.
+  ...worker,
   /**
    * Cron trigger — see wrangler.jsonc's `triggers.crons`, and ./sweep-tick.ts for why
    * this goes over HTTP rather than calling the pipeline directly.
