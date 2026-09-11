@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { isChoiceNoneValue, isChoiceSomeValue } from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
@@ -120,6 +121,15 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  * the same discipline `QuestionRunner`'s `ConfirmQuestion` follows. Sending
  * the wrong kind under the right id would make the append-only
  * `live_question_answers` row lie about which question it answers.
+ *
+ * ⚠️ `accepted` IS DECIDED BY `isChoiceNoneValue`, NEVER a hardcoded
+ * `"none"`/`"no"` literal (Task 19). Every presentation's decline value is
+ * looked up from `CHOICE_FIELD_BY_PRESENTATION` via `card.presentationCategory`
+ * — accountancy's is `"personal_tax_return"`, not `"none"`/`"no"` — so a
+ * literal comparison here would save `accepted: true` for a customer who just
+ * said the fee was entirely personal, claiming 100% of it. See that
+ * function's doc (build.ts) for why this must stay a lookup, not a second
+ * hand-copied literal.
  */
 function confirmAnswerDraft(
   card: ExpenseCard,
@@ -131,7 +141,7 @@ function confirmAnswerDraft(
     kind: confirmQuestionId.startsWith("confirm_batch:")
       ? "confirm_batch"
       : "confirm_group",
-    accepted: rawValue !== "none" && rawValue !== "no",
+    accepted: !isChoiceNoneValue(card.presentationCategory, rawValue),
     category: card.claimCategory,
   };
 }
@@ -223,18 +233,24 @@ function choiceAnswerDraft(
   // The share and the figure are ONE answer to this form; they are posted
   // together by `onSavePair` when the amount arrives (see MoneyControl's blur).
   //
-  // Only `split()`'s fields carry a `some` value at all
-  // (`CHOICE_OPTIONS.toolsBusinessUse` / `qualifyingClothing`), so this reaches
-  // exactly them: accountancy's own two-part state is `both` and is untouched
-  // here.
-  if (rawValue === "some") return null;
+  // ⚠️ CHECKED VIA `isChoiceSomeValue`, NEVER a hardcoded `"some"` literal
+  // (Task 19). This used to test the raw literal `"some"`, which reaches
+  // tools/materials, clothing and "other" but NOT accountancy — its
+  // some-equivalent is `"both"`. A bare literal let `"both"` fall through to
+  // `confirmAnswerDraft` below and save `accepted: true` on selection alone,
+  // reading back as ALL and claiming the customer's personal-tax-return
+  // portion of the fee. The lookup covers every presentation's own label by
+  // construction, including a future one, rather than needing a second
+  // hand-copied literal per presentation.
+  if (isChoiceSomeValue(card.presentationCategory, rawValue)) return null;
 
   // The uniform mapping for every confirm-backed choice field (business_use,
-  // qualifying_clothing, service, overnight_work): "none"/"no" decline the
-  // group, everything else (including accountancy's category-only options,
-  // which have no decline state at all) accepts it. Constructed by
-  // `confirmAnswerDraft`, which the pair path shares — see its doc for why the
-  // kind comes off the question id.
+  // qualifying_clothing, service, overnight_work): this presentation's OWN
+  // none-equivalent declines the group (`isChoiceNoneValue` inside
+  // `confirmAnswerDraft`), everything else (including accountancy's
+  // category-only options, which have no decline state at all) accepts it.
+  // Constructed by `confirmAnswerDraft`, which the pair path shares — see its
+  // doc for why the kind comes off the question id.
   return confirmAnswerDraft(card, field.questionId, rawValue);
 }
 
@@ -936,21 +952,31 @@ function primaryChoiceValue(card: ExpenseCard): string | null {
 /**
  * The confirmation this card's money box must carry WITH it, or `null`.
  *
- * Non-null exactly when the primary choice's LOCAL draft is "some". That
- * choice deliberately stores nothing on selection (see `choiceAnswerDraft`),
- * because a lone `confirm{accepted:true}` reads back as ALL — so the amount's
- * blur is the first moment either half is storable, and `onSavePair` puts both
- * in one request.
+ * Non-null exactly when the primary choice's LOCAL draft is THIS
+ * PRESENTATION'S some-equivalent value (`isChoiceSomeValue` — "some" for
+ * tools/materials, clothing and "other"; "both" for accountancy). That choice
+ * deliberately stores nothing on selection (see `choiceAnswerDraft`), because
+ * a lone `confirm{accepted:true}` reads back as ALL — so the amount's blur is
+ * the first moment either half is storable, and `onSavePair` puts both in one
+ * request.
  *
  * ⚠️ Reads the DRAFT map, never `field.answer`: the whole point is that the
  * server has nothing for this key yet.
  *
- * A share ALREADY stored as "some" (confirmation and amount both on record)
- * still matches, so re-editing the amount re-posts the identical confirmation.
- * That is harmless rather than intended: `live_question_answers` is
- * append-only and latest-wins per question id, so an unchanged value cannot
- * change anything, and MoneyControl's blur already re-saves an unchanged
- * amount the same way.
+ * ⚠️ MUST STAY A LOOKUP, NEVER a hardcoded `"some"` literal (Task 19). This
+ * used to compare `draft.value !== "some"` directly, which is never true for
+ * accountancy's "Both" option (draft value `"both"`) — so choosing "Both" and
+ * typing the business-accounts figure left this null, `MoneyControl` saved
+ * the amount alone via `onSave` (never `onSavePair`), and the server refused
+ * it `400 not_answerable` because no confirmation had ever been saved for the
+ * group. The business part of an accountancy fee was unclaimable as a result.
+ *
+ * A share ALREADY stored as this presentation's some-equivalent (confirmation
+ * and amount both on record) still matches, so re-editing the amount re-posts
+ * the identical confirmation. That is harmless rather than intended:
+ * `live_question_answers` is append-only and latest-wins per question id, so
+ * an unchanged value cannot change anything, and MoneyControl's blur already
+ * re-saves an unchanged amount the same way.
  */
 function pendingConfirmDraft(
   card: ExpenseCard,
@@ -959,7 +985,18 @@ function pendingConfirmDraft(
   const primary = primaryChoiceField(card);
   if (primary === null || primary.questionId === null) return null;
   const draft = values.get(primary.id);
-  if (draft?.kind !== "choice" || draft.value !== "some") return null;
+  if (draft?.kind !== "choice") return null;
+  // ⚠️ CHECKED VIA `isChoiceSomeValue`, NEVER a hardcoded `"some"` literal
+  // (Task 19). This used to test the raw literal `"some"`, which is never the
+  // draft value accountancy's "Both" option writes ("both") — so a customer
+  // who chose "Both" and typed the business-accounts figure had this stay
+  // null, `MoneyControl`'s blur posted the amount alone (`onSave`, not
+  // `onSavePair`), and the server refused it `400 not_answerable` because no
+  // confirmation had ever been saved for the group. The business part of an
+  // accountancy fee was therefore unclaimable, on top of the over-claim
+  // `choiceAnswerDraft`/`confirmAnswerDraft` already fixed for "Both"'s
+  // selection-time save.
+  if (!isChoiceSomeValue(card.presentationCategory, draft.value)) return null;
   return confirmAnswerDraft(card, primary.questionId, draft.value);
 }
 

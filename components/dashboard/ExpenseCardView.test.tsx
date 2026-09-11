@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -180,6 +181,83 @@ function cashWithdrawalCard(): ExpenseCard {
   const card = form.cards.find((c) => c.id === "atm withdrawal");
   if (!card) throw new Error("fixture missing the cash-withdrawal card");
   return card;
+}
+
+/**
+ * The accountancy card (Task 19). `professional_fees` whose narrative matches
+ * `matchAccountancy` becomes the "accountancy" presentation
+ * (`presentationCategoryFor`) — the ONE presentation whose some/none choice
+ * values are not the generic `"some"`/`"none"` literal every other
+ * presentation uses (`CHOICE_FIELD_BY_PRESENTATION.accountancy` in
+ * lib/expense-form/build.ts maps `some → "both"`, `none →
+ * "personal_tax_return"`). Built through the real `buildExpenseForm` rather
+ * than a hand-written `ExpenseCard`, so the field ids (`service`,
+ * `business_fee_minor`) and options (`CHOICE_OPTIONS.accountancyService`)
+ * come from the actual source, not an assumed shape.
+ */
+function accountancyCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "abc-accountants",
+          exampleDescription: "ABC Accountants",
+          lines: [],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "professional_fees",
+          confidence: "high",
+          reason: "Accountancy fee.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "accountancy");
+  if (!card) throw new Error("fixture missing the accountancy card");
+  return card;
+}
+
+/**
+ * A tiny stateful stand-in for `ExpenseFormPage`'s own draft state — needed
+ * only by the Task 19 accountancy tests below, which carry a card through TWO
+ * interactions (choose "Both", then type and blur the amount). The money
+ * field's `when` gate opens off the LIVE `values` map (`visibleCardFields`),
+ * not off `field.answer`, so a fixed `values={new Map()}` prop (every other
+ * test in this file) can never reveal it after a selection — the harness
+ * re-renders with the choice folded in, the way the real page does.
+ */
+function Harness({
+  card,
+  onSave,
+  onSavePair,
+}: {
+  card: ExpenseCard;
+  onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+}) {
+  const [values, setValues] = useState<ReadonlyMap<string, CardAnswerValue>>(
+    new Map(),
+  );
+  return (
+    <ExpenseCardView
+      card={card}
+      values={values}
+      onChange={(fieldId, value) =>
+        setValues((prev) => {
+          const next = new Map(prev);
+          if (value === null) next.delete(fieldId);
+          else next.set(fieldId, value);
+          return next;
+        })
+      }
+      onSave={onSave}
+      onSavePair={onSavePair}
+    />
+  );
 }
 
 describe("ExpenseCardView", () => {
@@ -683,6 +761,119 @@ describe("ExpenseCardView", () => {
         />,
       );
       expect(screen.queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    });
+  });
+
+  // ── Task 19: accountancy's "Both"/"Personal tax return" must not read as
+  // the generic "some"/"none" ────────────────────────────────────────────────
+  describe("the accountancy card's some/none choices", () => {
+    /**
+     * ⚠️ THE OVER-CLAIM THIS TEST GUARDS. Before the fix, `choiceAnswerDraft`
+     * tested the raw literal `"some"` — never true for accountancy's "Both"
+     * (draft value `"both"`) — so "Both" fell through to `confirmAnswerDraft`
+     * and saved `accepted: true` on SELECTION ALONE, with no amount. Read back
+     * by `priorAnswersForGroup`, an accepted confirmation with no
+     * `group_work_amount` is indistinguishable from ALL, claiming the whole
+     * £600.00 fee — including the personal-tax-return part the customer never
+     * said was business.
+     *
+     * ⚠️ THE DEAD END THIS TEST ALSO GUARDS. `pendingConfirmDraft` used to test
+     * the same raw `"some"` literal, so once `choiceAnswerDraft` was fixed to
+     * decline the bare save, "Both" never registered as a pending
+     * confirmation either — the amount then posted ALONE via `onSave` (never
+     * `onSavePair`), which the server refuses as `400 not_answerable` because
+     * no confirmation exists yet for the group. Asserting `onSavePair` fires
+     * (never `onSave`) is what catches that half; asserting the PENCE below is
+     * what catches the over-claim — a control-only assertion passes either
+     * way, since the radio reads "Both" regardless.
+     */
+    it('"Both" saves nothing on selection, then posts the confirmation and the typed amount together — never the whole fee', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      await userEvent.click(
+        within(service).getByRole("radio", { name: "Both" }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).not.toHaveBeenCalled();
+
+      const amount = await screen.findByLabelText(
+        "Business accounts part of the fee",
+      );
+      await userEvent.type(amount, "200");
+      await userEvent.tab();
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, workAmount] = onSavePair.mock.calls[0] as [
+        AnswerDraft,
+        AnswerDraft,
+      ];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      });
+      // THE PENCE ASSERTION: the claim is the £200.00 the customer typed,
+      // never the £600.00 statement total.
+      expect(workAmount).toEqual({
+        questionId: "group_work_amount:abc-accountants",
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 20_000,
+      });
+    });
+
+    /**
+     * ⚠️ THE OTHER OVER-CLAIM THIS TEST GUARDS. Before the fix,
+     * `confirmAnswerDraft`'s `accepted` was `!== "none" && !== "no"` — true
+     * for accountancy's `"personal_tax_return"`, so choosing it saved
+     * `accepted: true` and claimed the WHOLE fee for a customer who said it
+     * was entirely personal. `isChoiceNoneValue` fixes it by looking up this
+     * presentation's own decline value rather than comparing a hardcoded
+     * literal.
+     */
+    it('"Personal tax return" declines the group and claims nothing', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      await userEvent.click(
+        within(service).getByRole("radio", { name: "Personal tax return" }),
+      );
+
+      expect(onSavePair).not.toHaveBeenCalled();
+      expect(onSave).toHaveBeenCalledTimes(1);
+      // THE PENCE ASSERTION: `accepted: false` declines the WHOLE group — no
+      // figure of any size is claimed for it.
+      expect(onSave).toHaveBeenCalledWith({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: false,
+        category: "professional_fees",
+      });
+
+      // No amount box ever opens — there is nothing to enter a figure for.
+      expect(
+        screen.queryByLabelText("Business accounts part of the fee"),
+      ).toBeNull();
     });
   });
 });

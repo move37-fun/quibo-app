@@ -139,6 +139,41 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
 };
 
 /**
+ * Whether `rawValue` is THIS PRESENTATION'S "some"-equivalent choice value —
+ * the state whose confirmation must not save until its amount arrives (Task
+ * 19). The generic `"some"` (tools/materials, clothing, other) and
+ * accountancy's `"both"` are the same state under different option labels;
+ * this is the one place that knows which literal a given presentation uses,
+ * so a caller never re-hardcodes `"some"` and misses accountancy's `"both"`
+ * (or a future presentation's own label) the way `ExpenseCardView.tsx` used
+ * to. `false` for a presentation with no spec at all (phone/vehicle/
+ * subsistence) and for accommodation, whose spec has `some: null` — a null
+ * `some` must never match a raw value.
+ */
+export function isChoiceSomeValue(
+  presentation: PresentationCategory,
+  rawValue: string,
+): boolean {
+  const some = CHOICE_FIELD_BY_PRESENTATION[presentation]?.some;
+  return some !== null && some !== undefined && some === rawValue;
+}
+
+/**
+ * Whether `rawValue` is THIS PRESENTATION'S "none"-equivalent choice value —
+ * the state that DECLINES the group. The generic `"none"`/`"no"` and
+ * accountancy's `"personal_tax_return"` are the same state under different
+ * option labels; see `isChoiceSomeValue`'s doc for why this must be looked up
+ * per presentation rather than compared against a hardcoded literal. `false`
+ * for a presentation with no spec at all.
+ */
+export function isChoiceNoneValue(
+  presentation: PresentationCategory,
+  rawValue: string,
+): boolean {
+  return CHOICE_FIELD_BY_PRESENTATION[presentation]?.none === rawValue;
+}
+
+/**
  * Prior answers for an ordinary (one-merchant-group) card, keyed by FIELD id.
  *
  * Split from the vehicle lookup below (resolution 2) rather than one function
