@@ -848,15 +848,6 @@ function FieldRow({
         />
       );
       break;
-    case "linked_costs":
-      // No `Answer` kind exists for a linked trip cost yet (fields.ts's own
-      // null-questionId note) — informational only until that lands.
-      control = (
-        <p className="text-sm text-muted-foreground">
-          We&apos;ll check this against your trip once it&apos;s confirmed.
-        </p>
-      );
-      break;
     case "short_text":
       // Not built by any field the library currently produces — kept so a
       // future `short_text` field degrades to a plain input rather than a

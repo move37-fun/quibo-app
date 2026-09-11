@@ -129,8 +129,9 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
   },
   accommodation: {
     fieldId: "overnight_work",
-    // No group_work_amount is ever recorded for accommodation — the amount
-    // reveal there is `trip_costs` (linked_costs), not a money box.
+    // No group_work_amount is ever recorded for accommodation — the card has
+    // no amount field at all (task 17 removed the unanswerable `trip_costs`
+    // field; its own help text now points a subbie at "Anything else?").
     amountFieldId: null,
     all: "yes",
     some: null,

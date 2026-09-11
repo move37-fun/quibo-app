@@ -104,6 +104,18 @@ export const FORM_COPY = {
   // add it again. Say where it went.
   claimedElsewhere:
     "This is already included a different way — through the mileage rate or the working-from-home rate — so we've left it out here to avoid claiming it twice.",
+  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
+  // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
+  // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
+  // so a subbie reading that question had nowhere to put an answer. Linking
+  // the trip's own parsed food and travel lines is a separate PR (spec §8);
+  // until then "Anything else?" is the honest route. The `{anythingElse}`
+  // placeholder is substituted with `FORM_COPY.anythingElse` at the call site
+  // (fields.ts) — same pattern as `denyListWarning`'s `{matched}` — so this
+  // string names the section by reference rather than by a retyped copy that
+  // could drift from it.
+  accommodationTripCosts:
+    "Travel or meals for the same trip go in “{anythingElse}” at the bottom of this page.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

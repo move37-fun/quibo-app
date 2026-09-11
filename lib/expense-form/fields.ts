@@ -353,6 +353,12 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
         }),
       ];
 
+    // ⚠️ Task 17: `trip_costs` (control `linked_costs`) used to follow this
+    // field, asking "Any travel or meals for this trip?" with NO way to
+    // answer it — linking the trip's own parsed lines needs a new `Answer`
+    // kind and is a separate PR (spec §8). Until then this field's `help`
+    // points the subbie at "Anything else?" instead, which is a route that
+    // actually exists.
     case "accommodation":
       return [
         field(ctx, {
@@ -360,17 +366,9 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           questionId: confirmQuestionIdFor(ctx),
           label: "Was this an overnight work trip?",
           control: "choice",
-          help: `${found} Confirm whether it was for staying away for work.`,
+          help: `${found} Confirm whether it was for staying away for work. ${FORM_COPY.accommodationTripCosts.replace("{anythingElse}", FORM_COPY.anythingElse)}`,
           when: null,
           options: CHOICE_OPTIONS.overnightWork,
-        }),
-        field(ctx, {
-          id: "trip_costs",
-          questionId: null,
-          label: "Any travel or meals for this trip?",
-          control: "linked_costs",
-          help: "Confirm costs for this particular trip. Add a missing item only if it is not already listed.",
-          when: { field: "overnight_work", equals: "yes" },
         }),
       ];
 

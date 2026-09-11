@@ -1,6 +1,7 @@
 // lib/expense-form/fields.test.ts
 import { describe, expect, it } from "vitest";
 import { questionId } from "@/lib/live-questions/types";
+import { FORM_COPY } from "./copy";
 import { fieldsFor, visibleCardFields } from "./fields";
 import type { CardAnswerValue } from "./types";
 
@@ -196,5 +197,25 @@ describe("fieldsFor", () => {
         ctx({ presentation: "vehicle", exclusionReason: "claimed_elsewhere" }),
       ),
     ).toEqual([]);
+  });
+
+  // §8: the field asked "Any travel or meals for this trip?" and rendered NO
+  // input, because `linked_costs` has no Answer kind. Until the linking lands,
+  // the accommodation card must not ask a question it cannot take an answer to.
+  it("asks no unanswerable trip-costs question on an overnight stay", () => {
+    const fields = fieldsFor(
+      ctx({ presentation: "accommodation", merchantKey: "premier inn" }),
+    );
+    expect(fields.find((f) => f.id === "trip_costs")).toBeUndefined();
+    expect(fields.every((f) => f.questionId !== null)).toBe(true);
+  });
+
+  it("tells an overnight stay where its travel and meals go instead", () => {
+    const fields = fieldsFor(
+      ctx({ presentation: "accommodation", merchantKey: "premier inn" }),
+    );
+    expect(fields.find((f) => f.id === "overnight_work")?.help).toContain(
+      FORM_COPY.anythingElse,
+    );
   });
 });

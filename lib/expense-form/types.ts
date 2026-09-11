@@ -39,7 +39,6 @@ export type FieldControl =
   | "money"
   | "percentage"
   | "short_text"
-  | "linked_costs"
   | "item_amount_rows"
   | "category";
 
@@ -66,7 +65,20 @@ export type CardAnswerValue =
     }
   | { kind: "text"; text: string }
   | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
-  | { kind: "linked_costs"; transactionIds: readonly string[] }
+  | {
+      /**
+       * RESERVED for the follow-up PR (spec §8): letting a subbie tick the
+       * trip's own already-parsed food/travel lines, joined by date window
+       * against the suppressed subsistence groups. No `FieldControl` renders
+       * this yet (task 17 removed the dead `trip_costs` field that used to),
+       * and no producer constructs it — kept because `presentation-category.ts`
+       * records why the route matters ("suppressing it would lose the only
+       * route by which travel meals can legitimately be claimed") and this is
+       * the shape that follow-up builds against.
+       */
+      kind: "linked_costs";
+      transactionIds: readonly string[];
+    }
   | {
       /**
        * A category the CUSTOMER named, or null for "not for the business".
