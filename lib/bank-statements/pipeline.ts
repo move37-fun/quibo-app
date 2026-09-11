@@ -27,7 +27,6 @@ import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
-import type { Profile } from "@/lib/admin/session";
 import {
   CATEGORISE_MODEL,
   sendGroupsForCategorise,
