@@ -1115,10 +1115,13 @@ describe("ExpenseCardView", () => {
      * `equalsIfAnswered` only reveals the money field once its OWN id
      * already carries an answer (`answers.has(f.id)`), and a fresh
      * selection posts no amount at all (`choiceAnswerDraft`'s ALL branch
-     * requires `amountField.answer !== null` — nothing to correct here) —
-     * so this never becomes true. Guards against "fixing" the gate by
-     * dropping the `answers.has` condition, which would show every ALL
-     * selection a money box it has no figure for.
+     * requires a money value to be HELD IN THE DRAFT MAP for that field —
+     * nothing to correct here) — so this never becomes true. Note the draft
+     * map stays the discriminant in both directions: it is empty for this
+     * fresh selection, and non-empty for the in-flight correction the test
+     * below covers, where the persisted answer is still null. Guards against
+     * "fixing" the gate by dropping the `answers.has` condition, which would
+     * show every ALL selection a money box it has no figure for.
      */
     it('a fresh "All for work" selection (nothing stored yet) posts no amount and shows no box', async () => {
       const onSave = vi.fn();
@@ -1143,6 +1146,84 @@ describe("ExpenseCardView", () => {
         category: "materials",
       });
       expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+    });
+
+    /**
+     * ⚠️ FIX ROUND 2 — THE RACE THE PERSISTED READ LOST. Drafts are re-seeded
+     * only when a fresh `form` prop arrives after `router.refresh()`
+     * (`ExpenseFormPage`), so between a "Some for work → £50" blur-save and
+     * that refresh landing, `card.fields[work_amount_minor].answer` is STILL
+     * NULL while the draft map already holds the £50. A customer who types £50
+     * and then clicks "All for work" in one gesture does exactly this: the
+     * click blurs the input (firing the £50 save) and then runs `handleSelect`
+     * against the stale card.
+     *
+     * Gated on `amountField.answer`, that posted a BARE confirmation — the £50
+     * survived as the group's latest `group_work_amount` and the claim came
+     * out at £50 of a £10,200.00 group. Self-healing (a second ALL click after
+     * the refresh corrects it) and visible, but it is a wrong figure on a
+     * return in the meantime, and it is the same under-claim the whole of Task
+     * 20 exists to close, narrowed to a race.
+     *
+     * THE FIXTURE IS THE POINT: a card with NO stored answers at all
+     * (`toolsCard()`) whose draft map holds both halves of the in-flight
+     * interaction. Asserting `answer === null` first is what proves the state
+     * really is the mid-race one rather than an ordinary correction.
+     */
+    it("corrects to the whole group when the typed amount is only a DRAFT, not yet stored", async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = toolsCard();
+      // Premise: nothing is on record for either field — the £50 save is still
+      // in flight, so only the draft map knows about it.
+      expect(
+        card.fields.find((f) => f.id === "business_use")?.answer,
+      ).toBeNull();
+      expect(
+        card.fields.find((f) => f.id === "work_amount_minor")?.answer,
+      ).toBeNull();
+
+      render(
+        <Harness
+          card={card}
+          initialValues={
+            new Map<string, CardAnswerValue>([
+              ["business_use", { kind: "choice", value: "some" }],
+              ["work_amount_minor", { kind: "money", pence: 5_000 }],
+            ])
+          }
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      // A BARE `onSave` here is the defect: it leaves the draft £50 as the
+      // group's latest amount once it lands.
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      });
+      // THE PENCE ASSERTION: the whole £10,200.00 group, never the £50.00
+      // draft it corrects.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:materials",
+        kind: "group_work_amount",
+        merchantKey: "materials",
+        workPence: card.statementTotalPence,
+      });
+      expect(card.statementTotalPence).toBe(1_020_000);
     });
 
     /**

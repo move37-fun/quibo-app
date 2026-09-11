@@ -167,6 +167,10 @@ interface AnswerDraftPair {
  * PAIR to save (Task 20 — correcting to this presentation's ALL value), or
  * `null` when nothing should be saved.
  *
+ * `values` is the card's LIVE draft map, and the ALL branch below reads the
+ * money field's current value out of it rather than off `card.fields` — see
+ * that branch's ⚠️ for the blur-then-click race the persisted read lost to.
+ *
  * `null` covers three genuinely different cases, all safe in the same
  * direction (leave the question outstanding rather than invent a claim):
  * a field with no `questionId` of its own; the empty placeholder on
@@ -186,6 +190,7 @@ function choiceAnswerDraft(
   card: ExpenseCard,
   field: CardField,
   rawValue: string,
+  values: ReadonlyMap<string, CardAnswerValue>,
 ): AnswerDraft | AnswerDraftPair | null {
   // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
   // BEFORE the generic guard below, which is what made "No" a no-op. The
@@ -289,17 +294,30 @@ function choiceAnswerDraft(
   // in build.ts — its `amountFieldId` is null), so there is nothing to
   // correct and this falls through to the ordinary confirm-only save below.
   //
-  // ⚠️ FIX ROUND 1 — ONLY WHEN A PRIOR AMOUNT EXISTS (`amountField.answer !==
-  // null`), i.e. only for an actual CORRECTION. A fresh "All for work" (never
-  // touched "Some") has nothing to overwrite, and a bare confirmation already
-  // claims the whole group correctly (`declaredWorkPence` returns null,
-  // which `claimFrom` reads as the full total) — so it still falls through to
-  // the ordinary save below, posting no amount at all. This is also what
-  // keeps the money box HIDDEN for a fresh ALL selection: `priorAnswersForGroup`
-  // reads a correction back as ALL too now (fix round 1), and its money field
-  // only stays visible via `CardField.when`'s `equalsIfAnswered` when
-  // `answers.has(fieldId)` — true for a correction (an amount was just
-  // posted), false for a fresh selection (none ever was).
+  // ⚠️ ONLY WHEN AN AMOUNT IS CURRENTLY HELD FOR THE MONEY FIELD, i.e. only
+  // for an actual CORRECTION. A fresh "All for work" (never touched "Some")
+  // has nothing to overwrite, and a bare confirmation already claims the whole
+  // group correctly (`declaredWorkPence` returns null, which `claimFrom` reads
+  // as the full total) — so it still falls through to the ordinary save below,
+  // posting no amount at all. This is also what keeps the money box HIDDEN for
+  // a fresh ALL selection: `priorAnswersForGroup` reads a correction back as
+  // ALL too now, and its money field only stays visible via `CardField.when`'s
+  // `equalsIfAnswered` when `answers.has(fieldId)` — true for a correction (an
+  // amount is held), false for a fresh selection (none ever was).
+  //
+  // ⚠️ FIX ROUND 2 — THE DISCRIMINANT IS THE DRAFT MAP, NEVER THE PERSISTED
+  // `amountField.answer`. Drafts are re-seeded only when a fresh `form` prop
+  // arrives after `router.refresh()` (`ExpenseFormPage`), so between a "Some
+  // for work → £50" blur-save and that refresh landing, `amountField.answer`
+  // is still null. Clicking "All for work" in one gesture blurs the input
+  // (firing the £50 save) and then runs this against the STALE card — on the
+  // persisted read that posted a bare confirmation, leaving the £50 on record
+  // and claiming £50 of a £200 group. The draft map carries BOTH the seeded
+  // persisted answer (`seedDrafts` folds every `field.answer` into it) and an
+  // in-session typed figure, and is still empty for a genuinely fresh ALL, so
+  // it is strictly better in both directions. Matched on `kind === "money"`
+  // rather than mere key presence: a non-money value under a money field's id
+  // would be a programming error, and narrowing keeps the read honest.
   //
   // ⚠️ THE INVARIANT THIS BRANCH RELIES ON: `card.presentationCategory` here
   // must never be one that ALSO needs customer apportionment (`vehicle`,
@@ -315,7 +333,7 @@ function choiceAnswerDraft(
     if (
       amountField &&
       amountField.questionId !== null &&
-      amountField.answer !== null
+      values.get(amountField.id)?.kind === "money"
     ) {
       return {
         confirm: confirmAnswerDraft(card, field.questionId, rawValue),
@@ -401,6 +419,7 @@ function ChoiceControl({
   card,
   field,
   value,
+  values,
   onChange,
   onSave,
   onSavePair,
@@ -409,6 +428,12 @@ function ChoiceControl({
   card: ExpenseCard;
   field: CardField;
   value: CardAnswerValue | null;
+  /**
+   * The whole card's draft map, not just this field's value — the ALL-
+   * correction branch of `choiceAnswerDraft` has to read the MONEY field's
+   * current draft, which is a different key from this control's own.
+   */
+  values: ReadonlyMap<string, CardAnswerValue>;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
@@ -427,7 +452,7 @@ function ChoiceControl({
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
-    const draft = choiceAnswerDraft(card, field, next);
+    const draft = choiceAnswerDraft(card, field, next, values);
     if (draft === null) return;
     // A correction to "All for work" (Task 20) returns the confirm+amount
     // PAIR — see `choiceAnswerDraft`'s own doc for why a bare confirmation
@@ -872,6 +897,7 @@ function FieldRow({
   card,
   field,
   value,
+  values,
   pendingConfirm,
   onChange,
   onSave,
@@ -880,6 +906,12 @@ function FieldRow({
   card: ExpenseCard;
   field: CardField;
   value: CardAnswerValue | null;
+  /**
+   * The whole card's draft map — passed through to the choice control, whose
+   * ALL-correction branch needs the MONEY field's current draft, a different
+   * key from `value` above.
+   */
+  values: ReadonlyMap<string, CardAnswerValue>;
   /** The card's unsaved "some" confirmation — only the money control uses it. */
   pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
@@ -897,6 +929,7 @@ function FieldRow({
           card={card}
           field={field}
           value={value}
+          values={values}
           onChange={onChange}
           onSave={onSave}
           onSavePair={onSavePair}
@@ -1217,6 +1250,7 @@ export function ExpenseCardView({
             card={card}
             field={field}
             value={values.get(field.id) ?? null}
+            values={values}
             pendingConfirm={pendingConfirm}
             onChange={(value) => onChange(field.id, value)}
             onSave={onSave}
