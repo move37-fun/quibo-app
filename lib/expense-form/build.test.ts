@@ -342,6 +342,126 @@ describe("buildExpenseForm", () => {
     expect(field?.answer).toEqual({ kind: "category", category: null });
   });
 
+  // ⛔ C2 — A DENY-LIST RESCUE MUST NOT BE ONE-WAY. Once a `never_allowable`
+  // group is corrected to a real category, `effectiveCategory` is non-null, so
+  // the card takes the ORDINARY path, where `confirmQuestionId` is null for a
+  // non-`proposed` outcome and the card was given `fields: []`. It therefore
+  // lost the very control that had just been used. `buildQuestions` emits no
+  // Question for a deny-list correction (spec §4.3, and that stays), so
+  // `editableAnswers` — which probes `buildQuestions` with the answer removed
+  // and keeps only ids it asks back — never offered it either, and
+  // `ChangeAnswerPanel` did not list it. A mis-tap on that card put a genuine
+  // HMRC self-assessment payment on box 20 as `customer_assertion`, with no
+  // route back from any surface.
+  it("keeps the deny-list correction control on a group the customer has rescued", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("hmrc", 820_00),
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        },
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: questionId("deny_list_correction", "hmrc"),
+          kind: "deny_list_correction",
+          category: "materials",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "hmrc");
+    // Claimed — this is the rescued state, not the excluded one.
+    expect(card?.status).toBe("ready_for_draft");
+    expect(card?.claimCategory).toBe("materials");
+    const field = card?.fields.find((f) => f.id === "deny_list_category");
+    expect(field?.questionId).toBe(questionId("deny_list_correction", "hmrc"));
+    // Showing what they chose is what makes it a correction rather than a
+    // second blind guess.
+    expect(field?.answer).toEqual({ kind: "category", category: "materials" });
+  });
+
+  it("takes a rescued deny-list group back out again when the correction is withdrawn", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("hmrc", 820_00),
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        },
+      ] as Proposal[],
+      // The SECOND answer supersedes the first — `listAnswers` is
+      // latest-wins per question id, so this is what the store hands back
+      // after the customer puts the mis-tap right.
+      answers: [
+        {
+          questionId: questionId("deny_list_correction", "hmrc"),
+          kind: "deny_list_correction",
+          category: null,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "hmrc");
+    expect(card?.status).toBe("excluded");
+    expect(card?.exclusionReason).toBe("never_allowable");
+    expect(form.draftTotalPence).toBe(0);
+    // And still correctable, so the route back is not itself one-way.
+    expect(
+      card?.fields.find((f) => f.id === "deny_list_category")?.answer,
+    ).toEqual({ kind: "category", category: null });
+  });
+
+  // ⚠️ M5 — THE REASON DECIDES THE CONTROL, so a stale reason is a loop.
+  // `exclusionReasonFor` returned `never_allowable`/`personal` from the outcome
+  // kind BEFORE reaching its `excludedByApply` fallback, so a group the
+  // customer had already rescued into `motor_and_fuel` on a mileage-locked
+  // vehicle — excluded by the double-claim refusal, not by the classifier —
+  // was shown the classifier's warning and a correction control that changes
+  // nothing, for ever. `claimed_elsewhere` exists for exactly this and was
+  // unreachable for a non-`proposed` outcome.
+  it("tells a rescued group excluded by the mileage rate that it is claimed elsewhere", () => {
+    const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("shell", 186_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "shell"),
+          kind: "personal_spend",
+          category: "motor_and_fuel",
+        },
+        {
+          questionId: questionId("vehicle_roster"),
+          kind: "vehicle_roster",
+          vehicles: [VAN],
+        },
+        {
+          questionId: questionId("motor_method", VAN.id),
+          kind: "motor_method",
+          vehicleId: VAN.id,
+          method: "mileage",
+          businessMiles: 8_000,
+        },
+      ],
+      knownVehicles: [VAN],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "shell");
+    expect(card?.status).toBe("excluded");
+    expect(card?.exclusionReason).toBe("claimed_elsewhere");
+    // No control at all — the cost IS being claimed, by the mileage rate, so a
+    // picker here would invite claiming it twice.
+    expect(card?.fields).toHaveLength(0);
+  });
+
   // ⚠️ M6: `needs_answer` never meant "there is a control here". A group
   // rescued into `phone_and_internet` gets an `apportionment:<key>` follow-up
   // from `pushCategoryFollowUps`, and its card carries no field able to answer

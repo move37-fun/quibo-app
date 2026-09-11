@@ -101,6 +101,16 @@ export const FORM_COPY = {
   denyListWarning:
     "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out — none of which can go on a tax return.",
   denyListCorrect: "That's not what this was",
+  // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
+  // three warnings below are written about a group we LEFT OUT. Once the
+  // customer has put one into a real category it is no longer left out, so
+  // `denyListWarning` in particular would be both untrue and rendered with a
+  // literal `{matched}` in it (the card only substitutes that phrase while its
+  // own `exclusionReason` is still `never_allowable`). Naming the route BACK is
+  // the point: the correction has to be reversible, or a mis-tap puts a
+  // non-deductible payment on the return with no way to take it off.
+  correctionMade:
+    "You told us what this payment really was. If that's not right, change it here — including putting it back to “not for the business”.",
   personalWarning:
     "This looked like personal or household spending, so we left it out.",
   cashWithdrawalPointer:

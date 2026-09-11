@@ -817,6 +817,58 @@ describe("ExpenseCardView", () => {
   });
 
   /**
+   * ⛔ C2, ON SCREEN. A rescued deny-list card must still carry the picker
+   * that rescued it — otherwise a mis-tap (Materials instead of "Not for the
+   * business") claims a genuine HMRC payment with no route back from any
+   * surface. Also pins the help text: `FORM_COPY.denyListWarning` says "We
+   * left this out because…" and its `{matched}` is substituted only while the
+   * card's own `exclusionReason` is `never_allowable`, so reusing it here
+   * would print a literal `{matched}` under a sentence that is no longer true.
+   */
+  it("keeps the picker, and drops the left-it-out warning, once a deny-list card is corrected", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [],
+            totalPence: 82_000,
+          },
+          outcome: {
+            kind: "never_allowable",
+            matched: "payment on account",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "deny_list_correction:travis perkins",
+          kind: "deny_list_correction",
+          category: "materials",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    if (!card) throw new Error("fixture missing the corrected card");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    const picker = screen.getByLabelText(FORM_COPY.denyListCorrect);
+    expect(picker).toBeTruthy();
+    expect(screen.getByText(FORM_COPY.correctionMade)).toBeTruthy();
+    expect(screen.queryByText(/\{matched\}/)).toBeNull();
+    expect(screen.queryByText(/We left this out because/)).toBeNull();
+  });
+
+  /**
    * M6. The two reasons above happen to have their own wording; the general
    * case had none. A group the customer RESCUED into `phone_and_internet`
    * carries an outstanding `apportionment:<key>` question that no field on

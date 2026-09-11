@@ -21,7 +21,11 @@ import type { Answer } from "@/lib/live-questions/types";
 import { questionId } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { CARD_TITLES, FORM_COPY, vehicleCardTitle } from "./copy";
-import { type ExclusionReason, exclusionReasonFor } from "./exclusion-reason";
+import {
+  correctionReasonFor,
+  type ExclusionReason,
+  exclusionReasonFor,
+} from "./exclusion-reason";
 import { fieldsFor } from "./fields";
 import {
   applyWorkUse,
@@ -495,12 +499,16 @@ function confirmQuestionIdForOutcome(
  * `CARD_TITLES` lookup — this card's `presentationCategory`/`claimCategory`
  * are both fixed at `"other"` for every reason that reaches here, so titling
  * it "Other work costs" would be a lie about a merchant the classifier could
- * not place at all. (A customer's own `declined` reason, and a
- * `claimed_elsewhere` double-claim refusal, both require a `proposed`
- * outcome and so never reach this function — the caller's guard below is
- * `p.outcome.kind !== "proposed"` — so `declined` keeps its real
+ * not place at all. (A customer's own `declined` reason requires a `proposed`
+ * outcome and so never reaches this function — the caller's guard below is
+ * `p.outcome.kind !== "proposed"` — so it keeps its real
  * `CARD_TITLES[presentation]` on the ordinary card path instead, where the
- * presentation IS known.) `fieldsFor` now receives `reason` so a
+ * presentation IS known. ⚠️ CORRECTED: `claimed_elsewhere` DOES reach here,
+ * for a non-`proposed` group the customer RESCUED into a category
+ * `applyAnswers` then refuses as a double claim. The merchant's own
+ * description is the right title there too — the card is not claiming under
+ * the rescued category, so naming it would say the opposite.) `fieldsFor`
+ * now receives `reason` so a
  * `personal`/`never_allowable`/`place_unknown` card carries its own
  * correction control; `cash_withdrawal` deliberately returns no fields (see
  * that switch's own comment).
@@ -549,6 +557,11 @@ function excludedCard(
       answers: new Map(),
       confirmQuestionId: null,
       exclusionReason: reason,
+      // Never — this card is only built for a group that is NOT being
+      // claimed, so any correction on it is still unmade (a `null` category,
+      // "agreed, leave it out", is an answer but not a rescue). A rescued
+      // group takes the ordinary path below instead.
+      rescued: false,
     }),
     byId,
   );
@@ -665,6 +678,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // claim from the identical pair.
     const deciding = decidingAnswer(p, byId);
     const effective = effectiveCategory(p.outcome, deciding);
+    // Hoisted because BOTH the exclusion reason and the rescued card's
+    // correction control need it, and the two must agree about which of
+    // `cash_withdrawal`/`place_unknown` an unplaceable group is.
+    const isCash = isCashWithdrawal(p.group);
     // `applyAnswers`' own verdict for this group — the single source of
     // truth for EXCLUSION, per `exclusionReasonFor`'s module doc.
     const excludedByApply = applied.excluded.some(
@@ -681,12 +698,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // only `effective` would render a declined card as claimable.
     const reason =
       effective === null || excludedByApply
-        ? exclusionReasonFor(
-            p.outcome,
-            deciding,
-            isCashWithdrawal(p.group),
-            excludedByApply,
-          )
+        ? exclusionReasonFor(p.outcome, deciding, isCash, excludedByApply)
         : null;
 
     // ⚠️ THE AUTHORITATIVE DERIVATION of which `exclusionReason` values reach
@@ -699,12 +711,19 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // exact same structural reason and was found and fixed in two rounds of
     // review before this consolidation.)
     //
-    // TWO reasons never take this branch, not one: `"declined"` AND
-    // `"claimed_elsewhere"` both require a `proposed` outcome —
-    // `exclusionReasonFor`'s decline check and its double-claim
-    // `claimed_elsewhere` fallback both sit inside its `proposed`-only paths
-    // — so both fail `p.outcome.kind !== "proposed"` below regardless of
-    // `reason`'s own value. A declined group is still a `proposed` outcome
+    // ⚠️ CORRECTED AGAIN: ONE reason never takes this branch, not two.
+    // `"declined"` requires a `proposed` outcome — only such a group has a
+    // `confirm_*` answer to decline with, so `decidingAnswer` can return one
+    // for no other kind — and so always fails `p.outcome.kind !== "proposed"`
+    // below. `"claimed_elsewhere"` NO LONGER DOES: `exclusionReasonFor`'s
+    // rescue check now returns it for ANY outcome kind whose customer-chosen
+    // category `applyAnswers` then refuses as a double claim, which is exactly
+    // the non-`proposed` case that used to be told it was still personal
+    // spending while carrying a correction control that changed nothing. So
+    // `claimed_elsewhere` reaches `excludedCard`, where `fieldsFor` gives it no
+    // fields — the same outcome it has on the ordinary path, and for the same
+    // reason (nothing to correct on a double-claim refusal).
+    // A declined group is still a `proposed` outcome
     // with a real `confirm_batch`/`confirm_group` choice field — "None for
     // work" is what recorded the decline in the first place — so it falls
     // through to the ordinary path below and keeps that field, rather than
@@ -716,14 +735,15 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // which reads "no card carries this questionId" as UNCONDITIONALLY
     // ANSWERABLE — correct for a kind the form never renders, wrong for a
     // merchant whose card exists but was stripped of its fields.
-    // `claimed_elsewhere` falls through here for the same structural reason
-    // but ends up with no fields regardless — `fieldsFor`'s own dispatch
-    // returns `[]` for it deliberately (nothing to correct on a double-claim
-    // refusal), not because anything stripped it.
+    // A `proposed` group refused as a double claim also falls through here
+    // and ends up with no fields regardless — `fieldsFor`'s own dispatch
+    // returns `[]` for `claimed_elsewhere` deliberately (nothing to correct on
+    // a double-claim refusal), not because anything stripped it.
     //
-    // Only `never_allowable`, `personal` and `unplaceable` reach
-    // `excludedCard`: none of them is ever a `proposed` outcome, so none of
-    // them had a real field to lose.
+    // So FOUR reasons reach `excludedCard`: `never_allowable`, `personal` and
+    // `unplaceable`'s two (none of which is ever a `proposed` outcome, so none
+    // of them had a real field to lose), plus `claimed_elsewhere` for a rescued
+    // group — see the correction above.
     if (reason !== null && p.outcome.kind !== "proposed") {
       cards.push(
         excludedCard(
@@ -872,6 +892,34 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
+    // ⛔ THE RESCUED BRANCH IS NOT `[]`, and it used to be. A
+    // `personal`/`unplaceable`/`never_allowable` group the customer has put
+    // into a real category has no `confirm_batch`/`confirm_group` question —
+    // `confirmQuestionId` is null for it — and the card was therefore given no
+    // fields at all, losing the very control that had just been used.
+    //
+    // For `personal` and `place_unknown` there is a second route back
+    // (`buildQuestions` re-asks those the moment the answer is removed, so
+    // `editableAnswers` offers them on the all-answered branch). For
+    // `deny_list_correction` there is NONE: spec §4.3 forbids a Question for
+    // it, so `editableAnswers`' probe never asks it back and
+    // `ChangeAnswerPanel` never lists it. A mis-tap therefore put a genuine
+    // HMRC self-assessment payment into `draftTotalPence` and onto box 20 as
+    // `customer_assertion`, irreversibly. The card keeps its own correction
+    // control instead, prefilled with what they chose.
+    //
+    // ⚠️ THE CONTROL IS THE RESCUE ONE, never the presentation's ordinary
+    // fields. `split()` and the accountancy/accommodation cases mint their
+    // choice field under `confirmQuestionIdFor`, which falls back to
+    // `confirm_group:<key>` — an id `decidingAnswer` does not read for a
+    // non-`proposed` outcome, so the control would look answerable and change
+    // nothing at all. `correctionReasonFor` (never `reason`, which is null
+    // here by definition) selects the one control that writes the answer this
+    // card's category actually came from.
+    const correctionReason =
+      p.outcome.kind === "proposed"
+        ? null
+        : correctionReasonFor(p.outcome, isCash);
     const fields = confirmQuestionId
       ? withSuggestions(
           fieldsFor({
@@ -891,10 +939,35 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
             // double-claim refusal can produce it at all.
             exclusionReason: reason,
             confirmQuestionId,
+            rescued: false,
           }),
           suggestions,
         )
-      : [];
+      : correctionReason === null
+        ? // Unreachable: a `proposed` outcome always resolves a
+          // `confirmQuestionId`, and every non-`proposed` kind yields a
+          // correction reason. Kept so this expression is total rather than
+          // resting on that argument.
+          []
+        : withCategoryAnswers(
+            fieldsFor({
+              presentation,
+              merchantKey: p.group.merchantKey,
+              merchants: [p.group.exampleDescription],
+              statementTotalPence: p.group.totalPence,
+              vehicleId: null,
+              vehicleKind: null,
+              arrangementEstablished: false,
+              // Keyed by FIELD id, and the rescue control's value is keyed by
+              // QUESTION id — filled by `withCategoryAnswers` around the call,
+              // exactly as `excludedCard` does it.
+              answers: new Map(),
+              exclusionReason: correctionReason,
+              confirmQuestionId: null,
+              rescued: true,
+            }),
+            byId,
+          );
 
     cards.push({
       id: p.group.merchantKey,
@@ -924,29 +997,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         workShare?.kind !== "work_use_percent"
           ? status.possiblePence
           : applyWorkUse(p.group.totalPence, workShare.percent),
-      fields: confirmQuestionId
-        ? withSuggestions(
-            fieldsFor({
-              presentation,
-              merchantKey: p.group.merchantKey,
-              merchants: [p.group.exampleDescription],
-              statementTotalPence: p.group.totalPence,
-              vehicleId: null,
-              vehicleKind: null,
-              arrangementEstablished: false,
-              answers: prior,
-              // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"`
-              // — see the guard's comment above the loop for the
-              // authoritative derivation (why `claimed_elsewhere` reaches
-              // here too, not only `null`/`"declined"`), and `ExclusionReason`'s
-              // own doc (exclusion-reason.ts) for why a `use_of_home`
-              // double-claim refusal can produce it at all.
-              exclusionReason: reason,
-              confirmQuestionId,
-            }),
-            suggestions,
-          )
-        : [],
+      fields,
       lines: p.group.lines,
     });
   }
@@ -1010,6 +1061,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // all (`fieldsFor`'s "vehicle" case never calls `split()`), so there is
       // nothing for this to resolve — always null here.
       confirmQuestionId: null,
+      // Never: this card carries no category control at all, so there is no
+      // correction on it whose help text a rescue could change. A rescued
+      // MOTOR group is aggregated onto this card, but its correction is
+      // reached through the group's own card and never through this one.
+      rescued: false,
     });
 
     cards.push({
@@ -1050,23 +1106,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         workShare?.kind !== "work_use_percent"
           ? status.possiblePence
           : applyWorkUse(total, workShare.percent),
-      fields: fieldsFor({
-        presentation: "vehicle",
-        // A vehicle card's fields never key on a merchant — the empty string
-        // is deliberate, not a placeholder standing in for a real key.
-        merchantKey: "",
-        merchants: merchantNames(groups),
-        statementTotalPence: total,
-        vehicleId: vehicle?.id ?? null,
-        vehicleKind: vehicle?.kind ?? null,
-        arrangementEstablished: arrangement,
-        answers: prior,
-        exclusionReason: vehicleExclusionReason,
-        // The vehicle card has no confirm_group/confirm_batch choice field at
-        // all (`fieldsFor`'s "vehicle" case never calls `split()`), so there is
-        // nothing for this to resolve — always null here.
-        confirmQuestionId: null,
-      }),
+      fields,
       lines: groups.flatMap((g) => g.lines),
     });
   }

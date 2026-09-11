@@ -39,12 +39,35 @@ export interface FieldContext {
   merchants: readonly string[];
   statementTotalPence: Pence;
   /**
-   * WHY this card is excluded, or null for a claimable/held card. Read FIRST
-   * in `fieldsFor` — it wins over `presentation` for the reasons that need
-   * their own correction control. See the dispatch's own comment for which
-   * reasons those are and which deliberately fall through.
+   * WHICH CORRECTION CONTROL this card carries, or null for a card that needs
+   * none. Read FIRST in `fieldsFor` — it wins over `presentation` for the
+   * reasons that have their own control. See the dispatch's own comment for
+   * which reasons those are and which deliberately fall through.
+   *
+   * ⚠️ NOT strictly "why this card is excluded", which is what it used to say.
+   * For an excluded card the two coincide. For a RESCUED one they do not: the
+   * group is claimable (`ExpenseCard.exclusionReason` is null on it, as the
+   * card type requires) and still needs the classifier's own control, so it can
+   * be corrected again. `build.ts` passes `correctionReasonFor`'s
+   * outcome-derived value there — see that function's doc for the one-way
+   * correction this closes.
    */
   exclusionReason: ExclusionReason | null;
+  /**
+   * True when the customer has ALREADY answered this card's correction with a
+   * real category, so the control is their route BACK rather than their first
+   * answer.
+   *
+   * It changes only the help text, and it has to: `FORM_COPY.denyListWarning`
+   * is written in the past tense about a group we LEFT OUT ("We left this out
+   * because the payment mentions “{matched}”…"), and its `{matched}` is
+   * substituted by `ExpenseCardView` only when the CARD reads
+   * `exclusionReason: "never_allowable"` — which a rescued card does not. So on
+   * a rescued card that string is both untrue and rendered with a literal
+   * `{matched}` in it. `FORM_COPY.correctionMade` replaces it for all three
+   * category controls.
+   */
+  rescued: boolean;
   /** Null for a non-vehicle card. */
   vehicleId: string | null;
   /**
@@ -207,7 +230,9 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           questionId: questionId("personal_spend", ctx.merchantKey),
           label: "Was any of this for work?",
           control: "category",
-          help: FORM_COPY.personalWarning,
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : FORM_COPY.personalWarning,
           when: null,
         }),
       ];
@@ -220,7 +245,16 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           control: "category",
           // The matched phrase is substituted by the CARD, which has the
           // outcome; this module is not given it.
-          help: FORM_COPY.denyListWarning,
+          //
+          // ⚠️ ONLY WHILE THE GROUP IS STILL LEFT OUT. `denyListWarning` says
+          // "We left this out because…", which a RESCUED group has not been,
+          // and `ExpenseCardView` substitutes its `{matched}` only for a card
+          // reading `exclusionReason: "never_allowable"` — which a rescued card
+          // does not — so leaving it here would render a literal `{matched}`
+          // under an untrue sentence. See `FieldContext.rescued`.
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : FORM_COPY.denyListWarning,
           when: null,
         }),
       ];
@@ -250,7 +284,9 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           questionId: questionId("place_unknown", ctx.merchantKey),
           label: "What was this payment for?",
           control: "category",
-          help: "We couldn't tell what this one was. Tell us and we'll put it in the right place.",
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : "We couldn't tell what this one was. Tell us and we'll put it in the right place.",
           when: null,
         }),
       ];

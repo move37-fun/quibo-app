@@ -17,6 +17,9 @@ function ctx(over: Partial<Parameters<typeof fieldsFor>[0]> = {}) {
     answers: new Map<string, CardAnswerValue>(),
     confirmQuestionId: null,
     exclusionReason: null,
+    // The card's correction is still unmade by default — the state every
+    // existing case here was written against.
+    rescued: false,
     ...over,
   };
 }
