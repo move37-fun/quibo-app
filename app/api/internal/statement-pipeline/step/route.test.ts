@@ -93,7 +93,11 @@ describe("POST /api/internal/statement-pipeline/step", () => {
 
     // And the captured closure really is the work, so "not called yet" is not "never".
     await captured?.();
-    expect(h.advancePipeline).toHaveBeenCalledWith({ batchId: BATCH, hop: 0 });
+    expect(h.advancePipeline).toHaveBeenCalledWith({
+      batchId: BATCH,
+      hop: 0,
+      chainDepth: 0,
+    });
   });
 
   it("still answers 202 when there is no background context to run in", async () => {
@@ -225,6 +229,49 @@ describe("POST /api/internal/statement-pipeline/step", () => {
 
     // The scheduled work carries only what the route validated.
     await captured?.();
-    expect(h.advancePipeline).toHaveBeenCalledWith({ batchId: BATCH, hop: 0 });
+    expect(h.advancePipeline).toHaveBeenCalledWith({
+      batchId: BATCH,
+      hop: 0,
+      chainDepth: 0,
+    });
+  });
+
+  it("passes chainDepth through to advancePipeline", async () => {
+    const response = await POST(
+      authorisedRequest({ batchId: BATCH, hop: 4, chainDepth: 3 }),
+    );
+
+    expect(response.status).toBe(202);
+    await captured?.();
+    expect(h.advancePipeline).toHaveBeenCalledWith({
+      batchId: BATCH,
+      hop: 4,
+      chainDepth: 3,
+    });
+  });
+
+  it("defaults a missing chainDepth to 0 rather than refusing", async () => {
+    // A hop dispatched by the previous deploy carries no chainDepth. Refusing it would
+    // break every in-flight batch at the moment of release.
+    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 1 }));
+
+    expect(response.status).toBe(202);
+    await captured?.();
+    expect(h.advancePipeline).toHaveBeenCalledWith({
+      batchId: BATCH,
+      hop: 1,
+      chainDepth: 0,
+    });
+  });
+
+  it.each([
+    ["a non-integer chainDepth", { batchId: BATCH, hop: 0, chainDepth: 1.5 }],
+    ["a negative chainDepth", { batchId: BATCH, hop: 0, chainDepth: -1 }],
+    ["a string chainDepth", { batchId: BATCH, hop: 0, chainDepth: "0" }],
+  ])("refuses %s", async (_label, body) => {
+    const response = await POST(authorisedRequest(body));
+
+    expect(response.status).toBe(400);
+    expect(h.scheduleBackground).not.toHaveBeenCalled();
   });
 });

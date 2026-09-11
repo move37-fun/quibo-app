@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
@@ -633,6 +634,61 @@ describe("listStalledPipelineBatches", () => {
     // B stalled more recently, so its customer is likeliest to still be waiting —
     // which matters because the caller resumes only the first N.
     await expect(listStalledPipelineBatches()).resolves.toEqual([B, A]);
+  });
+
+  it("still lists a stalled batch below the hop ceiling", async () => {
+    // One row short of the ceiling: still a genuine candidate for a resume.
+    const stepCount = MAX_PIPELINE_STEPS_PER_BATCH - 1;
+    rows(
+      Array.from({ length: stepCount }, (_, i) => ({
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000 + i),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000 + i),
+        outcome: "succeeded",
+      })),
+    );
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
+  });
+
+  it("EXCLUDES a batch that has reached the hop ceiling — the unthrottled-alert fix", async () => {
+    // A batch at MAX_PIPELINE_STEPS_PER_BATCH claim rows cannot be finished by
+    // another hop: `resumeBatch` would only refuse it again and fire an unthrottled
+    // ops SMS on every sweep. It must never reach the candidate list, however
+    // stalled it looks otherwise.
+    rows(
+      Array.from({ length: MAX_PIPELINE_STEPS_PER_BATCH }, (_, i) => ({
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000 + i),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000 + i),
+        outcome: "succeeded",
+      })),
+    );
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([]);
+  });
+
+  it("excludes only the batch at the ceiling, keeping a genuinely stalled sibling", async () => {
+    const atCeiling = Array.from(
+      { length: MAX_PIPELINE_STEPS_PER_BATCH },
+      (_, i) => ({
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000 + i),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000 + i),
+        outcome: "succeeded",
+      }),
+    );
+    rows([
+      ...atCeiling,
+      {
+        batch_id: B,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([B]);
   });
 
   it("returns null on a read error rather than an empty candidate list", async () => {

@@ -39,6 +39,7 @@
 import {
   AUTO_PIPELINE_ENABLED,
   isWithinPipelineCaps,
+  MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
@@ -83,6 +84,13 @@ export async function dispatchNextHop(input: {
   batchId: string;
   hop: number;
   /**
+   * Position in THIS chain — see MAX_CHAIN_DEPTH. Required here rather than optional,
+   * because every caller knows the answer: a fresh chain passes 0, and a continuing
+   * one passes its own depth plus one. An optional field would let a caller forget and
+   * silently restart the count, which is exactly the bug the bound exists to prevent.
+   */
+  chainDepth: number;
+  /**
    * The batch's lead, when the caller has already resolved it — `advancePipeline`
    * always has, so the "unknown" fallback below is now reserved for a caller with
    * none to give. Optional rather than required so a future non-`advancePipeline`
@@ -109,7 +117,11 @@ export async function dispatchNextHop(input: {
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ batchId: input.batchId, hop: input.hop }),
+      body: JSON.stringify({
+        batchId: input.batchId,
+        hop: input.hop,
+        chainDepth: input.chainDepth,
+      }),
     });
     if (!response.ok) {
       // ALERTED, not merely logged: a step has already succeeded, so the batch is
@@ -181,8 +193,11 @@ export async function dispatchNextHop(input: {
 export async function advancePipeline(input: {
   batchId: string;
   hop: number;
+  /** Position in this chain. Absent ⇒ 0, for a caller that predates the bound. */
+  chainDepth?: number;
 }): Promise<void> {
   const { batchId, hop } = input;
+  const chainDepth = input.chainDepth ?? 0;
 
   // Held so the catch below can release a lease this function claimed, and alert
   // against the lead it had resolved. A lease left "claimed" after a throw would
@@ -423,7 +438,31 @@ export async function advancePipeline(input: {
     // ON SUCCESS ONLY. A dispatch after a terminal decision or a refusal is the loop
     // this whole module is arranged to prevent. `leadId` is already resolved here,
     // so a `dispatch_failed` alert can name it instead of "unknown".
-    await dispatchNextHop({ batchId, hop: hop + 1, leadId });
+    //
+    // ⚠️ AND ONLY WHILE THERE IS CHAIN LEFT. Cloudflare refuses a self-invocation
+    // chain past 16 (error 1019), so a chain that keeps dispatching does not run
+    // longer — it dies, and before this guard existed it died as an unreadable batch
+    // read that alerted ops. Stopping here leaves the batch with no live claim, which
+    // is precisely what the cron sweep looks for, so the next leg starts within a
+    // minute. NOT ALERTED: this is the normal end of a leg, not a fault.
+    if (chainDepth >= MAX_CHAIN_DEPTH) {
+      console.log(
+        "[pipeline] chain depth reached; leaving the rest to the sweep",
+        {
+          batchId,
+          hop,
+          chainDepth,
+        },
+      );
+      return;
+    }
+
+    await dispatchNextHop({
+      batchId,
+      hop: hop + 1,
+      chainDepth: chainDepth + 1,
+      leadId,
+    });
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but it runs
     // inside waitUntil, where a rejection is an unattributable background crash AND
