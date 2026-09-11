@@ -4,7 +4,7 @@
 
 **Goal:** Let a statement batch of any legal size finish without a human, by having a Cloudflare cron trigger restart each leg and a depth guard end each leg cleanly instead of hitting Cloudflare's 16-invocation loop limit.
 
-**Architecture:** The upload keeps kicking the existing `waitUntil` trampoline, so the first files start instantly. A new `scheduled()` handler on a custom OpenNext worker entry POSTs the *existing* internal sweep route once a minute — it never runs pipeline code itself, which is what keeps it clear of `getCloudflareContext`. A `chainDepth` counter threaded through the step route stops each leg at 12 hops, two below the platform's ceiling.
+**Architecture:** The upload keeps kicking the existing `waitUntil` trampoline, so the first files start instantly. A new `scheduled()` handler on a custom OpenNext worker entry POSTs the *existing* internal sweep route once a minute — it never runs pipeline code itself, which is what keeps it clear of `getCloudflareContext`. A `chainDepth` counter threaded through the step route stops each leg at 10 hops, two below the platform's ceiling.
 
 **Tech Stack:** Next.js 16 App Router on Cloudflare Workers via `@opennextjs/cloudflare@1.20.4`, TypeScript strict, Vitest, Biome, wrangler.
 

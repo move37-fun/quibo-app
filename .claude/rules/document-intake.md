@@ -216,11 +216,16 @@ must not be collapsed:
 **The hop it resumes from is the CLAIM ROW COUNT**, which is the same number the
 `batch_steps` cap counts, so a resumed chain converges on
 `MAX_PIPELINE_STEPS_PER_BATCH` instead of looping. Its caller is a scheduled sweep
-(`POST /api/internal/statement-pipeline/sweep`, driven by
-[.github/workflows/pipeline-sweep.yml](../../.github/workflows/pipeline-sweep.yml)) —
-**a GitHub schedule and not a Cloudflare cron trigger**, because OpenNext generates a
-`fetch`-only Worker entry and a cron declared without a `scheduled()` handler fires into
-nothing while reporting success.
+(`POST /api/internal/statement-pipeline/sweep`), driven by a **Cloudflare cron
+trigger** declared per environment in [wrangler.jsonc](../../wrangler.jsonc)
+(`"triggers": { "crons": ["* * * * *"] }`). OpenNext generates a `fetch`-only Worker
+entry, and a cron declared without a `scheduled()` handler fires into nothing while
+reporting success — that premise still holds — but [worker/index.ts](../../worker/index.ts)
+takes ownership of the entry rather than deploying OpenNext's generated one, adding the
+`scheduled()` handler the cron needs. So the cron is not handler-less: the entry is
+ours precisely so it has one. (This replaced an earlier GitHub Actions schedule whose
+target lived in a single repository variable, unable to cover both environments at
+once — see [docs/deployment.md](../../docs/deployment.md).)
 
 ⛔ **The sweep's candidate set is batches with AT LEAST ONE CLAIM ROW, and that is a
 safety boundary.** Scanning `bank_statement_uploads` instead would pick up every batch
