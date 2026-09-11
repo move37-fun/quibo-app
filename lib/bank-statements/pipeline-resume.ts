@@ -241,7 +241,15 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // Awaited, and it alerts ops itself on a refused, unscheduled or thrown
     // dispatch — the three reasons that already exist. Nothing is added to that
     // vocabulary here.
-    await dispatchNextHop({ batchId, hop, leadId: batch.leadId });
+    //
+    // 0 — a resume is a FRESH chain. Its invocation budget is new, so continuing the
+    // previous leg's count would stop it early for no reason.
+    await dispatchNextHop({
+      batchId,
+      hop,
+      chainDepth: 0,
+      leadId: batch.leadId,
+    });
     return { kind: "dispatched", hop };
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but a

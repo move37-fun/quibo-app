@@ -48,7 +48,7 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ batchId, hop: 0 }),
+      body: JSON.stringify({ batchId, hop: 0, chainDepth: 0 }),
     });
     if (!response.ok) {
       // ALERTED as well as logged, and never surfaced to the upload response.

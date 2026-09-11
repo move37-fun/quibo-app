@@ -118,6 +118,7 @@ describe("resumeBatch", () => {
     expect(mockDispatch).toHaveBeenCalledWith({
       batchId: BATCH,
       hop: 1,
+      chainDepth: 0,
       leadId: LEAD,
     });
   });
