@@ -107,8 +107,21 @@ export interface CardField {
    * rather than merely discouraged.
    */
   help: string;
-  /** Reveal condition, evaluated against this card's answers. Null = always shown. */
-  when: { field: string; equals: string } | null;
+  /**
+   * Reveal condition, evaluated against this card's answers. Null = always
+   * shown.
+   *
+   * `equalsIfAnswered` (Task 20, fix round 1) is a SECOND accepted value for
+   * `field`'s reading, gated on THIS field's own id already carrying a prior
+   * answer — i.e. "also reveal on this second value, but only once this
+   * field already has something on record for it". It exists so a
+   * correction FROM "Some" TO "All for work" keeps its money box visible
+   * (both in the client's render and in the save route's own visibility
+   * check, which is the same function on the same rebuilt form — see
+   * `visibleCardFields`), while a FRESH "All for work" — nothing on record
+   * yet — still reveals no box at all, unchanged from before Task 20.
+   */
+  when: { field: string; equals: string; equalsIfAnswered?: string } | null;
   options?: readonly ChoiceOption[];
   /** money control: inclusive bounds, whole pence. `maxMinor` is the group total. */
   minMinor?: Pence;

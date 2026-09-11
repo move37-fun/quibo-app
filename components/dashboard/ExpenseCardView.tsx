@@ -288,9 +288,35 @@ function choiceAnswerDraft(
   // `business_fee_minor` field on its card (see `CHOICE_FIELD_BY_PRESENTATION`
   // in build.ts — its `amountFieldId` is null), so there is nothing to
   // correct and this falls through to the ordinary confirm-only save below.
+  //
+  // ⚠️ FIX ROUND 1 — ONLY WHEN A PRIOR AMOUNT EXISTS (`amountField.answer !==
+  // null`), i.e. only for an actual CORRECTION. A fresh "All for work" (never
+  // touched "Some") has nothing to overwrite, and a bare confirmation already
+  // claims the whole group correctly (`declaredWorkPence` returns null,
+  // which `claimFrom` reads as the full total) — so it still falls through to
+  // the ordinary save below, posting no amount at all. This is also what
+  // keeps the money box HIDDEN for a fresh ALL selection: `priorAnswersForGroup`
+  // reads a correction back as ALL too now (fix round 1), and its money field
+  // only stays visible via `CardField.when`'s `equalsIfAnswered` when
+  // `answers.has(fieldId)` — true for a correction (an amount was just
+  // posted), false for a fresh selection (none ever was).
+  //
+  // ⚠️ THE INVARIANT THIS BRANCH RELIES ON: `card.presentationCategory` here
+  // must never be one that ALSO needs customer apportionment (`vehicle`,
+  // `phone`) — `claimFrom` (apply.ts) disables apportionment entirely once a
+  // `group_work_amount` answer exists, so posting one here for an apportioned
+  // group would silently convert its apportioned claim into a full-total one.
+  // Guarded today by `isChoiceAllValue`/`hasChoiceField` (build.ts) returning
+  // false for those two presentations — see `hasChoiceField`'s own doc before
+  // adding a `CHOICE_FIELD_BY_PRESENTATION` entry for either, and
+  // build.test.ts's invariant test, which fails the moment that changes.
   if (isChoiceAllValue(card.presentationCategory, rawValue)) {
     const amountField = card.fields.find((f) => f.control === "money");
-    if (amountField && amountField.questionId !== null) {
+    if (
+      amountField &&
+      amountField.questionId !== null &&
+      amountField.answer !== null
+    ) {
       return {
         confirm: confirmAnswerDraft(card, field.questionId, rawValue),
         amount: {

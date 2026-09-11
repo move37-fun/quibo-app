@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ExpenseCategoryId } from "@/config/expense-categories";
+import {
+  EXPENSE_CATEGORIES,
+  type ExpenseCategoryId,
+} from "@/config/expense-categories";
 import {
   asProposal,
   type CandidateLine,
@@ -11,9 +14,10 @@ import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
-import { buildExpenseForm } from "./build";
+import { buildExpenseForm, hasChoiceField } from "./build";
 import { CARD_TITLES } from "./copy";
 import { visibleCardFields } from "./fields";
+import { presentationCategoryFor } from "./presentation-category";
 import { lineKeys, scopeDigest } from "./scope";
 
 /**
@@ -1400,5 +1404,47 @@ describe("buildExpenseForm", () => {
     expect(
       card?.fields.find((f) => f.id === "work_amount_minor")?.answer,
     ).toEqual({ kind: "money", pence: 50_00 });
+  });
+});
+
+describe("no apportioned category can post a group_work_amount (Task 20 invariant)", () => {
+  /**
+   * ⚠️ GUARDS A CROSS-MODULE INVARIANT, not merely today's behaviour.
+   * `claimFrom` (lib/live-questions/apply.ts) disables the apportionment
+   * reduction ENTIRELY whenever a `group_work_amount` answer exists for a
+   * group — the two reductions must never stack — and Task 20's "All for
+   * work" correction posts exactly that answer whenever `isChoiceAllValue`
+   * fires, which it can only do for a presentation `hasChoiceField` says has
+   * an ALL/SOME/NONE choice field at all. So a category needing customer
+   * apportionment whose presentation ever gained a
+   * `CHOICE_FIELD_BY_PRESENTATION` entry would let selecting ALL silently
+   * convert an apportioned claim into a full-total one — reconciling
+   * perfectly, erroring nowhere. Today's two apportioned categories
+   * (`motor_and_fuel`, `phone_and_internet`) map to `"vehicle"`/`"phone"`,
+   * neither of which has an entry; this test fails the moment that stops
+   * being true, rather than relying on the fact being remembered across
+   * `build.ts`, `presentation-category.ts` and `config/expense-categories.ts`.
+   */
+  it("maps every needsCustomerApportionment category to a presentation with no choice field", () => {
+    const genericGroup: MerchantGroup = {
+      merchantKey: "generic",
+      exampleDescription: "GENERIC MERCHANT",
+      lines: [],
+      totalPence: 1_000,
+    };
+    const apportioned = EXPENSE_CATEGORIES.filter(
+      (c) => c.needsCustomerApportionment,
+    );
+    // A change here (today: motor_and_fuel, phone_and_internet) is not itself
+    // a failure — it is the signal to re-check the presentations below by
+    // hand before trusting the loop.
+    expect(apportioned.map((c) => c.id)).toEqual([
+      "motor_and_fuel",
+      "phone_and_internet",
+    ]);
+    for (const category of apportioned) {
+      const presentation = presentationCategoryFor(category.id, genericGroup);
+      expect(hasChoiceField(presentation)).toBe(false);
+    }
   });
 });

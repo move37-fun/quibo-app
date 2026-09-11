@@ -148,7 +148,9 @@ function split(
       label: amountLabel,
       control: "money",
       help: "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
-      when: { field: choiceId, equals: "some" },
+      // `equalsIfAnswered: "all"` (Task 20) keeps this box visible through a
+      // correction FROM "Some" TO "All for work" — see `CardField.when`'s doc.
+      when: { field: choiceId, equals: "some", equalsIfAnswered: "all" },
       minMinor: 0,
       // Bounded by what was actually spent: a work part cannot exceed the total.
       maxMinor: ctx.statementTotalPence,
@@ -347,7 +349,14 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           label: "Business accounts part of the fee",
           control: "money",
           help: "Use only the amount for the business accounts or bookkeeping.",
-          when: { field: "service", equals: "both" },
+          // `equalsIfAnswered: "business_accounts"` (Task 20) keeps this box
+          // visible through a correction FROM "Both" TO "Business accounts /
+          // bookkeeping" — see `CardField.when`'s doc.
+          when: {
+            field: "service",
+            equals: "both",
+            equalsIfAnswered: "business_accounts",
+          },
           minMinor: 0,
           maxMinor: ctx.statementTotalPence,
         }),
@@ -397,6 +406,15 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
  * ⚠️ The SERVER recomputes this on save and refuses an answer to a field that is
  * not visible. The client reveals live for responsiveness only; without the
  * server check a group answered "None for work" could still carry a work amount.
+ *
+ * ⚠️ `equalsIfAnswered` (Task 20) is the SECOND branch below, deliberately
+ * gated on `answers.has(f.id)` rather than on the gate value alone — a FRESH
+ * "All for work" (no prior answer for THIS field) must still hide the money
+ * box, so the extra reveal only fires once this field already carries a
+ * value. `priorAnswersForGroup` (build.ts) sets that prior value whenever a
+ * `group_work_amount` answer exists, independent of which choice value it
+ * derives — so this is exactly "does a corrected figure already exist for
+ * this field", not "was ALL just selected".
  */
 export function visibleCardFields(
   fields: readonly CardField[],
@@ -405,6 +423,12 @@ export function visibleCardFields(
   return fields.filter((f) => {
     if (f.when === null) return true;
     const gate = answers.get(f.when.field);
-    return gate?.kind === "choice" && gate.value === f.when.equals;
+    if (gate?.kind !== "choice") return false;
+    if (gate.value === f.when.equals) return true;
+    return (
+      f.when.equalsIfAnswered !== undefined &&
+      gate.value === f.when.equalsIfAnswered &&
+      answers.has(f.id)
+    );
   });
 }

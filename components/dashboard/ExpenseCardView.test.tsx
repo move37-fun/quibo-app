@@ -7,6 +7,7 @@ import { asProposal } from "@/lib/expense-categorise/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
+import { visibleCardFields } from "@/lib/expense-form/fields";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -218,6 +219,54 @@ function accountancyCard(): ExpenseCard {
       }),
     ],
     answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "accountancy");
+  if (!card) throw new Error("fixture missing the accountancy card");
+  return card;
+}
+
+/**
+ * The accountancy card with a STORED PARTIAL answer already on record — Task
+ * 20 fix round 1's Minor 4: accountancy's money field carries a DIFFERENT
+ * field id (`business_fee_minor`, not `work_amount_minor`) and a DIFFERENT
+ * gate literal (`equals: "both"`, not `"some"`) from every other `split()`
+ * caller, which is exactly the differing-per-presentation shape
+ * `isChoiceAllValue` exists to look up rather than hardcode. £200 of the
+ * £600.00 fee declared "Both" so far.
+ */
+function accountancyCardWithPartialAmount(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "abc-accountants",
+          exampleDescription: "ABC Accountants",
+          lines: [],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "professional_fees",
+          confidence: "high",
+          reason: "Accountancy fee.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "abc-accountants"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: questionId("group_work_amount", "abc-accountants"),
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 20_000, // £200 of £600 declared so far
+      },
+    ],
     taxYear: "2025/26",
   });
   const card = form.cards.find((c) => c.presentationCategory === "accountancy");
@@ -951,18 +1000,15 @@ describe("ExpenseCardView", () => {
      * (the confirmation and a NEW `group_work_amount` equal to the whole
      * statement total), so a re-derived claim uses the corrected figure.
      *
-     * ⚠️ NOT ASSERTED HERE: that the choice control re-renders reading "All
-     * for work" selected. It legitimately does not, and forcing it to would
-     * break the save this test proves works — see the ⚠️ on
-     * `priorAnswersForGroup` (build.ts): the save route judges whether this
-     * same amount field is answerable by rebuilding this exact form with
-     * both pair members folded in and checking visibility, which is gated on
-     * that same function reading `business_use` back as `"some"`. Reading it
-     * as `"all"` instead would hide the money field in that very rebuild and
-     * refuse the correction outright. So a corrected group keeps reading
-     * "Some for work", now holding the whole total — SOME/ALL is a smaller
-     * distinction than "how much is currently claimed", which the pence
-     * assertions below are what actually prove.
+     * ⚠️ FIX ROUND 1: the choice control now DOES re-render reading "All for
+     * work" selected, and the money box stays visible holding the corrected
+     * figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
+     * money field's gate to accept ALL too, but only once this field's own
+     * id already carries an answer, so a FRESH "All for work" (nothing to
+     * correct) still shows no box. See `priorAnswersForGroup`'s own ⚠️
+     * (build.ts) for why this had to ship together with that widening: read
+     * back as ALL on its own, the money field would go invisible in the save
+     * route's own rebuild and the correction would 400.
      */
     it('selecting "All for work" over a stored partial amount posts the pair and claims the whole group', async () => {
       const onSave = vi.fn();
@@ -1021,14 +1067,136 @@ describe("ExpenseCardView", () => {
 
       // What the save route would actually persist, and the claim that
       // results — the figure the reported bug's mirror image would
-      // understate to £50.00.
+      // understate to £50.00. THE STALE £50 ROW GOES IN FIRST, deliberately
+      // — `live_question_answers` is append-only, so the real persisted log
+      // holds both rows, and `byId` (build.ts) is built by iterating answers
+      // in order, last-write-wins per question id. Passing only the new pair
+      // would pass even if latest-wins were silently broken; this is what
+      // actually exercises it.
+      const staleAmount: Answer = {
+        questionId: "group_work_amount:screwfix",
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 5_000,
+      };
       const corrected = buildExpenseForm({
         proposals: [screwfixMaterialsProposal()],
-        answers: [confirm, amount],
+        answers: [staleAmount, confirm, amount],
         taxYear: "2025/26",
       });
       const correctedCard = corrected.cards.find((c) => c.id === "screwfix");
       expect(correctedCard?.claimablePence).toBe(20_000);
+
+      // THE READ-BACK ASSERTION (fix round 1): the choice control itself now
+      // reads "All for work", never "Some" — and the money box, seeded with
+      // the corrected £200.00, stays VISIBLE rather than hidden, because
+      // `CardField.when`'s `equalsIfAnswered` (types.ts) admits ALL once this
+      // field already carries an answer.
+      const correctedFields = correctedCard?.fields ?? [];
+      expect(
+        correctedFields.find((f) => f.id === "business_use")?.answer,
+      ).toEqual({ kind: "choice", value: "all" });
+      expect(
+        correctedFields.find((f) => f.id === "work_amount_minor")?.answer,
+      ).toEqual({ kind: "money", pence: 20_000 });
+      const seeded = new Map(
+        correctedFields.flatMap((f) =>
+          f.answer ? [[f.id, f.answer] as const] : [],
+        ),
+      );
+      expect(
+        visibleCardFields(correctedFields, seeded).map((f) => f.id),
+      ).toContain("work_amount_minor");
+    });
+
+    /**
+     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All for work" (never
+     * touched "Some") must still show no money box. `CardField.when`'s
+     * `equalsIfAnswered` only reveals the money field once its OWN id
+     * already carries an answer (`answers.has(f.id)`), and a fresh
+     * selection posts no amount at all (`choiceAnswerDraft`'s ALL branch
+     * requires `amountField.answer !== null` — nothing to correct here) —
+     * so this never becomes true. Guards against "fixing" the gate by
+     * dropping the `answers.has` condition, which would show every ALL
+     * selection a money box it has no figure for.
+     */
+    it('a fresh "All for work" selection (nothing stored yet) posts no amount and shows no box', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness card={toolsCard()} onSave={onSave} onSavePair={onSavePair} />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      expect(onSavePair).not.toHaveBeenCalled();
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledWith({
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      });
+      expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+    });
+
+    /**
+     * ⚠️ MINOR 4 — the ONE presentation whose data shape genuinely differs.
+     * Accountancy's money field id (`business_fee_minor`) and its ALL literal
+     * (`"business_accounts"`) are both different from every other `split()`
+     * caller's (`work_amount_minor`, `"all"`) — a differing-literal-per-
+     * presentation shape is exactly where the Task 19 over-claim lived, so
+     * this pins the one presentation `isChoiceAllValue`'s table lookup (not
+     * the tools_materials test above) actually has to get right.
+     */
+    it('"Business accounts / bookkeeping" over a stored "Both" amount posts the pair and claims the whole fee', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = accountancyCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          initialValues={seededValues(card)}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      expect(
+        within(service)
+          .getByRole("radio", { name: "Both" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      await userEvent.click(
+        within(service).getByRole("radio", {
+          name: "Business accounts / bookkeeping",
+        }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      });
+      // THE PENCE ASSERTION: the corrected figure is the WHOLE £600.00 fee,
+      // never the stale £200.00 it replaces.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:abc-accountants",
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 60_000,
+      });
     });
   });
 });

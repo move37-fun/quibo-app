@@ -51,7 +51,14 @@ describe("fieldsFor", () => {
   it("reveals the work-amount box only on Some, bounded by the group total", () => {
     const fields = fieldsFor(ctx());
     const amount = fields.find((f) => f.id === "work_amount_minor");
-    expect(amount?.when).toEqual({ field: "business_use", equals: "some" });
+    // `equalsIfAnswered: "all"` (Task 20 fix round 1) is the second accepted
+    // value that keeps this box visible through a "Some" -> "All for work"
+    // correction — see `CardField.when`'s own doc.
+    expect(amount?.when).toEqual({
+      field: "business_use",
+      equals: "some",
+      equalsIfAnswered: "all",
+    });
     expect(amount?.minMinor).toBe(0);
     expect(amount?.maxMinor).toBe(1_020_000);
 
@@ -66,6 +73,44 @@ describe("fieldsFor", () => {
     ).toEqual(["business_use", "work_amount_minor"]);
   });
 
+  describe("the ALL-if-answered gate (Task 20 fix round 1)", () => {
+    /**
+     * A FRESH "All for work" — nothing on record for `work_amount_minor` yet
+     * — must still hide the box. `equalsIfAnswered` is gated on
+     * `answers.has(f.id)`, never on the gate value alone, precisely so this
+     * stays true: without that gate, every ALL selection (not only a
+     * correction) would show a money box it has no figure for.
+     */
+    it("stays hidden on a fresh All, with no prior amount on record", () => {
+      const fields = fieldsFor(ctx());
+      expect(
+        visibleCardFields(
+          fields,
+          new Map([["business_use", { kind: "choice", value: "all" }]]),
+        ).map((f) => f.id),
+      ).toEqual(["business_use"]);
+    });
+
+    /**
+     * A CORRECTION — "All for work" with an amount already on record (from a
+     * prior "Some") — must keep the box visible, so the corrected figure
+     * stays on screen and further editable rather than vanishing the moment
+     * the choice flips.
+     */
+    it("stays visible on a correction, with an amount already on record", () => {
+      const fields = fieldsFor(ctx());
+      expect(
+        visibleCardFields(
+          fields,
+          new Map([
+            ["business_use", { kind: "choice", value: "all" }],
+            ["work_amount_minor", { kind: "money", pence: 1_020_000 }],
+          ]),
+        ).map((f) => f.id),
+      ).toEqual(["business_use", "work_amount_minor"]);
+    });
+  });
+
   it("relabels the clothing amount away from the generic wording", () => {
     const fields = fieldsFor(ctx({ presentation: "clothing" }));
     const amount = fields.find((f) => f.id === "work_amount_minor");
@@ -75,7 +120,15 @@ describe("fieldsFor", () => {
   it("asks the accountant what the fee covered, revealing one box on Both", () => {
     const fields = fieldsFor(ctx({ presentation: "accountancy" }));
     expect(fields[0].label).toBe("What did the accountant do?");
-    expect(fields[1].when).toEqual({ field: "service", equals: "both" });
+    // `equalsIfAnswered: "business_accounts"` (Task 20 fix round 1) — the
+    // ALL-equivalent for this presentation, distinct from the generic "all"
+    // every other `split()` caller uses, which is exactly the shape
+    // `isChoiceAllValue` exists to look up rather than hardcode.
+    expect(fields[1].when).toEqual({
+      field: "service",
+      equals: "both",
+      equalsIfAnswered: "business_accounts",
+    });
   });
 
   // ⚠️ THE SUPPRESSION ASYMMETRY. A STRUCTURAL fact already established omits the

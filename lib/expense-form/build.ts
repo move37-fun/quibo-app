@@ -185,17 +185,43 @@ export function isChoiceNoneValue(
  * exact defect Task 19 fixed for the "some" side of this same table. `false`
  * for a presentation with no spec at all.
  *
- * ⚠️ THIS PREDICATE DOES NOT, AND MUST NOT, FEED `priorAnswersForGroup`'s
- * SOME/ALL READ-BACK BELOW. That derivation has to stay `hasAmount` alone —
- * see the ⚠️ on that function for why comparing the stored amount against the
- * group total there would make the very correction this predicate exists for
- * unsavable.
+ * ⚠️ `priorAnswersForGroup` BELOW *DOES* read a correction back as ALL (fix
+ * round 1) — but only because `CardField.when`'s `equalsIfAnswered` was
+ * widened alongside it. Read that function's own note before touching either
+ * half: they were built together specifically so this predicate's ALL value
+ * winning the read-back does not make the money field it reveals unsavable.
  */
 export function isChoiceAllValue(
   presentation: PresentationCategory,
   rawValue: string,
 ): boolean {
   return CHOICE_FIELD_BY_PRESENTATION[presentation]?.all === rawValue;
+}
+
+/**
+ * Whether this presentation carries a `CHOICE_FIELD_BY_PRESENTATION` entry at
+ * all — i.e. whether it has an ALL/SOME/NONE choice field that could ever
+ * post a `group_work_amount`.
+ *
+ * ⚠️ THE INVARIANT THIS GUARDS (build.test.ts pins it): no
+ * `needsCustomerApportionment` category's presentation may ever appear here.
+ * `claimFrom` (lib/live-questions/apply.ts) disables the apportionment
+ * reduction ENTIRELY whenever a `group_work_amount` answer exists for a
+ * group — by design, the two reductions must never stack — and Task 20's
+ * correction posts exactly that answer on ALL. Today's two apportioned
+ * categories (`motor_and_fuel`, `phone_and_internet`) map to `"vehicle"`/
+ * `"phone"`, neither of which has an entry, so `isChoiceAllValue` can never
+ * fire for them and this stays inert — but that safety is a cross-module
+ * fact holding three files apart (this table, `presentation-category.ts`,
+ * `config/expense-categories.ts`), not something either file states on its
+ * own. Adding a spec entry for `phone` or `vehicle` — this predicate's own
+ * doc explicitly invites extending the table — would silently turn every ALL
+ * selection on an apportioned group into a full-total claim that reconciles
+ * perfectly. If that invariant ever needs to break, `claimFrom` has to change
+ * with it, not just this table.
+ */
+export function hasChoiceField(presentation: PresentationCategory): boolean {
+  return presentation in CHOICE_FIELD_BY_PRESENTATION;
 }
 
 /**
@@ -219,28 +245,27 @@ export function isChoiceAllValue(
  * write side — this is the matching read side, and both take the same resolved
  * id from one call.
  *
- * ⚠️ TASK 20 — `hasAmount` STAYS THE SOLE SOME/ALL DISCRIMINATOR, EVEN THOUGH
- * "All for work" now posts a `group_work_amount` too (equal to the group's
- * whole total, so a customer correcting "Some" to "All" is not left with the
- * old partial figure — see `choiceAnswerDraft`, ExpenseCardView.tsx). It is
- * tempting to make this read back as ALL by comparing the stored amount
- * against the group total, and that is WRONG: `app/api/dashboard/answers`'s
- * `answerScope` judges whether the amount field is answerable by rebuilding
- * THIS SAME FORM with both pair members already folded in and checking
- * `visibleCardFields` — which is gated on THIS function reading `business_use`
- * back as `"some"`. Read it back as `"all"` instead and the money field goes
- * invisible in that exact rebuild, and the server refuses the very
- * correction this exists to allow, with `400 not_answerable`. So a corrected
- * group legitimately keeps reading back as "Some for work", now showing the
- * whole total in the box — SOME/ALL is a smaller distinction than "how much
- * is currently claimed", and the amount is what the figure actually turns on
- * (`claimFrom`, lib/live-questions/apply.ts). See `isChoiceAllValue`'s own
- * warning above for the other half of this note.
+ * ⚠️ TASK 20, FIX ROUND 1 — A CORRECTED GROUP NOW READS BACK AS ALL, not
+ * SOME, and that is safe ONLY because it ships together with
+ * `CardField.when`'s `equalsIfAnswered` (types.ts) and the widened gates in
+ * `split()`/the accountancy case (fields.ts). The first cut of this task left
+ * `hasAmount` as the sole discriminator specifically because reading a
+ * correction back as ALL made the money field it reveals INVISIBLE in
+ * `app/api/dashboard/answers`'s own save-time rebuild (`answerScope` →
+ * `visibleCardFields`, judged on THIS function's output) — so the correction
+ * 400ed on the very save meant to apply it. `equalsIfAnswered` fixes the
+ * actual constraint (the field's gate accepted only one literal) rather than
+ * papering over it by leaving the read-back wrong: the money field is now
+ * ALSO visible on the ALL value, but only once `answers.has(fieldId)` — i.e.
+ * only for a genuine correction, never a fresh ALL with nothing on record.
+ * **Do not revert this comparison without also narrowing `when` back down —
+ * the two must move together.**
  */
 function priorAnswersForGroup(
   merchantKey: string,
   presentation: PresentationCategory,
   confirmQuestionId: string,
+  statementTotalPence: Pence,
   byId: ReadonlyMap<string, Answer>,
 ): ReadonlyMap<string, CardAnswerValue> {
   const out = new Map<string, CardAnswerValue>();
@@ -258,14 +283,21 @@ function priorAnswersForGroup(
     spec &&
     (confirm?.kind === "confirm_group" || confirm?.kind === "confirm_batch")
   ) {
-    // Table from resolution 1: declined -> NONE; accepted with an amount ->
-    // SOME (falling back to ALL if this category has no SOME state, which
-    // should never actually happen for accommodation); accepted with no
-    // amount -> ALL. No confirm answer at all leaves the field unset, which
+    // Table from resolution 1, extended by Task 20 fix round 1: declined ->
+    // NONE; accepted with an amount STRICTLY LESS than the group's current
+    // total -> SOME (falling back to ALL if this category has no SOME state,
+    // which should never actually happen for accommodation); accepted with
+    // no amount, OR an amount that covers the whole total -> ALL. The second
+    // ALL case is what a "Some" -> "All for work" correction now produces
+    // (`choiceAnswerDraft`, ExpenseCardView.tsx, posts `group_work_amount =
+    // statementTotalPence`) — see this function's own ⚠️ for why reading it
+    // back as ALL needed `CardField.when`'s `equalsIfAnswered` alongside it,
+    // not on its own. No confirm answer at all leaves the field unset, which
     // `fieldsFor`'s `field()` reads back as `null` — pending, never coerced.
+    const isPartial = hasAmount && amount.workPence < statementTotalPence;
     const value = !confirm.accepted
       ? spec.none
-      : hasAmount && spec.some !== null
+      : isPartial && spec.some !== null
         ? spec.some
         : spec.all;
     out.set(spec.fieldId, { kind: "choice", value });
@@ -680,6 +712,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           p.group.merchantKey,
           presentation,
           confirmQuestionId,
+          p.group.totalPence,
           byId,
         )
       : new Map<string, CardAnswerValue>();
@@ -692,6 +725,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           p.group.merchantKey,
           presentation,
           confirmQuestionId,
+          p.group.totalPence,
           staleAnswers,
         )
       : new Map<string, CardAnswerValue>();
