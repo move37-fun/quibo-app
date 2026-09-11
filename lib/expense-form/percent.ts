@@ -81,3 +81,38 @@ export function workUsePercentFromPrivate(
 export function applyWorkUse(pence: Pence, work: WorkUsePercent): Pence {
   return afterPrivateUse(pence, privateUsePercentFromWorkUse(work));
 }
+
+/**
+ * Decimal places a share DERIVED from a typed amount is rounded to before it
+ * is stored.
+ *
+ * Two, not full precision, because on an apportioned card the PERCENTAGE is
+ * what gets stored and the claim is computed back out of it: a subbie typing
+ * £2,000 of a £7,860 phone bill records 25.45%, and the amount box then shows
+ * the £2,000.37 that share actually claims rather than the £2,000 they typed.
+ * Storing full precision would make the amount exact but leave the percentage
+ * box displaying a rounded figure that disagrees with the stored value, so
+ * blurring the percentage box afterwards would move the claim on its own. One
+ * stored value both boxes agree on is worth a sub-1% snap.
+ */
+const DERIVED_SHARE_DECIMALS = 2;
+
+/**
+ * The work-use share a declared work amount represents out of a group's total
+ * — the inverse of `applyWorkUse`, for the cards that let a subbie give either
+ * an amount or a percentage and derive the one they did not type.
+ *
+ * Null rather than a coerced figure wherever no share is defined: a zero or
+ * negative total is not something a part can be a share OF, and a part above
+ * the total would be a share over 100%. Same posture as the rest of this
+ * module — every plausible default here is a fabricated claim.
+ */
+export function workUseFromPence(
+  part: Pence,
+  total: Pence,
+): WorkUsePercent | null {
+  if (!Number.isFinite(part) || !Number.isFinite(total)) return null;
+  if (total <= 0 || part < 0 || part > total) return null;
+  const factor = 10 ** DERIVED_SHARE_DECIMALS;
+  return asWorkUsePercent(Math.round((part / total) * 100 * factor) / factor);
+}

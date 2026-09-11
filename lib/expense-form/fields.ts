@@ -177,6 +177,9 @@ function split(
       minMinor: 0,
       // Bounded by what was actually spent: a work part cannot exceed the total.
       maxMinor: ctx.statementTotalPence,
+      // A subbie who knows the share but not the figure can type the share
+      // instead. The amount stays what is stored — see `linkedShareTotalPence`.
+      linkedShareTotalPence: ctx.statementTotalPence,
     }),
   ];
 }
@@ -211,6 +214,13 @@ function workUsePercent(ctx: FieldContext, help: string): CardField {
     when: null,
     min: 0,
     max: 100,
+    // The mirror of the money field's own flag: a subbie who knows the figure
+    // but not the share can type the figure. The PERCENTAGE stays what is
+    // stored — this card's claim is a share of a total that moves as more
+    // statements land, so storing the amount would freeze a stale figure, and
+    // an amount posted here would be a `group_work_amount`, which switches
+    // apportionment off entirely (`claimFrom`, lib/live-questions/apply.ts).
+    linkedShareTotalPence: ctx.statementTotalPence,
   });
 }
 
