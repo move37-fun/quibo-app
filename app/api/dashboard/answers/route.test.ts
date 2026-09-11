@@ -1679,6 +1679,115 @@ describe("the visibility refusal", () => {
     ).toBe(false);
   });
 
+  /**
+   * ⛔ I3 — THE SECOND SAVE, which the first one's own fix made impossible.
+   *
+   * `answerScope`'s miss-branch refusal was gated on the question being
+   * OUTSTANDING, computed over stored answers WITHOUT this request's. That is
+   * right for the FIRST apportionment (nothing is stored, so it IS outstanding)
+   * and exactly wrong for the second: by then the answer is on record, so
+   * `buildQuestions` correctly stops asking, `stillOutstanding` is false, the
+   * rescued card exists under the merchant key with `fields: []`, and the
+   * re-answer 400s `not_answerable` for ever.
+   *
+   * `ChangeAnswerPanel` offers this edit (`editableAnswers` probes
+   * `buildQuestions` with the answer removed, and `apportionment` comes back),
+   * so the customer is shown a control whose every use is refused. A phone bill
+   * corrected from 50% to 20% private leaves £300 on the return instead of
+   * £480.
+   *
+   * The seam now asks whether the deriver would ASK this question at all for
+   * this group, ignoring any answer already stored under its own id — which is
+   * a superset of "outstanding" containing exactly the re-answerable ones. It
+   * cannot admit a `group_work_amount`: `buildQuestions` never mints one.
+   */
+  it("accepts a SECOND apportionment for a rescued group — a corrected share is not refused for ever", async () => {
+    state.proposals = [EE_MOBILE_PROPOSAL];
+    const rescued = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "personal_spend:ee mobile",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      }),
+    );
+    expect(rescued.status).toBe(201);
+
+    const first = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:ee mobile",
+          kind: "apportionment",
+          privateUsePercent: 50,
+        },
+      }),
+    );
+    expect(first.status).toBe(201);
+
+    // Exactly what the real store would hand back now — every saved id
+    // present, with the scope this route actually stamped — so the rebuild
+    // sees the first answer as in-scope and therefore answered.
+    state.answerScopes = persistedAnswerScopes();
+
+    const corrected = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:ee mobile",
+          kind: "apportionment",
+          privateUsePercent: 20,
+        },
+      }),
+    );
+    expect(corrected.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [
+      { answer: Answer; scopeDigest?: string },
+    ];
+    expect(saved.answer).toMatchObject({
+      kind: "apportionment",
+      privateUsePercent: 20,
+    });
+    // Still a REAL scope, so the correction cannot read stale next render.
+    expect(saved.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  /**
+   * The other half of the widening, stated as an assertion rather than an
+   * argument: `group_work_amount` is not re-answerable on a fieldless card,
+   * because `buildQuestions` mints no such question for the seam to find
+   * whether an answer exists or not. The refusal set therefore grew by
+   * apportionment re-answers and by nothing else.
+   */
+  it("still refuses a SECOND work amount on a fieldless card", async () => {
+    state.proposals = [EE_MOBILE_PROPOSAL];
+    await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "personal_spend:ee mobile",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      }),
+    );
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:ee mobile",
+          kind: "group_work_amount",
+          merchantKey: "ee mobile",
+          workPence: 100,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("not_answerable");
+  });
+
   it("accepts a work amount for a high-confidence group confirmed under confirm_batch", async () => {
     // ⚠️ THE PERMANENT DEAD END. `work_amount_minor` is revealed by
     // `business_use === "some"`, and `priorAnswersForGroup` reconstructs

@@ -105,7 +105,6 @@ import {
 import type {
   Answer,
   ApportionmentWorkUseDraft,
-  Question,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
 
@@ -583,18 +582,31 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  *     comment on that) or the merchant is simply unknown to this case, which
  *     must stay a silent allow exactly as it always has, rather than a
  *     visibility rule blocking a save this route has no data to judge.
- *  2. The question is not currently OUTSTANDING — the SAME legitimacy
- *     signal `answerScope` already applies to card fields via
- *     `visibleCardFields`, and the one that matters for a
- *     `personal`/`unplaceable`/`never_allowable` group the customer has
- *     RESCUED into a category that needs apportioning: `pushApportionment`
- *     (lib/live-questions/questions.ts) asks exactly that
- *     `apportionment:<key>` question through the still-mounted runner,
- *     ahead of any card ever carrying a field for it. A "does a card exist"
- *     test ALONE cannot see this — the card exists (with `fields: []`) at
- *     the same time the runner is legitimately asking — so refusing on that
- *     alone stranded the customer with the question answerable from NO
- *     surface at all.
+ *  2. The question is not ASKABLE — `buildQuestions` would not produce it for
+ *     this case even with any answer already stored under its own id ignored
+ *     (`isAskableQuestion` below). That is the SAME legitimacy signal
+ *     `answerScope` applies to card fields via `visibleCardFields`, and the
+ *     one that matters for a `personal`/`unplaceable`/`never_allowable` group
+ *     the customer has RESCUED into a category that needs apportioning:
+ *     `pushApportionment` (lib/live-questions/questions.ts) asks exactly that
+ *     `apportionment:<key>` question through the still-mounted runner, ahead
+ *     of any card ever carrying a field for it. A "does a card exist" test
+ *     ALONE cannot see this — the card exists (with `fields: []`) at the same
+ *     time the runner is legitimately asking — so refusing on that alone
+ *     stranded the customer with the question answerable from NO surface.
+ *
+ * ⚠️ ASKABLE, NOT OUTSTANDING, AND THE DIFFERENCE IS A SECOND DEFECT. This
+ * used to test outstandingness against an answer set that deliberately
+ * EXCLUDES the current request — right for a first save, and exactly wrong for
+ * a RE-answer: once the apportionment is on record `buildQuestions` correctly
+ * stops asking it, so `stillOutstanding` went false, the rescued card still
+ * existed with `fields: []`, and every correction 400ed for ever while
+ * `ChangeAnswerPanel` went on offering it. Ignoring the answer stored under
+ * the id being posted is the whole of the widening, and it cannot reopen the
+ * original fail-open: `group_work_amount` is never minted by `buildQuestions`
+ * at all (it is one of the three `QuestionKind`s with no `Question`
+ * counterpart — lib/live-questions/types.ts), so it stays refused whether it
+ * has been answered before or not.
  */
 function findFieldCard(
   form: ExpenseForm,
@@ -763,21 +775,27 @@ function scopeFromCard(card: ExpenseCard): AnswerScopeStamp {
  * Also enforces the money bounds `isValidAnswer` cannot: a shape check has no
  * visibility into the group total.
  *
- * `outstanding` is `buildQuestions` run over the same `(proposals, locks,
+ * `askable` runs `buildQuestions` over the same `(proposals, locks,
  * knownVehicles)` the caller built `form` from, but over a DIFFERENT answer
- * set — it differs from the form's in TWO ways, both load-bearing:
+ * set — it differs from the form's in THREE ways, all load-bearing:
  *
  *  1. `answer` is NOT folded in. This is the state the runner rendered the
  *     question against; folding the just-posted answer in would mark its own
- *     question answered and remove it from `outstanding`, so the check meant
- *     to admit it would refuse it.
- *  2. It is SCOPE-FILTERED (`splitByScope`). The rendering surfaces filter,
+ *     question answered, so the check meant to admit it would refuse it.
+ *  2. Whatever is ALREADY STORED under the id being asked about is removed
+ *     too. Without that the check is "is it outstanding", which a RE-answer
+ *     can never satisfy — `buildQuestions` rightly stops asking a question
+ *     once it has an answer — so every correction to an apportionment on a
+ *     fieldless card 400ed permanently.
+ *  3. It is SCOPE-FILTERED (`splitByScope`). The rendering surfaces filter,
  *     so an unfiltered set here let the route and the customer's screen
- *     disagree about what was still outstanding.
+ *     disagree about what was still being asked.
  *
  * It is the legitimacy test for a `group_work_amount`/`apportionment` miss
  * below: see that branch's comment for why a "does a card exist" proxy is
- * wrong on its own.
+ * wrong on its own, and why (2) cannot widen the refusal set beyond
+ * `apportionment` — `buildQuestions` mints no `group_work_amount` question for
+ * this probe to find, answered or not.
  *
  * `proposals` is here for one reason only: a group-scoped answer's scope comes
  * from its own merchant group, never from a card. See
@@ -785,7 +803,7 @@ function scopeFromCard(card: ExpenseCard): AnswerScopeStamp {
  */
 function answerScope(
   form: ExpenseForm,
-  outstanding: readonly Question[],
+  askable: (questionId: string) => boolean,
   proposals: readonly Proposal[],
   answer: Answer,
 ): { ok: true; scope: AnswerScopeStamp | null } | { ok: false } {
@@ -818,10 +836,7 @@ function answerScope(
       merchantKey !== null
         ? (form.cards.find((c) => c.id === merchantKey) ?? null)
         : null;
-    const stillOutstanding = outstanding.some(
-      (q) => q.id === answer.questionId,
-    );
-    if (card !== null && !stillOutstanding) {
+    if (card !== null && !askable(answer.questionId)) {
       return { ok: false };
     }
     // ⚠️ STAMP A REAL SCOPE FOR ANY GROUP-SCOPED ANSWER — not `scope: null`,
@@ -1286,16 +1301,30 @@ export async function POST(request: Request) {
     proposals,
     answerScopes,
   );
-  // ⚠️ `scopedStoredAnswers` ALONE, NOT `[...storedAnswers, ...answers]` — the
-  // PRE-save outstanding set. Folding this request's answers in first would
-  // mark their own questionIds answered and remove them from `outstanding`,
-  // making every legitimate `apportionment` answer read as illegitimate.
-  const outstanding = buildQuestions(
-    proposals,
-    scopedStoredAnswers,
-    existingLocks,
-    ownedVehicles,
-  );
+  // ⚠️ WOULD THE DERIVER ASK THIS QUESTION AT ALL, ignoring whatever is already
+  // stored under its own id? The legitimacy signal `answerScope`'s
+  // miss-branch refusal turns on — see its doc for both halves of that test.
+  //
+  // ⚠️ IGNORING THE ANSWER IS THE WHOLE POINT, and the same probe
+  // `editableAnswers` (lib/live-questions/editable-answers.ts) performs for
+  // exactly the same reason: to ask what the deriver WOULD want for this id.
+  // The previous version tested plain outstandingness against
+  // `scopedStoredAnswers`, which is right for a FIRST save (nothing stored, so
+  // the question is genuinely outstanding) and wrong for a RE-answer: by then
+  // the answer is on record, `buildQuestions` correctly stops asking, and a
+  // correction the `ChangeAnswerPanel` was still offering 400ed for ever.
+  //
+  // ⚠️ THIS REBUILD IS PRE-SAVE. Neither `answers` (this request's) nor a
+  // widened set is folded in: folding them would mark their own questionIds
+  // answered, which is the failure this probe already removes by hand for the
+  // single id it is asked about.
+  const askableQuestion = (id: string): boolean =>
+    buildQuestions(
+      proposals,
+      scopedStoredAnswers.filter((a) => a.questionId !== id),
+      existingLocks,
+      ownedVehicles,
+    ).some((q) => q.id === id);
 
   // ⛔ EVERY MEMBER IS JUDGED BEFORE ANY IS SAVED. A refusal on either half of
   // a pair must insert NEITHER: a stored `confirm{accepted:true}` with no
@@ -1303,7 +1332,7 @@ export async function POST(request: Request) {
   // total from a customer who declared part of it.
   const saveInputs: SaveAnswerInput[] = [];
   for (const answer of answers) {
-    const answerability = answerScope(form, outstanding, proposals, answer);
+    const answerability = answerScope(form, askableQuestion, proposals, answer);
     if (!answerability.ok) {
       // ⚠️ THE SINGLE-`answer` BODY'S 400 STAYS EXACTLY
       // `{error:"not_answerable"}` — that is this route's published contract
