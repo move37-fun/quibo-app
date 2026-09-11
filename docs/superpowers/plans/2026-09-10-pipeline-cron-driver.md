@@ -18,7 +18,7 @@
 - **Node 24.15.0** (`.nvmrc`). Under Node 22 `PrepareReturnForm.test.tsx` fails inside undici and vitest will not start at all if `node_modules` was installed under a different major — reinstall after switching.
 - **Assert `numFailedTestSuites` via `--reporter=json`.** The printed pass count hides a suite that crashed at import.
 - **Cloudflare platform limits this plan is built on:** self-invocation chain **16** (error 1019); `ctx.waitUntil()` **30 seconds**; cron/queue invocation 15 minutes.
-- **`MAX_CHAIN_DEPTH = 12`** — both entry paths leave 14 hops (upload spends 1 invocation; cron spends 3: scheduled → sweep route → step route), so 12 keeps a margin of two on either.
+- **`MAX_CHAIN_DEPTH = 10`.** ⚠️ Corrected from 12 mid-execution — the original derivation was wrong and left zero margin. The arithmetic, which is now ground truth: hop 13 succeeded and hop 14 was refused, and on the upload path hop *N* is invocation *N+2*, so hop 13 = invocation 15 and **the 16th is refused ⇒ 15 usable invocations per chain**. The upload path spends 1 invocation before the first hop; the **cron path spends 2** (scheduled handler, then sweep route — the step route *is* the first hop). The guard stops dispatch at `chainDepth >= MAX`, so hops run at depth `0..MAX` inclusive = **MAX+1 hops per leg**, the last landing on invocation `3 + MAX` on the cron path. `3 + 12 = 15` is exactly at the limit; `3 + 10 = 13` leaves two. A 25-step batch is therefore three legs (11 / 11 / 3), not two.
 - **Unset means off, never open.** Missing config degrades to the manual journey; it never means "no auth required".
 
 ---
@@ -172,9 +172,12 @@ describe("MAX_CHAIN_DEPTH", () => {
     // (scheduled -> sweep route -> step route) — so each leaves 14 hops. A bound
     // derived from the upload path alone would look safe and be wrong on the path
     // every long batch actually takes.
-    const CLOUDFLARE_LOOP_LIMIT = 16;
-    const HOPS_AVAILABLE = CLOUDFLARE_LOOP_LIMIT - 2;
-    expect(MAX_CHAIN_DEPTH).toBeLessThanOrEqual(HOPS_AVAILABLE - 2);
+    const USABLE_INVOCATIONS_PER_CHAIN = 15; // the 16th is refused (error 1019)
+    const CRON_INVOCATIONS_BEFORE_FIRST_HOP = 2; // scheduled handler, then sweep route
+    const MARGIN = 2;
+    expect(
+      CRON_INVOCATIONS_BEFORE_FIRST_HOP + MAX_CHAIN_DEPTH,
+    ).toBeLessThanOrEqual(USABLE_INVOCATIONS_PER_CHAIN - MARGIN);
   });
 
   it("is large enough that a full batch takes a handful of legs, not dozens", () => {
@@ -220,23 +223,28 @@ export const PIPELINE_SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
  * ⚠️ THIS IS NOT MAX_PIPELINE_STEPS_PER_BATCH, and the two must never be merged.
  * That one bounds the WORK a batch may ever do, counted in claim rows. This one bounds
  * how deep a single self-invoking chain goes, and resets every time a fresh chain
- * starts. A batch of 25 steps runs as three legs of 12, 12 and 1 under this bound.
+ * starts. A batch of 25 steps runs as three legs of 11, 11 and 3 under this bound.
  *
- * WHY 12. Cloudflare refuses a self-invocation chain past 16 (error 1019, "Worker hit
- * loop limit" — `CF-EW-Via` decrements per invocation). Invocations are spent before
- * hop 0 even runs, and the two entry paths differ:
+ * WHY 10. Cloudflare refuses a self-invocation chain past 16 (error 1019, "Worker hit
+ * loop limit" — `CF-EW-Via` decrements per invocation). Measured: hop 13 succeeded and
+ * hop 14 was refused; on the upload path hop N is invocation N+2, so hop 13 is
+ * invocation 15 and the SIXTEENTH is refused — 15 usable invocations per chain.
  *
- *   upload  -> hop 0                              1 spent, 14 hops available
- *   cron    -> sweep route -> step route -> hop N 3 spent, 14 hops available
+ * Invocations are spent before the first hop, and the two entry paths differ:
  *
- * Both leave 14, so 12 keeps a margin of two either way. Sizing this against the
- * upload path alone would look safe and be wrong on the resumed path, which is the one
- * every batch over ~14 files takes.
+ *   upload -> hop 0                 1 spent, last hop on invocation 2 + MAX
+ *   cron   -> sweep route -> hop N  2 spent, last hop on invocation 3 + MAX
+ *             (the step route IS the hop, not a step before it)
+ *
+ * Hops run at chainDepth 0..MAX inclusive, so a leg is MAX+1 hops. The cron path is the
+ * tighter one AND the one every long batch actually takes: 3 + 12 = 15 sits exactly on
+ * the limit, while 3 + 10 = 13 leaves two. Sizing this against the upload path alone
+ * looks safe and is wrong on the resumed path — which is how it was first set to 12.
  *
  * It is a plain constant rather than an env var for the reason the ceilings above give:
  * reviewable in a diff, and asserted by a unit test.
  */
-export const MAX_CHAIN_DEPTH = 12;
+export const MAX_CHAIN_DEPTH = 10;
 ```
 
 - [ ] **Step 4: Run them and watch them pass**
@@ -917,7 +925,7 @@ Require ALL of:
 1. 25 rows, hop 0–24, every one `succeeded`, no `claimed` row left behind;
 2. all 24 `parsed_statements` rows `reconciled`, and `categorise_proposals` non-empty;
 3. **no `batch_unreadable` alert and no error 1019 anywhere** — check Twilio for any `statement pipeline stopped` message naming this batch;
-4. three legs (12 / 12 / 1), each gap under ~90 seconds, whole batch inside ~6 minutes;
+4. three legs (11 / 11 / 3), each gap under ~90 seconds, whole batch inside ~6 minutes;
 5. **no manual dispatch** — no `gh workflow run`, no admin click.
 
 A run that completes only because someone poked it does not count.

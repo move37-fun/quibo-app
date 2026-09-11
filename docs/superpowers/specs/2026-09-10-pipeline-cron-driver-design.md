@@ -139,23 +139,30 @@ sweep.
 this, every long batch pages ops with a spurious `batch_unreadable` once per leg, which is how
 an alert channel gets ignored.
 
-**The bound.** `MAX_CHAIN_DEPTH = 12`, a plain constant beside the other pipeline ceilings in
+**The bound.** `MAX_CHAIN_DEPTH = 10`, a plain constant beside the other pipeline ceilings in
 `config/auto-pipeline.ts`, with the derivation in its doc comment.
 
-⚠️ **It must satisfy the tighter of the two entry paths, not the obvious one.** A chain does
-not begin at hop 0 — invocations are spent reaching it, and the two paths differ:
+⚠️ **CORRECTED DURING IMPLEMENTATION — this section first said 12, and that left zero
+margin.** The error is worth keeping visible, because it is the exact mistake the section
+was written to warn about: it counted the cron path's invocations wrongly and then
+congratulated itself on a margin it did not have.
 
-| Entry path | Invocations before the first hop | Hops available |
+The measured ceiling: hop 13 succeeded and hop 14 was refused with 1019. On the upload path
+hop *N* is invocation *N+2*, so hop 13 is invocation 15 and **the 16th is refused — 15
+usable invocations per chain.**
+
+| Entry path | Invocations before the first hop | Last hop lands on |
 | --- | --- | --- |
-| Upload | 1 (the upload request itself) | 14 |
-| Cron | 3 (scheduled handler → sweep route → step route) | 14 |
+| Upload | 1 (the upload request) | invocation `2 + MAX` |
+| Cron | 2 (scheduled handler, then sweep route — the step route **is** the first hop) | invocation `3 + MAX` |
 
-Both land at 14, so **12 leaves a margin of two on either path**. A bound derived only from
-the upload path would look safe and be wrong the moment a leg is resumed rather than started,
-which is the path every long batch actually takes.
+The guard stops dispatch at `chainDepth >= MAX`, so hops run at depth `0..MAX` inclusive —
+**MAX+1 hops per leg**. The cron path is the tighter one, and it is the path every long batch
+actually takes: `3 + 12 = 15` sits exactly on the limit, while `3 + 10 = 13` leaves two.
 
-A 25-step batch (24 parses + categorise) therefore runs in three legs — 12, 12, 1 — with two
-sub-minute gaps.
+A 25-step batch (24 parses + categorise) therefore runs in three legs — 11, 11, 3 — with two
+sub-minute gaps. Choosing 12 would have saved one leg (~60s) at the price of a 1019 and a
+spurious ops alert on every cron-resumed leg, which is the failure this guard exists to remove.
 
 **Retirement.** `.github/workflows/pipeline-sweep.yml` is deleted along with the
 `PIPELINE_SWEEP_BASE_URL` variable and `PIPELINE_SWEEP_TOKEN` secret. One mechanism, not two —
@@ -197,7 +204,7 @@ of:
 1. all 24 files parsed and `reconciled`, and categorise run, with **no manual dispatch**;
 2. **no `batch_unreadable` alert** and no 1019 anywhere — the guard should mean the chain never
    reaches the limit;
-3. three legs (12 / 12 / 1), each gap **under ~90 seconds**, so the whole batch finishes within
+3. three legs (11 / 11 / 3), each gap **under ~90 seconds**, so the whole batch finishes within
    roughly six minutes of upload;
 4. `bank_statement_pipeline_steps` shows a clean run to hop 24 with no `claimed` row left
    behind.
