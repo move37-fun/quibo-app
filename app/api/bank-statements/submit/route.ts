@@ -18,9 +18,11 @@
  * ("also/instead") — the store's validatePayload requires only that the batch as a whole
  * isn't empty, not that either field is.
  *
- * This is the ONLY one of the three submit doors that threads the sourceType marker for both
- * zones today — see the module doc on lib/bank-statements/store.ts. The token and
- * dashboard doors remain bank-only and tag everything "bank" explicitly.
+ * TWO of the three submit doors thread the sourceType marker for both zones — this one and
+ * /api/bank-statements/submit-by-token, which gained `cardFiles` on 10 Sep 2026 and now
+ * mirrors this route key for key; do not let the two drift. See the module doc on
+ * lib/bank-statements/store.ts. Only the DASHBOARD door remains bank-only, tagging
+ * everything "bank" explicitly.
  *
  * This is purely "get the file in and stored correctly": no parsing / categorisation.
  *
