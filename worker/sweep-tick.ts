@@ -50,12 +50,34 @@ export async function sweepStalledBatches(
       headers: { authorization: `Bearer ${token}` },
     });
     // The body is four integers and carries no customer data — see the sweep route.
-    // Logged on every outcome because a 200 reporting `resumed: 0` and a 401 are very
-    // different states that the status line alone does not distinguish for a reader.
-    console.log("[pipeline-cron] swept", {
-      status: response.status,
-      body: await response.text(),
-    });
+    const body = await response.text();
+    // This cron replaces a scheduled GitHub Action whose only observability was going
+    // red in the Actions tab on a token drift — the actual failure mode that has
+    // already happened once on this project. So the log LEVEL has to carry that signal
+    // rather than treating every outcome as equally quiet info:
+    if (response.status === 404) {
+      // A legitimate, deliberate "off" — the target environment has
+      // AUTO_PIPELINE_ENABLED unset — not a fault, so it stays at info.
+      console.log("[pipeline-cron] swept", {
+        status: response.status,
+        body,
+        note: "404 likely means AUTO_PIPELINE_ENABLED is unset in this environment",
+      });
+    } else if (!response.ok) {
+      // 401 specifically means the token does not match the target environment's
+      // PIPELINE_TOKEN — the failure that has actually occurred before. Any other
+      // non-2xx (5xx, …) is equally worth surfacing loudly.
+      console.error("[pipeline-cron] sweep failed", {
+        status: response.status,
+        body,
+        note:
+          response.status === 401
+            ? "401 likely means PIPELINE_TOKEN does not match this environment"
+            : undefined,
+      });
+    } else {
+      console.log("[pipeline-cron] swept", { status: response.status, body });
+    }
   } catch (error) {
     // NEVER THROWS: a scheduled invocation has no caller to report to, and an
     // unhandled rejection here is an unattributable background crash.

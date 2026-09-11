@@ -87,4 +87,63 @@ describe("sweepStalledBatches", () => {
     // that quietly 404s forever.
     expect(SWEEP_PATH).toBe(PIPELINE_SWEEP_PATH);
   });
+
+  it("logs a 401 through console.error and still does not throw", async () => {
+    // This cron replaces a scheduled GitHub Action whose only observability was going
+    // red in the Actions tab on a token drift. A 401 has to be at least as loud.
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => '{"ok":false}',
+    });
+
+    await expect(
+      sweepStalledBatches(
+        { BASE_URL: "https://quibo.co.uk", PIPELINE_TOKEN: "wrong" },
+        fetchImpl as unknown as typeof fetch,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("does not log a 404 through console.error", async () => {
+    // A 404 means AUTO_PIPELINE_ENABLED is unset in the target environment — a
+    // legitimate, deliberate "off", not a fault.
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      text: async () => "Not Found",
+    });
+
+    await sweepStalledBatches(
+      { BASE_URL: "https://quibo.co.uk", PIPELINE_TOKEN: "secret" },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("does not log a 200 through console.error", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const fetchImpl = ok();
+
+    await sweepStalledBatches(
+      { BASE_URL: "https://quibo.co.uk", PIPELINE_TOKEN: "secret" },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
 });
