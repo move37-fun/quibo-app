@@ -45,7 +45,7 @@
  * paths cannot drift on any of them.
  *
  * `answer` is likewise untrusted input — `isValidAnswer` below checks its shape
- * against every one of the twenty-four `QuestionKind` values before it ever
+ * against every one of the twenty-five `QuestionKind` values before it ever
  * reaches the store, including that a supplied category is one of the real
  * nine expense categories.
  */
@@ -157,7 +157,7 @@ function isValidCategory(v: unknown): v is ExpenseCategoryId | null {
 }
 
 /**
- * Shape-check an untrusted request body against the twenty-four `Answer` kinds.
+ * Shape-check an untrusted request body against the twenty-five `Answer` kinds.
  *
  * A type-predicate cast in the same spirit as `asProposal`/`asConfirmed` —
  * trusted once this returns true, checked exhaustively (one branch per
@@ -615,8 +615,8 @@ function findFieldCard(
  * (`apportionment:<key>`, `lib/live-questions/types.ts` `questionId()`).
  *
  * ⛔ DELIBERATELY NARROWER THAN THE SCOPE SET, and it must stay that way.
- * `groupScopedMerchantKey` (lib/expense-form/answer-scope.ts) covers four
- * prefixes, because four kinds of answer carry a scope `splitByScope` later
+ * `groupScopedMerchantKey` (lib/expense-form/answer-scope.ts) covers five
+ * prefixes, because five kinds of answer carry a scope `splitByScope` later
  * compares. Only these TWO are gated by a prior confirm/rescue field or
  * question, so only these two can ever be illegitimate on a miss — see the
  * warning on `findFieldCard` above. WIDENING WHAT GETS A SCOPE STAMPED MUST
@@ -810,7 +810,7 @@ function answerScope(
     //
     // ⛔ THE REFUSAL SET IS NARROWER THAN THE SCOPE SET, DELIBERATELY. It is
     // derived from `refusalMerchantKey` (two kinds) and NOT from
-    // `groupScope` (four prefixes), so stamping a scope for a
+    // `groupScope` (five prefixes), so stamping a scope for a
     // `confirm_batch`/`confirm_group` miss below does not make one refusable
     // here. See `refusalMerchantKey`'s own doc.
     const merchantKey = refusalMerchantKey(answer);

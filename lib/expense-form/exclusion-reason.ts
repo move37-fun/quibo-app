@@ -2,16 +2,29 @@
  * WHY a merchant group is not being claimed — the fact that decides which
  * control its card carries.
  *
- * ⚠️ FIVE REASONS, NOT ONE "excluded" STATE, because they are not
- * interchangeable. Two are the customer's own decision to reverse; two are a
- * classifier guess they should overrule; one is Aaron's regulated deny list,
- * where only the MATCH is correctable and never the rule. A single flag would
- * make the deny-list card look like the others and invite giving it the same
- * control.
+ * ⚠️ SIX REASONS, NOT ONE "excluded" STATE, because they are not
+ * interchangeable — each decides which control the card carries, and the six
+ * fall into three groups that `fieldsFor` treats differently:
+ *   - `personal` and `place_unknown` are a classifier guess the customer should
+ *     be able to overrule, and `never_allowable` is Aaron's regulated deny list
+ *     where only the MATCH is correctable and never the rule — all three get
+ *     their own category picker;
+ *   - `declined` is the customer's own choice, reversed with the very same
+ *     all/some/none control they used, so it needs nothing extra;
+ *   - `cash_withdrawal` and `claimed_elsewhere` get NO control at all — the
+ *     first is answered in the still-mounted question runner, and the second is
+ *     already claimed by another mechanism, so a picker would invite claiming it
+ *     twice.
+ * A single flag would make the deny-list card look like the others and invite
+ * giving it the same control.
  *
  * ⚠️ NOT A PRESENTATION CATEGORY. `PresentationCategory` drives titling, and
- * three of these keep the merchant's own description as their title, so
- * overloading it would lose that.
+ * four of these keep the merchant's own description as their title, so
+ * overloading it would lose that. (The four are the ones `build.ts`'s
+ * `excludedCard` builds — every reason a NON-`proposed` outcome can produce:
+ * `never_allowable`, `personal`, `place_unknown` and `cash_withdrawal`.
+ * `declined` and `claimed_elsewhere` both require a `proposed` outcome, so they
+ * stay on the ordinary card path and keep their real `CARD_TITLES` title.)
  *
  * Returns null when the group is claimable — an accepted or still-unanswered
  * proposal. Callers decide EXCLUSION from `applyAnswers`' own `excluded` list

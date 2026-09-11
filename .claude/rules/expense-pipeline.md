@@ -109,7 +109,7 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 
 | Module | Responsibility |
 | --- | --- |
-| [types.ts](../../lib/live-questions/types.ts) | `QuestionKind` (24 members), `Question` (22 kinds — deliberately two short, see below) and `Answer` (24 kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
+| [types.ts](../../lib/live-questions/types.ts) | `QuestionKind` (25 members), `Question` (22 kinds — deliberately three short, see below) and `Answer` (25 kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
 | [questions.ts](../../lib/live-questions/questions.ts) | `buildQuestions` — the outstanding set, a pure function of `(proposals, answers, locks, knownVehicles)` |
 | [apply.ts](../../lib/live-questions/apply.ts) | `applyAnswers` — confirmed / excluded / outstanding, the three-bucket split that keeps "declined" distinct from "not asked yet" |
 | [cash.ts](../../lib/live-questions/cash.ts) | `isCashWithdrawal` — an amount-blind categoriser can't tell an ATM line from a merchant, so this gets its own question kind |
@@ -119,15 +119,23 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 | [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins a lead's newest bank-statement batch to its categorise proposals for the questions page; `unavailable` on any read failure, never folded into `none` |
 
 **Three separate counts, deliberately not reconciled to one number.** `QuestionKind`
-(the string union) carries 24 members. `Question` (the object-type union the runner
-renders) covers only 22 of them: `group_work_amount` and `additional_expenses` are
-`QuestionKind` members with **no** `Question` counterpart, on purpose — `buildQuestions`
-never returns either, because the one-page expense-form card
-([lib/expense-form/](../../lib/expense-form/), below) asks them directly rather than
-through the question runner's per-kind screens. `Answer` (what the route persists)
-covers all 24, because both card-asked kinds still need a stored answer shape. Do not
-"fix" the 22 vs 24 gap by adding a `Question` member for either kind — that would give
-the runner a screen for a question it must never ask.
+(the string union) carries 25 members. `Question` (the object-type union the runner
+renders) covers only 22 of them: `group_work_amount`, `additional_expenses` and
+`deny_list_correction` are `QuestionKind` members with **no** `Question` counterpart, on
+purpose — `buildQuestions` never returns any of the three, because the one-page
+expense-form card ([lib/expense-form/](../../lib/expense-form/), below) asks them
+directly rather than through the question runner's per-kind screens. `Answer` (what the
+route persists) covers all 25, because every card-asked kind still needs a stored answer
+shape. Do not "fix" the 22 vs 25 gap by adding a `Question` member for any of them — that
+would give the runner a screen for a question it must never ask.
+
+⚠️ **Those three figures count KINDS, not members, and a raw `grep` gets both wrong.**
+`Question` spans 22 kinds across **20** members and `Answer` spans 25 across **24**,
+because a single member may carry two kind strings (`kind: "confirm_batch" |
+"confirm_group"`, and in `Question` also `kind: "place_unknown" | "cash_withdrawal"`) —
+so a member count under-reports. In the other direction, `types.ts`'s doc comments quote
+kind names in prose, so counting quoted strings over the raw file over-reports. Strip
+comments first, and say which of the two a sentence is claiming.
 
 **The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
 
@@ -292,7 +300,10 @@ at their figure, and — because `editableAnswers` deliberately no longer offers
 ([answer-scope.ts](../../lib/expense-form/answer-scope.ts)) buckets the group's confirmation
 (`confirm_batch` OR `confirm_group` — **both** prefixes, and the first was missing until the
 whole-branch review, which made staleness unreachable for the majority high-confidence path),
-`group_work_amount` and `apportionment` answers by merchant key, and marks the WHOLE bucket stale
+`group_work_amount`, `apportionment` and `deny_list_correction` answers by merchant key — the
+five prefixes in `GROUP_SCOPED_QUESTION_ID_PREFIXES`, which is the ONE list, exported so the
+write side that stamps a scope cannot disagree with the read side that compares it — and marks
+the WHOLE bucket stale
 if any one member's recorded scope no longer covers the group's current transaction set. Judged
 per-question instead, a mixed state over-claims: the confirmation still in scope with
 `group_work_amount` filtered out reads as "accepted, no amount answer" — indistinguishable from
@@ -400,7 +411,7 @@ with the code they concern. Append a new one here when it belongs to this area.
   two constructors to `groupCandidates` bypasses the point of doing the family split
   before the `Reconciled<T>` boundary.
 
-- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at two of the five `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
+- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at four of the seven `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
 
 - **Assuming a force re-categorise re-asks the merchants it re-categorised** — it does
   not, and that is correct: `questionId` is merchant-keyed
@@ -429,10 +440,21 @@ with the code they concern. Append a new one here when it belongs to this area.
   drops spend they rescued — and both render perfectly.
 
 - **Trusting the compiler to catch a new `QuestionKind` everywhere** — adding one
-  is FOUR edits (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
-  the producer `buildQuestions`, the renderer `QuestionRunner`, and the server
+  is FOUR edits at minimum (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
+  the producer `buildQuestions`, a presenter, and the server
   validator `isValidAnswer` in [app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)),
-  and only three of them are compiler-enforced. `SingleQuestion`'s `never`
+  and only three of them are compiler-enforced. ⚠️ **Which presenter is not a
+  given.** A runner-asked kind needs a `Question` member and a `QuestionRunner`
+  case; a CARD-asked kind — `group_work_amount`, `additional_expenses` and
+  `deny_list_correction`, the three `QuestionKind`s with no `Question` counterpart
+  — deliberately gets neither, and is presented by
+  [lib/expense-form/fields.ts](../../lib/expense-form/fields.ts) instead. Adding a
+  `Question` member for one of those would give the runner a screen it must never
+  show. ⚠️ **And a MERCHANT-KEYED kind is a fifth edit that nothing enforces**: it
+  must also join `GROUP_SCOPED_QUESTION_ID_PREFIXES`
+  ([lib/expense-form/answer-scope.ts](../../lib/expense-form/answer-scope.ts)), or
+  its answers carry no scope, read stale on the very next render, and are re-asked
+  for ever. `SingleQuestion`'s `never`
   exhaustiveness check catches a missing renderer case at build time, and the
   `Question`/`Answer` unions catch a missing producer or type at the same time —
   but `isValidAnswer` is a `switch (v.kind)` over an untyped request body

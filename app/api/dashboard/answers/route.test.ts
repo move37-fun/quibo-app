@@ -1547,7 +1547,7 @@ describe("the visibility refusal", () => {
    * THE OTHER SIDE OF THE SAME SET, pinned so the two decisions cannot be
    * conflated later.
    *
-   * `confirm_batch:` is one of the four GROUP-SCOPED prefixes, so it now gets
+   * `confirm_batch:` is one of the five GROUP-SCOPED prefixes, so it now gets
    * a real scope stamped (that is the round-4 fix). It is NOT one of the two
    * REFUSAL kinds, and must not become one: `refusalMerchantKey` covers
    * `group_work_amount` and `apportionment` only, because only those two are
