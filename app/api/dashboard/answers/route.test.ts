@@ -2483,6 +2483,15 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
       ],
     ],
     ["a shape-invalid member", [PAIR[0], { ...PAIR[1], workPence: -1 }]],
+    [
+      // ⚠️ THE AMOUNT DISAGREEING WITH ITSELF. Its `merchantKey` matches the
+      // confirmation's suffix, so the pair check above passes; its own
+      // `questionId` names a DIFFERENT merchant, and the two derivations that
+      // read them disagree — `refusalMerchantKey` takes the field,
+      // `scopeForGroupScopedAnswer` and `splitByScope` take the id.
+      "an amount whose questionId and merchantKey name different merchants",
+      [PAIR[0], { ...PAIR[1], questionId: "group_work_amount:shell" }],
+    ],
     ["not an array at all", "confirm_batch:travis perkins"],
   ])(
     "400s on an array that is not a pair (%s), saving nothing",

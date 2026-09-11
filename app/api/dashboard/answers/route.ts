@@ -405,6 +405,20 @@ function parseAnswerPair(value: unknown): readonly [Answer, Answer] | null {
   // `${kind}:${merchantKey}` (lib/live-questions/types.ts), so the
   // confirmation's suffix is the merchant the amount must also name.
   if (!confirm.questionId.endsWith(`:${amount.merchantKey}`)) return null;
+  // ⚠️ AND THE AMOUNT'S OWN ID MUST NAME THAT MERCHANT TOO. The check above
+  // ties the confirmation to `amount.merchantKey`, and nothing tied
+  // `amount.questionId` to anything — so a hand-rolled body could carry
+  // `merchantKey: "ee"` beside `questionId: "group_work_amount:shell"`, and the
+  // two derivations that read them would disagree about which merchant the
+  // request is about: `refusalMerchantKey` (answerScope) reads the field, while
+  // `scopeForGroupScopedAnswer` and `splitByScope` read the id. No claim widens
+  // today — the row is stored under its id, the total bound is taken from the
+  // card the id resolves to, and this is a self-directed write either way — but
+  // an internally inconsistent row on an append-only, HMRC-enquiry table is not
+  // something to leave possible for one line.
+  if (amount.questionId !== `group_work_amount:${amount.merchantKey}`) {
+    return null;
+  }
   return [confirm, amount];
 }
 
