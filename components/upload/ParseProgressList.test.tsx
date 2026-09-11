@@ -575,4 +575,73 @@ describe("ParseProgressList — the link onward", () => {
       container.querySelector('a[href="/upload/tok/questions"]'),
     ).toBeTruthy();
   });
+
+  describe("the CIS statements we already hold", () => {
+    const cis = (over: Record<string, unknown> = {}) => ({
+      files: [{ name: "cis-april.pdf" }, { name: "cis-may.pdf" }],
+      receivedAt: "2026-09-10T09:00:00.000Z",
+      ...over,
+    });
+
+    it("names them, so a subbie who just uploaded can see they landed", async () => {
+      answer(progress({ cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(screen.getByText("cis-may.pdf")).toBeTruthy();
+      expect(screen.getByText(/sent 10 september 2026/i)).toBeTruthy();
+    });
+
+    it("still says we have them when the names could not be listed", async () => {
+      // The row proves the arrival; the listing merely failed. Silence here would
+      // read as "we never got them".
+      answer(progress({ cis: cis({ files: [] }) }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/we’ve got your cis statements/i)).toBeTruthy(),
+      );
+    });
+
+    it("does not claim to be reading them when nothing else arrived", async () => {
+      // CIS statements go through no parse pipeline, so the AI disclosure and the
+      // per-file states below it would both be claims about work that is not
+      // happening.
+      answer(progress({ files: [], total: 0, cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(screen.queryByText(/our ai reads every statement/i)).toBeNull();
+      expect(screen.queryByText(/reading your statements/i)).toBeNull();
+    });
+
+    it("renders nothing at all when neither half has anything", async () => {
+      answer(progress({ files: [], total: 0, cis: null }));
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(container.firstChild).toBeNull();
+    });
+
+    it("never polls on a CIS arrival alone", async () => {
+      // There is no CIS pipeline, so a second request could never learn anything
+      // new. A case with CIS and no bank statements would otherwise poll forever.
+      vi.useFakeTimers();
+      answer(progress({ files: [], total: 0, cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
+    });
+  });
 });
