@@ -21,11 +21,11 @@ import { readEnv } from "@/lib/env";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Quibo — claim back the CIS tax you overpaid",
+  title: "Quibo: claim back the CIS tax you overpaid",
   // Leads with the same claim as the h1 (from TYPICAL_REFUND_RANGE, so the two
   // cannot drift) and keeps the advance-not-a-bill correction: the old text
   // credited HMRC with the deduction and quoted the unregistered 30% rate.
-  description: `Typical CIS refund ${TYPICAL_REFUND_RANGE}. Your contractor takes 20% off your pay before your tools, fuel and van are counted — an advance towards your tax, not your final bill. Check your free, conservative estimate in seconds.`,
+  description: `Typical CIS refund ${TYPICAL_REFUND_RANGE}. Your contractor takes 20% off your pay before your tools, fuel and van are counted: an advance towards your tax, not your final bill. Check your free, conservative estimate in seconds.`,
 };
 
 /**
@@ -60,7 +60,7 @@ const CLAIMS: TradeExpense[] = [
   {
     label: "Workwear & PPE",
     description:
-      "Boots, gloves, knee pads and overalls — and the cost of washing them.",
+      "Boots, gloves, knee pads and overalls, and the cost of washing them.",
   },
   {
     label: "Certification & training",
@@ -92,7 +92,7 @@ const CLAIMS: TradeExpense[] = [
 const STEPS = [
   {
     title: "Check your refund estimate",
-    body: "Tell us what you usually get paid a month and see what you could be owed — free, in less than 10 seconds, no sign-up to see your estimate.",
+    body: "Tell us what you usually get paid a month and see what you could be owed: free, in less than 10 seconds, no sign-up to see your estimate.",
   },
   {
     title: "Sign up for free",
@@ -148,7 +148,7 @@ const FAQS: TradeFaq[] = [
     // 30% is the rate applied when a subcontractor is not registered or cannot be
     // verified. Quoting the range inside that condition contradicted itself.
     answer:
-      "If you're CIS-registered and self-employed, 20% was deducted from your pay before any of your expenses or your tax-free allowance were counted. That's exactly why most subcontractors overpay. The only way to know your number is to check — it's free.",
+      "If you're CIS-registered and self-employed, 20% was deducted from your pay before any of your expenses or your tax-free allowance were counted. That's exactly why most subcontractors overpay. The only way to know your number is to check. It's free.",
   },
   {
     question: "Do I usually get a refund?",
@@ -156,22 +156,22 @@ const FAQS: TradeFaq[] = [
     // names who is not owed anything, rather than quoting a success rate: we have
     // paid no refunds yet, so any "9 in 10" figure here would be invented.
     answer:
-      "Most CIS subcontractors do, because of how the deduction works: 20% comes off your pay before a single tool, mile or tank of diesel is counted, and before your tax-free allowance. Not everyone is owed something — if you were paid a lot and had very few costs, or you've already had the tax back for that year, there may be nothing to claim. The estimate tells you either way, free.",
+      "Most CIS subcontractors do, because of how the deduction works: 20% comes off your pay before a single tool, mile or tank of diesel is counted, and before your tax-free allowance. Not everyone is owed something. If you were paid a lot and had very few costs, or you've already had the tax back for that year, there may be nothing to claim. The estimate tells you either way, free.",
   },
   {
     question: "What does it cost?",
     answer:
-      "A fixed fee based on the size of the claim we prepare — £49 under £999, £99 at £999 or more. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
+      "A fixed fee based on the size of the claim we prepare: £49 under £999, £99 at £999 or more. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
   },
   {
     question: "Does the money come to me?",
     answer:
-      "Always. The refund is paid straight into your own bank account by HMRC — we never take a cut from it or have it paid to us. You file the claim yourself; we're the software that prepares it.",
+      "Always. The refund is paid straight into your own bank account by HMRC. We never take a cut from it or have it paid to us. You file the claim yourself; we're the software that prepares it.",
   },
   {
     question: "Could I just do this myself?",
     answer:
-      "You can — you can claim a CIS refund for free directly at gov.uk. Quibo does the digging, the maths and the paperwork for you, and keeps a full backup pack in case HMRC ever asks questions.",
+      "Yes, you can claim a CIS refund for free directly at gov.uk. Quibo does the digging, the maths and the paperwork for you, and keeps a full backup pack in case HMRC ever asks questions.",
   },
 ];
 
@@ -242,7 +242,7 @@ export default function Home() {
               counted"). A bare, unexplained 20% anywhere on this page is what the
               cut sentence existed to answer — if one is ever added, add it back. */}
           <p className="text-muted-foreground border-border bg-card/60 mx-auto mt-6 inline-block rounded-3xl border px-5 py-3 text-sm">
-            Find out how much you can reclaim below — takes under 10 seconds
+            Find out how much you can reclaim below: takes under 10 seconds
           </p>
         </div>
       </section>
@@ -288,7 +288,7 @@ export default function Home() {
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
           <p className="text-muted-foreground mt-2">
-            You stay in control the whole way — we do the digging and the
+            You stay in control the whole way: we do the digging and the
             paperwork, you file your own claim.
           </p>
 

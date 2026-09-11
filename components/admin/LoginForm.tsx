@@ -158,7 +158,7 @@ export function LoginForm({
           {/* The acknowledgement stays inside the live region, and stays as
               non-committal as the sentence above it: it reports that another
               email was attempted, never that the address has access. */}
-          {resent ? <p>Sent again — it can take a minute to arrive.</p> : null}
+          {resent ? <p>Sent again. It can take a minute to arrive.</p> : null}
         </div>
         {/* Named as the remedy for the actual failure mode: the link is sent and
             silently junked (Outlook does this), so "check your junk folder" is

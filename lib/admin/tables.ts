@@ -252,7 +252,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     // key is still right: the anonymous-refusal and keys-not-labels reasoning in
     // lib/filing/refusal-store.ts is unaffected, and a decided no still wants its volume known.
     description:
-      "Returns we couldn't prepare, and which TR2 answer stopped them. Aaron has ruled partnership, foreign, trusts, capital gains and residence a permanent no — a high count there means say no confidently, not build it. Employment and UK property are build-on-demand.",
+      "Returns we couldn't prepare, and which TR2 answer stopped them. Aaron has ruled partnership, foreign, trusts, capital gains and residence a permanent no: a high count there means say no confidently, not build it. Employment and UK property are build-on-demand.",
     icon: FileCheck2,
     orderBy: "refused_at",
     select: "id, refused_at, lead_id, tax_year, blocked_keys",

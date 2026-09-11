@@ -385,7 +385,7 @@ describe("StatementParseRunner", () => {
       // route's two read_failed sources too, not just this route's one — see
       // ParseRunner's messageFor.
       expect(
-        screen.getByText("Can't check this file's parse state — retry"),
+        screen.getByText("Can't check this file's parse state. Retry"),
       ).toBeDefined(),
     );
   });

@@ -132,7 +132,7 @@ function LoadFailureNotice() {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           <p>
-            Something went wrong on our side. Please refresh in a minute —
+            Something went wrong on our side. Please refresh in a minute:
             nothing you&apos;ve already answered has been lost.
           </p>
         </CardContent>

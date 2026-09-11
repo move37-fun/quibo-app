@@ -83,7 +83,7 @@ export async function POST(request: NextRequest | Request) {
     // no trace of the attempt would destroy the very record this policy
     // guarantees, and the Worker log is the only place left to put it.
     console.error(
-      "[audit] customer MFA unenrolment withheld — audit row could not be written",
+      "[audit] customer MFA unenrolment withheld: audit row could not be written",
       { actor: profile.email, target: userId },
     );
     return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });

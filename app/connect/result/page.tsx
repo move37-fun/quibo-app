@@ -9,7 +9,7 @@ import { getBankFeedProvider } from "@/lib/bank-feed/provider";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Bank connection — Quibo",
+  title: "Bank connection | Quibo",
   robots: { index: false, follow: false },
 };
 
@@ -63,14 +63,14 @@ export default async function ConnectResultPage({
           </h1>
           <p className="text-muted-foreground mx-auto mt-3 max-w-sm text-sm">
             {connected
-              ? "We've read your transactions and we're going through them now. We'll be in touch with what you can claim — nothing else for you to do."
+              ? "We've read your transactions and we're going through them now. We'll be in touch with what you can claim: nothing else for you to do."
               : "Nothing has been shared with us. This can happen if the connection was cancelled or timed out. Message Quibo and we'll send a fresh link."}
           </p>
         </div>
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
           {connected
-            ? "We don't keep a live connection to your account — we read your transactions once."
+            ? "We don't keep a live connection to your account: we read your transactions once."
             : "Your bank login is never shared with Quibo."}
         </p>
       </section>

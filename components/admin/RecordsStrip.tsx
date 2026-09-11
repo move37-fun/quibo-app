@@ -3,7 +3,7 @@
  *
  * Replaces the seven full-size metric tiles that used to head the page. A row count
  * is navigation and a sanity check ("is that table populated?"), not a question anyone
- * opens the dashboard to ask — so it keeps the link and the degradation-to-"—" the
+ * opens the dashboard to ask — so it keeps the link and the degradation-to-"–" the
  * tiles gave, at a fraction of the vertical space, below the funnel and the queue.
  *
  * Server-safe: plain Links.
@@ -16,7 +16,7 @@ export interface RecordLink {
   label: string;
   icon: LucideIcon;
   href: string;
-  /** Null renders "—": the table could not be read, which is not the same as 0. */
+  /** Null renders "–": the table could not be read, which is not the same as 0. */
   count: number | null;
 }
 
@@ -32,7 +32,7 @@ export function RecordsStrip({ records }: { records: RecordLink[] }) {
           <Icon className="size-3.5 text-muted-foreground" />
           <span className="text-muted-foreground">{label}</span>
           <span className="font-semibold tabular-nums">
-            {count === null ? "—" : count.toLocaleString()}
+            {count === null ? "–" : count.toLocaleString()}
           </span>
         </Link>
       ))}

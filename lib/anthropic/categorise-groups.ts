@@ -159,7 +159,7 @@ export async function sendGroupsForCategorise(
     return {
       ok: false,
       error:
-        "The response was truncated by the token ceiling (max_tokens) — the batch may have more merchants than one request can answer.",
+        "The response was truncated by the token ceiling (max_tokens): the batch may have more merchants than one request can answer.",
     };
   }
 

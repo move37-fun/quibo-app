@@ -245,7 +245,7 @@ export function StatementUploadForm({
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank
           account? Add them now
-          {onDone ? " — otherwise there's one last step to finish." : "."}
+          {onDone ? ". Otherwise there's one last step to finish." : "."}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -276,12 +276,12 @@ export function StatementUploadForm({
         {/* States the tax year rather than asking the subbie to type dates (Rich,
             2026-09-04), matching the wording on the CIS step. */}
         <h2 className="text-2xl font-bold">
-          Send us your statements — 6 April 2025 – 5 April 2026
+          Send us your statements: 6 April 2025 – 5 April 2026
         </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Send whichever accounts hold most of your work expenses — you don’t
-          need to send them all. We store these securely to work out your refund
-          — you can skip and do this later.
+          Send whichever accounts hold most of your work expenses. You don’t
+          need to send them all. We store these securely to work out your
+          refund. You can skip and do this later.
         </p>
 
         <div className="mt-4 grid gap-4">
@@ -362,7 +362,7 @@ export function StatementUploadForm({
             <FormLabel>
               Bank statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_BANK_STATEMENT_FILES} files,{" "}
+                (PDF or photo: up to {MAX_BANK_STATEMENT_FILES} files,{" "}
                 {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
@@ -371,8 +371,8 @@ export function StatementUploadForm({
               className="text-muted-foreground -mt-1 text-xs leading-relaxed"
             >
               Send all {MAX_BANK_STATEMENT_FILES} monthly statements for the
-              year in one go, for this account. You can add them in batches —
-              they build up in the list below. Then set{" "}
+              year in one go, for this account. You can add them in batches.
+              They build up in the list below. Then set{" "}
               <strong className="font-semibold">Period from</strong> to the
               start date on your{" "}
               <strong className="font-semibold">first</strong> statement, and{" "}

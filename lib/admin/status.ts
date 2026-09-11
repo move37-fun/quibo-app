@@ -90,11 +90,11 @@ function titleCase(raw: string): string {
 
 /**
  * Resolve badge styling for an arbitrary status value. Empty/nullish returns a
- * neutral "—" outline badge so callers can render uniformly.
+ * neutral "–" outline badge so callers can render uniformly.
  */
 export function statusStyle(value: unknown): StatusStyle {
   if (value === null || value === undefined || value === "") {
-    return { variant: "outline", icon: Circle, label: "—" };
+    return { variant: "outline", icon: Circle, label: "–" };
   }
   const raw = String(value).trim();
   const key = raw.toLowerCase();

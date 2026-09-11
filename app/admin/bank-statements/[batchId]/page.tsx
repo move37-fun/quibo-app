@@ -71,7 +71,7 @@ export default async function BatchReviewPage({
                 be worse than either: it would say the statement has no transactions. */}
             <p>
               {result.kind === "unavailable"
-                ? "Something went wrong on our side. Refresh in a moment — nothing has been lost."
+                ? "Something went wrong on our side. Refresh in a moment: nothing has been lost."
                 : result.reason}
             </p>
           </CardContent>
@@ -112,7 +112,7 @@ export default async function BatchReviewPage({
           // The single most misreadable number on the page, so it says what it is
           // right underneath. Nothing here is a claim: only the customer's answer
           // mints one, and this is the ceiling if they accept everything unchanged.
-          note="Provisional — not a claim. The subbie still has to confirm each one."
+          note="Provisional: not a claim. The subbie still has to confirm each one."
         />
       </div>
 

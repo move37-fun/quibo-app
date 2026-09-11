@@ -39,7 +39,7 @@ const dtFmt = new Intl.DateTimeFormat("en-GB", {
 });
 
 function when(iso: string | null): string {
-  return iso ? dtFmt.format(new Date(iso)) : "—";
+  return iso ? dtFmt.format(new Date(iso)) : "–";
 }
 
 type State = { kind: "idle" | "saving" | "error"; message?: string };
@@ -93,7 +93,7 @@ export function LeadNotes({
           id="lead-note"
           rows={3}
           maxLength={maxLength}
-          placeholder="What happened? e.g. Called — sending CIS statements tonight."
+          placeholder="What happened? e.g. Called, sending CIS statements tonight."
           value={body}
           onChange={(e) => setBody(e.target.value)}
           disabled={saving}
@@ -126,7 +126,7 @@ export function LeadNotes({
                 <ArrowRight className="size-3.5 shrink-0" />
                 <span>{n.body}</span>
                 <span className="ml-auto shrink-0">
-                  {n.authorName ?? "—"} · {when(n.createdAt)}
+                  {n.authorName ?? "–"} · {when(n.createdAt)}
                 </span>
               </li>
             ) : (
@@ -137,7 +137,7 @@ export function LeadNotes({
                 {/* Preserve the admin's line breaks — notes are typed prose. */}
                 <p className="whitespace-pre-wrap">{n.body}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {n.authorName ?? "—"} · {when(n.createdAt)}
+                  {n.authorName ?? "–"} · {when(n.createdAt)}
                 </p>
               </li>
             ),

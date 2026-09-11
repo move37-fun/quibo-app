@@ -46,7 +46,7 @@ function estimateStub(expensesWereDefaulted = false): RefundEstimate {
     noRefundDue: false,
     expensesWereDefaulted,
     cisWasDefaulted: true,
-    disclaimer: "Estimate — confirm before you file.",
+    disclaimer: "Estimate: confirm before you file.",
   };
 }
 

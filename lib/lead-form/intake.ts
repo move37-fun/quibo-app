@@ -384,7 +384,7 @@ export async function runLeadFormIntake(
     // will never be messaged automatically. That is the intended trade: a human sends
     // by hand from the admin dashboard, where the mint IS audited.
     console.error(
-      "[lead-form] upload link withheld — audit row could not be written",
+      "[lead-form] upload link withheld: audit row could not be written",
       { lead: saved.id },
     );
     // The lead row already exists, so a retry would re-hit the duplicate branch and
@@ -460,7 +460,7 @@ export async function runLeadFormIntake(
     // channel" is an operator problem to fix in the next form, while a decline is one
     // person exercising a right and must never be "fixed".
     console.error(
-      "[lead-form] send withheld — form consent never named WhatsApp",
+      "[lead-form] send withheld: form consent never named WhatsApp",
       {
         lead: saved.id,
         batch: input.batchId,
@@ -500,7 +500,7 @@ export async function runLeadFormIntake(
     // Reported exactly like a Twilio failure: the lead and the link must still survive.
     // A WhatsApp decline is not a refusal of the service — it withdraws ONE channel,
     // and staff can still reach this subbie by SMS, phone or email.
-    console.error("[lead-form] send withheld — WhatsApp opt-in declined", {
+    console.error("[lead-form] send withheld: WhatsApp opt-in declined", {
       lead: saved.id,
       declinedOn: optIn.matchedLeadId,
     });

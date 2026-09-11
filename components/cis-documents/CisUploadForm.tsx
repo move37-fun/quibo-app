@@ -406,7 +406,7 @@ export function CisUploadForm({
             <FormLabel>
               CIS statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+                (PDF or photo: up to {MAX_STATEMENT_FILES} files,{" "}
                 {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>

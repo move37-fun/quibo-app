@@ -286,7 +286,7 @@ const INVALID_TOKEN_MESSAGE =
 /** Server-side shape validation shared by both implementations (never trusts the client). */
 function validateSubmission(input: SubmitInput): string | null {
   if (!isValidUtr(input.utr))
-    return "That UTR doesn't look right — it should be 10 digits.";
+    return "That UTR doesn't look right. It should be 10 digits.";
   if (!isValidNino(input.ni))
     return "That National Insurance number doesn't look right.";
   if (!isNonEmptyText(input.fullName)) return "Please enter your full name.";

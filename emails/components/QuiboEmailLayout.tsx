@@ -152,7 +152,7 @@ export function QuiboEmailLayout({
               margin: "24px 0 0",
             }}
           >
-            Quibo — CIS tax refunds for UK subcontractors.
+            Quibo: CIS tax refunds for UK subcontractors.
             <br />
             {footerNote}
           </Text>

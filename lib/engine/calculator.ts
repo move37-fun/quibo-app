@@ -26,7 +26,7 @@ import {
 } from "@/config/tax-rates";
 import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
 
-const DISCLAIMER = "Estimate — confirm before you file.";
+const DISCLAIMER = "Estimate: confirm before you file.";
 
 /** Round to whole pounds. We never show pennies on an estimate. */
 function roundPounds(value: number): number {

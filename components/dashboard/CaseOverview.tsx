@@ -163,11 +163,11 @@ function copyFor(step: CaseNextStep): {
         title: "You've approved your figure",
         body: step.preparedReturnHref
           ? [
-              "Thanks — that's everything we needed from you.",
+              "Thanks. That's everything we needed from you.",
               "Your return is ready to look over, print and post.",
             ]
           : [
-              "Thanks — that's everything we needed from you.",
+              "Thanks. That's everything we needed from you.",
               "We're preparing your return and will be in touch.",
             ],
         action: step.preparedReturnHref ? "See my return" : null,

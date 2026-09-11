@@ -151,7 +151,7 @@ export async function POST(request: Request) {
   });
   if (!recorded) {
     console.error(
-      "[audit] customer file access withheld — audit row could not be written",
+      "[audit] customer file access withheld: audit row could not be written",
       { actor: profile.email, bucket: resolved.bucket },
     );
     return NextResponse.json(

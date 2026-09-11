@@ -88,7 +88,7 @@ export function WhatsAppOptInControl({
         },
       );
       if (!response.ok) {
-        setState({ kind: "error", message: "Could not save that — retry" });
+        setState({ kind: "error", message: "Could not save that. Retry" });
         return;
       }
       setState({ kind: "idle" });
@@ -96,7 +96,7 @@ export function WhatsAppOptInControl({
       // lead's audit trail card update from the same source.
       router.refresh();
     } catch {
-      setState({ kind: "error", message: "Could not save that — retry" });
+      setState({ kind: "error", message: "Could not save that. Retry" });
     }
   }
 

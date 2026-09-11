@@ -209,7 +209,7 @@ export function unsupportedSupplementaryPagesMessage(
     // His second and third sentences, verbatim, with the address appended because "send us your
     // details" is an instruction with no route in his copy.
     "We may still be able to help you complete your return manually. Send us your details and " +
-    `we'll review what's needed and confirm whether we can help — email ${OPS_CONTACT_EMAIL}. ` +
+    `we'll review what's needed and confirm whether we can help: email ${OPS_CONTACT_EMAIL}. ` +
     // Predates the offer and outlives it. A softer refusal that dangles help is exactly the
     // screen that teaches people to answer No until the software relents.
     "Don't change your answers to get past this: they need to be true on the return you sign."
@@ -469,7 +469,7 @@ export const PREPARE_AND_POST_NOTICE =
  */
 export const POST_BY_DEADLINE_ITEM =
   `Post it so HMRC receive it by ${SA_PAPER_FILING_DEADLINE}. Later counts as late ` +
-  `(£100 minimum penalty) — you would have to file online instead, by ` +
+  `(£100 minimum penalty). You would have to file online instead, by ` +
   `${SA_ONLINE_FILING_DEADLINE}.`;
 
 /**
@@ -487,7 +487,7 @@ export const POST_CHECKLIST: readonly string[] = [
   // and the failure it guards against is precisely someone downloading in December and
   // posting in January. Until now the artefact in their hand said nothing.
   POST_BY_DEADLINE_ITEM,
-  "Check every figure against your own records — you are responsible for what you send.",
+  "Check every figure against your own records. You are responsible for what you send.",
   // TR2 now carries the subbie's OWN answers, so this line asks them to check their answers
   // rather than ours. The PR #213 wording ("we have answered 'No' to every question except
   // Self-employment — check that is right for you") became false the moment the questions were
@@ -495,7 +495,7 @@ export const POST_CHECKLIST: readonly string[] = [
   // page that decides which supplementary pages HMRC expects. On-screen copy is gone when they
   // close the tab and HMRC's own guidance sheet is dropped from the PDF, so this has to travel
   // with the paper.
-  "On page TR 2 we have filled in the answers you gave us — check each one still reads the way you meant it.",
+  "On page TR 2 we have filled in the answers you gave us. Check each one still reads the way you meant it.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
   "Check your name, address, UTR, National Insurance number and date of birth are right.",
@@ -532,12 +532,12 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
   // falls back to the generic "Subcontractor" wherever the trade was never captured, and a wrong
   // trade description on a signed return is worth catching.
-  "Page SES 1: box 1 — check the business description fits your trade; box 2 — the postcode of your business address (your home postcode if you work from home).",
-  "Page SES 1: boxes 5Q and 6Q — put an X in 'No' to both if you traded all year, then write 05 04 2026 in box 7.",
+  "Page SES 1: box 1: check the business description fits your trade; box 2: the postcode of your business address (your home postcode if you work from home).",
+  "Page SES 1: boxes 5Q and 6Q: put an X in 'No' to both if you traded all year, then write 05 04 2026 in box 7.",
   "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
   "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
-  "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you — a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad — stop and contact us. Your return needs pages this pack does not include.",
-  "Check every figure against your own records — you are responsible for what you send.",
+  "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you (a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad), stop and contact us. Your return needs pages this pack does not include.",
+  "Check every figure against your own records. You are responsible for what you send.",
   "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
   "Keep a copy before you post it.",
 ];
@@ -572,7 +572,7 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
  */
 export const HANDWRITTEN_BLANKS_HEADING = "SOME BOXES ARE BLANK ON PURPOSE";
 export const HANDWRITTEN_BLANKS_NOTICE =
-  "In black ink, fill in the blanks we have left you — the details only you can give. " +
+  "In black ink, fill in the blanks we have left you: the details only you can give. " +
   "They are not a mistake: we cannot supply them for you. The list below names every one.";
 
 /**
@@ -585,7 +585,7 @@ export const HANDWRITTEN_BLANKS_NOTICE =
  */
 export function coverSheetTitleFor(identifiers: FilingIdentifierMode): string {
   return identifiers === "handwritten"
-    ? "Your tax return — a few boxes are yours to fill in by hand"
+    ? "Your tax return: a few boxes are yours to fill in by hand"
     : "Your tax return is ready to print and post";
 }
 
@@ -713,7 +713,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     throw new Error(
       `SA103S layout invariant violated: ${unplaceable
         .map((b) => `box ${b.box}`)
-        .join(", ")} — no signed-off coordinates to print into`,
+        .join(", ")}: no signed-off coordinates to print into`,
     );
   }
 
@@ -816,7 +816,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
         .map((line) => escapeHtml(line))
         .join("<br />")}</dd>`
       : `
-      <dt>Your details</dt><dd>To be written on the form by hand — see the cover sheet</dd>`;
+      <dt>Your details</dt><dd>To be written on the form by hand: see the cover sheet</dd>`;
 
   const boxRows = sa103s
     .map(
@@ -834,7 +834,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Prepared tax return — ${escapeHtml(sa100.fullName)} (${escapeHtml(sa100.taxYear)})</title>
+    <title>Prepared tax return: ${escapeHtml(sa100.fullName)} (${escapeHtml(sa100.taxYear)})</title>
     <style>
       @page { size: A4; margin: 20mm; }
       body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a; line-height: 1.5; }
@@ -855,7 +855,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
   </head>
   <body>
     <h1>Prepared tax return</h1>
-    <p class="muted">SA100 with SA103S (Self-employment, short) — tax year ${escapeHtml(sa100.taxYear)}</p>
+    <p class="muted">SA100 with SA103S (Self-employment, short), tax year ${escapeHtml(sa100.taxYear)}</p>
 
     <div class="notice">${escapeHtml(notice)}</div>
 
@@ -876,7 +876,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
     </table>
 
     <footer>
-      Prepared by Quibo for you to check, sign and post yourself — Quibo does not file on
+      Prepared by Quibo for you to check, sign and post yourself. Quibo does not file on
       your behalf. Declaration wording version ${escapeHtml(declarationVersion)}.
     </footer>
   </body>

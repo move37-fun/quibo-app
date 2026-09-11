@@ -309,7 +309,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "That UTR doesn't look right — it should be 10 digits.",
+        error: "That UTR doesn't look right. It should be 10 digits.",
       },
       { status: 400 },
     );
@@ -425,7 +425,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Please answer both questions about when your business traded — the form needs an answer to each.",
+          "Please answer both questions about when your business traded: the form needs an answer to each.",
       },
       { status: 400 },
     );
@@ -440,7 +440,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Please give the date your business started — it must fall between ${taxYearLabel}.`,
+        error: `Please give the date your business started: it must fall between ${taxYearLabel}.`,
       },
       { status: 400 },
     );
@@ -449,7 +449,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Please give your final date of trading — it must fall between ${taxYearLabel}.`,
+        error: `Please give your final date of trading: it must fall between ${taxYearLabel}.`,
       },
       { status: 400 },
     );
@@ -497,7 +497,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "Please answer all nine questions on page TR 2 — the form needs an answer to each.",
+            "Please answer all nine questions on page TR 2: the form needs an answer to each.",
         },
         { status: 400 },
       );
@@ -621,7 +621,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Your expenses are higher than your income, which means a loss. We can't prepare that return automatically — please speak to an accountant.",
+          "Your expenses are higher than your income, which means a loss. We can't prepare that return automatically. Please speak to an accountant.",
       },
       { status: 400 },
     );
@@ -651,7 +651,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "This declaration is out of date — please reload the page and try again.",
+          "This declaration is out of date. Please reload the page and try again.",
       },
       { status: 400 },
     );

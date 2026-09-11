@@ -33,6 +33,7 @@
     "probe:plaid": "tsx scripts/plaid-sandbox-probe.mts",
     "probe:stripe": "tsx scripts/stripe-test-probe.mts",
     "probe:truelayer": "tsx scripts/truelayer-sandbox-probe.mts",
+    "check:no-em-dash": "node scripts/check-no-em-dash.mjs",
     "verify:pseo": "node scripts/verify-pseo-pages.mjs",
     "check:subprocessors": "tsx scripts/snapshot-anthropic-subprocessors.mts",
     "db:push": "supabase db push --linked",

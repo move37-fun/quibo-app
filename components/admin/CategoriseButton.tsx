@@ -68,40 +68,40 @@ function messageFor(code: string | undefined, status: number): string {
     case "not_configured":
       return "ANTHROPIC_API_KEY isn't set";
     case "lead_read_failed":
-      return "Can't read this lead's tax year — retry";
+      return "Can't read this lead's tax year. Retry";
     case "lead_missing_tax_year":
       return "This lead has no tax year on file";
     case "read_failed":
-      return "Can't check what's already parsed — retry";
+      return "Can't check what's already parsed. Retry";
     case "proposals_read_failed":
-      return "Can't check what's already categorised — retry";
+      return "Can't check what's already categorised. Retry";
     case "batch_incomplete":
       return "Not every file in this batch is reconciled yet";
     case "batch_unchained":
       // Distinct from batch_incomplete on purpose: every file HAS reconciled, and
       // the run still has a hole, an overlap or a balance break. Names no file,
       // date or balance — the batch-chain runner above is where that is read.
-      return "These statements don't join up — check the batch chain first";
+      return "These statements don't join up. Check the batch chain first";
     case "batch_period_unreadable":
       // One statement, no period dates. Deliberately does NOT say "don't join
       // up": there is nothing to join, and that wording sent operators looking
       // for a month that was never missing. Re-parsing is the action, since the
       // dates are on the document even when the transcription missed them.
-      return "Couldn't read this statement's period dates — re-parse the file";
+      return "Couldn't read this statement's period dates. Re-parse the file";
     case "batch_superseded":
-      return "A newer upload supersedes this batch — categorise that one instead";
+      return "A newer upload supersedes this batch. Categorise that one instead";
     case "batches_read_failed":
-      return "Can't check whether this is the lead's latest batch — retry";
+      return "Can't check whether this is the lead's latest batch. Retry";
     case "no_money_out":
       return "No money-out lines to categorise";
     case "already_categorised":
       return "Already categorised (another tab got there first)";
     case "audit_unavailable":
-      return "Can't log this — retry";
+      return "Can't log this. Retry";
     case "transport_failed":
-      return "Could not reach Anthropic — retry";
+      return "Could not reach Anthropic. Retry";
     case "invalid_response":
-      return "Anthropic's response didn't validate — retry";
+      return "Anthropic's response didn't validate. Retry";
     case "forbidden":
       return "Not allowed";
     default:
@@ -206,10 +206,10 @@ export function CategoriseButton({
       {state.kind === "done" ? (
         <p className="text-xs text-muted-foreground">
           {state.report.merchants} merchant
-          {state.report.merchants === 1 ? "" : "s"} — {state.report.proposed}{" "}
+          {state.report.merchants === 1 ? "" : "s"}: {state.report.proposed}{" "}
           proposed, {state.report.personal} personal, {state.report.unplaceable}{" "}
           unplaceable, {state.report.neverAllowable} never allowable.
-          {!state.report.stored ? " Not recorded — retry." : ""}
+          {!state.report.stored ? " Not recorded. Retry." : ""}
         </p>
       ) : null}
     </div>

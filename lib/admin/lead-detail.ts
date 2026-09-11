@@ -244,16 +244,16 @@ export function categoriseDisabledReason(
   taxYear: string | null | undefined,
 ): string | null {
   if (!parse) {
-    return "This batch's state hasn't loaded — retry.";
+    return "This batch's state hasn't loaded. Retry.";
   }
   if (!parse.isNewest) {
-    return "A newer upload supersedes this batch — categorise that one instead.";
+    return "A newer upload supersedes this batch. Categorise that one instead.";
   }
   if (!taxYear) {
     return "This lead has no tax year on file, so it cannot be categorised yet.";
   }
   if (parse.readFailed) {
-    return "Couldn't check this batch's reconciled state — retry.";
+    return "Couldn't check this batch's reconciled state. Retry.";
   }
   if (
     parse.files.length === 0 ||
@@ -266,13 +266,13 @@ export function categoriseDisabledReason(
     // than sending an operator to hunt the missing month the message below
     // describes — with a single statement there is no pair to join, so that
     // wording was never true here.
-    return "Couldn't read this statement's period dates — re-parse the file.";
+    return "Couldn't read this statement's period dates. Re-parse the file.";
   }
   if (parse.chain !== "held") {
     // Every file reconciled and the batch still doesn't join up — a missing
     // month, an overlap, or a balance break. Names no file, date or balance:
     // the batch-chain route is where an operator reads which pair is at fault.
-    return "These statements don't join up — check the batch chain first.";
+    return "These statements don't join up. Check the batch chain first.";
   }
   return null;
 }

@@ -27,7 +27,6 @@ import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
-import type { Profile } from "@/lib/admin/session";
 import {
   CATEGORISE_MODEL,
   sendGroupsForCategorise,
@@ -529,7 +528,7 @@ export async function runParseFile(
   });
   if (!recorded) {
     console.error(
-      "[audit] statement parse withheld — audit row could not be written",
+      "[audit] statement parse withheld: audit row could not be written",
       { actor: actor?.email ?? null, path: file.path },
     );
     return { kind: "refused", code: "audit_unavailable", status: 503 };
@@ -957,7 +956,7 @@ export async function runCategorise(
   });
   if (!recorded) {
     console.error(
-      "[audit] categorise withheld — audit row could not be written",
+      "[audit] categorise withheld: audit row could not be written",
       { actor: actor?.email ?? null, batchId },
     );
     return { kind: "refused", code: "audit_unavailable", status: 503 };

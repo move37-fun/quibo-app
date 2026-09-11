@@ -107,14 +107,14 @@ export const CONSENT = {
      * the bar stops being a lawful basis on its own.
      */
     BODY_SHORT:
-      "We use cookies to make Quibo work, and — with your consent — to measure our marketing.",
+      "We use cookies to make Quibo work, and (with your consent) to measure our marketing.",
     ACCEPT: "Accept",
     REJECT: "Reject",
     MANAGE: "Manage preferences",
     SAVE: "Save preferences",
     NECESSARY_LABEL: "Strictly necessary",
     NECESSARY_DESC:
-      "Required for the site to function. Always on — these never track you for advertising.",
+      "Required for the site to function. Always on: these never track you for advertising.",
     NECESSARY_LOCKED: "Always on",
     ANALYTICS_ADS_LABEL: "Analytics & advertising",
     ANALYTICS_ADS_DESC:

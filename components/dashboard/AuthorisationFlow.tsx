@@ -180,7 +180,7 @@ export function AuthorisationFlow({
     return (
       <div className="flex flex-col gap-4">
         <p data-slot="authorised-notice" className="text-sm">
-          Thanks — we&apos;ve recorded that you&apos;re happy with this figure.
+          Thanks. We&apos;ve recorded that you&apos;re happy with this figure.
           We&apos;ll check it over and be in touch about signing and posting
           your return.
         </p>
@@ -201,7 +201,7 @@ export function AuthorisationFlow({
                 : ""}
               . It shows on your statement as{" "}
               {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
-              {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX} — the account name is our
+              {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}. The account name is our
               parent company.
             </p>
           )}
@@ -213,8 +213,8 @@ export function AuthorisationFlow({
         {outcome?.charge === "failed" && (
           <p data-slot="charge-failed" className="text-sm text-destructive">
             We couldn&apos;t take the filing fee from your card, so nothing has
-            been charged. Your figure is authorised either way — we&apos;ll be
-            in touch about payment.
+            been charged. Your figure is authorised either way. We&apos;ll be in
+            touch about payment.
           </p>
         )}
 
@@ -283,7 +283,7 @@ export function AuthorisationFlow({
             ))}
           </ul>
           <p className="mt-3">
-            These are our own review prompts, not HMRC limits — being over one
+            These are our own review prompts, not HMRC limits. Being over one
             does not mean anything is wrong. You are still approving the{" "}
             <strong>whole return</strong>, not only the points we have
             highlighted here.
@@ -297,7 +297,7 @@ export function AuthorisationFlow({
           // to the height of its own text. See the size's comment in button.tsx.
           className="w-full"
         >
-          I&apos;ve checked these — authorise my return
+          I&apos;ve checked these, authorise my return
         </Button>
         <AuthorisationSummary result={result} applied={applied} flags={flags} />
       </div>
@@ -308,7 +308,7 @@ export function AuthorisationFlow({
     <div className="flex flex-col gap-4">
       {state === "failed" && (
         <p data-slot="authorise-error" className="text-sm text-destructive">
-          We couldn&apos;t record that just now. Please try again — nothing
+          We couldn&apos;t record that just now. Please try again. Nothing
           you&apos;ve answered has been lost.
         </p>
       )}

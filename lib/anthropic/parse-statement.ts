@@ -172,7 +172,7 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
     return {
       ok: false,
       error:
-        "The response was truncated by the token ceiling (max_tokens) — the statement may have more transactions than one request can return.",
+        "The response was truncated by the token ceiling (max_tokens): the statement may have more transactions than one request can return.",
     };
   }
 

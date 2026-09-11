@@ -20,7 +20,7 @@ export function getAdminSupabase(): SupabaseClient {
   const client = getServiceSupabase();
   if (!client) {
     throw new Error(
-      "Supabase is not configured — admin data layer unavailable.",
+      "Supabase is not configured: admin data layer unavailable.",
     );
   }
   return client;

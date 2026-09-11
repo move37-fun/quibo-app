@@ -236,7 +236,7 @@ export function CategoriseReviewTable({
           </summary>
           <p className="mt-1 mb-2 text-muted-foreground text-xs">
             Shown so you can see every line on the statement. These are not
-            spending and are never categorised — turnover is declared by the
+            spending and are never categorised: turnover is declared by the
             subbie, never derived from these.
           </p>
           <ul className="flex flex-col gap-1 text-sm">
@@ -438,7 +438,7 @@ function GroupRows({
           {group.status.kind === "proposed"
             ? (expenseCategoryById(group.status.category)?.label ??
               group.status.category)
-            : "—"}
+            : "–"}
         </TableCell>
         {onOverride ? (
           // Stops the row's toggle: opening the dropdown, or picking from it, must not
@@ -475,8 +475,8 @@ function GroupRows({
               // genuine allowable cost. Rewording this to imply the rule itself is
               // negotiable would invite claiming an actual fine.
               <p className="mt-1 text-muted-foreground text-xs">
-                Only if the rule matched this merchant in error — the rule
-                itself is a code change.
+                Only if the rule matched this merchant in error: the rule itself
+                is a code change.
               </p>
             ) : null}
           </TableCell>

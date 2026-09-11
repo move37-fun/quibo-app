@@ -197,7 +197,7 @@ export function CommandPalette() {
             autoFocus
             value={query}
             onValueChange={setQuery}
-            placeholder="Search leads, enquiries, WhatsApp — or jump to a page…"
+            placeholder="Search leads, enquiries, WhatsApp, or jump to a page…"
           />
           <CommandList>
             {loading && (
@@ -212,7 +212,7 @@ export function CommandPalette() {
             {failed && (
               <div className="flex items-center gap-2 px-3 py-4 text-sm text-destructive">
                 <TriangleAlert className="size-4" />
-                Search unavailable — try again.
+                Search unavailable. Try again.
               </div>
             )}
             {!loading && !failed && <CommandEmpty>No results.</CommandEmpty>}

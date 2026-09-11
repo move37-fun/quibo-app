@@ -26,7 +26,7 @@ const estimate: RefundEstimate = {
   central: 2100,
   high: 2400,
   noRefundDue: false,
-  disclaimer: "Estimate — confirm before you file.",
+  disclaimer: "Estimate: confirm before you file.",
   // Real (not trade-average) expenses, so box 20/21 carry figures rather than the
   // withheld state — that is the path with a Copy button to assert against.
   expensesWereDefaulted: false,

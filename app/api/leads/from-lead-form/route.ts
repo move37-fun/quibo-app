@@ -104,7 +104,7 @@ function parsedMonthlyPay(
     return {
       ok: false,
       error:
-        "monthlyPay must be a money figure — check the sheet cell's formatting.",
+        "monthlyPay must be a money figure: check the sheet cell's formatting.",
     };
   }
   if (parsed <= 0) {
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
       const reason =
         value === undefined || value === null || typeof value === "string"
           ? "is required"
-          : `must be text, not a ${typeof value} — check the sheet cell's formatting`;
+          : `must be text, not a ${typeof value}: check the sheet cell's formatting`;
       return NextResponse.json(
         { ok: false, error: `${field} ${reason}.` },
         { status: 400 },
