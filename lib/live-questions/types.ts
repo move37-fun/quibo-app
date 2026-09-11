@@ -190,7 +190,26 @@ export type QuestionKind =
    * above: the expense-form card asks it directly, so this member exists only
    * to let `questionId` mint its id.
    */
-  | "additional_expenses";
+  | "additional_expenses"
+  /**
+   * The customer's correction to a DENY-LIST MATCH — see the `Answer` member of
+   * the same name for why the rule itself is not theirs to overrule.
+   *
+   * ⚠️ NO `Question` COUNTERPART, AND THERE MUST NOT BE ONE — a stronger
+   * requirement than for the two kinds above rather than the same one. If this
+   * ever entered the outstanding set every subbie would be asked to confirm
+   * their own fines. So it lives on THIS union for one purpose only: letting
+   * `questionId` mint a stable id for the card field that answers it.
+   *
+   * ⚠️ THE RULE IS ABOUT THE CORRECTION, NOT ABOUT THE OUTCOME. An UNANSWERED
+   * deny-list group produces ZERO questions — nobody is ever asked whether a
+   * deny-listed cost is claimable — but once it is affirmatively rescued with a
+   * non-null category it takes the same follow-ups every other rescue takes. Do
+   * not read this as "`buildQuestions` skips `never_allowable`": that wording
+   * stood here until 10 Sep 2026 and caused a Critical over-claim. Reasoning and
+   * consequences on the `Answer` member of the same name, and in spec §4.3.
+   */
+  | "deny_list_correction";
 
 /**
  * A question's stable identity.
@@ -418,6 +437,53 @@ export type Answer =
   | {
       questionId: string;
       kind: "personal_spend";
+      category: ExpenseCategoryId | null;
+    }
+  /**
+   * A correction to a DENY-LIST MATCH, never to the deny-list rule.
+   *
+   * `NEVER_ALLOWABLE` entries are lowercase substrings matched with
+   * `text.includes()` against the merchant key and every line description
+   * (config/expense-categories.ts), and that match is a guess: "payment on
+   * account" is standard builders'-merchant wording as well as HMRC's, so a
+   * subbie paying down a trade account can be denied as personal tax. The rule
+   * ("a parking fine is never deductible", Aaron 5 Aug 2026) is not the
+   * customer's to overrule; the classification is theirs to correct, and they
+   * are the only person who knows what the payment was for. Aaron set the
+   * precedent himself on client entertaining, where no narrative can
+   * distinguish it from subsistence: "2. Agreed with it being a confirmation"
+   * (7 Aug 2026).
+   *
+   * `null` = agreed, leave it out. A category = "that is not what this was".
+   * Same semantics as `personal_spend`, deliberately — see `effectiveCategory`.
+   *
+   * ⚠️ THERE IS NO MATCHING `Question` MEMBER, AND MUST NOT BE. If this entered
+   * the outstanding set every subbie would be asked to confirm their own fines
+   * and Aaron's "stated, not negotiable" ruling would be inverted into an
+   * interrogation. It is answerable from a card field whose questionId is never
+   * outstanding — the same shape as `works_from_home` and
+   * `additional_expenses`.
+   *
+   * ⚠️ THAT IS NOT THE SAME AS "`buildQuestions` SKIPS `never_allowable`", which
+   * is what this comment used to say, and the difference caused a Critical
+   * defect (spec §4.3, narrowed 10 Sep 2026). Two different questions:
+   *  - FORBIDDEN — "is this deny-listed cost claimable?" An UNANSWERED
+   *    deny-list group produces ZERO questions. That is the whole of the
+   *    ruling, and it is unchanged.
+   *  - REQUIRED — "how much of this already-rescued cost was private?" Once the
+   *    customer has affirmatively corrected the match to a non-null category,
+   *    the group takes the same follow-ups every other rescue takes —
+   *    attribution first, then apportionment. Withholding them is not caution:
+   *    `motor_and_fuel` and `phone_and_internet` both need a private-use share,
+   *    so the group's FULL total lands on box 20 with the private part never
+   *    asked for and never deducted, while the identical correction routed
+   *    through `personal_spend` is apportioned. Restoring the bare `continue` in
+   *    `buildQuestions` to match some future reading of this comment
+   *    reinstates exactly that over-claim.
+   */
+  | {
+      questionId: string;
+      kind: "deny_list_correction";
       category: ExpenseCategoryId | null;
     }
   | {

@@ -13,6 +13,13 @@
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { ChoiceOption, PresentationCategory } from "./types";
 
+// Hoisted so `accommodationTripCosts` can name this section by referencing the
+// SAME constant `FORM_COPY.anythingElse` is built from, rather than retyping
+// "Anything else?" a second time — a plain object literal can't reference a
+// sibling property (`FORM_COPY.anythingElse`) while it is still being
+// constructed, so this is the one place both can point at.
+const ANYTHING_ELSE = "Anything else?";
+
 export const FORM_COPY = {
   title: "Check your main work costs",
   subtitle: "These questions are based on the payments in your statements.",
@@ -22,7 +29,11 @@ export const FORM_COPY = {
   leftOut: "This group will be left out.",
   savedForChecking: "Saved for checking.",
   optional: "Optional",
-  anythingElse: "Anything else?",
+  anythingElse: ANYTHING_ELSE,
+  // Task 15: the highlight badge a card carries while its own question is
+  // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
+  // counts (and the one card excluded from it).
+  needsAnswerBadge: "Needs your answer",
   // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
   // is RECORD-ONLY in this release: the items are stored on the case and read by
   // a human, and nothing wires them into `lib/recompute` — a free-text,
@@ -78,6 +89,63 @@ export const FORM_COPY = {
     "{count} questions still to answer — they’re in the list above.",
   yoursHelp:
     "Quick questions about what we found. Answering them is what puts these costs in your total.",
+
+  // ── Task 5: excluded-card copy — each exclusion reason's own control ───────
+  excludedHeading: "Not counted as expenses",
+  excludedHelp:
+    "These aren't in your total. If we've got one wrong, put it right here.",
+  // ⚠️ REGULATED WORDING. It must say what the deny list ASSUMED, never that the
+  // customer may claim a cost the rules disallow. The phrase that matched is
+  // substituted at the call site, so this stays a plain string and the
+  // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
+  denyListWarning:
+    "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out — none of which can go on a tax return.",
+  denyListCorrect: "That's not what this was",
+  // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
+  // three warnings below are written about a group we LEFT OUT. Once the
+  // customer has put one into a real category it is no longer left out, so
+  // `denyListWarning` in particular would be both untrue and rendered with a
+  // literal `{matched}` in it (the card only substitutes that phrase while its
+  // own `exclusionReason` is still `never_allowable`). Naming the route BACK is
+  // the point: the correction has to be reversible, or a mis-tap puts a
+  // non-deductible payment on the return with no way to take it off.
+  correctionMade:
+    "You told us what this payment really was. If that's not right, change it here — including putting it back to “not for the business”.",
+  personalWarning:
+    "This looked like personal or household spending, so we left it out.",
+  cashWithdrawalPointer:
+    "We've asked about this below, where you can tell us what the cash was spent on.",
+  // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
+  // `needs_answer` never meant "there is a control here". A card can be badged
+  // "Needs your answer" and counted in "{n} questions still to answer — they're
+  // in the list above" while the question actually keeping it open is asked by
+  // the still-mounted question runner BELOW the form: a rescued group's
+  // private-use share, the vehicle card's mileage-or-actuals choice, a cash
+  // withdrawal's own category. Without a sentence saying so, such a card reads
+  // as broken — the customer opens it, finds nothing to answer (or nothing that
+  // clears the badge), and has no reason to scroll. Driven off
+  // `ExpenseCard.askedBelow`, which walks the card's OWN fields against the
+  // outstanding set, so it stops showing the moment a field can answer it.
+  askedBelow:
+    "One of the questions about this is further down the page, below these cards.",
+  // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
+  // It must NOT read as a refusal: the cost is being claimed, just not here, and
+  // a customer who reads "not counted" about a cost that IS counted will try to
+  // add it again. Say where it went.
+  claimedElsewhere:
+    "This is already included a different way — through the mileage rate or the working-from-home rate — so we've left it out here to avoid claiming it twice.",
+  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
+  // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
+  // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
+  // so a subbie reading that question had nowhere to put an answer. Linking
+  // the trip's own parsed food and travel lines is a separate PR (spec §8);
+  // until then "Anything else?" is the honest route — named here via the
+  // SAME `ANYTHING_ELSE` constant `anythingElse` above is built from (not a
+  // `{placeholder}` substituted elsewhere: unlike `denyListWarning`'s
+  // `{matched}`, which defers to a per-card runtime value `fields.ts` cannot
+  // know, this value is fully known here, statically, so there is nothing to
+  // defer), so the two strings cannot drift apart.
+  accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

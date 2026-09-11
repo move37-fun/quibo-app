@@ -53,12 +53,15 @@ import type {
 } from "@/config/capital-allowances";
 import type { DisposalAssetKind } from "@/config/disposal";
 import {
-  EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
   expenseCategoryById,
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  NOT_BUSINESS,
+  TRANSACTION_CATEGORIES,
+} from "@/lib/expense-form/transaction-categories";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import {
   describeAnswer,
@@ -68,6 +71,7 @@ import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
+import { CategoryOptions } from "./CategoryOptions";
 import { GroupLines } from "./GroupLines";
 
 export interface QuestionRunnerProps {
@@ -95,9 +99,6 @@ export interface QuestionRunnerProps {
 const nativeSelectClass = cn(
   "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
 );
-
-/** Sentinel option value meaning "not for the business" — distinct from "" (nothing chosen yet). */
-const NOT_BUSINESS = "not_business" as const;
 
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
@@ -1567,48 +1568,6 @@ function ConfirmQuestion({
         </Button>
       </CardContent>
     </Card>
-  );
-}
-
-/**
- * The categories a customer may route a TRANSACTION into — the nine, minus the
- * hours-derived ones.
- *
- * `use_of_home` is excluded and must stay excluded. Its claim is HMRC's
- * hours-banded flat rate applied to the hours the customer declares
- * (`use_of_home_hours`), never a share of a transaction's value: picking it
- * here claimed a household bill in full, bypassing the bands entirely and
- * stacking on top of the flat-rate claim. Apportioning household bills is the
- * one thing Aaron explicitly refused to have us do — "We don't want to get
- * involved in calculating this" — so it is not merely a wrong figure but a
- * method he declined. Driven off `needsCustomerHours` rather than a hard-coded
- * id so a tenth hours-based category inherits this by construction.
- */
-const TRANSACTION_CATEGORIES = EXPENSE_CATEGORIES.filter(
-  (c) => !c.needsCustomerHours,
-);
-
-/**
- * Category `<option>`s shared by `PlaceUnknownQuestion` and
- * `CashWithdrawalQuestion`, plus the "not for the business" escape hatch —
- * `notBusinessLabel` is a prop, not a second hard-coded string, precisely so
- * the two call sites can word it differently ("Not for the business" vs
- * "None of it was for the business") without the option LIST itself
- * duplicating and drifting between the two components.
- */
-function CategoryOptions({ notBusinessLabel }: { notBusinessLabel: string }) {
-  return (
-    <>
-      <option value="" disabled>
-        Choose one
-      </option>
-      {TRANSACTION_CATEGORIES.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.label}
-        </option>
-      ))}
-      <option value={NOT_BUSINESS}>{notBusinessLabel}</option>
-    </>
   );
 }
 

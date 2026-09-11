@@ -8,6 +8,7 @@
  * to the rule has to change a test that names it.
  */
 import { describe, expect, it } from "vitest";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
@@ -60,6 +61,18 @@ function workAmount(merchantKey: string, workPence: number): Answer {
     kind: "group_work_amount",
     merchantKey,
     workPence,
+  };
+}
+
+/** A customer's correction of a deny-list match, rescuing it into `category`. */
+function denyListCorrection(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+): Answer {
+  return {
+    questionId: `deny_list_correction:${merchantKey}`,
+    kind: "deny_list_correction",
+    category,
   };
 }
 
@@ -289,5 +302,26 @@ describe("splitByScope", () => {
     );
 
     expect(inScope).toEqual([TURNOVER, amount, confirm]);
+  });
+
+  // Task 7: `deny_list_correction:` joined the prefix list alongside
+  // `confirm_batch:`/`confirm_group:`/`group_work_amount:`/`apportionment:` —
+  // a merchant-keyed category answer, so it ages out the same way once its
+  // group has widened. `personal_spend:` deliberately does NOT (see the
+  // constant's own doc), so this is a case the prefix list must catch and not
+  // one it happens to.
+  it("ages out a deny-list correction when its group has since widened", () => {
+    const asAnswered = proposalOf("travis perkins", 1);
+    const asItIsNow = proposalOf("travis perkins", 2);
+    const correction = denyListCorrection("travis perkins", "materials");
+
+    const { inScope, stale } = splitByScope(
+      [correction],
+      [asItIsNow],
+      new Map([[correction.questionId, currentDigest(asAnswered)]]),
+    );
+
+    expect(inScope).toHaveLength(0);
+    expect(stale.get(correction.questionId)).toBe(correction);
   });
 });

@@ -263,11 +263,102 @@ export function applyAnswers(
     );
   };
 
+  /**
+   * The tail EVERY RESCUE SHARES: a group we proposed to leave out, which the
+   * customer has put back into a real category. Two kinds of answer reach it —
+   * `personal_spend` (they say our "private spending" reading was wrong) and
+   * `deny_list_correction` (they say the deny list's substring match was wrong).
+   *
+   * ONE code path for both, deliberately. The guards below are the reason: a
+   * second copy would be free to drift past the mileage disposition or the
+   * use-of-home refusal, which is precisely the defect `effective-category.ts`'s
+   * module doc records — guarding in one place and claiming in another. A
+   * rescued group is an ORDINARY claim from here on and must meet every check
+   * an accepted proposal meets.
+   *
+   * Pushes into `confirmed` or `excluded`, or into NEITHER when the group is
+   * still outstanding (unattributed motor spend on a mixed-method case).
+   */
+  const claimRescuedGroup = (
+    proposal: Proposal,
+    category: ExpenseCategoryId,
+    answer: Answer,
+  ): void => {
+    const { group } = proposal;
+
+    const disposition =
+      category === "motor_and_fuel"
+        ? dispositionFor(group.merchantKey)
+        : "claim";
+    if (disposition === "unattributed") return;
+
+    // BOTH refusals apply: this helper only ever runs once an answer exists, so
+    // there is no before/after distinction to make on it.
+    const refusal =
+      refusalBeforeAsking(category, disposition) ??
+      refusalAfterAnswering(category);
+    if (refusal) {
+      excluded.push({ group, reason: refusal });
+      return;
+    }
+
+    // No declared portion on this path — a rescued merchant claims the whole
+    // group total, same as a confirmed proposed-category group; the only
+    // reduction available is apportionment.
+    const { claimablePence, basis } = claimFrom(group, null, category, byId);
+
+    confirmed.push({
+      proposal: asConfirmed(proposal, answer),
+      category,
+      claimablePence,
+      // Not "document", though a bank line exists. The CLASSIFICATION rests
+      // entirely on the customer contradicting our reading of the merchant,
+      // which is more of an assertion than place_unknown, not less — and the
+      // backup pack and the second check both key off this field.
+      evidence: "customer_assertion",
+      basis,
+    });
+  };
+
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
 
     if (outcome.kind === "never_allowable") {
-      excluded.push({ group, reason: `Never allowable (${outcome.matched}).` });
+      // The deny list's RULE is regulated content the customer does not
+      // overrule; its MATCH is a substring test against a bank narrative, and
+      // that they can correct — "payment on account" is builders'-merchant
+      // wording as well as HMRC's.
+      //
+      // The CORRECTION is never asked: there is no `deny_list_correction`
+      // member of the `Question` union, and an unanswered deny-list group
+      // produces zero questions. ⚠️ But the group's own FOLLOW-UPS are asked
+      // once it has been rescued — questions.ts does NOT skip this outcome
+      // outright, and reading this comment as though it did is what put the
+      // full group total on box 20 with the private share never asked for (spec
+      // §4.3, narrowed 10 Sep 2026). `claimRescuedGroup` below depends on that:
+      // its `unattributed` early return is only safe because questions.ts is
+      // asking which vehicle, and `claimFrom` can only apply a private-use
+      // share that questions.ts asked for.
+      const answer = decidingAnswer(proposal, byId);
+      const correction =
+        answer?.kind === "deny_list_correction" ? answer : undefined;
+      const category = correction
+        ? effectiveCategory(outcome, correction)
+        : null;
+      if (!correction || category === null) {
+        // The deny list's own words, kept verbatim: `matched` is the phrase that
+        // triggered it, and the card shows the customer the same phrase so their
+        // correction is informed rather than a guess at what we objected to.
+        // Also the UNCORRECTED path — an absent correction excludes rather than
+        // leaving the group outstanding, because nothing is asking about it.
+        excluded.push({
+          group,
+          reason: `Never allowable (${outcome.matched}).`,
+        });
+        continue;
+      }
+
+      claimRescuedGroup(proposal, category, correction);
       continue;
     }
 
@@ -289,38 +380,7 @@ export function applyAnswers(
         continue;
       }
 
-      // Rescued into a real category — from here it is an ordinary claim and
-      // takes the same guards as the unplaceable branch below.
-      const disposition =
-        category === "motor_and_fuel"
-          ? dispositionFor(group.merchantKey)
-          : "claim";
-      if (disposition === "unattributed") continue;
-
-      const refusal =
-        refusalBeforeAsking(category, disposition) ??
-        refusalAfterAnswering(category);
-      if (refusal) {
-        excluded.push({ group, reason: refusal });
-        continue;
-      }
-
-      // No declared portion on this path — a rescued personal merchant claims
-      // the whole group total, same as a confirmed proposed-category group; the
-      // only reduction available is apportionment.
-      const { claimablePence, basis } = claimFrom(group, null, category, byId);
-
-      confirmed.push({
-        proposal: asConfirmed(proposal, answer),
-        category,
-        claimablePence,
-        // Not "document", though a bank line exists. The CLASSIFICATION rests
-        // entirely on the customer contradicting our reading of the merchant,
-        // which is more of an assertion than place_unknown, not less — and the
-        // backup pack and the second check both key off this field.
-        evidence: "customer_assertion",
-        basis,
-      });
+      claimRescuedGroup(proposal, category, answer);
       continue;
     }
 

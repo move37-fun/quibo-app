@@ -5,7 +5,13 @@ import type {
   MerchantGroup,
 } from "@/lib/expense-categorise/types";
 import type { Pence } from "@/lib/statement-parse/money";
+import type { ExclusionReason } from "./exclusion-reason";
 import type { WorkUsePercent } from "./percent";
+
+// Re-exported from the same module as `ExpenseCard`, so a consumer of the
+// card type gets the reason type from one place rather than reaching into
+// exclusion-reason.ts directly.
+export type { ExclusionReason } from "./exclusion-reason";
 
 /** Rich's rule version, stamped on every answer this form saves. */
 export const EXPENSE_FORM_RULE_VERSION = "3.3";
@@ -33,8 +39,8 @@ export type FieldControl =
   | "money"
   | "percentage"
   | "short_text"
-  | "linked_costs"
-  | "item_amount_rows";
+  | "item_amount_rows"
+  | "category";
 
 export interface ChoiceOption {
   value: string;
@@ -59,7 +65,29 @@ export type CardAnswerValue =
     }
   | { kind: "text"; text: string }
   | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
-  | { kind: "linked_costs"; transactionIds: readonly string[] };
+  | {
+      /**
+       * RESERVED for the follow-up PR (spec §8): letting a subbie tick the
+       * trip's own already-parsed food/travel lines, joined by date window
+       * against the suppressed subsistence groups. No `FieldControl` renders
+       * this yet (task 17 removed the dead `trip_costs` field that used to),
+       * and no producer constructs it — kept because `presentation-category.ts`
+       * records why the route matters ("suppressing it would lose the only
+       * route by which travel meals can legitimately be claimed") and this is
+       * the shape that follow-up builds against.
+       */
+      kind: "linked_costs";
+      transactionIds: readonly string[];
+    }
+  | {
+      /**
+       * A category the CUSTOMER named, or null for "not for the business".
+       * Distinct from `choice` because its values are `ExpenseCategoryId`s, and
+       * a plain string choice would let a presentation value reach a claim.
+       */
+      kind: "category";
+      category: ExpenseCategoryId | null;
+    };
 
 export interface CardField {
   /** Stable within the card. Matches Rich's field ids where one exists. */
@@ -79,8 +107,21 @@ export interface CardField {
    * rather than merely discouraged.
    */
   help: string;
-  /** Reveal condition, evaluated against this card's answers. Null = always shown. */
-  when: { field: string; equals: string } | null;
+  /**
+   * Reveal condition, evaluated against this card's answers. Null = always
+   * shown.
+   *
+   * `equalsIfAnswered` (Task 20, fix round 1) is a SECOND accepted value for
+   * `field`'s reading, gated on THIS field's own id already carrying a prior
+   * answer — i.e. "also reveal on this second value, but only once this
+   * field already has something on record for it". It exists so a
+   * correction FROM "Some" TO "All for work" keeps its money box visible
+   * (both in the client's render and in the save route's own visibility
+   * check, which is the same function on the same rebuilt form — see
+   * `visibleCardFields`), while a FRESH "All for work" — nothing on record
+   * yet — still reveals no box at all, unchanged from before Task 20.
+   */
+  when: { field: string; equals: string; equalsIfAnswered?: string } | null;
   options?: readonly ChoiceOption[];
   /** money control: inclusive bounds, whole pence. `maxMinor` is the group total. */
   minMinor?: Pence;
@@ -134,6 +175,48 @@ export interface ExpenseCard {
   /** Rich's constant. See `FORM_COPY.amountMeaning`. */
   amountMeaning: string;
   status: CardStatus;
+  /**
+   * WHY this card is not claimed, or null when it is claimable.
+   *
+   * ⚠️ Read `status === "excluded"` for WHETHER; read this for WHY. The two are
+   * separate because the reason decides which control the card carries and the
+   * status does not: a customer's own decline is theirs to reverse with the
+   * card's ordinary choice control, while a deny-list match needs the matched
+   * phrase, a warning, and a correction that never disputes the rule.
+   */
+  exclusionReason: ExclusionReason | null;
+  /**
+   * The deny-list phrase that matched, for a `never_allowable` card only; null
+   * everywhere else.
+   *
+   * Carried on the card because the CARD shows it to the customer
+   * (`FORM_COPY.denyListWarning`) and `fieldsFor` is not given the outcome.
+   * Showing the trigger is what makes the correction informed — a customer who
+   * can see we objected to the words "payment on account" can tell us it was
+   * their builders' merchant; one shown only "not allowable" cannot.
+   */
+  matchedPhrase: string | null;
+  /**
+   * At least one outstanding question keeping this card `needs_answer` has NO
+   * field on the card, so it is asked by the still-mounted question runner
+   * BELOW the form rather than here.
+   *
+   * ⚠️ WHY THE CARD HAS TO SAY THIS. `needs_answer` means "something is
+   * outstanding", never "there is a control here for it", and the two come
+   * apart routinely: a `cash_withdrawal` card carries no field at all, a
+   * rescued group's `apportionment` has none, and the vehicle card carries
+   * nothing for `motor_method` or `vehicle_attribution`. Such a card is
+   * badged "Needs your answer" and counted in "{n} questions still to answer
+   * — they're in the list above" while offering nothing (or nothing relevant)
+   * to answer, which reads as a broken card. `ExpenseCardView` renders
+   * `FORM_COPY.askedBelow` for it — the same job `FORM_COPY
+   * .cashWithdrawalPointer` already did for the one reason that happened to
+   * have its own wording.
+   *
+   * False for every card that is not `needs_answer`, and for one whose fields
+   * cover every question touching it.
+   */
+  askedBelow: boolean;
   /**
    * What it WOULD claim, shown separately while held. Null when the card is not
    * held — and ALSO null when held but not yet quantifiable: Arco with no

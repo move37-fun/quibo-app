@@ -70,8 +70,14 @@ export interface ReviewSurface {
 /**
  * Every `questionId` a `CardField` could write to, across every card
  * `buildExpenseForm` produced — "what the form CAN ask".
+ *
+ * ⚠️ EXPORTED FOR ITS TEST, not for production callers — `deriveReviewSurface`
+ * below is the only one. It is the half of `runnerQuestions` that decides
+ * whether a question is asked twice on one page, and asserting that through
+ * rendered output tests it far less directly; a test that re-implemented this
+ * walk would assert nothing about the real one.
  */
-function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
+export function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const card of form.cards) {
     for (const field of card.fields) {

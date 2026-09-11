@@ -404,6 +404,142 @@ describe("applyAnswers", () => {
     expect(applied.excluded[0]?.reason).toContain("HMRC penalty");
   });
 
+  it("claims a corrected deny-list group", () => {
+    // "payment on account" is builders'-merchant wording as well as HMRC's, so
+    // the MATCH can be wrong even though the rule behind it is not. The
+    // customer is the only person who knows which it was.
+    const tradeAccount = proposal(
+      "travis perkins",
+      { kind: "never_allowable", matched: "payment on account" },
+      120_00,
+    );
+    const applied = applyWith(
+      [tradeAccount],
+      [
+        {
+          questionId: questionId("deny_list_correction", "travis perkins"),
+          kind: "deny_list_correction",
+          category: "materials",
+        },
+      ],
+      actuals,
+    );
+    expect(applied.excluded).toHaveLength(0);
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.confirmed[0]?.category).toBe("materials");
+    expect(applied.confirmed[0]?.claimablePence).toBe(120_00);
+    // The classification rests entirely on the customer contradicting the deny
+    // list's reading of the narrative, exactly like a rescued personal group.
+    expect(applied.confirmed[0]?.evidence).toBe("customer_assertion");
+  });
+
+  it("excludes an uncorrected deny-list group, naming the phrase that matched", () => {
+    const fine = proposal(
+      "dvla",
+      { kind: "never_allowable", matched: "parking fine" },
+      60_00,
+    );
+    const applied = applyWith([fine], [], actuals);
+    expect(applied.excluded).toHaveLength(1);
+    // Verbatim, because the card shows the customer the same phrase — their
+    // correction has to be informed rather than a guess at our objection.
+    expect(applied.excluded[0]?.reason).toContain("parking fine");
+  });
+
+  it("keeps a corrected deny-list group excluded when they agree with the deny list", () => {
+    // `null` is the expected answer and the one an untouched card submits: the
+    // rule stands, and the exclusion still names the phrase that matched.
+    const fine = proposal(
+      "dvla",
+      { kind: "never_allowable", matched: "parking fine" },
+      60_00,
+    );
+    const applied = applyWith(
+      [fine],
+      [
+        {
+          questionId: questionId("deny_list_correction", "dvla"),
+          kind: "deny_list_correction",
+          category: null,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded[0]?.reason).toContain("parking fine");
+  });
+
+  it("asks the private-use share of a corrected deny-list group before claiming all of it", () => {
+    // ⚠️ THE OVER-CLAIM GUARD. `phone_and_internet` needs apportionment
+    // (config/expense-categories.ts: "around 10% is typical"), and a correction
+    // is an unrestricted category choice — so without the follow-up question a
+    // rescued group puts its WHOLE total on SA103S box 20 with the private
+    // share never asked for. Every figure would be real and it would reconcile.
+    const bill = proposal(
+      "bt payment on account",
+      { kind: "never_allowable", matched: "payment on account" },
+      60_000,
+    );
+    const correction: Answer = {
+      questionId: questionId("deny_list_correction", "bt payment on account"),
+      kind: "deny_list_correction",
+      category: "phone_and_internet",
+    };
+
+    const asked = applyWith([bill], [correction], actuals);
+    expect(
+      asked.outstanding.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          q.group.merchantKey === "bt payment on account",
+      ),
+    ).toBe(true);
+
+    // Answered, the claim is REDUCED — asserted in pence, because the bucket
+    // alone cannot fail on a 100% claim.
+    const answered = applyWith(
+      [bill],
+      [
+        correction,
+        {
+          questionId: questionId("apportionment", "bt payment on account"),
+          kind: "apportionment",
+          privateUsePercent: 10,
+        },
+      ],
+      actuals,
+    );
+    expect(answered.confirmed).toHaveLength(1);
+    expect(answered.confirmed[0]?.claimablePence).toBe(54_000);
+    expect(answered.confirmed[0]?.basis?.privateUsePercent).toBe(10);
+  });
+
+  it("refuses a deny-list correction to motor spend under a mileage claim", () => {
+    // THE REASON THIS BRANCH SHARES THE `personal` BRANCH'S TAIL. A correction
+    // is an ordinary claim from here on, so it must meet the same mileage
+    // double-claim guard — every motor cost is already inside a mileage claim.
+    const fuel = proposal(
+      "dvla",
+      { kind: "never_allowable", matched: "parking fine" },
+      60_00,
+    );
+    const applied = applyWith(
+      [fuel],
+      [
+        {
+          questionId: questionId("deny_list_correction", "dvla"),
+          kind: "deny_list_correction",
+          category: "motor_and_fuel",
+        },
+      ],
+      mileage,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded[0]?.reason).toContain("mileage");
+  });
+
   it("leaves an unanswered unplaceable proposal outstanding, not excluded", () => {
     // The three-bucket guard on THIS branch specifically: the bare `continue`
     // here must mean "not asked yet", never "declined".
@@ -929,6 +1065,43 @@ describe("applyAnswers with more than one vehicle", () => {
       applied.outstanding.some(
         (q) =>
           q.kind === "vehicle_attribution" && q.group.merchantKey === "shell",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks which vehicle a corrected deny-list motor group belongs to", () => {
+    // ⚠️ THE THIRD-BUCKET GUARD for this branch. `motorDisposition` returns
+    // "unattributed" whenever the vehicles disagree on method and nothing names
+    // one, and `claimRescuedGroup` returns early on it — which is safe ONLY
+    // because the attribution question is asked. Skip that and the group is
+    // invisible in all three buckets with no reason given, the failure mode
+    // this module's own header exists to prevent.
+    const charge = proposal(
+      "tfl congestion charge penalty",
+      { kind: "never_allowable", matched: "congestion charge penalty" },
+      15_000,
+    );
+    const applied = applyAnswers(
+      [charge],
+      [
+        ...mixed,
+        {
+          questionId: questionId(
+            "deny_list_correction",
+            "tfl congestion charge penalty",
+          ),
+          kind: "deny_list_correction",
+          category: "motor_and_fuel",
+        },
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(0);
+    expect(
+      applied.outstanding.some(
+        (q) =>
+          q.kind === "vehicle_attribution" &&
+          q.group.merchantKey === "tfl congestion charge penalty",
       ),
     ).toBe(true);
   });

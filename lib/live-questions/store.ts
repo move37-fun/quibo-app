@@ -121,6 +121,18 @@ export interface LiveQuestionStore {
   ): Promise<ReadonlyMap<string, string | null> | null>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
   /**
+   * Append several answers as ONE insert.
+   *
+   * ⚠️ ATOMIC BY CONSTRUCTION, and that is the reason it exists rather than a
+   * convenience over `saveAnswer`. The confirm+amount pair behind "Some for
+   * work" must not half-land: a stored `confirm{accepted:true}` with no
+   * `group_work_amount` is indistinguishable from "All for work"
+   * (`priorAnswersForGroup`, lib/expense-form/build.ts), so a partial write
+   * claims the group's FULL total from a customer who said only part of it was
+   * for work — an over-claim in which every individual figure is real.
+   */
+  saveAnswers(inputs: readonly SaveAnswerInput[]): Promise<boolean>;
+  /**
    * The original mileage-vs-actuals choice for each of this owner's vehicles.
    * One entry per vehicle that has ever been chosen for; empty if never asked.
    *
@@ -181,18 +193,36 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
   // path UPDATEs the row); locks below are only ever appended to.
   private vehicles: (Vehicle & { owner: ArtefactOwner })[] = [];
 
-  async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
-    // Normalise an omitted (undefined) scope field to explicit `null` at write
-    // time, mirroring the Supabase path — an unset field must read back as
-    // null, never as an empty string or as undefined (which a caller could
-    // mistake for "field not present" rather than "no scope given").
-    this.answers.push({
+  // Shared by saveAnswer and saveAnswers so the single- and multi-row paths
+  // cannot drift in what they persist. Normalises an omitted (undefined) scope
+  // field to explicit `null` at write time, mirroring the Supabase path — an
+  // unset field must read back as null, never as an empty string or as
+  // undefined (which a caller could mistake for "field not present" rather
+  // than "no scope given").
+  private toRow(
+    input: SaveAnswerInput,
+  ): SaveAnswerInput & { answeredAt: string } {
+    return {
       ...input,
       scopeDigest: input.scopeDigest ?? null,
       scopeLineCount: input.scopeLineCount ?? null,
       ruleVersion: input.ruleVersion ?? null,
       answeredAt: new Date().toISOString(),
-    });
+    };
+  }
+
+  async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
+    this.answers.push(this.toRow(input));
+    return true;
+  }
+
+  async saveAnswers(inputs: readonly SaveAnswerInput[]): Promise<boolean> {
+    // Build every row BEFORE touching `this.answers` — never push as we go —
+    // so there is no interleaved state a concurrent read could observe partway
+    // through the batch. One synchronous splice lands all rows together or
+    // (had building thrown) none at all.
+    const rows = inputs.map((input) => this.toRow(input));
+    this.answers.push(...rows);
     return true;
   }
 
@@ -326,6 +356,29 @@ const memoryLiveQuestionStore: LiveQuestionStore =
   createInMemoryLiveQuestionStore();
 
 /**
+ * `live_question_answers` row shape shared by `saveAnswer` and `saveAnswers` —
+ * extracted so the single- and multi-row insert paths cannot drift in what
+ * they persist (in particular the scope columns: `scopeDigest`,
+ * `scopeLineCount` and `ruleVersion`, which must always land as explicit
+ * `null` rather than an omitted key or empty string — see the migration
+ * 20260908130000_live_question_answers_scope.sql for why NULL is the one
+ * value that means "re-ask").
+ */
+function toRow(input: SaveAnswerInput): Record<string, unknown> {
+  return {
+    lead_id: input.leadId,
+    profile_id: input.profileId,
+    question_id: input.answer.questionId,
+    kind: input.answer.kind,
+    answer: input.answer,
+    tax_year: input.taxYear,
+    scope_digest: input.scopeDigest ?? null,
+    scope_line_count: input.scopeLineCount ?? null,
+    rule_version: input.ruleVersion ?? null,
+  };
+}
+
+/**
  * Supabase-backed store. Reads/writes `live_question_answers` and
  * `expense_method_locks` using the service-role client (RLS-bypassing), so it
  * must only run server-side.
@@ -408,26 +461,33 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
   }
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
-    const { error } = await this.client.from("live_question_answers").insert({
-      lead_id: input.leadId,
-      profile_id: input.profileId,
-      question_id: input.answer.questionId,
-      kind: input.answer.kind,
-      answer: input.answer,
-      tax_year: input.taxYear,
-      // Explicit `null` (never an omitted key or an empty string) when a
-      // caller doesn't know the scope — see the migration
-      // (20260908130000_live_question_answers_scope.sql) for why NULL is the
-      // one value that means "re-ask": an empty string would compare unequal
-      // to every future digest and re-ask forever too, but for a different,
-      // harder-to-spot reason than the defect this column exists to close.
-      scope_digest: input.scopeDigest ?? null,
-      scope_line_count: input.scopeLineCount ?? null,
-      rule_version: input.ruleVersion ?? null,
-    });
+    const { error } = await this.client
+      .from("live_question_answers")
+      .insert(toRow(input));
 
     if (error) {
       console.error("[live-questions] answer insert failed", error.message);
+      return false;
+    }
+    return true;
+  }
+
+  async saveAnswers(inputs: readonly SaveAnswerInput[]): Promise<boolean> {
+    // ONE `.insert(rows)` call with the whole array — a single Postgres
+    // statement, so it is all-or-nothing at the database: either every row
+    // in the batch lands, or (on any constraint violation) none does. Two
+    // sequential `.insert()` calls would NOT have this property — the first
+    // could commit while the second fails, which is exactly the half-landed
+    // confirm-with-no-amount pair this method exists to make impossible.
+    const { error } = await this.client
+      .from("live_question_answers")
+      .insert(inputs.map(toRow));
+
+    if (error) {
+      console.error(
+        "[live-questions] answers batch insert failed",
+        error.message,
+      );
       return false;
     }
     return true;

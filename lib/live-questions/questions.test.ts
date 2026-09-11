@@ -172,6 +172,114 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "turnover_declared")).toBe(true);
   });
 
+  it("never asks a question about a deny-list group, corrected or not", () => {
+    // ⚠️ THE GUARD FOR SPEC §4.3. If this ever fails, a subbie is being asked
+    // whether their own parking fine is claimable, the "things to check" count
+    // has grown, and Aaron's "stated, not negotiable" ruling has been inverted
+    // into an interrogation. The correction is answerable ONLY from its card.
+    //
+    // ⚠️ TWO DIFFERENT ASSERTIONS, and the difference is the point. Nothing at
+    // all may be asked about an UNCORRECTED group. Once the customer has
+    // affirmatively rescued it into a category, it may — and must — get the
+    // same follow-ups any other rescue gets (see the two tests below); what
+    // must never exist, in either state, is a question asking them to confirm
+    // the deny-list rule itself. So the corrected case narrows to that id.
+    const fine = proposal("dvla", {
+      kind: "never_allowable",
+      matched: "parking fine",
+    });
+    const denyListQuestions = (questions: ReturnType<typeof ask>) =>
+      questions.filter((q) => q.id.startsWith("deny_list_correction:"));
+
+    // Uncorrected: NOTHING about this group, of any kind.
+    expect(
+      ask([fine], [], null).filter(
+        (q) =>
+          ("group" in q && q.group.merchantKey === "dvla") ||
+          q.id.startsWith("deny_list_correction:"),
+      ),
+    ).toEqual([]);
+
+    const corrected: Answer[] = [
+      {
+        questionId: questionId("deny_list_correction", "dvla"),
+        kind: "deny_list_correction",
+        category: "materials",
+      },
+    ];
+    // Corrected: no question ever asks the rule. (`materials` needs no
+    // apportionment, so in fact nothing about this group is asked here either —
+    // but the assertion that must hold forever is this one.)
+    expect(denyListQuestions(ask([fine], corrected, null))).toEqual([]);
+  });
+
+  it("asks the private-use share of a corrected deny-list group", () => {
+    // ⚠️ THE OVER-CLAIM GUARD. `phone_and_internet` needs apportionment, and a
+    // correction is an unrestricted category choice — so without this question
+    // `claimFrom` has no percentage to apply and the rescued group claims 100%
+    // of its total. Asked for exactly the reason a rescued cash withdrawal or
+    // personal merchant is asked: it is an ordinary claim from here on.
+    const bill = proposal("bt payment on account", {
+      kind: "never_allowable",
+      matched: "payment on account",
+    });
+    const questions = ask(
+      [bill],
+      [
+        {
+          questionId: questionId(
+            "deny_list_correction",
+            "bt payment on account",
+          ),
+          kind: "deny_list_correction",
+          category: "phone_and_internet",
+        },
+      ],
+      "actuals",
+    );
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          q.group.merchantKey === "bt payment on account",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks which vehicle a corrected deny-list motor group belongs to, before its private share", () => {
+    // Attribution FIRST, and the ordering is deliberate: if it turns out to be
+    // the mileage van the group is dropped whole, so the private-use question
+    // would have been friction on spend we never claim.
+    const charge = proposal("tfl congestion charge penalty", {
+      kind: "never_allowable",
+      matched: "congestion charge penalty",
+    });
+    const questions = buildQuestions(
+      [charge],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "mileage"),
+        methodAnswer(CAR, "actuals"),
+        {
+          questionId: questionId(
+            "deny_list_correction",
+            "tfl congestion charge penalty",
+          ),
+          kind: "deny_list_correction",
+          category: "motor_and_fuel",
+        },
+      ],
+    );
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "vehicle_attribution" &&
+          q.group.merchantKey === "tfl congestion charge penalty",
+      ),
+    ).toBe(true);
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
   it("drops a question once it has been answered", () => {
     const unknown = proposal("acme ltd", {
       kind: "unplaceable",

@@ -28,11 +28,22 @@
  * derivation, and `buildExpenseForm` takes an already-filtered list plus the
  * `stale` map (for its "you previously said…" suggestions).
  *
- * ⚠️ ONE SURFACE DELIBERATELY DOES NOT FILTER: `POST /api/dashboard/answers`,
- * which rebuilds the form purely to judge the JUST-POSTED answer's own
- * visibility. Filtering there would bucket that answer with the group's stale
- * ones and drop it too — the field it needs would read as invisible and a
- * legitimate answer would 400. See that route's `answerScope` doc.
+ * ⚠️ ONE SURFACE FILTERS FOR ONE OF ITS TWO DERIVATIONS AND NOT THE OTHER:
+ * `POST /api/dashboard/answers`. Say which half, because the reason holds for
+ * only one of them.
+ *
+ *  - Its `buildExpenseForm` call does NOT filter. That form is rebuilt purely
+ *    to judge the JUST-POSTED answer's own visibility, so filtering would
+ *    bucket that answer with the group's stale ones and drop it too — the
+ *    field it needs would read as invisible and a legitimate answer would 400.
+ *  - Its `outstanding` (`buildQuestions`) call DOES filter, through this
+ *    function. That derivation has to match what `deriveReviewSurface`
+ *    actually rendered the customer's screen against, and the screen renders
+ *    against the filtered set — so reading unfiltered answers there let the
+ *    route and the screen disagree about what was still outstanding, which
+ *    stranded a customer on a question the route then refused.
+ *
+ * See that route's `answerScope` doc.
  */
 import type { Proposal } from "@/lib/expense-categorise/types";
 import type { Answer } from "@/lib/live-questions/types";
@@ -54,12 +65,19 @@ import { lineKeys, scopeStillCovers } from "./scope";
  * high-confidence group's confirmation had a real scope digest stamped on save
  * and then never read here, so staleness could never fire for exactly the
  * groups it most applies to.
+ *
+ * ⚠️ `deny_list_correction:` is listed here while its sibling `personal_spend:`
+ * is NOT — a deliberate, recorded asymmetry, not an oversight. Both are
+ * merchant-keyed category answers, so both COULD age out when a later upload
+ * widens the group; adding `personal_spend:` would change what already-stored
+ * answers mean and needs its own decision. See the spec's §4.2.
  */
 const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
   "confirm_batch:",
   "confirm_group:",
   "group_work_amount:",
   "apportionment:",
+  "deny_list_correction:",
 ] as const;
 
 function isGroupScopedQuestionId(id: string): boolean {
@@ -75,6 +93,29 @@ function isGroupScopedQuestionId(id: string): boolean {
  */
 function merchantKeyFromQuestionId(id: string): string {
   return id.slice(id.indexOf(":") + 1);
+}
+
+/**
+ * The merchant group this question id is ABOUT, or null when it is not
+ * group-scoped at all (case-level or per-vehicle).
+ *
+ * ⚠️ EXPORTED SO THE WRITE SIDE CANNOT DISAGREE WITH THE READ SIDE. Whatever
+ * `splitByScope` below will later compare a stored digest against is decided
+ * by `GROUP_SCOPED_QUESTION_ID_PREFIXES`, and `POST /api/dashboard/answers`
+ * has to stamp a scope for exactly that set — no wider (a digest nothing
+ * compares is dead weight) and no narrower (an unstamped group-scoped answer
+ * reads stale on the very next render and is re-asked for ever). A second
+ * copy of this prefix list on the write side is how `confirm_batch:` came to
+ * be missing from the read side once already; there is now one list.
+ *
+ * ⚠️ THIS IS NOT THE ROUTE'S REFUSAL SET. That set is narrower on purpose —
+ * see `refusalMerchantKey` in that route. Stamping a scope and refusing an
+ * answer are separate decisions and must stay separately derived.
+ */
+export function groupScopedMerchantKey(questionId: string): string | null {
+  return isGroupScopedQuestionId(questionId)
+    ? merchantKeyFromQuestionId(questionId)
+    : null;
 }
 
 export interface ScopedAnswers {

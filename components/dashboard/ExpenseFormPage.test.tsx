@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorise/types";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import { FORM_COPY } from "@/lib/expense-form/copy";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
   specimenAnswers,
@@ -76,9 +86,14 @@ describe("ExpenseFormPage", () => {
       />,
     );
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
-    await userEvent.selectOptions(
-      screen.getByLabelText("Were these purchases for work?"),
-      "some",
+    // Scoped to this field's own radio group — CHOICE_OPTIONS.toolsBusinessUse
+    // (and its "Some for work" option) is shared with the "other" category's
+    // business_use field, so a bare page-wide `getByRole` would be ambiguous.
+    await userEvent.click(
+      within(screen.getByLabelText("Were these purchases for work?")).getByRole(
+        "radio",
+        { name: "Some for work" },
+      ),
     );
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
@@ -195,6 +210,65 @@ describe("ExpenseFormPage", () => {
       ).toBeNull();
     });
 
+    /**
+     * ⛔ THE STRANDING, END TO END. An UNANSWERED classifier `personal` call
+     * used to be stamped `status: "excluded"` by `buildExpenseForm` from the
+     * outcome kind alone, so it landed in the collapsed "Not counted as
+     * expenses" list — no badge, no place in "N things to check" — while
+     * `reachableQuestionIds` had already taken its `personal_spend` question
+     * OUT of the runner below (the card's own field mints that id). The subbie
+     * answered everything they could see and `questions.length > 0` stayed
+     * true for ever, so the figure and the authorise control never appeared.
+     *
+     * Asserted through the RENDERED page rather than the card status alone,
+     * because the status is only the first of four things that had to follow
+     * from it: the section, the count, the badge and the control.
+     */
+    it("puts an unanswered personal call in the subbie's own section, badged and counted", () => {
+      const personalForm = buildExpenseForm({
+        proposals: [
+          asProposal({
+            group: {
+              merchantKey: "tesco",
+              exampleDescription: "Tesco",
+              lines: [
+                {
+                  date: "2026-01-01",
+                  description: "TESCO",
+                  moneyOutPence: 4_000,
+                },
+              ],
+              totalPence: 4_000,
+            },
+            outcome: {
+              kind: "personal",
+              confidence: "high",
+              reason: "Looks like household spending.",
+            },
+          }),
+        ],
+        answers: [],
+        taxYear: "2025/26",
+      });
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={personalForm}
+        />,
+      );
+
+      // Counted — the heading is the subbie's own section, not the collapsed
+      // excluded list.
+      expect(screen.getByText("1 thing to check")).toBeTruthy();
+      const card = screen.getByText("Tesco").closest("[data-card-id]");
+      if (!(card instanceof HTMLElement)) throw new Error("no tesco card");
+      // Badged, and carrying the control that actually answers it.
+      expect(within(card).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+      expect(
+        within(card).getByLabelText("Was any of this for work?"),
+      ).toBeTruthy();
+    });
+
     it("keeps the held total on screen even though its old section is gone", () => {
       // The figure spans BOTH held statuses and used to live inside the
       // "Still being checked" section. `needs_review` is unreachable in
@@ -275,6 +349,161 @@ describe("ExpenseFormPage", () => {
 });
 
 /**
+ * ⛔ THE CUSTOMER'S BIGGEST COMPLAINT, VISIBLE HALF: "the 'Not counted as
+ * expenses' section should look like the other sections, meaning they have
+ * their own cards, with the payments associated, etc." — it used to be a bare
+ * `<ul>` of title-and-amount with no way to revert a wrong exclusion.
+ */
+describe("ExpenseFormPage — excluded cards", () => {
+  /** One deny-list-excluded group, built through the real `buildExpenseForm`. */
+  function formWithExcluded() {
+    return buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "TRAVIS PERKINS",
+                moneyOutPence: 5_000,
+              },
+            ],
+            totalPence: 5_000,
+          },
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+  }
+
+  it("renders excluded groups as cards with their payments, not as a bare list", async () => {
+    const { container } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+      />,
+    );
+
+    // Collapsed by default (Base UI's Collapsible.Panel does not even mount
+    // its content until opened) — this is the one section with nothing
+    // outstanding, so the trigger has to be opened first, exactly as a real
+    // subbie would.
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    const section = container.querySelector('[data-slot="excluded-expenses"]');
+    if (!section) throw new Error("expected the excluded-expenses section");
+    expect(
+      section.querySelectorAll('[data-slot="expense-card"]').length,
+    ).toBeGreaterThan(0);
+    // The payment behind the card, not just its total — Aaron's condition
+    // that a subbie can inspect the individual payments.
+    expect(within(section as HTMLElement).getByText(/1 payment/i)).toBeTruthy();
+  });
+
+  it("lets a customer correct a deny-list card from inside the excluded section", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    expect(screen.getByText(/payment on account/)).toBeTruthy();
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "materials",
+    );
+
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    const body = JSON.parse((call[1] as RequestInit).body as string) as {
+      answer: { questionId: string; kind: string; category: string };
+    };
+    expect(body.answer).toEqual({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: "materials",
+    });
+  });
+
+  /**
+   * ⛔ THE CUSTOMER'S LITERAL FIRST SENTENCE: "If I accidentally set a group
+   * of expenses to 'None for work', they end up in 'Not counted as
+   * expenses', and there is no way to revert them." Every other test in this
+   * describe block builds a classifier-excluded card; this one is the
+   * customer's OWN decline, and it rests on a different code path end to
+   * end — `applyAnswers`' `!answer.accepted` branch, not
+   * `exclusionReasonFor`'s never_allowable/personal/unplaceable branches —
+   * so it needs its own proof rather than being inferred from the others.
+   */
+  it("puts a customer's own decline inside the excluded section, reversible with its own control", async () => {
+    const declinedForm = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "screwfix",
+            exampleDescription: "Screwfix",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SCREWFIX",
+                moneyOutPence: 2_000,
+              },
+            ],
+            totalPence: 2_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "materials",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={declinedForm}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    const section = screen
+      .getByText(/Not counted as expenses/)
+      .closest('[data-slot="excluded-expenses"]');
+    if (!section) throw new Error("expected the excluded-expenses section");
+    // Scoped to the section: `CHOICE_OPTIONS.toolsBusinessUse` is shared with
+    // every other tools/materials or "other" card, so an unscoped query would
+    // be ambiguous the moment this section sits alongside open cards.
+    const noneForWork = within(section as HTMLElement).getByRole("radio", {
+      name: "None for work",
+    });
+    // `aria-checked`, never `.checked` — Base UI puts the role and the state
+    // on a `<span>`, so `.checked` has no runtime backing there and would
+    // pass whether or not the fix holds.
+    expect(noneForWork.getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+/**
  * ⚠️ THE "ANYTHING ELSE?" CARD LOST ITEMS ACROSS TWO ORDINARY VISITS. Its three
  * fields were hardcoded `answer: null`, and `commit` posts the WHOLE list
  * rebuilt from local rows while `listAnswers` is latest-wins — so a subbie who
@@ -343,10 +572,12 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
 
     // The toggle reads "yes" (derived from the answer's existence), which is
     // what keeps its `when`-gated hours field visible at all...
-    const toggle = screen.getByLabelText(
-      "Do you do paperwork at home?",
-    ) as HTMLSelectElement;
-    expect(toggle.value).toBe("yes");
+    const toggle = screen.getByLabelText("Do you do paperwork at home?");
+    expect(
+      within(toggle)
+        .getByRole("radio", { name: "Yes" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     // ...and the hours carry the recorded figure, so 50 cannot be
     // overwritten by someone who thinks they are answering it for the first
     // time.
@@ -368,5 +599,602 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     );
     expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
     expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
+  });
+});
+
+/**
+ * ⛔ THE REPORTED BUG. "Selecting 'Some for work' opens an extra input, but
+ * clicking away closes it and the choice resets to 'All for work', so the
+ * amount can never be set."
+ *
+ * Clicking away was never the trigger — a radio group cannot even be
+ * dismissed. Selecting "some" USED TO post `confirm{accepted:true}` on the
+ * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
+ * SOME from ALL by whether a `group_work_amount` answer exists — which at that
+ * moment it does not. So the `router.refresh()` that followed handed this
+ * component a form reading "All for work", the `when` gate closed, and the box
+ * vanished a beat after the click.
+ */
+describe('ExpenseFormPage — "Some for work" holds its amount box open', () => {
+  /**
+   * ONE tools card, carrying whatever answers the case has — `[]` is the state
+   * a subbie meets a new group in.
+   *
+   * ⚠️ NOT the specimen, deliberately. Its materials group is already
+   * confirmed in full, so `priorAnswersForGroup` reads `business_use` back as
+   * "All for work" and the server seed legitimately OWNS that key — the one
+   * case the reseed merge must let the server win. The reported bug happens on
+   * an unanswered group.
+   */
+  function toolsForm(answers: readonly Answer[] = []) {
+    return buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "materials",
+            exampleDescription: "Travis Perkins",
+            lines: [],
+            totalPence: 20_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      answers,
+      taxYear: "2025/26",
+    });
+  }
+
+  /**
+   * The form the SERVER would hand back on the `router.refresh()` — rebuilt
+   * from the answers this render actually POSTED.
+   *
+   * ⚠️ THE TEST IS ONLY A REGRESSION TEST BECAUSE OF THIS. A rerender with a
+   * hand-fixed "identical content" form passes whether or not a POST fired, so
+   * it guards the reseed merge alone and is blind to the save suppression —
+   * the half the bug report is actually about. Deriving the refreshed form from
+   * the fetch calls reproduces the real coupling: save a bare confirmation and
+   * `priorAnswersForGroup` reads the group back as ALL, exactly as production
+   * did. With nothing posted the content is identical and only the object
+   * identity is new, which is the case the merge has to survive.
+   */
+  function formAfterPostedAnswers(alreadyStored: readonly Answer[] = []) {
+    const posted = vi.mocked(fetch).mock.calls.flatMap((call) => {
+      const body = JSON.parse((call[1] as RequestInit).body as string) as {
+        answer?: Answer;
+        answers?: readonly Answer[];
+      };
+      return body.answers ?? (body.answer ? [body.answer] : []);
+    });
+    return toolsForm([...alreadyStored, ...posted]);
+  }
+
+  /**
+   * Scoped to this field's own radio group. `CHOICE_OPTIONS.toolsBusinessUse`
+   * is shared with the "other" category's `business_use`, so a page-wide role
+   * query is genuinely ambiguous on a fuller fixture.
+   */
+  function businessUse(optionName: string): HTMLElement {
+    return within(
+      screen.getByLabelText("Were these purchases for work?"),
+    ).getByRole("radio", { name: optionName });
+  }
+
+  it("saves nothing when 'some' is chosen, and keeps the amount box open", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+
+    // NOT A REFINEMENT — the whole fix. A bare "some" is not a storable state:
+    // stored alone it reads back as ALL and claims the group's full total.
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  it("posts the confirmation and the amount together once an amount is entered", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    await userEvent.type(screen.getByLabelText("How much was for work?"), "50");
+    await userEvent.tab();
+
+    // ONE request, both members. Two requests over-claim in one order and are
+    // refused in the other — see the route's `parseAnswerPair`.
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    const body = JSON.parse((call[1] as RequestInit).body as string) as {
+      ownership: { kind: string; leadId: string };
+      answers: { kind: string; accepted?: boolean; workPence?: number }[];
+    };
+    expect(body.ownership).toEqual({ kind: "session", leadId: "lead-1" });
+    expect(body.answers).toHaveLength(2);
+    // The confirmation FIRST, under whichever confirm kind this proposal's
+    // confidence is asked under (`confirm_batch` here — it is high).
+    expect(body.answers[0].kind).toMatch(/^confirm_/);
+    expect(body.answers[0].accepted).toBe(true);
+    expect(body.answers[1].kind).toBe("group_work_amount");
+    expect(body.answers[1].workPence).toBe(5000);
+  });
+
+  // The regression this whole task exists for.
+  it("keeps 'some' selected and the box open across a refresh", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    // A fresh server prop, as `router.refresh()` produces — rebuilt from
+    // whatever was POSTED, so this fails if the bare "some" starts saving
+    // again as well as if the reseed goes back to replacing the draft map.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formAfterPostedAnswers()}
+      />,
+    );
+
+    // `aria-checked`, never `.checked`: Base UI puts the role and the state on
+    // a `<span>`, not on the hidden native input, so `.checked` has no runtime
+    // backing there and produces an assertion that cannot fail.
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  /**
+   * ⛔ THE SYMPTOM SURVIVED THE FIRST FIX, and the rule meant to be safe was
+   * why. "The server wins on every key it has an answer for" reads a draft made
+   * ONE INTERACTION AGO as stale, so on a group already stored as ALL —
+   * a confirmation with no amount — the reported reset came straight back:
+   * pick "Some for work" (saves nothing, by design), let ANY other card's save
+   * fire `router.refresh()`, and the seed still says "all" because that is what
+   * is stored. On a page of eleven cards that is not a corner, it is the
+   * ordinary way through.
+   *
+   * "Stale" now means "not touched since the last successful save".
+   */
+  it("keeps a fresh 'some' on a group already stored as ALL, across another card's save", async () => {
+    const storedAll: Answer = {
+      questionId: "confirm_batch:materials",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([storedAll])}
+      />,
+    );
+    // The premise: a confirmation with no amount reads back as ALL, so this is
+    // a group whose key the server genuinely has an answer for.
+    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+
+    // AN UNRELATED SAVE, on the "Anything else?" card — the refresh the
+    // customer never asked for and cannot avoid. Nothing about the materials
+    // group is posted here.
+    const items = screen.getAllByLabelText("Item") as HTMLInputElement[];
+    await userEvent.type(items[0], "Ladder");
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formAfterPostedAnswers([storedAll])}
+      />,
+    );
+
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  it("lets the server win over a draft nobody has touched since it was saved", () => {
+    // The property the merge must NOT lose. This draft is seeded from stored
+    // answers and untouched in this render — genuinely stale — so whatever the
+    // server's next rebuild says for that key wins, and takes the revealed
+    // amount box with it.
+    const confirm: Answer = {
+      questionId: "confirm_batch:materials",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    const amount: Answer = {
+      questionId: "group_work_amount:materials",
+      kind: "group_work_amount",
+      merchantKey: "materials",
+      workPence: 5_000,
+    };
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([confirm, amount])}
+      />,
+    );
+    // Confirmation PLUS an amount is what `priorAnswersForGroup` reads back as
+    // SOME — the seeded draft this test then leaves alone.
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([confirm])}
+      />,
+    );
+
+    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+  });
+
+  /**
+   * ⚠️ THE DEMOTED-ANSWER CASE, which the first merge got wrong in the other
+   * direction. When a group's lines change, `splitByScope` demotes its answers
+   * to `field.suggestion` and `field.answer` becomes null — so the key leaves
+   * the seed. Preserving an untouched draft through that showed "you previously
+   * said X — this group has changed, please check it again" above a control
+   * already showing X, with the old figure sitting in the money box for a blur
+   * to re-post against the new scope. The form's own rule is that a suggestion
+   * is never preselected as a fact.
+   */
+  it("drops a demoted answer's draft rather than showing it as a value again", () => {
+    const line = {
+      date: "2026-01-01",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 20_000,
+    };
+    const proposal = asProposal({
+      group: {
+        merchantKey: "materials",
+        exampleDescription: "TRAVIS PERKINS",
+        lines: [line],
+        totalPence: 20_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Builders' merchant.",
+      },
+    });
+    const stored: readonly Answer[] = [
+      {
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+      {
+        questionId: "group_work_amount:materials",
+        kind: "group_work_amount",
+        merchantKey: "materials",
+        workPence: 5_000,
+      },
+    ];
+    /**
+     * The page's own composition: `splitByScope` first, then
+     * `buildExpenseForm` over the in-scope half with the stale half passed
+     * through as each field's suggestion — so `digest` decides whether these
+     * answers apply or are merely offered.
+     */
+    function formScopedTo(digest: string) {
+      const { inScope, stale } = splitByScope(
+        stored,
+        [proposal],
+        new Map(stored.map((a) => [a.questionId, digest])),
+      );
+      return buildExpenseForm({
+        proposals: [proposal],
+        answers: inScope,
+        staleAnswers: stale,
+        taxYear: "2025/26",
+      });
+    }
+
+    const applied = formScopedTo(scopeDigest(lineKeys([line])));
+    const demoted = formScopedTo(scopeDigest(["an-earlier-transaction"]));
+    // Both premises checked, or this test proves nothing: the first form really
+    // applies the answers, the second really demotes them.
+    const appliedField = applied.cards
+      .find((c) => c.id === "materials")
+      ?.fields.find((f) => f.id === "business_use");
+    const demotedField = demoted.cards
+      .find((c) => c.id === "materials")
+      ?.fields.find((f) => f.id === "business_use");
+    expect(appliedField?.answer).not.toBeNull();
+    expect(demotedField?.answer).toBeNull();
+    expect(demotedField?.suggestion).not.toBeNull();
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={applied}
+      />,
+    );
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={demoted}
+      />,
+    );
+
+    // NOTHING preselected, and no money box carrying the old figure.
+    for (const option of [
+      "All for work",
+      "Some for work",
+      "None for work",
+      "Not sure",
+    ]) {
+      expect(businessUse(option).getAttribute("aria-checked")).toBe("false");
+    }
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+  });
+});
+
+/**
+ * Task 14: Rich's spec §6.1 order — open → your questions → held →
+ * "Anything else?" → excluded. It used to render first, inside `openCards`.
+ */
+describe("ExpenseFormPage — section order", () => {
+  it("puts 'Anything else?' last, immediately before the excluded section", () => {
+    // The specimen's own open + held cards, PLUS an excluded one, so every
+    // bucket this order spans is actually present — a fixture missing a
+    // bucket would prove nothing about where the boundary falls.
+    const fullForm = buildExpenseForm({
+      proposals: [
+        ...specimenProposals(),
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "TRAVIS PERKINS",
+                moneyOutPence: 5_000,
+              },
+            ],
+            totalPence: 5_000,
+          },
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        }),
+      ],
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+      isSpecimen: true,
+    });
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={fullForm}
+      />,
+    );
+
+    // `data-card-id` marks a mounted card; `data-slot="excluded-expenses"`
+    // marks the excluded section's OWN wrapper, which renders (collapsed)
+    // whether or not it has been opened — unlike its cards, which Base UI's
+    // Collapsible does not mount until then.
+    const order = Array.from(
+      document.querySelectorAll(
+        '[data-card-id], [data-slot="excluded-expenses"]',
+      ),
+    ).map((el) => el.getAttribute("data-card-id") ?? "excluded");
+    expect(order.indexOf("additional_expenses")).toBe(
+      order.indexOf("excluded") - 1,
+    );
+  });
+});
+
+/**
+ * Task 16: "Confirm answers" said nothing was outstanding for one beat and
+ * then the message vanished on the button's OWN refresh — indistinguishable
+ * from a dead button — and pressing it gave no route to the actual
+ * questions.
+ */
+describe("ExpenseFormPage — the outstanding message persists, and focus moves", () => {
+  /**
+   * `count` merchant groups, none yet confirmed — each a `needs_answer` card.
+   *
+   * ⚠️ CARRIES A REAL TRANSACTION LINE, deliberately — `lines: []` used to
+   * make `GroupLines` return `null` (its own documented invariant: "production
+   * groups always have at least one line"), which hid the "See the N
+   * payments" disclosure button that renders BEFORE every card's field
+   * controls. A focus-move test built on an empty-lines fixture passes by
+   * ACCIDENT of that omission, not because the focus target is correct — see
+   * the round-1 review finding. One real line reproduces the actual DOM order.
+   */
+  function formWithOutstanding(count: number) {
+    const proposals = Array.from({ length: count }, (_, i) =>
+      asProposal({
+        group: {
+          merchantKey: `merchant-${i}`,
+          exampleDescription: `MERCHANT ${i}`,
+          lines: [
+            {
+              date: "2026-01-01",
+              description: `MERCHANT ${i} PAYMENT`,
+              moneyOutPence: 1_000,
+            },
+          ],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Test merchant.",
+        },
+      }),
+    );
+    return buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" });
+  }
+
+  /** The same `count` groups, each confirmed "all for work" — ready_for_draft. */
+  function formAllAnswered(count: number) {
+    const proposals = Array.from({ length: count }, (_, i) =>
+      asProposal({
+        group: {
+          merchantKey: `merchant-${i}`,
+          exampleDescription: `MERCHANT ${i}`,
+          lines: [
+            {
+              date: "2026-01-01",
+              description: `MERCHANT ${i} PAYMENT`,
+              moneyOutPence: 1_000,
+            },
+          ],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Test merchant.",
+        },
+      }),
+    );
+    const answers: Answer[] = proposals.map((_, i) => ({
+      questionId: `confirm_batch:merchant-${i}`,
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    }));
+    return buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+  }
+
+  it("keeps the outstanding-questions message visible across a refresh", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+    expect(
+      screen.getByText(FORM_COPY.stillOutstandingOther.replace("{count}", "6")),
+    ).toBeTruthy();
+
+    // A FRESH server prop, exactly what `router.refresh()` produces — same
+    // content, new object identity. This is the regression: the old code
+    // cleared the flag in the reseed branch, so the message vanished here.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+    expect(
+      screen.getByText(FORM_COPY.stillOutstandingOther.replace("{count}", "6")),
+    ).toBeTruthy();
+  });
+
+  it("clears the message once nothing is outstanding", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+    expect(screen.getByRole("status")).toBeTruthy();
+
+    // The genuine "answers landed" case — a fresh form with nothing left in
+    // `yourCards`. `showOutstanding` is DERIVED from this, not a second flag
+    // to clear by hand.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formAllAnswered(6)}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("moves focus to the first card's own control, past its payment-list disclosure", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+
+    const first = document.querySelector(
+      '[data-slot="your-questions"] [data-slot="expense-card"]',
+    );
+    if (!first) throw new Error("expected the first outstanding card");
+    expect(first.contains(document.activeElement)).toBe(true);
+    // ⚠️ THE ASSERTION THAT DISTINGUISHES THIS FROM THE ROUND-1 BUG. With a
+    // real transaction line on the group (see `formWithOutstanding`'s own
+    // doc), `GroupLines` renders its "See the N payments" disclosure
+    // `<button>` BEFORE the field controls — an unscoped "first focusable
+    // element" query lands there, which is not a control the customer can
+    // answer. The materials card's `business_use` field (4 options) renders
+    // as a vertical `RadioGroup`, so the real target carries `role="radio"`.
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+    // And explicitly NOT the disclosure button, named for the merchant.
+    expect(document.activeElement?.textContent).not.toMatch(/See the/);
+  });
+
+  it("keeps the button enabled with work still outstanding", async () => {
+    // Rich's customer asked whether the button should be disabled instead.
+    // It must stay enabled — see the button's own comment for why — so a
+    // press still reaches the refresh and the focus move above.
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: FORM_COPY.confirm });
+    expect(button.hasAttribute("disabled")).toBe(false);
   });
 });

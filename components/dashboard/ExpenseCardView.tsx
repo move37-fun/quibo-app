@@ -18,6 +18,7 @@
  */
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -27,14 +28,29 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  SegmentedRadio,
+  SegmentedRadioItem,
+} from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import {
+  isChoiceAllValue,
+  isChoiceNoneValue,
+  isChoiceSomeValue,
+} from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
   asWorkUsePercent,
   type WorkUsePercent,
 } from "@/lib/expense-form/percent";
+import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import type {
   CardAnswerValue,
   CardField,
@@ -43,6 +59,7 @@ import type {
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
+import { CategoryOptions } from "./CategoryOptions";
 import { GroupLines } from "./GroupLines";
 
 export interface ExpenseCardViewProps {
@@ -57,17 +74,18 @@ export interface ExpenseCardViewProps {
   onChange: (fieldId: string, value: CardAnswerValue | null) => void;
   /** Persist one field's answer. The caller owns the POST and the refresh. */
   onSave: (draft: AnswerDraft) => void;
+  /**
+   * Persist a group's confirmation AND its work amount as ONE request — the
+   * only pair `POST /api/dashboard/answers` accepts.
+   *
+   * Fired by the money box when the share it belongs to is still an unsaved
+   * "Some for work" draft (see `pendingConfirmDraft`). ⛔ Never two `onSave`
+   * calls instead: a confirmation that lands while the amount fails reads back
+   * as ALL and claims the group's full total from a customer who declared part
+   * of it — the route's `parseAnswerPair` doc spells out both orders.
+   */
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }
-
-/**
- * A native `<select>`, styled to match `Input` — same reasoning as
- * `QuestionRunner`'s own `nativeSelectClass`: Base UI's `Select` positions
- * itself through Floating UI, which needs real layout measurements jsdom does
- * not provide, making it the flakiest thing to test on this page.
- */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
 
 /**
  * `questionId` is always `${kind}:${key}` (lib/live-questions/types.ts
@@ -90,8 +108,68 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
 };
 
 /**
- * A choice control's raw value → the `AnswerDraft` to save, or `null` when
- * nothing should be saved.
+ * The confirmation a confirm-backed choice field stores — THE ONE
+ * CONSTRUCTION, deliberately shared.
+ *
+ * `choiceAnswerDraft` uses it for every value that saves on selection;
+ * `MoneyControl`'s blur uses it for the "some" that deliberately does not (see
+ * `pendingConfirmDraft`). Hand-rolling the second copy is how the pair's two
+ * halves drift into disagreeing about the kind or the category the group was
+ * confirmed under.
+ *
+ * ⚠️ THE KIND IS READ OFF THE QUESTION ID, NEVER HARDCODED. `build.ts`'s
+ * `confirmQuestionIdForOutcome` resolves a field's questionId to whichever
+ * confirm question `buildQuestions` is actually waiting on —
+ * `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
+ * otherwise — so the saved `Answer.kind` must match the id it is stored under,
+ * the same discipline `QuestionRunner`'s `ConfirmQuestion` follows. Sending
+ * the wrong kind under the right id would make the append-only
+ * `live_question_answers` row lie about which question it answers.
+ *
+ * ⚠️ `accepted` IS DECIDED BY `isChoiceNoneValue`, NEVER a hardcoded
+ * `"none"`/`"no"` literal (Task 19). Every presentation's decline value is
+ * looked up from `CHOICE_FIELD_BY_PRESENTATION` via `card.presentationCategory`
+ * — accountancy's is `"personal_tax_return"`, not `"none"`/`"no"` — so a
+ * literal comparison here would save `accepted: true` for a customer who just
+ * said the fee was entirely personal, claiming 100% of it. See that
+ * function's doc (build.ts) for why this must stay a lookup, not a second
+ * hand-copied literal.
+ */
+function confirmAnswerDraft(
+  card: ExpenseCard,
+  confirmQuestionId: string,
+  rawValue: string,
+): AnswerDraft {
+  return {
+    questionId: confirmQuestionId,
+    kind: confirmQuestionId.startsWith("confirm_batch:")
+      ? "confirm_batch"
+      : "confirm_group",
+    accepted: !isChoiceNoneValue(card.presentationCategory, rawValue),
+    category: card.claimCategory,
+  };
+}
+
+/**
+ * The pair `choiceAnswerDraft` returns for a correction TO this presentation's
+ * ALL value — see that function's Task 20 branch. Shares the same shape
+ * `MoneyControl`'s blur already builds for "Some for work"'s confirm+amount
+ * pair, so `ChoiceControl.handleSelect` can hand either one to `onSavePair`
+ * without a second construction site.
+ */
+interface AnswerDraftPair {
+  confirm: AnswerDraft;
+  amount: AnswerDraft;
+}
+
+/**
+ * A choice control's raw value → the `AnswerDraft` to save, the confirm+amount
+ * PAIR to save (Task 20 — correcting to this presentation's ALL value), or
+ * `null` when nothing should be saved.
+ *
+ * `values` is the card's LIVE draft map, and the ALL branch below reads the
+ * money field's current value out of it rather than off `card.fields` — see
+ * that branch's ⚠️ for the blur-then-click race the persisted read lost to.
  *
  * `null` covers three genuinely different cases, all safe in the same
  * direction (leave the question outstanding rather than invent a claim):
@@ -112,7 +190,8 @@ function choiceAnswerDraft(
   card: ExpenseCard,
   field: CardField,
   rawValue: string,
-): AnswerDraft | null {
+  values: ReadonlyMap<string, CardAnswerValue>,
+): AnswerDraft | AnswerDraftPair | null {
   // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
   // BEFORE the generic guard below, which is what made "No" a no-op. The
   // toggle is a reveal, not a stored fact, but "No" is a WITHDRAWAL of the
@@ -168,28 +247,114 @@ function choiceAnswerDraft(
     };
   }
 
-  // The uniform mapping for every confirm-backed choice field (business_use,
-  // qualifying_clothing, service, overnight_work): "none"/"no" decline the
-  // group, everything else (including accountancy's category-only options,
-  // which have no decline state at all) accepts it.
+  // ⚠️ "SOME" SAVES NOTHING BY ITSELF, and this is the fix for the reported
+  // reset. A stored `confirm{accepted:true}` with no `group_work_amount` is
+  // indistinguishable from ALL (`priorAnswersForGroup`, build.ts), so saving on
+  // selection meant the very next `router.refresh()` read the group back as
+  // "All for work" and re-hid the amount box the customer was about to type in.
+  // The share and the figure are ONE answer to this form; they are posted
+  // together by `onSavePair` when the amount arrives (see MoneyControl's blur).
   //
-  // ⚠️ THE KIND IS READ OFF `field.questionId`, NEVER HARDCODED. `build.ts`'s
-  // `confirmQuestionIdForOutcome` now resolves this field's questionId to
-  // whichever confirm question `buildQuestions` is actually waiting on —
-  // `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
-  // otherwise — so the saved `Answer.kind` must match the id it is stored
-  // under, the same discipline `QuestionRunner`'s `ConfirmQuestion` already
-  // follows (`kind: question.kind`, never a fixed literal). Sending the wrong
-  // kind under the right id would make the append-only `live_question_answers`
-  // row lie about which question it answers.
-  return {
-    questionId: field.questionId,
-    kind: field.questionId.startsWith("confirm_batch:")
-      ? "confirm_batch"
-      : "confirm_group",
-    accepted: rawValue !== "none" && rawValue !== "no",
-    category: card.claimCategory,
-  };
+  // ⚠️ CHECKED VIA `isChoiceSomeValue`, NEVER a hardcoded `"some"` literal
+  // (Task 19). This used to test the raw literal `"some"`, which reaches
+  // tools/materials, clothing and "other" but NOT accountancy — its
+  // some-equivalent is `"both"`. A bare literal let `"both"` fall through to
+  // `confirmAnswerDraft` below and save `accepted: true` on selection alone,
+  // reading back as ALL and claiming the customer's personal-tax-return
+  // portion of the fee. The lookup covers every presentation's own label by
+  // construction, including a future one, rather than needing a second
+  // hand-copied literal per presentation.
+  if (isChoiceSomeValue(card.presentationCategory, rawValue)) return null;
+
+  // ⚠️ TASK 20 — CORRECTING TO "ALL" MUST OVERWRITE A STORED PARTIAL AMOUNT,
+  // NOT JUST RE-CONFIRM. `group_work_amount` is append-only and latest-wins
+  // per question id, so once "Some for work" has posted a partial figure,
+  // `priorAnswersForGroup` (build.ts) reads the group back as SOME forever —
+  // a bare confirmation here would leave the old partial figure on record and
+  // understate the claim by the difference, the reported reset's mirror
+  // image. The fix posts the pair — the confirmation AND a NEW
+  // `group_work_amount` equal to the whole statement total — through the same
+  // `onSavePair` machinery "Some for work" already uses to keep its two
+  // halves atomic.
+  //
+  // ⛔ We do NOT null or delete the earlier partial answer: this table is
+  // append-only by design, and inventing a delete path for one field would be
+  // a second way to change history. Posting a corrected figure alongside the
+  // confirmation is the honest move — the log still shows both answers, in
+  // order, which is exactly what an append-only table sold as HMRC-enquiry
+  // evidence is for.
+  //
+  // ⚠️ CHECKED VIA `isChoiceAllValue`, NEVER a hardcoded `"all"` literal — the
+  // same reason `isChoiceSomeValue`/`isChoiceNoneValue` exist: a raw literal
+  // would silently skip accountancy's `"business_accounts"` and clothing.
+  //
+  // Skipped when this presentation has no money field at all: accommodation
+  // (`overnight_work`'s "yes") never gets a `work_amount_minor`/
+  // `business_fee_minor` field on its card (see `CHOICE_FIELD_BY_PRESENTATION`
+  // in build.ts — its `amountFieldId` is null), so there is nothing to
+  // correct and this falls through to the ordinary confirm-only save below.
+  //
+  // ⚠️ ONLY WHEN AN AMOUNT IS CURRENTLY HELD FOR THE MONEY FIELD, i.e. only
+  // for an actual CORRECTION. A fresh "All for work" (never touched "Some")
+  // has nothing to overwrite, and a bare confirmation already claims the whole
+  // group correctly (`declaredWorkPence` returns null, which `claimFrom` reads
+  // as the full total) — so it still falls through to the ordinary save below,
+  // posting no amount at all. This is also what keeps the money box HIDDEN for
+  // a fresh ALL selection: `priorAnswersForGroup` reads a correction back as
+  // ALL too now, and its money field only stays visible via `CardField.when`'s
+  // `equalsIfAnswered` when `answers.has(fieldId)` — true for a correction (an
+  // amount is held), false for a fresh selection (none ever was).
+  //
+  // ⚠️ FIX ROUND 2 — THE DISCRIMINANT IS THE DRAFT MAP, NEVER THE PERSISTED
+  // `amountField.answer`. Drafts are re-seeded only when a fresh `form` prop
+  // arrives after `router.refresh()` (`ExpenseFormPage`), so between a "Some
+  // for work → £50" blur-save and that refresh landing, `amountField.answer`
+  // is still null. Clicking "All for work" in one gesture blurs the input
+  // (firing the £50 save) and then runs this against the STALE card — on the
+  // persisted read that posted a bare confirmation, leaving the £50 on record
+  // and claiming £50 of a £200 group. The draft map carries BOTH the seeded
+  // persisted answer (`seedDrafts` folds every `field.answer` into it) and an
+  // in-session typed figure, and is still empty for a genuinely fresh ALL, so
+  // it is strictly better in both directions. Matched on `kind === "money"`
+  // rather than mere key presence: a non-money value under a money field's id
+  // would be a programming error, and narrowing keeps the read honest.
+  //
+  // ⚠️ THE INVARIANT THIS BRANCH RELIES ON: `card.presentationCategory` here
+  // must never be one that ALSO needs customer apportionment (`vehicle`,
+  // `phone`) — `claimFrom` (apply.ts) disables apportionment entirely once a
+  // `group_work_amount` answer exists, so posting one here for an apportioned
+  // group would silently convert its apportioned claim into a full-total one.
+  // Guarded today by `isChoiceAllValue`/`hasChoiceField` (build.ts) returning
+  // false for those two presentations — see `hasChoiceField`'s own doc before
+  // adding a `CHOICE_FIELD_BY_PRESENTATION` entry for either, and
+  // build.test.ts's invariant test, which fails the moment that changes.
+  if (isChoiceAllValue(card.presentationCategory, rawValue)) {
+    const amountField = card.fields.find((f) => f.control === "money");
+    if (
+      amountField &&
+      amountField.questionId !== null &&
+      values.get(amountField.id)?.kind === "money"
+    ) {
+      return {
+        confirm: confirmAnswerDraft(card, field.questionId, rawValue),
+        amount: {
+          questionId: amountField.questionId,
+          kind: "group_work_amount",
+          merchantKey: keyFromQuestionId(amountField.questionId),
+          workPence: card.statementTotalPence,
+        },
+      };
+    }
+  }
+
+  // The uniform mapping for every confirm-backed choice field (business_use,
+  // qualifying_clothing, service, overnight_work): this presentation's OWN
+  // none-equivalent declines the group (`isChoiceNoneValue` inside
+  // `confirmAnswerDraft`), everything else (including accountancy's
+  // category-only options, which have no decline state at all) accepts it.
+  // Constructed by `confirmAnswerDraft`, which the pair path shares — see its
+  // doc for why the kind comes off the question id.
+  return confirmAnswerDraft(card, field.questionId, rawValue);
 }
 
 /** A work-use draft for the field's own questionId — apportionment or per-vehicle. */
@@ -230,26 +395,185 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
   }
 }
 
+/**
+ * ⚠️ RADIO, NOT SELECT — and the reason the rest of this file hand-rolls a
+ * native `<select>` does not apply. `SegmentedRadio` is built on Base UI
+ * **Radio**; only Base UI's **Select** positions through Floating UI, which
+ * needs the layout measurements jsdom does not provide. A radio group also
+ * cannot be dismissed, so there is no dismiss path that can lose a half-made
+ * choice.
+ *
+ * ⚠️ This is NOT what fixed "Some for work" resetting to "All for work". That
+ * was the server read-back (spec §1.1): the fix is `choiceAnswerDraft`
+ * declining to save a bare "some", `pendingConfirmDraft` carrying it to the
+ * money box instead, and `ExpenseFormPage`'s reseed MERGING rather than
+ * replacing the draft map. A control swap alone would have left it.
+ *
+ * Nor is `onSavePair` here what fixes Task 20's mirror-image bug — that is
+ * `choiceAnswerDraft` deciding to post a corrected `group_work_amount`
+ * alongside the confirmation. This control only routes whichever shape it
+ * gets to the right callback.
+ */
 function ChoiceControl({
   id,
   card,
+  field,
+  value,
+  values,
+  onChange,
+  onSave,
+  onSavePair,
+}: {
+  id: string;
+  card: ExpenseCard;
+  field: CardField;
+  value: CardAnswerValue | null;
+  /**
+   * The whole card's draft map, not just this field's value — the ALL-
+   * correction branch of `choiceAnswerDraft` has to read the MONEY field's
+   * current draft, which is a different key from this control's own.
+   */
+  values: ReadonlyMap<string, CardAnswerValue>;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+}) {
+  const current = value?.kind === "choice" ? value.value : "";
+  const options = field.options ?? [];
+  // Some option lists (vehicleArrangement, vehicleKind) already lead with
+  // their own blank placeholder ("Choose, or leave for checking") — those,
+  // and any list carrying 4+ real options, read as a vertical list rather
+  // than a segmented track: four segments of "All for work" / "Some for
+  // work" / "None for work" / "Not sure" don't fit a 400px-wide track, and
+  // the labels are Rich's regulated copy, not ours to shorten.
+  const hasOwnPlaceholder = options[0]?.value === "";
+  const asVerticalList = hasOwnPlaceholder || options.length >= 4;
+
+  function handleSelect(raw: string | null) {
+    const next = raw ?? "";
+    onChange(next === "" ? null : { kind: "choice", value: next });
+    const draft = choiceAnswerDraft(card, field, next, values);
+    if (draft === null) return;
+    // A correction to "All for work" (Task 20) returns the confirm+amount
+    // PAIR — see `choiceAnswerDraft`'s own doc for why a bare confirmation
+    // would leave a stale partial figure on record.
+    if ("confirm" in draft) {
+      onSavePair(draft.confirm, draft.amount);
+      return;
+    }
+    onSave(draft);
+  }
+
+  // A `<div role="radiogroup">` isn't a labelable element the way a
+  // `<select>` was, so `FieldRow`'s `<label htmlFor>` can't reach it —
+  // `aria-label` carries the accessible name instead (same reasoning as
+  // `ChoiceRow` on the paper-post form).
+  if (asVerticalList) {
+    return (
+      <RadioGroup
+        id={id}
+        aria-label={field.label}
+        // Base UI's "nothing chosen yet" contract: `null`, never a default —
+        // a preselected option would state something the customer never said.
+        value={current === "" ? null : current}
+        onValueChange={handleSelect}
+      >
+        {options.map((o) => {
+          const optionId = `${id}-${o.value === "" ? "blank" : o.value}`;
+          return (
+            <div key={o.value} className="flex items-center gap-2">
+              <RadioGroupItem id={optionId} value={o.value} />
+              <Label htmlFor={optionId}>{o.label}</Label>
+            </div>
+          );
+        })}
+      </RadioGroup>
+    );
+  }
+
+  return (
+    <SegmentedRadio
+      id={id}
+      aria-label={field.label}
+      value={current === "" ? null : current}
+      onValueChange={handleSelect}
+    >
+      {options.map((o) => (
+        <SegmentedRadioItem key={o.value} value={o.value}>
+          {o.label}
+        </SegmentedRadioItem>
+      ))}
+    </SegmentedRadio>
+  );
+}
+
+/**
+ * ⚠️ THE ONE CONTROL ON THIS PAGE THAT STAYS A NATIVE `<select>`, and
+ * deliberately. Nine categories plus a "not for the business" escape hatch is
+ * a list, not a segmented choice, and shadcn's `Select` IS the Base UI Select
+ * that positions its popup through Floating UI — which needs real layout
+ * measurements jsdom does not provide, making it the flakiest thing to test on
+ * this whole page. The all/some/none/not_sure controls above moved to radios
+ * (Task 11) precisely because `SegmentedRadio` is Radio-based and has no such
+ * dependency; this control does, so it stays native. Same class QuestionRunner
+ * already uses for its own category pickers (place_unknown/cash_withdrawal).
+ */
+const nativeSelectClass = cn(
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
+);
+
+/**
+ * The `Answer` kind a `category` control's field saves under — read off the
+ * field's OWN `questionId` prefix, exactly like `confirmAnswerDraft` reads the
+ * confirm kind off its id, never hardcoded. A stored row must not lie about
+ * which question it answers: `personal_category`, `deny_list_category` and
+ * `place_unknown_category` (fields.ts) are the only fields this control ever
+ * renders for, and each carries a `questionId` of the matching shape.
+ */
+function categoryAnswerDraft(
+  fieldQuestionId: string,
+  category: ExpenseCategoryId | null,
+): AnswerDraft {
+  const kind = fieldQuestionId.slice(0, fieldQuestionId.indexOf(":"));
+  switch (kind) {
+    case "personal_spend":
+      return { questionId: fieldQuestionId, kind: "personal_spend", category };
+    case "deny_list_correction":
+      return {
+        questionId: fieldQuestionId,
+        kind: "deny_list_correction",
+        category,
+      };
+    case "place_unknown":
+      return { questionId: fieldQuestionId, kind: "place_unknown", category };
+    default:
+      // Unreachable for any field `fieldsFor` actually builds — see the doc
+      // above. Throwing rather than silently coercing to one of the three
+      // means a future fourth `category` field is caught here, not by a wrong
+      // row landing on `live_question_answers`.
+      throw new Error(
+        `unexpected category-control questionId: ${fieldQuestionId}`,
+      );
+  }
+}
+
+function CategoryControl({
+  id,
   field,
   value,
   onChange,
   onSave,
 }: {
   id: string;
-  card: ExpenseCard;
   field: CardField;
   value: CardAnswerValue | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
 }) {
-  const current = value?.kind === "choice" ? value.value : "";
-  // Some option lists (vehicleArrangement) already lead with their own blank
-  // placeholder ("Choose, or leave for checking") — adding a second one here
-  // would just be a duplicate empty row.
-  const hasOwnPlaceholder = field.options?.[0]?.value === "";
+  // `NOT_BUSINESS` displays as its own option; a real category shows as
+  // itself; nothing chosen yet shows the disabled "Choose one" placeholder.
+  const current =
+    value?.kind === "category" ? (value.category ?? NOT_BUSINESS) : "";
 
   return (
     <select
@@ -258,21 +582,22 @@ function ChoiceControl({
       value={current}
       onChange={(e) => {
         const raw = e.target.value;
-        onChange(raw === "" ? null : { kind: "choice", value: raw });
-        const draft = choiceAnswerDraft(card, field, raw);
-        if (draft) onSave(draft);
+        // Nothing chosen: clear the local draft, save nothing.
+        if (raw === "") {
+          onChange(null);
+          return;
+        }
+        const category =
+          raw === NOT_BUSINESS ? null : (raw as ExpenseCategoryId);
+        onChange({ kind: "category", category });
+        // Every field this control renders for carries a real questionId
+        // (fields.ts never gives a `category` control a null one) — the guard
+        // is type narrowing, not a runtime possibility.
+        if (field.questionId === null) return;
+        onSave(categoryAnswerDraft(field.questionId, category));
       }}
     >
-      {hasOwnPlaceholder ? null : (
-        <option value="" disabled>
-          Choose one
-        </option>
-      )}
-      {field.options?.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
+      <CategoryOptions notBusinessLabel="Not for the business" />
     </select>
   );
 }
@@ -281,14 +606,22 @@ function MoneyControl({
   id,
   field,
   value,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  /**
+   * The card's unsaved "Some for work" confirmation, or null when the share
+   * needs no companion save (`pendingConfirmDraft`).
+   */
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
   // Local text, decoupled from the parsed value, so a mid-typing state like
   // "12." doesn't get clobbered by round-tripping through a number.
@@ -320,12 +653,24 @@ function MoneyControl({
       }}
       onBlur={() => {
         if (!valid || field.questionId === null || parsedPence === null) return;
-        onSave({
+        const amount: AnswerDraft = {
           questionId: field.questionId,
           kind: "group_work_amount",
           merchantKey: keyFromQuestionId(field.questionId),
           workPence: parsedPence,
-        });
+        };
+        // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
+        // saved nothing on selection, because stored alone it reads back as
+        // ALL — so this blur is the first point at which either half can go in,
+        // and both go in ONE request. Without a pending confirmation (the
+        // accountancy fee box, gated on "both", or an amount re-edited after
+        // the share is already stored) nothing has changed: one answer, one
+        // POST.
+        if (pendingConfirm !== null) {
+          onSavePair(pendingConfirm, amount);
+          return;
+        }
+        onSave(amount);
       }}
     />
   );
@@ -552,14 +897,26 @@ function FieldRow({
   card,
   field,
   value,
+  values,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   card: ExpenseCard;
   field: CardField;
   value: CardAnswerValue | null;
+  /**
+   * The whole card's draft map — passed through to the choice control, whose
+   * ALL-correction branch needs the MONEY field's current draft, a different
+   * key from `value` above.
+   */
+  values: ReadonlyMap<string, CardAnswerValue>;
+  /** The card's unsaved "some" confirmation — only the money control uses it. */
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
   const id = `${card.id}-${field.id}`;
 
@@ -572,8 +929,10 @@ function FieldRow({
           card={card}
           field={field}
           value={value}
+          values={values}
           onChange={onChange}
           onSave={onSave}
+          onSavePair={onSavePair}
         />
       );
       break;
@@ -583,8 +942,10 @@ function FieldRow({
           id={id}
           field={field}
           value={value}
+          pendingConfirm={pendingConfirm}
           onChange={onChange}
           onSave={onSave}
+          onSavePair={onSavePair}
         />
       );
       break;
@@ -621,15 +982,6 @@ function FieldRow({
         />
       );
       break;
-    case "linked_costs":
-      // No `Answer` kind exists for a linked trip cost yet (fields.ts's own
-      // null-questionId note) — informational only until that lands.
-      control = (
-        <p className="text-sm text-muted-foreground">
-          We&apos;ll check this against your trip once it&apos;s confirmed.
-        </p>
-      );
-      break;
     case "short_text":
       // Not built by any field the library currently produces — kept so a
       // future `short_text` field degrades to a plain input rather than a
@@ -642,14 +994,55 @@ function FieldRow({
         />
       );
       break;
+    case "category":
+      control = (
+        <CategoryControl
+          id={id}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
   }
 
+  // The deny-list card's ONE field carries a warning, not plain help text —
+  // the phrase that matched is substituted into `FORM_COPY.denyListWarning`
+  // HERE, at the call site, never inside `copy.ts`: `copy.test.ts` scans
+  // every `Object.values(FORM_COPY)` and lowercases it looking for
+  // filing-adjacent language, and a function value there would silently
+  // exempt this regulated string from that check. Showing the trigger phrase
+  // is what makes the correction informed — a customer who sees we objected
+  // to "payment on account" can tell us it was their builders' merchant.
+  const isDenyListWarning =
+    field.control === "category" && card.exclusionReason === "never_allowable";
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {field.label}
-      </label>
-      <p className="text-sm text-muted-foreground">{field.help}</p>
+    // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
+    // before; `FieldLabel` still wraps a plain `<label htmlFor>` (it wraps
+    // `components/ui/label.tsx`'s `Label`), so `getByLabelText` keeps working
+    // unchanged. The `suggestion` banner is NOT a `FieldDescription` — it is
+    // a "you previously said…" prompt, not this field's help text — so it
+    // stays a plain paragraph between the description and the control.
+    <Field>
+      <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+      {isDenyListWarning ? (
+        <Item variant="outline">
+          <ItemContent>
+            <ItemDescription data-testid="field-help">
+              {FORM_COPY.denyListWarning.replace(
+                "{matched}",
+                card.matchedPhrase ?? "",
+              )}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      ) : (
+        <FieldDescription data-testid="field-help">
+          {field.help}
+        </FieldDescription>
+      )}
       {field.suggestion !== null ? (
         <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
           You previously said{" "}
@@ -660,16 +1053,76 @@ function FieldRow({
         </p>
       ) : null}
       {control}
-    </div>
+    </Field>
   );
 }
 
-/** The primary confirm-style choice field on this card, if it has one (vehicle/phone don't). */
-function primaryChoiceValue(card: ExpenseCard): string | null {
-  const primary = card.fields.find(
-    (f) => f.control === "choice" && f.when === null,
+/**
+ * The primary confirm-style choice field on this card, if it has one
+ * (vehicle/phone don't). "Primary" is the ungated one — a `when` field is
+ * revealed BY a choice, never the choice itself.
+ */
+function primaryChoiceField(card: ExpenseCard): CardField | null {
+  return (
+    card.fields.find((f) => f.control === "choice" && f.when === null) ?? null
   );
+}
+
+/** That field's SAVED value — the server's answer, not the local draft. */
+function primaryChoiceValue(card: ExpenseCard): string | null {
+  const primary = primaryChoiceField(card);
   return primary?.answer?.kind === "choice" ? primary.answer.value : null;
+}
+
+/**
+ * The confirmation this card's money box must carry WITH it, or `null`.
+ *
+ * Non-null exactly when the primary choice's LOCAL draft is THIS
+ * PRESENTATION'S some-equivalent value (`isChoiceSomeValue` — "some" for
+ * tools/materials, clothing and "other"; "both" for accountancy). That choice
+ * deliberately stores nothing on selection (see `choiceAnswerDraft`), because
+ * a lone `confirm{accepted:true}` reads back as ALL — so the amount's blur is
+ * the first moment either half is storable, and `onSavePair` puts both in one
+ * request.
+ *
+ * ⚠️ Reads the DRAFT map, never `field.answer`: the whole point is that the
+ * server has nothing for this key yet.
+ *
+ * ⚠️ MUST STAY A LOOKUP, NEVER a hardcoded `"some"` literal (Task 19). This
+ * used to compare `draft.value !== "some"` directly, which is never true for
+ * accountancy's "Both" option (draft value `"both"`) — so choosing "Both" and
+ * typing the business-accounts figure left this null, `MoneyControl` saved
+ * the amount alone via `onSave` (never `onSavePair`), and the server refused
+ * it `400 not_answerable` because no confirmation had ever been saved for the
+ * group. The business part of an accountancy fee was unclaimable as a result.
+ *
+ * A share ALREADY stored as this presentation's some-equivalent (confirmation
+ * and amount both on record) still matches, so re-editing the amount re-posts
+ * the identical confirmation. That is harmless rather than intended:
+ * `live_question_answers` is append-only and latest-wins per question id, so
+ * an unchanged value cannot change anything, and MoneyControl's blur already
+ * re-saves an unchanged amount the same way.
+ */
+function pendingConfirmDraft(
+  card: ExpenseCard,
+  values: ReadonlyMap<string, CardAnswerValue>,
+): AnswerDraft | null {
+  const primary = primaryChoiceField(card);
+  if (primary === null || primary.questionId === null) return null;
+  const draft = values.get(primary.id);
+  if (draft?.kind !== "choice") return null;
+  // ⚠️ CHECKED VIA `isChoiceSomeValue`, NEVER a hardcoded `"some"` literal
+  // (Task 19). This used to test the raw literal `"some"`, which is never the
+  // draft value accountancy's "Both" option writes ("both") — so a customer
+  // who chose "Both" and typed the business-accounts figure had this stay
+  // null, `MoneyControl`'s blur posted the amount alone (`onSave`, not
+  // `onSavePair`), and the server refused it `400 not_answerable` because no
+  // confirmation had ever been saved for the group. The business part of an
+  // accountancy fee was therefore unclaimable, on top of the over-claim
+  // `choiceAnswerDraft`/`confirmAnswerDraft` already fixed for "Both"'s
+  // selection-time save.
+  if (!isChoiceSomeValue(card.presentationCategory, draft.value)) return null;
+  return confirmAnswerDraft(card, primary.questionId, draft.value);
 }
 
 /**
@@ -698,19 +1151,82 @@ function cardStatusLine(card: ExpenseCard): string {
   return statusLine(choice, pence, card.status === "ready_for_draft");
 }
 
+/**
+ * The explanation for the two exclusion reasons `fieldsFor` gives NO field at
+ * all — `cash_withdrawal` (answered instead through the still-mounted
+ * question runner, which is where the cash's category is actually named) and
+ * `claimed_elsewhere` (nothing to correct: the mileage rate or the
+ * working-from-home flat rate already covers this spend, so a picker would
+ * invite claiming it twice). Every other reason explains itself through a
+ * field's own help text (`personal`, `never_allowable`, `place_unknown`) or
+ * needs no explanation at all (`declined` — the customer's own reversible
+ * choice control is still right there). `null` for every other reason,
+ * including a claimable card, so this renders nothing by default.
+ */
+function exclusionOnlyCopy(card: ExpenseCard): string | null {
+  if (card.exclusionReason === "cash_withdrawal") {
+    return FORM_COPY.cashWithdrawalPointer;
+  }
+  if (card.exclusionReason === "claimed_elsewhere") {
+    return FORM_COPY.claimedElsewhere;
+  }
+  // ⚠️ THE GENERAL CASE, CHECKED LAST so the two reasons above keep their own
+  // sharper wording. `askedBelow` is true whenever a question holding this card
+  // open has no field here — a rescued group's `apportionment`, the vehicle
+  // card's `motor_method`/`vehicle_attribution` — which the card must say, or
+  // the "Needs your answer" badge and the outstanding count both point at
+  // controls that are not on it. See `ExpenseCard.askedBelow`.
+  if (card.askedBelow) return FORM_COPY.askedBelow;
+  return null;
+}
+
+/**
+ * Whether a card should draw the "still needs an answer" highlight (Task 15
+ * — Rich's customer: "hard to tell which ones still need to be completed").
+ *
+ * ONE DERIVATION, consumed wherever a card renders, rather than a class
+ * string repeated per call site (`ExpenseFormPage` renders this same
+ * component from four different sections). Amber `primary` is the single
+ * brand hue — nothing new is added to `config/theme.ts` or `app/globals.css`.
+ *
+ * ⚠️ "Anything else?" is `needs_answer` by construction
+ * (`ExpenseFormPage`'s resolution 2 — it is optional and never "answered" in
+ * the outstanding sense, so it always reports that status to stay always
+ * open) and is EXCLUDED here. Badging it would tell every customer they have
+ * an unanswered question they do not have.
+ */
+function needsAnswer(card: ExpenseCard): boolean {
+  return card.status === "needs_answer" && card.id !== "additional_expenses";
+}
+
 export function ExpenseCardView({
   card,
   values,
   onChange,
   onSave,
+  onSavePair,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
+  // Computed once for the card, from the SAME draft map `visibleCardFields`
+  // reads — so the box the "some" draft reveals is the box that carries that
+  // draft's confirmation to the server.
+  const pendingConfirm = pendingConfirmDraft(card, values);
+  const outstanding = needsAnswer(card);
 
   return (
-    <Card data-slot="expense-card" data-card-id={card.id}>
+    <Card
+      data-slot="expense-card"
+      data-card-id={card.id}
+      className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
+    >
       <CardHeader>
         <div className="flex items-baseline justify-between gap-4">
-          <CardTitle>{card.title}</CardTitle>
+          <div className="flex items-center gap-2">
+            <CardTitle>{card.title}</CardTitle>
+            {outstanding ? (
+              <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
+            ) : null}
+          </div>
           {/* The amount found — ALWAYS shown, whatever the status. */}
           <span className="shrink-0 font-semibold text-lg tabular-nums">
             {formatPence(card.statementTotalPence)}
@@ -728,14 +1244,24 @@ export function ExpenseCardView({
             category={card.claimCategory}
           />
         ))}
+        {/* The two exclusion reasons with no field at all (see the function's
+            own doc) still owe the customer a truthful sentence. */}
+        {exclusionOnlyCopy(card) !== null ? (
+          <p className="text-sm text-muted-foreground">
+            {exclusionOnlyCopy(card)}
+          </p>
+        ) : null}
         {visible.map((field) => (
           <FieldRow
             key={field.id}
             card={card}
             field={field}
             value={values.get(field.id) ?? null}
+            values={values}
+            pendingConfirm={pendingConfirm}
             onChange={(value) => onChange(field.id, value)}
             onSave={onSave}
+            onSavePair={onSavePair}
           />
         ))}
       </CardContent>
