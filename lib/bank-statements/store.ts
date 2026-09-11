@@ -4,7 +4,15 @@
  * A subbie uploads their bank statements (images / PDFs), one account/batch at a time,
  * immediately after the calculator → lead-capture step. Each submission is ONE batch
  * (one account + period) and becomes its own row — a lead can come back and add another
- * account later (repeatable, many rows per lead). This is deliberately separate from the
+ * account later (repeatable, many rows per lead).
+ *
+ * ⚠️ "ONE AT A TIME" IS A FACT ABOUT THIS MODULE, NOT ABOUT THE FORM. Since 11 Sep 2026
+ * the upload form stacks several accounts on one page and posts them SEQUENTIALLY, one
+ * request each. That deliberately did not change the contract here: a batch still
+ * carries a single accountLabel and period, which is the reason the accounts cannot be
+ * merged into one request, along with MAX_STATEMENT_TOTAL_MB, which is sized for one
+ * request rather than one sitting. Do not "optimise" the form into a single multi-account
+ * POST without changing both. This is deliberately separate from the
  * CIS document flow (lib/cis-documents/store.ts): different payload (account/period, not
  * UTR/NI), different entry model (in-session self-serve, not an ops-minted link), and
  * different cardinality (repeatable, not single-use). It reuses the same primitives:

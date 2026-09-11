@@ -31,8 +31,9 @@ export function CaseStatementUpload({ leadId }: { leadId: string }) {
       <CardHeader>
         <CardTitle>Send us your bank statements</CardTitle>
         <CardDescription>
-          They&apos;re how we find the expenses you can claim. Send one account
-          at a time. You can add another whenever you need to.
+          They&apos;re how we find the expenses you can claim. Send several
+          accounts together if you have them, and you can come back and add more
+          whenever you need to.
         </CardDescription>
       </CardHeader>
       <CardContent>

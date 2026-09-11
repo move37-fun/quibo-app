@@ -4,53 +4,69 @@
  * Bank/credit-card statement upload form (client island), rendered in THREE places: as
  * page 5 of the calculator right after lead capture, on the tokenised upload page for a
  * subbie who never ran the calculator, and on the signed-in customer's own dashboard.
- * Mirrors components/cis-documents/CisUploadForm.tsx: react-hook-form + zod for the text
- * fields, shadcn Form primitives, files held in local state and assembled into a
+ * Mirrors components/cis-documents/CisUploadForm.tsx: react-hook-form + zod for the
+ * consent tick, shadcn Form primitives, files held in local state and assembled into a
  * multipart FormData on submit (the browser sets the boundary), and a friendly success
  * panel.
  *
- * TWO DROP ZONES, not one with per-file tagging (Rich, 2026-09-04: "Next page bank
- * statements, and c[redit] card if they use also/instead"). The zone a file lands in on
- * the client IS its source type (StatementSourceType) — one decision per submission
- * rather than N, and the batch
- * still carries only one accountLabel/period for the whole thing, which could not
- * describe a mixed batch on its own. A card statement is accepted with NO bank statement
- * at all: neither zone is individually required at submit, only that the batch overall
- * isn't empty. The card zone (CardStatementZone) renders on the SESSION and TOKEN doors,
- * whose routes both read a `cardFiles` field; the signed-in DASHBOARD door stays
- * bank-only because its route does not (see the module doc on
- * lib/bank-statements/store.ts).
+ * SEVERAL ACCOUNTS STACK ON THIS PAGE (Rich, 2026-09-11: "when you add an account it
+ * goes onto the next page asking for another one, can we just have a add button here
+ * instead?"). Before this, sending an account replaced the form with the success panel,
+ * whose "Add another account" button reset it for a fresh batch: a subbie with a current
+ * account and a savings account went through that round trip once per account.
+ *
+ * ⚠️ ONE ACCOUNT IS STILL ONE BATCH AND ONE POST. The wire did not change, and must not.
+ * A batch carries a SINGLE accountLabel and period, so it could never describe two
+ * accounts; and MAX_STATEMENT_TOTAL_MB (90MB) exists to keep ONE request under
+ * Cloudflare's ~100MB body cap, so merging accounts into a single request would put
+ * every account against one ceiling sized for one. The accounts therefore go up
+ * SEQUENTIALLY, one request each, which is also why three 90MB multiparts never race.
+ *
+ * ⚠️ A PARTIAL SEND IS A REAL STATE, AND `AccountDraft.status` IS WHAT MAKES IT
+ * RECOVERABLE. If the second of three accounts fails, the first is already stored and
+ * already in the parse pipeline. Pressing Send again retries only what did not land:
+ * re-posting a sent account would create a DUPLICATE batch and a second paid parse run
+ * over the same statements, and nothing downstream would flag the duplicate as wrong.
+ *
+ * TWO DROP ZONES PER ACCOUNT, not one with per-file tagging (Rich, 2026-09-04: "Next
+ * page bank statements, and c[redit] card if they use also/instead"). The zone a file
+ * lands in on the client IS its source type (StatementSourceType): one decision per
+ * account rather than N. A card statement is accepted with NO bank statement at all:
+ * neither zone is individually required at submit, only that each account overall is not
+ * empty. The card zone (CardStatementZone) renders on the SESSION and TOKEN doors, whose
+ * routes both read a `cardFiles` field; the signed-in DASHBOARD door stays bank-only
+ * because its route does not (see the module doc on lib/bank-statements/store.ts).
  *
  * ⚠️ THE TOKEN DOOR GAINED IT ON 10 Sep 2026, and not as an enhancement. The journey now
  * redirects every captured subbie to /upload/<token> after capture, which retires the
- * session door for the web path — so leaving the card zone there alone would have left
+ * session door for the web path, so leaving the card zone there alone would have left
  * credit-card statements with NO door anywhere in the product.
  *
- * The flow is repeatable — one account/batch at a time — so the success panel offers
- * "Add another account" (reset for a fresh batch). Uploading is optional in every host.
- *
  * OWNERSHIP IS A DISCRIMINATED PROP, not two optional ids. Each host proves the upload
- * belongs to its lead a different way — a calculator session, a server-minted upload
- * token, or a signed-in customer's own case — and they post to different endpoints as a
+ * belongs to its lead a different way: a calculator session, a server-minted upload
+ * token, or a signed-in customer's own case, and they post to different endpoints as a
  * result. Modelling it as a union means a call site cannot supply half of one proof, or
- * accidentally supply neither; the endpoint (and, now, whether the card zone renders) is
+ * accidentally supply neither; the endpoint (and whether the card zone renders) is
  * derived from the same value rather than passed alongside it, so they cannot disagree.
  * No PII goes in either of the first two shapes, and no lead id at all in the token one.
  *
  * The client guards are a courtesy; the server (route + store + DB) re-validates and is
- * authoritative — including the ownership proof, which is never checked here.
+ * authoritative, including the ownership proof, which is never checked here.
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Check, Plus } from "lucide-react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { CardStatementZone } from "@/components/bank-statements/CardStatementZone";
+import {
+  AccountBlock,
+  type AccountDraft,
+  emptyAccount,
+} from "@/components/bank-statements/AccountBlock";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DatePicker } from "@/components/ui/date-picker";
 import { FieldContent, FieldError } from "@/components/ui/field";
 import {
   Form,
@@ -60,24 +76,19 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { FileDropzone } from "@/components/upload/FileDropzone";
-import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
-  ALLOWED_STATEMENT_MIME,
+  MAX_ACCOUNTS_PER_SUBMISSION,
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
-  MAX_STATEMENT_FILE_MB,
 } from "@/config/uploads";
-import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
+import { validateForSubmit } from "@/lib/uploads/selection";
 
-// Account label and period are optional (a subbie may not know exact dates); consent is
-// required. The server re-validates and is authoritative.
+// Consent is the only thing react-hook-form owns now: the account fields live in the
+// accounts array, because their files have to live there (a hook cannot be called once
+// per array element) and splitting one account across two state systems would let its
+// text and its files disagree about which account they belong to.
 const uploadSchema = z.object({
-  accountLabel: z.string().trim().max(120).optional(),
-  periodStart: z.string().optional(),
-  periodEnd: z.string().optional(),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your statements.",
   }),
@@ -85,10 +96,8 @@ const uploadSchema = z.object({
 
 type UploadValues = z.infer<typeof uploadSchema>;
 
-const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
-
 /**
- * How this upload proves it belongs to its lead. See the module doc — the endpoint is
+ * How this upload proves it belongs to its lead. See the module doc: the endpoint is
  * derived from this, so the proof and the door it opens can never drift apart.
  */
 export type StatementUploadOwnership =
@@ -97,14 +106,104 @@ export type StatementUploadOwnership =
   /** Tokenised link: the server resolves the lead; the client is never told it. */
   | { kind: "token"; token: string }
   /**
-   * Signed-in customer, on their own dashboard. The lead id is NOT the proof here —
-   * the session is; the route re-checks this id against findAdoptableCases before
+   * Signed-in customer, on their own dashboard. The lead id is NOT the proof here:
+   * the session is, and the route re-checks this id against findAdoptableCases before
    * storing anything, so a forged one 404s.
    *
    * Sending it at all is safe for the same reason the session door's is: /dashboard
    * only ever renders an id this session already resolved for itself.
    */
   | { kind: "case"; leadId: string };
+
+/** The outcome of one account's request. */
+type SendResult = { ok: boolean; error?: string };
+
+/**
+ * Post ONE account as one batch.
+ *
+ * Module-level and ownership-taking rather than a closure, so the switch below stays the
+ * single place that pairs a proof with a door.
+ */
+async function postAccount(
+  account: AccountDraft,
+  ownership: StatementUploadOwnership,
+  consent: boolean,
+): Promise<SendResult> {
+  const body = new FormData();
+  let endpoint: string;
+  // One switch decides BOTH the proof and the door, so a payload for one can never
+  // be posted at another's. Exhaustive on purpose: a fourth ownership kind added
+  // without its endpoint is a compile error, not a silently misrouted upload.
+  switch (ownership.kind) {
+    case "session":
+      body.set("leadId", ownership.leadId);
+      body.set("sessionId", ownership.sessionId);
+      endpoint = "/api/bank-statements/submit";
+      break;
+    case "token":
+      body.set("token", ownership.token);
+      endpoint = "/api/bank-statements/submit-by-token";
+      break;
+    case "case":
+      // No secret rides along: the session cookie is the proof, and the route
+      // re-checks this id against findAdoptableCases before storing anything.
+      body.set("leadId", ownership.leadId);
+      endpoint = "/api/dashboard/bank-statements/submit";
+      break;
+  }
+  if (account.label) body.set("accountLabel", account.label);
+  if (account.periodStart) body.set("periodStart", account.periodStart);
+  if (account.periodEnd) body.set("periodEnd", account.periodEnd);
+  body.set("consent", consent ? "true" : "false");
+  // The zone a file was dropped in IS its source type: bank files ride "files"
+  // (unchanged field name, so the token/dashboard routes need no change), card
+  // files ride a second "cardFiles" field the session route alone reads today.
+  for (const file of account.bank.files) body.append("files", file);
+  for (const file of account.card.files) body.append("cardFiles", file);
+
+  try {
+    // No Content-Type header: the browser sets the multipart boundary itself.
+    const res = await fetch(endpoint, { method: "POST", body });
+    return (await res.json()) as SendResult;
+  } catch {
+    return { ok: false, error: "Network error. Please try again." };
+  }
+}
+
+/**
+ * Check one account, returning it with whatever is wrong recorded on it.
+ *
+ * Rich, 2026-09-04 ("also/instead"): a card statement is accepted with NO bank statement
+ * at all, so neither zone alone is required, only that the account as a whole isn't
+ * empty. `validateForSubmit` treats an EMPTY selection as an error, which would wrongly
+ * block a card-only or bank-only account, so only a zone that actually has files is
+ * asked to check itself; "attach at least one" is answered once, for the account.
+ */
+function checkedAccount(account: AccountDraft): AccountDraft {
+  const bankHasFiles = account.bank.files.length > 0;
+  const cardHasFiles = account.card.files.length > 0;
+
+  if (!bankHasFiles && !cardHasFiles) {
+    return { ...account, problem: "Please attach at least one statement." };
+  }
+  return {
+    ...account,
+    problem: null,
+    bank: bankHasFiles
+      ? validateForSubmit(account.bank, MAX_BANK_STATEMENT_FILES)
+      : account.bank,
+    card: cardHasFiles
+      ? validateForSubmit(account.card, MAX_CARD_STATEMENT_FILES)
+      : account.card,
+  };
+}
+
+/** Anything that should stop the whole send. */
+const accountIsBlocked = (account: AccountDraft): boolean =>
+  account.status !== "sent" &&
+  (account.problem !== null ||
+    account.bank.error !== null ||
+    account.card.error !== null);
 
 export function StatementUploadForm({
   ownership,
@@ -122,23 +221,21 @@ export function StatementUploadForm({
     // focus to the first invalid field at the same moment and race it.
     shouldFocusError: false,
     resolver: zodResolver(uploadSchema),
-    defaultValues: {
-      accountLabel: "",
-      periodStart: "",
-      periodEnd: "",
-      consent: false,
-    },
+    defaultValues: { consent: false },
   });
-  // The selection, its dedupe rule and its cap all live in the shared hook — the
-  // CIS form uses the same one, so "add in batches", "remove one", "remove all" and
-  // the file cap cannot drift between the two forms.
-  const selected = useSelectedFiles(MAX_BANK_STATEMENT_FILES);
-  const files = selected.files;
-  // A SECOND, independent selection for the credit-card zone — its own cap, its own
-  // dedupe, its own error. Always created (hooks can't be conditional) even though the
-  // zone renders only on the "session" and "token" doors; on the dashboard door this
-  // simply never receives any files.
-  const selectedCard = useSelectedFiles(MAX_CARD_STATEMENT_FILES);
+
+  // A counter rather than an index: an id has to survive an account being removed from
+  // the MIDDLE of the list, or React would reuse one account's DOM (and its half-typed
+  // label) for the next account along.
+  const nextId = useRef(0);
+  const mintId = () => {
+    nextId.current += 1;
+    return `account-${nextId.current}`;
+  };
+  const [accounts, setAccounts] = useState<AccountDraft[]>(() => [
+    emptyAccount("account-0"),
+  ]);
+
   // Wherever the ENDPOINT can store card files. ⚠️ Not simply "not case": the
   // dashboard route still does not read `cardFiles`, so rendering the zone there
   // would silently drop every file dropped into it.
@@ -148,88 +245,58 @@ export function StatementUploadForm({
   const [sent, setSent] = useState(false);
   const consentGiven = form.watch("consent");
 
+  const replaceAccount = (next: AccountDraft) =>
+    setAccounts((current) => current.map((a) => (a.id === next.id ? next : a)));
+
   async function onSubmit(values: UploadValues) {
     setServerError(null);
 
-    const bankHasFiles = selected.files.length > 0;
-    const cardHasFiles = selectedCard.files.length > 0;
-    // Rich, 2026-09-04 ("also/instead"): a card statement is accepted with NO bank
-    // statement at all, so neither zone alone is required — only that the batch as a
-    // whole isn't empty. Each zone's own validate() treats an EMPTY selection as an
-    // error (the "one place an empty selection IS an error" rule from a single-zone
-    // world), which would wrongly block a card-only or bank-only batch here — so only
-    // a zone that actually has files is asked to validate itself (cap/mime/size); the
-    // "attach at least one" case is handled once, for the combined batch.
-    if (!bankHasFiles && !cardHasFiles) {
-      setServerError("Please attach at least one statement.");
-      return;
-    }
-    if (bankHasFiles && selected.validate()) return;
-    if (cardHasFiles && selectedCard.validate()) return;
+    // Check everything BEFORE sending anything. Sending the accounts that are ready and
+    // quietly skipping one that is empty would leave a subbie believing they had sent an
+    // account they had not.
+    const checked = accounts.map((a) =>
+      a.status === "sent" ? a : checkedAccount(a),
+    );
+    setAccounts(checked);
+    if (checked.some(accountIsBlocked)) return;
 
-    // The proof and the endpoint come from the SAME value, so a session payload can
-    // never be posted at the token door or vice versa.
-    const body = new FormData();
-    let endpoint: string;
-    // One switch decides BOTH the proof and the door, so a payload for one can never
-    // be posted at another's. Exhaustive on purpose: a fourth ownership kind added
-    // without its endpoint is a compile error, not a silently misrouted upload.
-    switch (ownership.kind) {
-      case "session":
-        body.set("leadId", ownership.leadId);
-        body.set("sessionId", ownership.sessionId);
-        endpoint = "/api/bank-statements/submit";
-        break;
-      case "token":
-        body.set("token", ownership.token);
-        endpoint = "/api/bank-statements/submit-by-token";
-        break;
-      case "case":
-        // No secret rides along: the session cookie is the proof, and the route
-        // re-checks this id against findAdoptableCases before storing anything.
-        body.set("leadId", ownership.leadId);
-        endpoint = "/api/dashboard/bank-statements/submit";
-        break;
-    }
-    if (values.accountLabel) body.set("accountLabel", values.accountLabel);
-    if (values.periodStart) body.set("periodStart", values.periodStart);
-    if (values.periodEnd) body.set("periodEnd", values.periodEnd);
-    body.set("consent", values.consent ? "true" : "false");
-    // The zone a file was dropped in IS its source type: bank files ride "files"
-    // (unchanged field name, so the token/dashboard routes need no change), card
-    // files ride a second "cardFiles" field the session route alone reads today.
-    for (const file of files) body.append("files", file);
-    for (const file of selectedCard.files) body.append("cardFiles", file);
-
-    let result: { ok: boolean; error?: string };
-    try {
-      // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch(endpoint, {
-        method: "POST",
-        body,
-      });
-      result = await res.json();
-    } catch {
-      result = { ok: false, error: "Network error. Please try again." };
+    // One request per account, in order. `settled` is threaded through the loop rather
+    // than read back from state because setState is not synchronous: reading `accounts`
+    // here would see the value from before the first account was marked sent.
+    let settled = checked;
+    for (const account of checked) {
+      if (account.status === "sent") continue;
+      const result = await postAccount(account, ownership, values.consent);
+      settled = settled.map((a) =>
+        a.id !== account.id
+          ? a
+          : result.ok
+            ? { ...a, status: "sent" as const, failure: null }
+            : {
+                ...a,
+                failure:
+                  result.error ?? "Something went wrong. Please try again.",
+              },
+      );
+      setAccounts(settled);
     }
 
-    if (!result.ok) {
-      setServerError(result.error ?? "Something went wrong. Please try again.");
-      return;
+    if (settled.every((a) => a.status === "sent")) {
+      setSent(true);
+    } else if (settled.length > 1) {
+      // Only worth saying when there are several: with one account the message against
+      // that account has already said it, and repeating it reads as two failures.
+      setServerError(
+        "Some accounts didn't send. The ones marked above need another go.",
+      );
     }
-    setSent(true);
   }
 
-  /** Reset for a fresh batch (a second account) after a successful upload. */
+  /** Reset for a fresh round of accounts after every account has landed. */
   function addAnother() {
-    form.reset({
-      accountLabel: "",
-      periodStart: "",
-      periodEnd: "",
-      consent: false,
-    });
-    selected.clear();
-    selectedCard.clear();
+    form.reset({ consent: false });
+    nextId.current = 0;
+    setAccounts([emptyAccount("account-0")]);
     setServerError(null);
     setSent(false);
   }
@@ -237,7 +304,7 @@ export function StatementUploadForm({
   if (sent) {
     return (
       <div className="p-2 text-center">
-        {/* Decorative brandmark — aria-hidden, since "Statements received" follows. */}
+        {/* Decorative brandmark: aria-hidden, since "Statements received" follows. */}
         <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
           <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
@@ -245,7 +312,7 @@ export function StatementUploadForm({
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank
           account? Add them now
-          {onDone ? ". Otherwise there's one last step to finish." : "."}
+          {onDone ? ", otherwise there's one last step to finish." : "."}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -256,7 +323,7 @@ export function StatementUploadForm({
           >
             Add another account
           </Button>
-          {/* Only where the host HAS a next step — on the tokenised page the upload
+          {/* Only where the host HAS a next step: on the tokenised page the upload
               is the whole errand, so a "Continue" button would lead nowhere. */}
           {onDone && (
             <Button type="button" onClick={onDone} className="w-auto">
@@ -284,136 +351,44 @@ export function StatementUploadForm({
           refund. You can skip and do this later.
         </p>
 
-        <div className="mt-4 grid gap-4">
-          <FormField
-            control={form.control}
-            name="accountLabel"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Which account?{" "}
-                  <span className="text-muted-foreground font-normal">
-                    (optional)
-                  </span>
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="e.g. Barclays current account"
-                    autoComplete="off"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <div className="grid grid-cols-2 gap-3">
-            <FormField
-              control={form.control}
-              name="periodStart"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    Period from{" "}
-                    <span className="text-muted-foreground font-normal">
-                      (optional)
-                    </span>
-                  </FormLabel>
-                  <FormControl>
-                    <DatePicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      aria-label="Period from"
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+        <div className="mt-4">
+          {accounts.map((account, index) => (
+            <AccountBlock
+              key={account.id}
+              account={account}
+              position={index + 1}
+              total={accounts.length}
+              showCardZone={showCardZone}
+              onChange={replaceAccount}
+              // No removal when there is only one: there would be nothing left to send.
+              onRemove={
+                accounts.length > 1
+                  ? () =>
+                      setAccounts((current) =>
+                        current.filter((a) => a.id !== account.id),
+                      )
+                  : undefined
+              }
             />
-            <FormField
-              control={form.control}
-              name="periodEnd"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    to{" "}
-                    <span className="text-muted-foreground font-normal">
-                      (optional)
-                    </span>
-                  </FormLabel>
-                  <FormControl>
-                    <DatePicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      aria-label="Period to"
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
-
-          <FormItem>
-            {/* Labelled "Bank statements" (not bare "Statements") now that a second,
-                credit-card zone sits alongside it — the two need distinct names so a
-                subbie, and getByLabelText, can tell them apart. */}
-            <FormLabel>
-              Bank statements{" "}
-              <span className="text-muted-foreground font-normal">
-                (PDF or photo: up to {MAX_BANK_STATEMENT_FILES} files,{" "}
-                {MAX_STATEMENT_FILE_MB}MB each)
-              </span>
-            </FormLabel>
-            <p
-              id="statement-upload-hint"
-              className="text-muted-foreground -mt-1 text-xs leading-relaxed"
-            >
-              Send all {MAX_BANK_STATEMENT_FILES} monthly statements for the
-              year in one go, for this account. You can add them in batches.
-              They build up in the list below. Then set{" "}
-              <strong className="font-semibold">Period from</strong> to the
-              start date on your{" "}
-              <strong className="font-semibold">first</strong> statement, and{" "}
-              <strong className="font-semibold">to</strong> the end date on your{" "}
-              <strong className="font-semibold">last</strong> one, so the dates
-              cover the whole set.
-            </p>
-            <FormControl>
-              <FileDropzone
-                multiple
-                accept={ACCEPT}
-                prompt="Add your bank statements"
-                disabled={selected.atLimit}
-                aria-describedby="statement-upload-hint"
-                onFiles={selected.add}
-              />
-            </FormControl>
-            {selected.atLimit && (
-              <p className="text-muted-foreground mt-1 text-xs">
-                That&apos;s the maximum of {MAX_BANK_STATEMENT_FILES}. Remove
-                one to swap it for another.
-              </p>
-            )}
-            {selected.error && (
-              <FieldError className="mt-1 font-medium">
-                {selected.error}
-              </FieldError>
-            )}
-
-            <SelectedFiles
-              files={files}
-              maxFiles={MAX_BANK_STATEMENT_FILES}
-              onRemove={selected.remove}
-              onClear={selected.clear}
-            />
-          </FormItem>
-
-          {/* Page 5's second zone (Rich, "also/instead") — session and token doors; see
-              the module doc for why the dashboard door alone stays bank-only. */}
-          {showCardZone && <CardStatementZone selected={selectedCard} />}
+          ))}
         </div>
+
+        {/* The button Rich asked for, on the form rather than a page after it. It stops
+            at MAX_ACCOUNTS_PER_SUBMISSION because one account is one batch and the parse
+            pipeline caps batches per lead per day: see that constant. */}
+        {accounts.length < MAX_ACCOUNTS_PER_SUBMISSION && (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2 w-full"
+            onClick={() =>
+              setAccounts((current) => [...current, emptyAccount(mintId())])
+            }
+          >
+            <Plus aria-hidden className="size-4" />
+            Add another account
+          </Button>
+        )}
 
         <FormField
           control={form.control}

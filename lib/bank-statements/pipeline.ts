@@ -298,8 +298,9 @@ const PARSE_FAMILY = {
  * ---------------------------------------------------------------------------
  * WHY ONE FILE PER CALL, NOT A WHOLE BATCH
  * ---------------------------------------------------------------------------
- * MAX_BANK_STATEMENT_FILES is 12 — a full tax year, so a 12-file batch is the DESIGN
- * CASE, not an edge case. The admin route used to loop over every file in a batch
+ * MAX_BANK_STATEMENT_FILES is 13 (a full tax year, which touches April twice), so a
+ * full-year batch is the DESIGN CASE, not an edge case, and the same argument holds a
+ * file larger either way. The admin route used to loop over every file in a batch
  * inside one request: twelve sequential Opus 5 calls at `effort: "high"` with thinking
  * on cannot finish inside Cloudflare's ~100s origin Worker timeout. The old header
  * argued that timeout is why a *customer* cannot run this synchronously — the edge does

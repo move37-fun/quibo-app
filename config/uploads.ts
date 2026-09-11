@@ -43,8 +43,9 @@ export const ALLOWED_STATEMENT_MIME = [
  * ordinary case, not an edge one — a subbie gets a CIS statement per month FROM EVERY
  * CONTRACTOR they work for. So 12 would only move the wall one contractor along, which
  * is why this is not simply matched to MAX_BANK_STATEMENT_FILES: bank statements are
- * capped by the calendar (there are only twelve months), CIS statements are capped by
- * the calendar TIMES the number of contractors. 24 covers two contractors for a year.
+ * capped by the calendar (a tax year spans thirteen monthly statements, because it
+ * touches April twice), CIS statements are capped by the calendar TIMES the number of
+ * contractors. 24 covers two contractors for a year.
  *
  * The count is not the real bound in any case — MAX_STATEMENT_TOTAL_MB is, and a CIS
  * statement is a single page (well under a megabyte), so 24 of them sit far below the
@@ -54,31 +55,66 @@ export const ALLOWED_STATEMENT_MIME = [
 export const MAX_STATEMENT_FILES = 24;
 
 /**
- * Bank-statement flow cap. Aaron (accountant) needs a full tax year — 12 monthly
- * statements — so this is higher than the CIS cap. Kept separate so raising it never
- * loosens the CIS flow. The MAX_STATEMENT_TOTAL_MB ceiling still bounds the payload:
- * realistic monthly statements are a few MB each, so 12 sit well under 90MB.
+ * Bank-statement flow cap. Aaron (accountant) needs a full tax year, so this is higher
+ * than the CIS cap. Kept separate so raising it never loosens the CIS flow. The
+ * MAX_STATEMENT_TOTAL_MB ceiling still bounds the payload: realistic monthly statements
+ * are a few MB each, so a full year sits well under 90MB.
+ *
+ * ⚠️ THIRTEEN, NOT TWELVE, AND THAT IS NOT AN OFF-BY-ONE (Rich, 2026-09-11). A UK tax
+ * year runs 6 April to 5 April, so it TOUCHES APRIL TWICE: a subbie whose statements
+ * run calendar-month needs the April at each end to cover 6 April and 5 April, which is
+ * thirteen documents for twelve months of trading. At twelve the thirteenth was refused
+ * with "Please attach no more than 12 files", and the honest fix for a subbie reading
+ * that is to drop one of the two Aprils, losing real transactions from the return.
  */
-export const MAX_BANK_STATEMENT_FILES = 12;
+export const MAX_BANK_STATEMENT_FILES = 13;
 
 /**
  * Credit-card-statement cap, on page 5 alongside bank statements (Rich, 2026-09-04:
  * "and c[redit] card if they use also/instead"). Same calendar bound as
- * MAX_BANK_STATEMENT_FILES — twelve monthly statements is a full tax year — kept as its
- * own constant rather than reusing that one so the two can move independently if a real
- * subbie ever needs more of one than the other.
+ * MAX_BANK_STATEMENT_FILES, including the two-Aprils reason for thirteen written out
+ * there, kept as its own constant rather than reusing that one so the two can move
+ * independently if a real subbie ever needs more of one than the other. A card
+ * statement is monthly and dated like a bank one, so the tax year splits its April
+ * exactly the same way.
  *
  * ⚠️ Raising this changes MAX_PIPELINE_STEPS_PER_BATCH's derivation in
- * config/auto-pipeline.ts, which must move in the SAME commit — that ceiling assumes a
- * batch holds at most MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES statements.
+ * config/auto-pipeline.ts. That ceiling assumes a batch holds at most
+ * MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES statements, and it DERIVES from
+ * both constants rather than restating a number, so it follows on its own.
  */
-export const MAX_CARD_STATEMENT_FILES = 12;
+export const MAX_CARD_STATEMENT_FILES = 13;
+
+/**
+ * How many accounts the statement form will stack on the page at once (Rich,
+ * 2026-09-11: an "add account" button on the form, instead of a page after it).
+ *
+ * ⚠️ THIS IS NOT A UI PREFERENCE, IT IS THE PIPELINE'S CEILING WEARING A UI HAT. One
+ * account is ONE BATCH and one POST, so N accounts is N batches, and
+ * MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY (config/auto-pipeline.ts) is 3. The batch past
+ * that ceiling still STORES: it is refused at its first pipeline hop, which fires an
+ * ops alert (a billed SMS) and leaves it for the admin fallback to run by hand. Nothing
+ * is lost, but nothing is automatic either.
+ *
+ * Before the add button, reaching a fourth account meant four deliberate round trips
+ * through the success panel, so it effectively never happened. An inline button makes
+ * it one click, which is exactly why the bound has to be stated here rather than left
+ * to chance. Raise this ONLY together with MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY, and
+ * with the per-lead parse spend that implies (each batch is up to
+ * MAX_PIPELINE_STEPS_PER_BATCH paid model calls).
+ *
+ * It bounds ONE sitting, not a lead: the success panel still offers another round, and
+ * the tokenised upload page can be revisited, both of which were already true.
+ */
+export const MAX_ACCOUNTS_PER_SUBMISSION = 3;
 
 /**
  * Aggregate size ceiling per submission, in megabytes. Bounds the request below the
  * Cloudflare Workers request-body cap (~100MB) for BOTH flows: 8 × 15MB (CIS) and
- * 12 × 15MB (bank) both exceed it in the worst case, so the total-size check — not the
- * file count — is what keeps a submission inside the body limit.
+ * 13 × 15MB (bank) both exceed it in the worst case, so the total-size check — not the
+ * file count — is what keeps a submission inside the body limit. That is also why
+ * raising the file counts is safe on its own: THIS is the real bound, and it did not
+ * move.
  *
  * ⚠️ MUST be checked against the COMBINED bytes of every family in one submission, via
  * `validateCombinedTotalSize` (lib/uploads/files.ts) — NOT satisfied by calling
