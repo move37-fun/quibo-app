@@ -615,7 +615,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
           onClick={() => {
             // ⚠️ ENABLED, NOT DISABLED, deliberately. A disabled button tells
             // the customer they are stuck without telling them why, and the
-            // six reasons are off-screen. `router.refresh()` stays — that is
+            // reasons — one per outstanding card, however many that is — are
+            // off-screen. `router.refresh()` stays — that is
             // how a completed form reaches the all-answered branch that owns
             // authorisation, and this button files nothing. Moving focus
             // turns the same information (count + highlighted cards) into an
