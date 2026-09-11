@@ -138,11 +138,28 @@ export default function Privacy() {
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">What we collect</h2>
+          {/*
+            A CLOSED ENUMERATION, and the one a subbie is sent to from the Facebook
+            form's own privacy link — so it has to name every field that form asks
+            for, not just the ones the calculator asks for.
+
+            "the rough monthly pay you tell us" is `leads.declared_monthly_pay`,
+            written only by the lead-form intake path (lib/lead-form/intake.ts), and
+            it lands here DELIBERATELY AHEAD OF COLLECTION: the campaign 3 form gains
+            its fourth question next, and you disclose before you collect, never
+            after. This is the opposite case from the built-but-dark VENDOR trap in
+            .claude/rules/privacy.md — that one names a recipient we are not yet
+            sharing with; this one names a field we are about to ask for.
+
+            "or answer one of our ads" widens the opening clause for the same reason:
+            that form is not the calculator, and the old wording covered only people
+            who arrived through it.
+          */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            When you use the calculator and ask us to follow up, we collect the
-            lead details you give us: your name, email address, mobile number,
-            your trade, the consent you give us, and any referral code you
-            arrived with.
+            When you use the calculator, or answer one of our ads, and ask us to
+            follow up, we collect the lead details you give us: your name, email
+            address, mobile number, your trade, the rough monthly pay you tell
+            us, the consent you give us, and any referral code you arrived with.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             If you go on to become a customer and ask us to prepare a refund
