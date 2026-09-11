@@ -210,19 +210,32 @@ export const CHOICE_OPTIONS = {
     { value: "not_sure", label: "Not sure yet" },
   ],
   /**
-   * ⚠️ The empty-valued placeholder is FIRST and is not an answer — Rich:
-   * "never preselected as a fact". Hire purchase leads the real options
-   * deliberately, for this audience.
+   * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
+   * preselected as a fact") — it is now held by the CONTROL rather than by a
+   * blank option. `ChoiceControl` passes `value={null}` until the customer
+   * picks, which is Base UI's real "nothing chosen yet" state, so no option
+   * renders selected.
+   *
+   * These two lists used to lead with an empty-valued "Choose, or leave for
+   * checking" row, which was mandatory while these controls were native
+   * `<select>`s (a select must display something) and became misleading once
+   * they moved to radios: it rendered as a fifth radio that saved nothing
+   * (`choiceAnswerDraft` returns null for ""), so a customer who picked it was
+   * told "leave for checking" while the card went on badging "Needs your
+   * answer" and counting itself in "{n} things to check". ⛔ Do not add one
+   * back. "Another arrangement / not sure" is the real answer for a customer
+   * who does not know: unlike the blank row it SAVES, as `not_sure`, and routes
+   * to the owner-option follow-up that can still resolve the allowance.
+   *
+   * Hire purchase leads the real options deliberately, for this audience.
    */
   vehicleArrangement: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "hp_or_finance", label: "Buying it with finance / hire purchase" },
     { value: "bought_outright", label: "I bought it outright" },
     { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
   vehicleKind: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "van", label: "A van" },
     { value: "car", label: "A car" },
   ],

@@ -440,14 +440,14 @@ function ChoiceControl({
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
-  // Some option lists (vehicleArrangement, vehicleKind) already lead with
-  // their own blank placeholder ("Choose, or leave for checking") — those,
-  // and any list carrying 4+ real options, read as a vertical list rather
-  // than a segmented track: four segments of "All for work" / "Some for
-  // work" / "None for work" / "Not sure" don't fit a 400px-wide track, and
-  // the labels are Rich's regulated copy, not ours to shorten.
-  const hasOwnPlaceholder = options[0]?.value === "";
-  const asVerticalList = hasOwnPlaceholder || options.length >= 4;
+  // A list of 4+ reads as a vertical list rather than a segmented track: four
+  // segments of "All for work" / "Some for work" / "None for work" / "Not
+  // sure" don't fit a 400px-wide track, and the labels are Rich's regulated
+  // copy, not ours to shorten. This used to also force the vertical list for
+  // any list leading with a blank placeholder; no list carries one any more
+  // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
+  // track, which is what every other binary choice on this page reads as.
+  const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
@@ -479,7 +479,7 @@ function ChoiceControl({
         onValueChange={handleSelect}
       >
         {options.map((o) => {
-          const optionId = `${id}-${o.value === "" ? "blank" : o.value}`;
+          const optionId = `${id}-${o.value}`;
           return (
             <div key={o.value} className="flex items-center gap-2">
               <RadioGroupItem id={optionId} value={o.value} />

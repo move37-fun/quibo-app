@@ -44,12 +44,19 @@ describe("form copy", () => {
     );
   });
 
-  it("puts hire purchase first and does not preselect an arrangement", () => {
+  it("puts hire purchase first and offers no blank option to preselect", () => {
     // Rich: "with HP first for this audience but never preselected as a fact".
-    const [placeholder, first] = CHOICE_OPTIONS.vehicleArrangement;
-    expect(placeholder.value).toBe("");
-    expect(placeholder.label).toBe("Choose, or leave for checking");
-    expect(first.value).toBe("hp_or_finance");
+    // The "never preselected" half is now held by `ChoiceControl` passing
+    // `value={null}` until the customer picks, NOT by a blank first option —
+    // an empty-valued option saves nothing (`choiceAnswerDraft`) while telling
+    // the customer it is an answer, so no choice list may carry one.
+    expect(CHOICE_OPTIONS.vehicleArrangement[0].value).toBe("hp_or_finance");
+    for (const [name, options] of Object.entries(CHOICE_OPTIONS)) {
+      expect(
+        options.filter((o) => o.value === ""),
+        `${name} must not offer a blank option`,
+      ).toEqual([]);
+    }
   });
 
   it("formats pence as pounds", () => {
