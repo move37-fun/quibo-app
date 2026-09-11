@@ -80,10 +80,28 @@ export function CisStatementUploadForm({
   onSkip,
 }: {
   ownership: CisStatementOwnership;
-  /** Continue to the next step (the bank-statement upload). */
-  onDone: () => void;
-  /** Skip path — the link stays live, so this is not a dead end. */
-  onSkip: () => void;
+  /**
+   * Advance to the next step (the bank-statement upload) once the statements
+   * are sent. Called DIRECTLY on success — advancing is the confirmation, so
+   * there is no "Statements received" screen in between (James, 11 Sep 2026).
+   *
+   * ⛔ OPTIONAL, AND OMITTING IT IS THE ONLY CORRECT CALL FROM A SERVER
+   * COMPONENT. `app/upload/[token]/page.tsx` is a Server Component, and
+   * passing ANY function across that boundary — a no-op arrow included —
+   * throws "Event handlers cannot be passed to Client Component props" at
+   * render time, which reaches the browser as the masked React error #441 and
+   * a 500. It type-checks, and jsdom tests render this component directly
+   * rather than through an RSC boundary, so neither tsc nor the suite can see
+   * it. Omit the prop; never stub it.
+   */
+  onDone?: () => void;
+  /**
+   * Skip path — the link stays live, so this is not a dead end. Optional for
+   * the same RSC reason as `onDone`; where it is absent there is nothing to
+   * skip PAST (the tokenised page shows both uploads at once), so the control
+   * is not rendered at all rather than rendered inert.
+   */
+  onSkip?: () => void;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move focus
@@ -143,6 +161,17 @@ export function CisStatementUploadForm({
       setServerError(result.error ?? "Something went wrong. Please try again.");
       return;
     }
+    // ADVANCING IS THE CONFIRMATION (James, 11 Sep 2026): where there is a next
+    // step, moving to it already tells the subbie the statements arrived, so the
+    // separate "Statements received" screen is a click that says nothing new.
+    //
+    // Where there is NO next step — the tokenised page, which shows the CIS and
+    // bank uploads together — that reasoning does not hold and the panel below
+    // is the only acknowledgement the subbie ever gets, so it still renders.
+    if (onDone) {
+      onDone();
+      return;
+    }
     setSent(true);
   }
 
@@ -154,15 +183,15 @@ export function CisStatementUploadForm({
           <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
         <h2 className="mt-4 text-xl font-bold">Statements received</h2>
+        {/* Copy is written for the ONE surface this panel still renders on: the
+            tokenised page, where the bank upload sits directly below rather
+            than on a later step. The old wording ("next we'll ask for the bank
+            statements") described the calculator flow, which now advances
+            instead of showing this. */}
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          They&apos;re with us securely. Next we&apos;ll ask for the bank
-          statements that show what you spent on work.
+          They&apos;re with us securely. You can send your bank statements just
+          below whenever you&apos;re ready.
         </p>
-        <div className="mt-5">
-          <Button type="button" onClick={onDone} className="w-auto">
-            Continue →
-          </Button>
-        </div>
       </div>
     );
   }
@@ -265,14 +294,19 @@ export function CisStatementUploadForm({
               "Send my statements"
             )}
           </Button>
-          <Button
-            type="button"
-            variant="subtle-link"
-            className="w-full"
-            onClick={onSkip}
-          >
-            I&apos;ll do this later
-          </Button>
+          {/* Only where there IS somewhere to skip to. On the tokenised page
+              both uploads are on one screen, so a skip control would move
+              nothing — and rendering it inert is worse than not rendering it. */}
+          {onSkip ? (
+            <Button
+              type="button"
+              variant="subtle-link"
+              className="w-full"
+              onClick={onSkip}
+            >
+              I&apos;ll do this later
+            </Button>
+          ) : null}
         </div>
       </form>
     </Form>
