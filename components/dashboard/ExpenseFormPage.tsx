@@ -622,13 +622,25 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
             // action instead.
             router.refresh();
             setPressedWithOutstanding(yourCards.length > 0);
-            // The first card the customer can actually act on. `focus()`
-            // rather than `scrollIntoView()`: it scrolls too, and unlike a
-            // scroll it also works for someone using a keyboard or a screen
-            // reader, who get nothing from a scroll alone.
+            // The first card's ACTUAL question control — never its first
+            // focusable element. `ExpenseCardView` renders `GroupLines`
+            // (a "See the N payments" disclosure `<button>`) BEFORE the
+            // field controls, and a production group always has at least
+            // one line (`GroupLines`'s own invariant), so an unscoped
+            // selector lands there on every real card, not on anything the
+            // customer can answer. Scoping to the first card, then to a
+            // `data-slot="field"` wrapper (only `FieldRow`'s own `<Field>`
+            // carries it — `GroupLines` and its `StatementLink` button do
+            // not), reaches past that disclosure. `[role="radio"]` is
+            // required because Base UI's radio puts that role on a `<span>`,
+            // never on the hidden native `<input>`. `focus()` rather than
+            // `scrollIntoView()`: it scrolls too, and unlike a scroll it also
+            // works for someone using a keyboard or a screen reader, who get
+            // nothing from a scroll alone.
             yourQuestionsRef.current
+              ?.querySelector<HTMLElement>('[data-slot="expense-card"]')
               ?.querySelector<HTMLElement>(
-                'input, select, button, [tabindex]:not([tabindex="-1"])',
+                '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
               )
               ?.focus();
           }}

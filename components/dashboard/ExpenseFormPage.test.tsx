@@ -971,14 +971,30 @@ describe("ExpenseFormPage — section order", () => {
  * questions.
  */
 describe("ExpenseFormPage — the outstanding message persists, and focus moves", () => {
-  /** `count` merchant groups, none yet confirmed — each a `needs_answer` card. */
+  /**
+   * `count` merchant groups, none yet confirmed — each a `needs_answer` card.
+   *
+   * ⚠️ CARRIES A REAL TRANSACTION LINE, deliberately — `lines: []` used to
+   * make `GroupLines` return `null` (its own documented invariant: "production
+   * groups always have at least one line"), which hid the "See the N
+   * payments" disclosure button that renders BEFORE every card's field
+   * controls. A focus-move test built on an empty-lines fixture passes by
+   * ACCIDENT of that omission, not because the focus target is correct — see
+   * the round-1 review finding. One real line reproduces the actual DOM order.
+   */
   function formWithOutstanding(count: number) {
     const proposals = Array.from({ length: count }, (_, i) =>
       asProposal({
         group: {
           merchantKey: `merchant-${i}`,
           exampleDescription: `MERCHANT ${i}`,
-          lines: [],
+          lines: [
+            {
+              date: "2026-01-01",
+              description: `MERCHANT ${i} PAYMENT`,
+              moneyOutPence: 1_000,
+            },
+          ],
           totalPence: 1_000,
         },
         outcome: {
@@ -999,7 +1015,13 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
         group: {
           merchantKey: `merchant-${i}`,
           exampleDescription: `MERCHANT ${i}`,
-          lines: [],
+          lines: [
+            {
+              date: "2026-01-01",
+              description: `MERCHANT ${i} PAYMENT`,
+              moneyOutPence: 1_000,
+            },
+          ],
           totalPence: 1_000,
         },
         outcome: {
@@ -1073,7 +1095,7 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("moves focus to the first card that needs an answer", async () => {
+  it("moves focus to the first card's own control, past its payment-list disclosure", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
@@ -1090,6 +1112,16 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     );
     if (!first) throw new Error("expected the first outstanding card");
     expect(first.contains(document.activeElement)).toBe(true);
+    // ⚠️ THE ASSERTION THAT DISTINGUISHES THIS FROM THE ROUND-1 BUG. With a
+    // real transaction line on the group (see `formWithOutstanding`'s own
+    // doc), `GroupLines` renders its "See the N payments" disclosure
+    // `<button>` BEFORE the field controls — an unscoped "first focusable
+    // element" query lands there, which is not a control the customer can
+    // answer. The materials card's `business_use` field (4 options) renders
+    // as a vertical `RadioGroup`, so the real target carries `role="radio"`.
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+    // And explicitly NOT the disclosure button, named for the merchant.
+    expect(document.activeElement?.textContent).not.toMatch(/See the/);
   });
 
   it("keeps the button enabled with work still outstanding", async () => {
