@@ -136,8 +136,8 @@ export function StatementUploadForm({
   const files = selected.files;
   // A SECOND, independent selection for the credit-card zone — its own cap, its own
   // dedupe, its own error. Always created (hooks can't be conditional) even though the
-  // zone itself renders only for the "session" ownership door; on the other two doors
-  // this simply never receives any files.
+  // zone renders only on the "session" and "token" doors; on the dashboard door this
+  // simply never receives any files.
   const selectedCard = useSelectedFiles(MAX_CARD_STATEMENT_FILES);
   // Wherever the ENDPOINT can store card files. ⚠️ Not simply "not case": the
   // dashboard route still does not read `cardFiles`, so rendering the zone there
@@ -410,8 +410,8 @@ export function StatementUploadForm({
             />
           </FormItem>
 
-          {/* Page 5's second zone (Rich, "also/instead") — session door only; see the
-              module doc for why the token/dashboard doors stay bank-only for now. */}
+          {/* Page 5's second zone (Rich, "also/instead") — session and token doors; see
+              the module doc for why the dashboard door alone stays bank-only. */}
           {showCardZone && <CardStatementZone selected={selectedCard} />}
         </div>
 

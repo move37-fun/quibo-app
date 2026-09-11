@@ -11,8 +11,9 @@
  * its own.
  *
  * Rendered only where the calling form wires it up (StatementUploadForm gates it to the
- * "session" ownership door — page 5 of the calculator journey; the token and dashboard
- * doors stay bank-only for now, see that file and lib/bank-statements/store.ts).
+ * "session" and "token" ownership doors — page 5 of the calculator journey and the
+ * tokenised /upload/[token] page; the dashboard door alone stays bank-only, because its
+ * route reads no `cardFiles`. See that file and lib/bank-statements/store.ts).
  *
  * Deliberately a THIN presentational component: it owns none of the selection state
  * (that lives in the parent's `useSelectedFiles` instance, passed in as `selected`) so

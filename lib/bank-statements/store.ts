@@ -410,8 +410,9 @@ function validateCaseSubmission(
 
 /**
  * Metadata recorded per file (never the bytes) so the parse task knows what to
- * fetch. `sourceType` defaults to "bank" for callers that never set it (the token and
- * dashboard doors, which are bank-only today). `lib/bank-statements/pipeline.ts`'s
+ * fetch. `sourceType` defaults to "bank" for callers that never set it — the DASHBOARD
+ * door only, now that the token door threads it for both families as the session door
+ * does (10 Sep 2026). `lib/bank-statements/pipeline.ts`'s
  * `runParseFile` reads this field to dispatch each file to its own family's transport
  * door, parser and reconciliation gate — the "later task" this comment used to point
  * to is done.

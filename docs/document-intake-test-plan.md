@@ -385,8 +385,9 @@ expired link and is not one.
 
 ## 4. Walk B — door limits
 
-Five endpoints, four doors. Only the **session** door (the calculator's bank step) reads
-`cardFiles`; the token page and the dashboard **silently ignore** that field rather than erroring.
+Five endpoints, four doors. The **session** door (the calculator's bank step) and the
+**token** page both read `cardFiles`; only the dashboard **silently ignores** that field
+rather than erroring.
 
 ⚠️ **Validation order is count → per-file MIME → per-file size (first offending file wins) →
 total.** Case B8 exists purely to prove it.
@@ -1063,9 +1064,10 @@ link, and the done-screen button that offers it **disappears on reload**. `/logi
 exists), but nothing on any screen tells them that is the way back.
 
 ⚠️ **`/dashboard` is bank-only.** Its door reads no `cardFiles` field, so a subbie returning that
-way cannot send credit-card statements — only the calculator's session door accepts those. Decided
-for this launch, not an oversight, but it means "come back later and finish uploading" silently
-excludes one document family.
+way cannot send credit-card statements — the calculator's session door and the tokenised
+`/upload/[token]` page accept those. Decided for this launch, not an oversight, but it means
+coming back *this* way silently excludes one document family, where coming back via the
+tokenised link does not.
 
 ## 12. n8n is a separate pass, and this plan deliberately excludes it
 
