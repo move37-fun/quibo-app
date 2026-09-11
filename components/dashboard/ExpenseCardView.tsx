@@ -39,7 +39,11 @@ import {
 } from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { isChoiceNoneValue, isChoiceSomeValue } from "@/lib/expense-form/build";
+import {
+  isChoiceAllValue,
+  isChoiceNoneValue,
+  isChoiceSomeValue,
+} from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
@@ -147,8 +151,21 @@ function confirmAnswerDraft(
 }
 
 /**
- * A choice control's raw value → the `AnswerDraft` to save, or `null` when
- * nothing should be saved.
+ * The pair `choiceAnswerDraft` returns for a correction TO this presentation's
+ * ALL value — see that function's Task 20 branch. Shares the same shape
+ * `MoneyControl`'s blur already builds for "Some for work"'s confirm+amount
+ * pair, so `ChoiceControl.handleSelect` can hand either one to `onSavePair`
+ * without a second construction site.
+ */
+interface AnswerDraftPair {
+  confirm: AnswerDraft;
+  amount: AnswerDraft;
+}
+
+/**
+ * A choice control's raw value → the `AnswerDraft` to save, the confirm+amount
+ * PAIR to save (Task 20 — correcting to this presentation's ALL value), or
+ * `null` when nothing should be saved.
  *
  * `null` covers three genuinely different cases, all safe in the same
  * direction (leave the question outstanding rather than invent a claim):
@@ -169,7 +186,7 @@ function choiceAnswerDraft(
   card: ExpenseCard,
   field: CardField,
   rawValue: string,
-): AnswerDraft | null {
+): AnswerDraft | AnswerDraftPair | null {
   // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
   // BEFORE the generic guard below, which is what made "No" a no-op. The
   // toggle is a reveal, not a stored fact, but "No" is a WITHDRAWAL of the
@@ -244,6 +261,48 @@ function choiceAnswerDraft(
   // hand-copied literal per presentation.
   if (isChoiceSomeValue(card.presentationCategory, rawValue)) return null;
 
+  // ⚠️ TASK 20 — CORRECTING TO "ALL" MUST OVERWRITE A STORED PARTIAL AMOUNT,
+  // NOT JUST RE-CONFIRM. `group_work_amount` is append-only and latest-wins
+  // per question id, so once "Some for work" has posted a partial figure,
+  // `priorAnswersForGroup` (build.ts) reads the group back as SOME forever —
+  // a bare confirmation here would leave the old partial figure on record and
+  // understate the claim by the difference, the reported reset's mirror
+  // image. The fix posts the pair — the confirmation AND a NEW
+  // `group_work_amount` equal to the whole statement total — through the same
+  // `onSavePair` machinery "Some for work" already uses to keep its two
+  // halves atomic.
+  //
+  // ⛔ We do NOT null or delete the earlier partial answer: this table is
+  // append-only by design, and inventing a delete path for one field would be
+  // a second way to change history. Posting a corrected figure alongside the
+  // confirmation is the honest move — the log still shows both answers, in
+  // order, which is exactly what an append-only table sold as HMRC-enquiry
+  // evidence is for.
+  //
+  // ⚠️ CHECKED VIA `isChoiceAllValue`, NEVER a hardcoded `"all"` literal — the
+  // same reason `isChoiceSomeValue`/`isChoiceNoneValue` exist: a raw literal
+  // would silently skip accountancy's `"business_accounts"` and clothing.
+  //
+  // Skipped when this presentation has no money field at all: accommodation
+  // (`overnight_work`'s "yes") never gets a `work_amount_minor`/
+  // `business_fee_minor` field on its card (see `CHOICE_FIELD_BY_PRESENTATION`
+  // in build.ts — its `amountFieldId` is null), so there is nothing to
+  // correct and this falls through to the ordinary confirm-only save below.
+  if (isChoiceAllValue(card.presentationCategory, rawValue)) {
+    const amountField = card.fields.find((f) => f.control === "money");
+    if (amountField && amountField.questionId !== null) {
+      return {
+        confirm: confirmAnswerDraft(card, field.questionId, rawValue),
+        amount: {
+          questionId: amountField.questionId,
+          kind: "group_work_amount",
+          merchantKey: keyFromQuestionId(amountField.questionId),
+          workPence: card.statementTotalPence,
+        },
+      };
+    }
+  }
+
   // The uniform mapping for every confirm-backed choice field (business_use,
   // qualifying_clothing, service, overnight_work): this presentation's OWN
   // none-equivalent declines the group (`isChoiceNoneValue` inside
@@ -305,6 +364,11 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
  * declining to save a bare "some", `pendingConfirmDraft` carrying it to the
  * money box instead, and `ExpenseFormPage`'s reseed MERGING rather than
  * replacing the draft map. A control swap alone would have left it.
+ *
+ * Nor is `onSavePair` here what fixes Task 20's mirror-image bug — that is
+ * `choiceAnswerDraft` deciding to post a corrected `group_work_amount`
+ * alongside the confirmation. This control only routes whichever shape it
+ * gets to the right callback.
  */
 function ChoiceControl({
   id,
@@ -313,6 +377,7 @@ function ChoiceControl({
   value,
   onChange,
   onSave,
+  onSavePair,
 }: {
   id: string;
   card: ExpenseCard;
@@ -320,6 +385,7 @@ function ChoiceControl({
   value: CardAnswerValue | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
@@ -336,7 +402,15 @@ function ChoiceControl({
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
     const draft = choiceAnswerDraft(card, field, next);
-    if (draft) onSave(draft);
+    if (draft === null) return;
+    // A correction to "All for work" (Task 20) returns the confirm+amount
+    // PAIR — see `choiceAnswerDraft`'s own doc for why a bare confirmation
+    // would leave a stale partial figure on record.
+    if ("confirm" in draft) {
+      onSavePair(draft.confirm, draft.amount);
+      return;
+    }
+    onSave(draft);
   }
 
   // A `<div role="radiogroup">` isn't a labelable element the way a
@@ -799,6 +873,7 @@ function FieldRow({
           value={value}
           onChange={onChange}
           onSave={onSave}
+          onSavePair={onSavePair}
         />
       );
       break;

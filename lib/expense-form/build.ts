@@ -175,6 +175,30 @@ export function isChoiceNoneValue(
 }
 
 /**
+ * Whether `rawValue` is THIS PRESENTATION'S "all"-equivalent choice value —
+ * the state a correction FROM "Some for work" must land on (Task 20). The
+ * generic `"all"` (tools/materials, clothing, other) and accountancy's
+ * `"business_accounts"` are the same state under different option labels;
+ * see `isChoiceSomeValue`'s doc for why this must be looked up per
+ * presentation rather than compared against a hardcoded `"all"` literal — a
+ * raw literal would silently skip accountancy and clothing, reproducing the
+ * exact defect Task 19 fixed for the "some" side of this same table. `false`
+ * for a presentation with no spec at all.
+ *
+ * ⚠️ THIS PREDICATE DOES NOT, AND MUST NOT, FEED `priorAnswersForGroup`'s
+ * SOME/ALL READ-BACK BELOW. That derivation has to stay `hasAmount` alone —
+ * see the ⚠️ on that function for why comparing the stored amount against the
+ * group total there would make the very correction this predicate exists for
+ * unsavable.
+ */
+export function isChoiceAllValue(
+  presentation: PresentationCategory,
+  rawValue: string,
+): boolean {
+  return CHOICE_FIELD_BY_PRESENTATION[presentation]?.all === rawValue;
+}
+
+/**
  * Prior answers for an ordinary (one-merchant-group) card, keyed by FIELD id.
  *
  * Split from the vehicle lookup below (resolution 2) rather than one function
@@ -194,6 +218,24 @@ export function isChoiceNoneValue(
  * the customer had actually chosen. `confirmQuestionIdForOutcome` fixed the
  * write side — this is the matching read side, and both take the same resolved
  * id from one call.
+ *
+ * ⚠️ TASK 20 — `hasAmount` STAYS THE SOLE SOME/ALL DISCRIMINATOR, EVEN THOUGH
+ * "All for work" now posts a `group_work_amount` too (equal to the group's
+ * whole total, so a customer correcting "Some" to "All" is not left with the
+ * old partial figure — see `choiceAnswerDraft`, ExpenseCardView.tsx). It is
+ * tempting to make this read back as ALL by comparing the stored amount
+ * against the group total, and that is WRONG: `app/api/dashboard/answers`'s
+ * `answerScope` judges whether the amount field is answerable by rebuilding
+ * THIS SAME FORM with both pair members already folded in and checking
+ * `visibleCardFields` — which is gated on THIS function reading `business_use`
+ * back as `"some"`. Read it back as `"all"` instead and the money field goes
+ * invisible in that exact rebuild, and the server refuses the very
+ * correction this exists to allow, with `400 not_answerable`. So a corrected
+ * group legitimately keeps reading back as "Some for work", now showing the
+ * whole total in the box — SOME/ALL is a smaller distinction than "how much
+ * is currently claimed", and the amount is what the figure actually turns on
+ * (`claimFrom`, lib/live-questions/apply.ts). See `isChoiceAllValue`'s own
+ * warning above for the other half of this note.
  */
 function priorAnswersForGroup(
   merchantKey: string,

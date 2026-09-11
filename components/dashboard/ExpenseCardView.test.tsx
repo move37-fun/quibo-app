@@ -14,7 +14,11 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
-import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
+import {
+  type Answer,
+  type AnswerDraft,
+  questionId,
+} from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
@@ -221,26 +225,84 @@ function accountancyCard(): ExpenseCard {
   return card;
 }
 
+/** The one proposal `toolsCardWithPartialAmount` and its Task 20 test share,
+ * so correcting the answers and re-deriving the claim reads against the
+ * SAME group rather than a second hand-typed copy that could drift. */
+function screwfixMaterialsProposal() {
+  return asProposal({
+    group: {
+      merchantKey: "screwfix",
+      exampleDescription: "Screwfix",
+      lines: [],
+      totalPence: 20_000, // £200
+    },
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Materials.",
+    },
+  });
+}
+
+/**
+ * The materials card with a STORED PARTIAL answer already on record — Task
+ * 20's starting point: £50 declared "Some for work" out of a £200 group.
+ * Built through the real `buildExpenseForm` rather than a hand-written
+ * `ExpenseCard`, so the read-back ("Some for work", `hasAmount` true) comes
+ * from the actual `priorAnswersForGroup` mechanism this test corrects.
+ */
+function toolsCardWithPartialAmount(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [screwfixMaterialsProposal()],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "screwfix"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+      {
+        questionId: questionId("group_work_amount", "screwfix"),
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 5_000, // £50 of £200 declared so far
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
 /**
  * A tiny stateful stand-in for `ExpenseFormPage`'s own draft state — needed
- * only by the Task 19 accountancy tests below, which carry a card through TWO
+ * by the Task 19 accountancy tests below, which carry a card through TWO
  * interactions (choose "Both", then type and blur the amount). The money
  * field's `when` gate opens off the LIVE `values` map (`visibleCardFields`),
  * not off `field.answer`, so a fixed `values={new Map()}` prop (every other
  * test in this file) can never reveal it after a selection — the harness
  * re-renders with the choice folded in, the way the real page does.
+ *
+ * `initialValues` (Task 20) lets a test start from a STORED prior answer —
+ * `seededValues(card)` — rather than a blank card, for a correction that must
+ * read as already-answered before the interaction under test even begins.
+ * Every other call site omits it and gets the original blank start.
  */
 function Harness({
   card,
   onSave,
   onSavePair,
+  initialValues,
 }: {
   card: ExpenseCard;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  initialValues?: ReadonlyMap<string, CardAnswerValue>;
 }) {
   const [values, setValues] = useState<ReadonlyMap<string, CardAnswerValue>>(
-    new Map(),
+    initialValues ?? new Map(),
   );
   return (
     <ExpenseCardView
@@ -874,6 +936,99 @@ describe("ExpenseCardView", () => {
       expect(
         screen.queryByLabelText("Business accounts part of the fee"),
       ).toBeNull();
+    });
+  });
+
+  describe("correcting Some to All (Task 20)", () => {
+    /**
+     * ⚠️ THE UNDER-CLAIM THIS TEST GUARDS — the reported reset's mirror
+     * image. `group_work_amount` is append-only and latest-wins per question
+     * id, so once "Some for work" has posted a partial figure (£50 of this
+     * £200 group), `priorAnswersForGroup` (build.ts) reads the group back as
+     * SOME forever. A bare confirmation on selecting "All for work" would
+     * leave the £50 on record and understate the claim by £150 — every
+     * figure real, nothing erroring. `choiceAnswerDraft` now posts the PAIR
+     * (the confirmation and a NEW `group_work_amount` equal to the whole
+     * statement total), so a re-derived claim uses the corrected figure.
+     *
+     * ⚠️ NOT ASSERTED HERE: that the choice control re-renders reading "All
+     * for work" selected. It legitimately does not, and forcing it to would
+     * break the save this test proves works — see the ⚠️ on
+     * `priorAnswersForGroup` (build.ts): the save route judges whether this
+     * same amount field is answerable by rebuilding this exact form with
+     * both pair members folded in and checking visibility, which is gated on
+     * that same function reading `business_use` back as `"some"`. Reading it
+     * as `"all"` instead would hide the money field in that very rebuild and
+     * refuse the correction outright. So a corrected group keeps reading
+     * "Some for work", now holding the whole total — SOME/ALL is a smaller
+     * distinction than "how much is currently claimed", which the pence
+     * assertions below are what actually prove.
+     */
+    it('selecting "All for work" over a stored partial amount posts the pair and claims the whole group', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = toolsCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          // Seeded from the card's own stored answers, not a blank start —
+          // this correction must begin from an ALREADY-answered "Some for
+          // work", which is the whole point of the fixture.
+          initialValues={seededValues(card)}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      // The read-back BEFORE the correction: the stored £50 already reads as
+      // "Some for work", never "All" — confirming the starting state this
+      // test's fixture claims to build.
+      expect(
+        within(businessUse)
+          .getByRole("radio", { name: "Some for work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      // Typed as `Answer`, not `AnswerDraft`: both members this control ever
+      // pairs (`confirm_batch`/`confirm_group` and `group_work_amount`) are
+      // real `Answer` kinds, never one of the runner-only draft kinds
+      // `AnswerDraft` also covers — and `buildExpenseForm` below needs the
+      // narrower type to accept them.
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      });
+      // THE PENCE ASSERTION: the corrected figure is the WHOLE £200.00
+      // group, never the stale £50.00 it replaces.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:screwfix",
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 20_000,
+      });
+
+      // What the save route would actually persist, and the claim that
+      // results — the figure the reported bug's mirror image would
+      // understate to £50.00.
+      const corrected = buildExpenseForm({
+        proposals: [screwfixMaterialsProposal()],
+        answers: [confirm, amount],
+        taxYear: "2025/26",
+      });
+      const correctedCard = corrected.cards.find((c) => c.id === "screwfix");
+      expect(correctedCard?.claimablePence).toBe(20_000);
     });
   });
 });
