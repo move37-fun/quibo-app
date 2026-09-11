@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   isWithinPipelineCaps,
+  MAX_CHAIN_DEPTH,
   MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
   MAX_PIPELINE_RESUMES_PER_SWEEP,
   MAX_PIPELINE_STEPS_PER_BATCH,
   MAX_PIPELINE_STEPS_PER_DAY,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_STALL_AFTER_MS,
+  PIPELINE_SWEEP_PATH,
 } from "./auto-pipeline";
 import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
@@ -119,5 +121,30 @@ describe("resume ceilings", () => {
     expect(MAX_PIPELINE_RESUMES_PER_SWEEP).toBeLessThan(
       MAX_PIPELINE_STEPS_PER_DAY / 10,
     );
+  });
+});
+
+describe("MAX_CHAIN_DEPTH", () => {
+  it("leaves at least two invocations of margin below Cloudflare's limit", () => {
+    // Cloudflare refuses a self-invocation chain past 16 with error 1019. Both entry
+    // paths spend invocations before hop 0 — the upload spends 1, the cron spends 3
+    // (scheduled -> sweep route -> step route) — so each leaves 14 hops. A bound
+    // derived from the upload path alone would look safe and be wrong on the path
+    // every long batch actually takes.
+    const CLOUDFLARE_LOOP_LIMIT = 16;
+    const HOPS_AVAILABLE = CLOUDFLARE_LOOP_LIMIT - 2;
+    expect(MAX_CHAIN_DEPTH).toBeLessThanOrEqual(HOPS_AVAILABLE - 2);
+  });
+
+  it("is large enough that a full batch takes a handful of legs, not dozens", () => {
+    // 24 files + categorise = 25 steps. Each leg costs a cron tick, so a tiny bound
+    // would turn one batch into a minutes-long crawl.
+    expect(MAX_CHAIN_DEPTH).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe("PIPELINE_SWEEP_PATH", () => {
+  it("is the sweep route's real path", () => {
+    expect(PIPELINE_SWEEP_PATH).toBe("/api/internal/statement-pipeline/sweep");
   });
 });

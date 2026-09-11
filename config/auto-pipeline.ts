@@ -48,6 +48,41 @@ export const AUTO_PIPELINE_ENABLED =
 export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
 
 /**
+ * The sweep endpoint, for the same reason PIPELINE_STEP_PATH is a constant: the route
+ * directory and every caller must agree, and a typo looks exactly like a sweep that
+ * finds nothing.
+ *
+ * The Worker's cron entry deliberately does NOT import this — it keeps its own literal
+ * so the entry bundle stays free of the app's module graph — but a test pins the two
+ * together, so they cannot drift silently.
+ */
+export const PIPELINE_SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
+
+/**
+ * How many hops one CHAIN may run before it stops and leaves the rest to the cron.
+ *
+ * ⚠️ THIS IS NOT MAX_PIPELINE_STEPS_PER_BATCH, and the two must never be merged.
+ * That one bounds the WORK a batch may ever do, counted in claim rows. This one bounds
+ * how deep a single self-invoking chain goes, and resets every time a fresh chain
+ * starts. A batch of 25 steps runs as three legs of 12, 12 and 1 under this bound.
+ *
+ * WHY 12. Cloudflare refuses a self-invocation chain past 16 (error 1019, "Worker hit
+ * loop limit" — `CF-EW-Via` decrements per invocation). Invocations are spent before
+ * hop 0 even runs, and the two entry paths differ:
+ *
+ *   upload  -> hop 0                              1 spent, 14 hops available
+ *   cron    -> sweep route -> step route -> hop N 3 spent, 14 hops available
+ *
+ * Both leave 14, so 12 keeps a margin of two either way. Sizing this against the
+ * upload path alone would look safe and be wrong on the resumed path, which is the one
+ * every batch over ~14 files takes.
+ *
+ * It is a plain constant rather than an env var for the reason the ceilings above give:
+ * reviewable in a diff, and asserted by a unit test.
+ */
+export const MAX_CHAIN_DEPTH = 12;
+
+/**
  * Steps one batch may ever claim: every file parsed, then categorise, plus two
  * spare.
  *
