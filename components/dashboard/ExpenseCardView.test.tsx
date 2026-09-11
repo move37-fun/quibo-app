@@ -816,6 +816,55 @@ describe("ExpenseCardView", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
+  /**
+   * M6. The two reasons above happen to have their own wording; the general
+   * case had none. A group the customer RESCUED into `phone_and_internet`
+   * carries an outstanding `apportionment:<key>` question that no field on
+   * this card can answer — `pushCategoryFollowUps` asks it through the
+   * still-mounted runner below — so the card is badged "Needs your answer"
+   * and counted while offering nothing that clears either. `askedBelow` is
+   * what lets it say so.
+   */
+  it("says where the question is when a rescued card carries no control for it", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "ee",
+            exampleDescription: "EE",
+            lines: [],
+            totalPence: 600_00,
+          },
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like a household bill.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "personal_spend:ee",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((c) => c.id === "ee");
+    if (!card) throw new Error("fixture missing the rescued card");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(FORM_COPY.askedBelow)).toBeTruthy();
+  });
+
   // ── Task 15: highlight the cards that still need an answer ───────────────
   describe("the needs-answer highlight", () => {
     it("marks a card that still needs an answer", () => {

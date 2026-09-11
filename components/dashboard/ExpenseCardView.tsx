@@ -1170,6 +1170,13 @@ function exclusionOnlyCopy(card: ExpenseCard): string | null {
   if (card.exclusionReason === "claimed_elsewhere") {
     return FORM_COPY.claimedElsewhere;
   }
+  // ⚠️ THE GENERAL CASE, CHECKED LAST so the two reasons above keep their own
+  // sharper wording. `askedBelow` is true whenever a question holding this card
+  // open has no field here — a rescued group's `apportionment`, the vehicle
+  // card's `motor_method`/`vehicle_attribution` — which the card must say, or
+  // the "Needs your answer" badge and the outstanding count both point at
+  // controls that are not on it. See `ExpenseCard.askedBelow`.
+  if (card.askedBelow) return FORM_COPY.askedBelow;
   return null;
 }
 

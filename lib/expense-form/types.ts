@@ -197,6 +197,27 @@ export interface ExpenseCard {
    */
   matchedPhrase: string | null;
   /**
+   * At least one outstanding question keeping this card `needs_answer` has NO
+   * field on the card, so it is asked by the still-mounted question runner
+   * BELOW the form rather than here.
+   *
+   * ⚠️ WHY THE CARD HAS TO SAY THIS. `needs_answer` means "something is
+   * outstanding", never "there is a control here for it", and the two come
+   * apart routinely: a `cash_withdrawal` card carries no field at all, a
+   * rescued group's `apportionment` has none, and the vehicle card carries
+   * nothing for `motor_method` or `vehicle_attribution`. Such a card is
+   * badged "Needs your answer" and counted in "{n} questions still to answer
+   * — they're in the list above" while offering nothing (or nothing relevant)
+   * to answer, which reads as a broken card. `ExpenseCardView` renders
+   * `FORM_COPY.askedBelow` for it — the same job `FORM_COPY
+   * .cashWithdrawalPointer` already did for the one reason that happened to
+   * have its own wording.
+   *
+   * False for every card that is not `needs_answer`, and for one whose fields
+   * cover every question touching it.
+   */
+  askedBelow: boolean;
+  /**
    * What it WOULD claim, shown separately while held. Null when the card is not
    * held — and ALSO null when held but not yet quantifiable: Arco with no
    * clothing-type answer has no possible amount, only a `statementTotalPence`,

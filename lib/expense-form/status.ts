@@ -69,6 +69,24 @@ export interface StatusResult {
   status: CardStatus;
   claimablePence: Pence | null;
   possiblePence: Pence | null;
+  /**
+   * The ids of every outstanding question that TOUCHES this card — the exact
+   * set `status` was derived from, handed back rather than re-derived.
+   *
+   * ⚠️ RETURNED SO `buildExpenseForm` CAN TELL "the subbie answers this here"
+   * FROM "the runner below is asking it". `needs_answer` says only that
+   * something is outstanding; it does not say the card carries a control for
+   * it, and several kinds genuinely have none (`motor_method`,
+   * `vehicle_attribution`, a rescued group's `apportionment`, a cash
+   * withdrawal's own category question). A card badged "Needs your answer"
+   * with nothing on it to answer reads as a broken card, so the card needs to
+   * be able to say where the question actually is — see `ExpenseCard.askedBelow`.
+   *
+   * Empty for every status other than `needs_answer`, and empty for a
+   * `needs_answer` card that reached that status through the fall-through
+   * below (nothing asked, nothing claimed, nothing excluded).
+   */
+  outstandingQuestionIds: readonly string[];
 }
 
 /** Does this question belong to this card? */
@@ -110,6 +128,7 @@ export function cardStatusFor(input: StatusInput): StatusResult {
       // The vehicle path supplies one through `reviewReasons`' sibling call;
       // here there is nothing to quantify.
       possiblePence: null,
+      outstandingQuestionIds: outstanding.map((q) => q.id),
     };
   }
 
@@ -118,6 +137,7 @@ export function cardStatusFor(input: StatusInput): StatusResult {
       status: "ready_for_draft",
       claimablePence: claims.reduce((sum, c) => sum + c.claimablePence, 0),
       possiblePence: null,
+      outstandingQuestionIds: [],
     };
   }
 
@@ -126,17 +146,28 @@ export function cardStatusFor(input: StatusInput): StatusResult {
       status: "needs_review",
       claimablePence: null,
       possiblePence: null,
+      outstandingQuestionIds: [],
     };
   }
 
   const excluded = input.excluded.filter((e) => keys.has(e.group.merchantKey));
   if (excluded.length > 0) {
-    return { status: "excluded", claimablePence: null, possiblePence: null };
+    return {
+      status: "excluded",
+      claimablePence: null,
+      possiblePence: null,
+      outstandingQuestionIds: [],
+    };
   }
 
   // Nothing asked, nothing claimed, nothing excluded, nothing under review. The
   // group reached the form but produced no question — treat it as still needing
   // an answer rather than silently dropping it, since a card that vanishes is
   // indistinguishable from an approved one.
-  return { status: "needs_answer", claimablePence: null, possiblePence: null };
+  return {
+    status: "needs_answer",
+    claimablePence: null,
+    possiblePence: null,
+    outstandingQuestionIds: [],
+  };
 }

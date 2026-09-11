@@ -210,6 +210,65 @@ describe("ExpenseFormPage", () => {
       ).toBeNull();
     });
 
+    /**
+     * ⛔ THE STRANDING, END TO END. An UNANSWERED classifier `personal` call
+     * used to be stamped `status: "excluded"` by `buildExpenseForm` from the
+     * outcome kind alone, so it landed in the collapsed "Not counted as
+     * expenses" list — no badge, no place in "N things to check" — while
+     * `reachableQuestionIds` had already taken its `personal_spend` question
+     * OUT of the runner below (the card's own field mints that id). The subbie
+     * answered everything they could see and `questions.length > 0` stayed
+     * true for ever, so the figure and the authorise control never appeared.
+     *
+     * Asserted through the RENDERED page rather than the card status alone,
+     * because the status is only the first of four things that had to follow
+     * from it: the section, the count, the badge and the control.
+     */
+    it("puts an unanswered personal call in the subbie's own section, badged and counted", () => {
+      const personalForm = buildExpenseForm({
+        proposals: [
+          asProposal({
+            group: {
+              merchantKey: "tesco",
+              exampleDescription: "Tesco",
+              lines: [
+                {
+                  date: "2026-01-01",
+                  description: "TESCO",
+                  moneyOutPence: 4_000,
+                },
+              ],
+              totalPence: 4_000,
+            },
+            outcome: {
+              kind: "personal",
+              confidence: "high",
+              reason: "Looks like household spending.",
+            },
+          }),
+        ],
+        answers: [],
+        taxYear: "2025/26",
+      });
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={personalForm}
+        />,
+      );
+
+      // Counted — the heading is the subbie's own section, not the collapsed
+      // excluded list.
+      expect(screen.getByText("1 thing to check")).toBeTruthy();
+      const card = screen.getByText("Tesco").closest("[data-card-id]");
+      if (!(card instanceof HTMLElement)) throw new Error("no tesco card");
+      // Badged, and carrying the control that actually answers it.
+      expect(within(card).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+      expect(
+        within(card).getByLabelText("Was any of this for work?"),
+      ).toBeTruthy();
+    });
+
     it("keeps the held total on screen even though its old section is gone", () => {
       // The figure spans BOTH held statuses and used to live inside the
       // "Still being checked" section. `needs_review` is unreachable in

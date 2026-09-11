@@ -29,7 +29,7 @@ import {
   workUsePercentFromPrivate,
 } from "./percent";
 import { isSuppressed, presentationCategoryFor } from "./presentation-category";
-import { cardStatusFor } from "./status";
+import { cardStatusFor, type StatusResult } from "./status";
 import {
   type CardAnswerValue,
   type CardField,
@@ -382,6 +382,70 @@ function withSuggestions(
 }
 
 /**
+ * Prefill a card's CATEGORY control from whatever is stored under that
+ * field's OWN `questionId`.
+ *
+ * ⚠️ KEYED OFF THE FIELD, NOT OFF A SECOND TABLE OF REASON → FIELD ID → QUESTION
+ * ID. `fieldsFor` already decided which field id writes to which question id
+ * (`personal_category` → `personal_spend:<key>`, `deny_list_category` →
+ * `deny_list_correction:<key>`, `place_unknown_category` →
+ * `place_unknown:<key>`); walking the fields it returned reads the answer back
+ * under exactly that id, so the read side cannot drift from the write side the
+ * way `priorAnswersForGroup`'s hardcoded `confirm_group` lookup once did.
+ *
+ * ⚠️ WITHOUT THIS, AN ANSWERED CATEGORY CONTROL RENDERS BLANK. `excludedCard`
+ * passed `answers: new Map()` into `fieldsFor`, so every field came back
+ * `answer: null` and `CategoryControl` (ExpenseCardView.tsx) fell back to its
+ * disabled "Choose one" placeholder — a customer who had already told us what
+ * a payment was saw no sign of it on the next render, and could only overwrite
+ * it blind.
+ *
+ * The four rescue kinds all carry `category: ExpenseCategoryId | null`, and
+ * `null` is a real answer on every one of them ("not for the business"), never
+ * "unanswered" — which is why the presence of the ROW, not the value, is what
+ * decides whether anything is set.
+ */
+function withCategoryAnswers(
+  fields: readonly CardField[],
+  byId: ReadonlyMap<string, Answer>,
+): readonly CardField[] {
+  return fields.map((f) => {
+    if (f.control !== "category" || f.questionId === null) return f;
+    const stored = byId.get(f.questionId);
+    if (
+      stored?.kind !== "personal_spend" &&
+      stored?.kind !== "place_unknown" &&
+      stored?.kind !== "cash_withdrawal" &&
+      stored?.kind !== "deny_list_correction"
+    ) {
+      return f;
+    }
+    return { ...f, answer: { kind: "category", category: stored.category } };
+  });
+}
+
+/**
+ * `ExpenseCard.askedBelow` — is at least one question holding this card open
+ * asked somewhere OTHER than on the card?
+ *
+ * The same walk `reachableQuestionIds` (review-surface.ts) performs to decide
+ * the runner's remainder, applied to ONE card: a question id no field on this
+ * card writes to is, by that derivation, a question the runner below is asking.
+ * Derived rather than listed per reason, so a card stops claiming to hold a
+ * question the moment `fields.ts` grows a field for it — the same property that
+ * keeps the runner's remainder shrinking on its own.
+ */
+function askedBelowFrom(
+  status: StatusResult,
+  fields: readonly CardField[],
+): boolean {
+  const answerableHere = new Set(
+    fields.flatMap((f) => (f.questionId === null ? [] : [f.questionId])),
+  );
+  return status.outstandingQuestionIds.some((id) => !answerableHere.has(id));
+}
+
+/**
  * The confirm question this group's choice field should write to —
  * `confirm_batch:<key>` for a HIGH-confidence proposal, `confirm_group:<key>`
  * otherwise. A PURE function of the proposal's own confidence, matching
@@ -440,8 +504,54 @@ function confirmQuestionIdForOutcome(
  * `personal`/`never_allowable`/`place_unknown` card carries its own
  * correction control; `cash_withdrawal` deliberately returns no fields (see
  * that switch's own comment).
+ *
+ * ⛔ THE STATUS IS DERIVED, NEVER `"excluded"` BY CONSTRUCTION. It used to be
+ * hardcoded, and that was a stranding bug rather than a cosmetic one: an
+ * UNANSWERED `personal`/`unplaceable` group is in NEITHER of `applyAnswers`'
+ * terminal buckets (both branches do `if (!answer) continue; // outstanding,
+ * not excluded`), so the card asserted an exclusion nothing had decided.
+ * `ExpenseFormPage` routes only `needs_answer` into the subbie's own section,
+ * so the card landed in the collapsed "Not counted as expenses" list with no
+ * badge and no place in the outstanding count — while `reachableQuestionIds`
+ * (which walks this card's own `personal_spend`/`place_unknown` field) had
+ * already taken the question OUT of the runner below. Answerable from no
+ * surface at all, with `questions.length > 0` keeping the figure and the
+ * authorise control permanently off screen.
+ *
+ * `status` therefore comes from the SAME `cardStatusFor` call every other card
+ * uses, computed by the caller, which reads `applyAnswers`' verdict and
+ * `buildQuestions`' outstanding set rather than the outcome kind. A group the
+ * customer has genuinely agreed to leave out is in `applied.excluded` and
+ * still reads `excluded`; one nobody has answered reads `needs_answer`, which
+ * is the state they can act on.
  */
-function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
+function excludedCard(
+  p: Proposal,
+  reason: ExclusionReason,
+  status: StatusResult,
+  byId: ReadonlyMap<string, Answer>,
+): ExpenseCard {
+  const fields = withCategoryAnswers(
+    fieldsFor({
+      presentation: "other",
+      merchantKey: p.group.merchantKey,
+      merchants: [p.group.exampleDescription],
+      statementTotalPence: p.group.totalPence,
+      vehicleId: null,
+      vehicleKind: null,
+      arrangementEstablished: false,
+      // Empty here, and filled by `withCategoryAnswers` around the call:
+      // `fieldsFor`'s `field()` helper keys prior answers by FIELD id, and
+      // the only field this card can carry is a category control whose
+      // answer is keyed by QUESTION id. Reading it back off the field
+      // afterwards keeps one definition of that mapping (see that
+      // function's own doc).
+      answers: new Map(),
+      confirmQuestionId: null,
+      exclusionReason: reason,
+    }),
+    byId,
+  );
   return {
     id: p.group.merchantKey,
     presentationCategory: "other",
@@ -451,22 +561,21 @@ function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
     groups: [p.group],
     statementTotalPence: p.group.totalPence,
     amountMeaning: FORM_COPY.amountMeaning,
-    status: "excluded",
+    status: status.status,
+    // A `cash_withdrawal` card carries no field at all, so its own question is
+    // always asked below; every other reason here has a category control and
+    // is answered on the card.
+    askedBelow: askedBelowFrom(status, fields),
     exclusionReason: reason,
-    possiblePence: null,
-    claimablePence: null,
-    fields: fieldsFor({
-      presentation: "other",
-      merchantKey: p.group.merchantKey,
-      merchants: [p.group.exampleDescription],
-      statementTotalPence: p.group.totalPence,
-      vehicleId: null,
-      vehicleKind: null,
-      arrangementEstablished: false,
-      answers: new Map(),
-      confirmQuestionId: null,
-      exclusionReason: reason,
-    }),
+    // Both null in every branch `cardStatusFor` can reach from here: this card
+    // is only built when `reason !== null`, which requires either no effective
+    // category (nothing to claim) or an exclusion, so `applied.confirmed` never
+    // holds this group and there is no figure to show either way. Taken from
+    // the status result rather than hardcoded so the two cannot diverge if that
+    // ever stops being true.
+    possiblePence: status.possiblePence,
+    claimablePence: status.claimablePence,
+    fields,
     lines: p.group.lines,
     // Only a deny-list hit has a phrase; `matched` lives on that outcome
     // alone, so this is a type-narrowed read, never an optional-chain over a
@@ -616,7 +725,29 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // `excludedCard`: none of them is ever a `proposed` outcome, so none of
     // them had a real field to lose.
     if (reason !== null && p.outcome.kind !== "proposed") {
-      cards.push(excludedCard(p, reason));
+      cards.push(
+        excludedCard(
+          p,
+          reason,
+          // ⛔ THE SAME DERIVATION EVERY OTHER CARD USES — never `"excluded"`
+          // by construction. See `excludedCard`'s own doc for the stranding
+          // this closes: an UNANSWERED `personal`/`unplaceable` group is in
+          // neither of `applyAnswers`' terminal buckets, so only
+          // `buildQuestions`' outstanding set can say it still needs the
+          // customer.
+          cardStatusFor({
+            merchantKeys: [p.group.merchantKey],
+            vehicleId: null,
+            outstanding,
+            confirmed: applied.confirmed,
+            excluded: applied.excluded,
+            // EMPTY DELIBERATELY, exactly as on the ordinary path below — see
+            // `cardStatusFor`'s doc (status.ts).
+            reviewReasons: [],
+          }),
+          byId,
+        ),
+      );
       continue;
     }
 
@@ -741,6 +872,29 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
+    const fields = confirmQuestionId
+      ? withSuggestions(
+          fieldsFor({
+            presentation,
+            merchantKey: p.group.merchantKey,
+            merchants: [p.group.exampleDescription],
+            statementTotalPence: p.group.totalPence,
+            vehicleId: null,
+            vehicleKind: null,
+            arrangementEstablished: false,
+            answers: prior,
+            // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"`
+            // — see the guard's comment above the loop for the
+            // authoritative derivation (why `claimed_elsewhere` reaches
+            // here too, not only `null`/`"declined"`), and `ExclusionReason`'s
+            // own doc (exclusion-reason.ts) for why a `use_of_home`
+            // double-claim refusal can produce it at all.
+            exclusionReason: reason,
+            confirmQuestionId,
+          }),
+          suggestions,
+        )
+      : [];
 
     cards.push({
       id: p.group.merchantKey,
@@ -752,6 +906,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      // True for a RESCUED group, whose `apportionment` question
+      // `pushCategoryFollowUps` asks through the runner while this card
+      // carries no field able to answer it.
+      askedBelow: askedBelowFrom(status, fields),
       // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"` — see
       // the guard's comment above the loop for the authoritative derivation
       // of that set (not repeated at each of its three use sites).
@@ -836,6 +994,23 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       status.status === "excluded"
         ? vehicleCardExclusionReason(groups, motorExclusionReasons)
         : null;
+    const fields = fieldsFor({
+      presentation: "vehicle",
+      // A vehicle card's fields never key on a merchant — the empty string
+      // is deliberate, not a placeholder standing in for a real key.
+      merchantKey: "",
+      merchants: merchantNames(groups),
+      statementTotalPence: total,
+      vehicleId: vehicle?.id ?? null,
+      vehicleKind: vehicle?.kind ?? null,
+      arrangementEstablished: arrangement,
+      answers: prior,
+      exclusionReason: vehicleExclusionReason,
+      // The vehicle card has no confirm_group/confirm_batch choice field at
+      // all (`fieldsFor`'s "vehicle" case never calls `split()`), so there is
+      // nothing for this to resolve — always null here.
+      confirmQuestionId: null,
+    });
 
     cards.push({
       id: vehicle?.id ?? "vehicle",
@@ -850,6 +1025,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: total,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      // Routinely true here, and it was never visible before: this card holds
+      // a vehicle's work-use percentage and its finance type, while
+      // `motor_method`, `vehicle_attribution`, `missing_vehicle_costs` and
+      // every capital-allowance question are asked by the runner below.
+      askedBelow: askedBelowFrom(status, fields),
       // ⚠️ NOT "always null" — a vehicle card never goes through the
       // `excludedCard` HELPER, but it can still land on `status: "excluded"`.
       // ⚠️ CORRECTED: NOT always `claimed_elsewhere` either. A mileage lock
@@ -922,6 +1102,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     statementTotalPence: 0,
     amountMeaning: FORM_COPY.amountMeaning,
     status: "needs_answer",
+    // FALSE, and this card is the one place that cannot be derived: its
+    // `needs_answer` is a construction (it is optional and never "answered" in
+    // the outstanding sense — see `isAlwaysOpen` in ExpenseFormPage.tsx), not a
+    // question anyone is waiting on, so there is nothing for the runner to be
+    // asking instead. It is excluded from the badge for the same reason.
+    askedBelow: false,
     // Optional, never excluded — there is nothing here to have a reason.
     exclusionReason: null,
     matchedPhrase: null,

@@ -105,6 +105,19 @@ export const FORM_COPY = {
     "This looked like personal or household spending, so we left it out.",
   cashWithdrawalPointer:
     "We've asked about this below, where you can tell us what the cash was spent on.",
+  // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
+  // `needs_answer` never meant "there is a control here". A card can be badged
+  // "Needs your answer" and counted in "{n} questions still to answer — they're
+  // in the list above" while the question actually keeping it open is asked by
+  // the still-mounted question runner BELOW the form: a rescued group's
+  // private-use share, the vehicle card's mileage-or-actuals choice, a cash
+  // withdrawal's own category. Without a sentence saying so, such a card reads
+  // as broken — the customer opens it, finds nothing to answer (or nothing that
+  // clears the badge), and has no reason to scroll. Driven off
+  // `ExpenseCard.askedBelow`, which walks the card's OWN fields against the
+  // outstanding set, so it stops showing the moment a field can answer it.
+  askedBelow:
+    "One of the questions about this is further down the page, below these cards.",
   // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
   // It must NOT read as a refusal: the cost is being claimed, just not here, and
   // a customer who reads "not counted" about a cost that IS counted will try to

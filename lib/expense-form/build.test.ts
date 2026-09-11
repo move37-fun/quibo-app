@@ -224,6 +224,167 @@ describe("buildExpenseForm", () => {
     );
   });
 
+  // ⚠️ THE STRANDING PIN. An UNANSWERED `personal`/`unplaceable` group is in
+  // NEITHER of `applyAnswers`' terminal buckets — both branches do
+  // `if (!answer) continue; // outstanding, not excluded` — so a card that
+  // stamps `status: "excluded"` from the outcome kind alone is asserting
+  // something `applyAnswers` has not decided. The cost is total: `needs_answer`
+  // is the only status `ExpenseFormPage` routes into the subbie's own section,
+  // so the card fell into the collapsed "Not counted as expenses" list with no
+  // badge and no place in the outstanding count, while `reachableQuestionIds`
+  // (which walks the card's OWN `personal_spend` field) had already removed the
+  // question from the runner below. Answerable from no surface, and
+  // `app/dashboard/questions/page.tsx` keeps `questions.length > 0`, so the
+  // figure and the authorise control never appear either. On `develop` these
+  // groups went to the runner's `personal_sweep`, so this is a regression.
+  //
+  // Derive the status from what `applyAnswers`/`buildQuestions` actually say,
+  // never from the outcome kind.
+  it("leaves an UNANSWERED personal call needing an answer, never silently excluded", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 40_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "tesco");
+    expect(card?.status).toBe("needs_answer");
+    // The reason still names the classifier's call — it is what decides the
+    // control — but it is not evidence the group is excluded.
+    expect(card?.exclusionReason).toBe("personal");
+  });
+
+  it("leaves an UNANSWERED unplaceable merchant needing an answer too", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("zzz trading", 40_00),
+          outcome: {
+            kind: "unplaceable",
+            reason: "Cannot tell what this merchant sells.",
+          },
+        },
+      ] as Proposal[],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "zzz trading");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.exclusionReason).toBe("place_unknown");
+  });
+
+  // The other half of the same rule, so the fix cannot be "never excluded":
+  // once the customer AGREES it was personal, `applyAnswers` really does
+  // exclude the group and the card must say so.
+  it("marks a personal call the customer agreed with as excluded", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 40_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "tesco"),
+          kind: "personal_spend",
+          category: null,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "tesco");
+    expect(card?.status).toBe("excluded");
+    expect(card?.exclusionReason).toBe("personal");
+  });
+
+  // ⚠️ I4: the category control must render back what the customer chose. The
+  // card used to pass `answers: new Map()` into `fieldsFor`, so every field
+  // came back `answer: null` and `CategoryControl` showed the disabled
+  // "Choose one" placeholder again on the very next render — a customer who
+  // had already answered could not see their own answer.
+  it("prefills an excluded card's category control from the stored answer", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("tesco", 40_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "tesco"),
+          kind: "personal_spend",
+          category: null,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const field = form.cards
+      .find((c) => c.id === "tesco")
+      ?.fields.find((f) => f.id === "personal_category");
+    expect(field?.answer).toEqual({ kind: "category", category: null });
+  });
+
+  // ⚠️ M6: `needs_answer` never meant "there is a control here". A group
+  // rescued into `phone_and_internet` gets an `apportionment:<key>` follow-up
+  // from `pushCategoryFollowUps`, and its card carries no field able to answer
+  // it — the runner below does. Without `askedBelow` the card is badged
+  // "Needs your answer" and counted in "they're in the list above" while
+  // offering nothing that clears either.
+  it("says so when the question holding a rescued card open is asked below", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        {
+          group: group("ee", 600_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like a household bill.",
+          },
+        },
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "ee"),
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "ee");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.askedBelow).toBe(true);
+  });
+
+  it("says nothing of the sort for a card that carries its own question", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("screwfix", "materials", 50_000)],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "screwfix");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.askedBelow).toBe(false);
+  });
+
   it("marks a claimable card with no exclusion reason", () => {
     const form = buildExpenseForm({
       proposals: [proposal("screwfix", "materials", 50_000)],
@@ -551,8 +712,9 @@ describe("buildExpenseForm", () => {
   });
 
   // ⚠️ THE INVARIANT PIN. Combines every excluded-producing case at once —
-  // declined, never_allowable, an unrescued personal call, an unrescued
-  // unplaceable merchant, a double-claim refusal, the vehicle card under a
+  // declined, never_allowable, a personal call the customer AGREED with, an
+  // unplaceable merchant they said was not a business cost, a double-claim
+  // refusal, the vehicle card under a
   // mileage lock, AND (a second `buildExpenseForm` call, since a mixed
   // mileage/actuals vehicle roster is a separate scenario from a
   // single-vehicle one) a declined motor group on an ACTUALS vehicle — and
@@ -567,6 +729,15 @@ describe("buildExpenseForm", () => {
   // gap (fix round 1), the vehicle-card null-reason gap (fix round 2), AND
   // this mislabelling (fix round 3) at once, which is worth more than any
   // individual regression test.
+  //
+  // ⚠️ THE PERSONAL AND UNPLACEABLE GROUPS NOW CARRY THEIR ANSWERS, and that
+  // is the fixture following the fix rather than the fix being weakened. An
+  // UNANSWERED group of either kind is no longer excluded at all — it is
+  // `needs_answer`, because `applyAnswers` leaves it outstanding rather than
+  // excluding it — so leaving them unanswered here would have quietly dropped
+  // this test's coverage from seven causes to five while the assertion below
+  // still passed. The answers are the ones that genuinely produce an
+  // exclusion: "yes, that was personal" and "no, not a business cost".
   it("never lets any card carry status excluded with exclusionReason null", () => {
     const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
     const nonMotorAndMileageDrop = buildExpenseForm({
@@ -606,6 +777,21 @@ describe("buildExpenseForm", () => {
           kind: "confirm_batch",
           accepted: true,
           category: "use_of_home",
+        },
+        {
+          questionId: questionId("personal_spend", "tesco"),
+          kind: "personal_spend",
+          category: null,
+        },
+        {
+          // `cashpoint` is a `CASH_WITHDRAWAL_MARKERS` hit, so the question
+          // this group is asked under is `cash_withdrawal:`, not
+          // `place_unknown:` — answering the wrong one would leave it
+          // outstanding and it would never reach `applied.excluded`.
+          questionId: questionId("cash_withdrawal", "cashpoint"),
+          kind: "cash_withdrawal",
+          category: null,
+          spentPence: 0,
         },
         {
           questionId: "vehicle_roster",
