@@ -29,6 +29,7 @@
 // biome-ignore lint/suspicious/noTsIgnore: the generated entry exists only after a build
 // @ts-ignore
 import worker from "../.open-next/worker.js";
+import { type SweepEnv, sweepStalledBatches } from "./sweep-tick";
 
 // TS reports an unresolved re-export at the specifier's own line, not at the start of
 // the statement — so with three names spread over four lines (below biome's 80-column
@@ -44,4 +45,15 @@ export {
 
 export default {
   fetch: worker.fetch,
+  /**
+   * Cron trigger — see wrangler.jsonc's `triggers.crons`, and ./sweep-tick.ts for why
+   * this goes over HTTP rather than calling the pipeline directly.
+   */
+  async scheduled(
+    _event: unknown,
+    env: SweepEnv,
+    _ctx: unknown,
+  ): Promise<void> {
+    await sweepStalledBatches(env);
+  },
 };
