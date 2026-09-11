@@ -304,7 +304,7 @@ describe("ExpenseFormPage", () => {
       expect(refresh).toHaveBeenCalled();
       expect(
         screen.getByText(
-          "3 questions still to answer — they’re in the list above.",
+          "3 questions still to answer. They’re in the list above.",
         ),
       ).toBeTruthy();
     });

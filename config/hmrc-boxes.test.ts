@@ -49,7 +49,7 @@ function estimateWith(
     noRefundDue: full.refund <= 0,
     expensesWereDefaulted: opts.expensesWereDefaulted ?? false,
     cisWasDefaulted: false,
-    disclaimer: "Estimate — confirm before you file.",
+    disclaimer: "Estimate: confirm before you file.",
   };
 }
 

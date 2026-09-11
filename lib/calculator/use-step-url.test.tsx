@@ -44,7 +44,7 @@ const ESTIMATE = {
   noRefundDue: false,
   expensesWereDefaulted: false,
   cisWasDefaulted: true,
-  disclaimer: "Estimate — confirm before you file.",
+  disclaimer: "Estimate: confirm before you file.",
 } satisfies RefundEstimate;
 
 function context(overrides: Partial<ResumeContext> = {}): ResumeContext {

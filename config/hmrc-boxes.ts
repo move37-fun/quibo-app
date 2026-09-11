@@ -271,7 +271,7 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     box: "9",
     key: "turnover",
     label:
-      "Your turnover — the total takings, fees, sales or money earned by your business",
+      "Your turnover: the total takings, fees, sales or money earned by your business",
     hint: "The total you were paid before CIS tax was deducted, including materials.",
   },
   {
@@ -284,13 +284,13 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // Same hazard as box 25's hint — never invite the subbie to supply their own
     // figure — and here it is sharper, because on the estimate-based guide nothing
     // about a disposal is ever asked, so this box is always `notApplicable` there.
-    hint: "Money from your business that isn't in your CIS turnover — for example selling tools or equipment you'd already claimed as an expense. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
+    hint: "Money from your business that isn't in your CIS turnover, for example selling tools or equipment you'd already claimed as an expense. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
     box: "20",
     key: "totalAllowableExpenses",
     label: "Total allowable expenses",
-    hint: "Your own real work expenses for the year — tools, travel, gear, materials and other job costs. Use your actual figures, not an estimate.",
+    hint: "Your own real work expenses for the year: tools, travel, gear, materials and other job costs. Use your actual figures, not an estimate.",
   },
   {
     box: "21",
@@ -308,7 +308,7 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // supply their own figure. On the estimate-based guide this box is always
     // `notApplicable` (the calculator asks nothing about a vehicle), so the sentence must
     // be true where no figure exists as well as where one does.
-    hint: "Tax relief for a brand-new electric car, bought new and unused. Where we've worked out a figure, it's shown above — where no amount is shown, the box stays empty.",
+    hint: "Tax relief for a brand-new electric car, bought new and unused. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
     box: "25",
@@ -334,7 +334,7 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // surfaces without claiming a question was asked: on the handover it says a real figure
     // is shown when there is one; on the guide there is never a figure, so the sentence is
     // vacuously true rather than false.
-    hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. Where we've worked out a figure, it's shown above — where no amount is shown, the box stays empty.",
+    hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
     box: "28",
@@ -353,12 +353,16 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     box: "31",
     key: "totalTaxableProfits",
     label: "Total taxable profits from this business",
-    hint: "The same figure again — nothing is added or taken off after box 28. Leave it blank if box 21 isn't a profit.",
+    hint: "The same figure again. Nothing is added or taken off after box 28. Leave it blank if box 21 isn't a profit.",
   },
   {
     box: "38",
     key: "cisDeducted",
-    label: "Deductions on payments from contractors — CIS subcontractors only",
+    // Quotes HMRC's own printed label for box 38, which the box guide asks the
+    // subbie to match against their paper SA103S. The form uses a hyphen here,
+    // so this keeps one: the repo-wide ban is on the em dash, and repunctuating
+    // a label we don't own would make it stop matching the form on the desk.
+    label: "Deductions on payments from contractors - CIS subcontractors only",
     hint: "The CIS tax already taken off your payments",
   },
 ] as const;
@@ -413,7 +417,7 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
     box: "1",
     key: "businessDescription",
     label: "Description of business",
-    hint: "What you do — the trade you told us, in a few words.",
+    hint: "What you do: the trade you told us, in a few words.",
   },
   {
     box: "2",
@@ -424,29 +428,33 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
   {
     box: "5Q",
     key: "startedInYear",
+    // Verbatim SES 1 wording, dash included (config/hmrc-pdf-layout.ts:622).
+    // A hyphen, for the same reason as box 38: the ban is on the em dash, and
+    // the subbie is matching this against the printed form in front of them.
     label:
-      "Did this business start after 5 April 2025? — you must put 'X' in one box",
-    hint: "You must answer this one — leaving it blank makes the return incomplete.",
+      "Did this business start after 5 April 2025? - you must put 'X' in one box",
+    hint: "You must answer this one. Leaving it blank makes the return incomplete.",
   },
   {
     box: "6Q",
     key: "ceasedInYear",
+    // Verbatim SES 1 wording, as for 5Q (config/hmrc-pdf-layout.ts:634).
     label:
-      "Did this business cease before 6 April 2026? — you must put 'X' in one box",
+      "Did this business cease before 6 April 2026? - you must put 'X' in one box",
     hint: "You must answer this one too, even though most people answer No.",
   },
   {
     box: "7",
     key: "accountingDate",
     label: "Date your books or accounts are made up to",
-    hint: "5 April, the end of the tax year — unless you stopped trading, when it's your last day.",
+    hint: "5 April, the end of the tax year, unless you stopped trading, when it's your last day.",
   },
   {
     box: "8",
     key: "accountingBasis",
     label:
       "If you've used traditional accounting rather than cash basis to calculate your income and expenses, put 'X' in the box",
-    hint: "Leave this one empty. Empty means the cash basis, which is what your figures use — ticking it would say the opposite.",
+    hint: "Leave this one empty. Empty means the cash basis, which is what your figures use; ticking it would say the opposite.",
   },
 ] as const;
 

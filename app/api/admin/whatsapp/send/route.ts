@@ -199,7 +199,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Outside the 24h window — a free-form reply can't be delivered; send an approved template instead.",
+            "Outside the 24h window: a free-form reply can't be delivered; send an approved template instead.",
         },
         { status: 409 },
       );

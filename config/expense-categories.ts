@@ -110,7 +110,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
   {
     id: "motor_and_fuel",
     label: "Motor & fuel",
-    rule: "Business element allowable, personal element not. Claim all and reduce by a private-use percentage the customer supplies. For a full-year vehicle, tax, MOT and insurance should appear — clients forget to include them, so their absence is a question rather than a conclusion.",
+    rule: "Business element allowable, personal element not. Claim all and reduce by a private-use percentage the customer supplies. For a full-year vehicle, tax, MOT and insurance should appear. Clients forget to include them, so their absence is a question rather than a conclusion.",
     hint: "Fuel, vehicle repairs and servicing, vehicle tax, MOT, vehicle insurance, breakdown cover, parking for a job.",
     needsCustomerApportionment: true,
     needsCustomerHours: false,
@@ -129,7 +129,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     id: "materials",
     label: "Materials",
     rule: "Fully allowable. Usually no adjustment.",
-    hint: "Building and trade materials from merchants and suppliers — timber, pipe, cable, fixings, aggregate, paint.",
+    hint: "Building and trade materials from merchants and suppliers: timber, pipe, cable, fixings, aggregate, paint.",
     needsCustomerApportionment: false,
     needsCustomerHours: false,
     weCalculate: true,
@@ -146,7 +146,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
   {
     id: "phone_and_internet",
     label: "Phone & internet",
-    rule: "Allowable. Apportion a small personal-use percentage — around 10% is typical — rather than claiming all of it.",
+    rule: "Allowable. Apportion a small personal-use percentage (around 10% is typical) rather than claiming all of it.",
     hint: "Mobile contracts and top-ups, broadband, landline.",
     needsCustomerApportionment: true,
     needsCustomerHours: false,
@@ -155,8 +155,8 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
   {
     id: "use_of_home",
     label: "Use of home",
-    rule: 'Allowable on HMRC\'s hours-banded simplified-expenses flat rate — Aaron, 5 Aug 2026: "Use of home is based per hours as you suggested so go with that." We apply the published monthly rate to the hours the customer declares. We do NOT apportion household bills, which is the part he declined: "We don\'t want to get involved in calculating this."',
-    hint: "Household costs where part of the home is used for the business — a share of energy, council tax, rent or insurance.",
+    rule: 'Allowable on HMRC\'s hours-banded simplified-expenses flat rate. Aaron, 5 Aug 2026: "Use of home is based per hours as you suggested so go with that." We apply the published monthly rate to the hours the customer declares. We do NOT apportion household bills, which is the part he declined: "We don\'t want to get involved in calculating this."',
+    hint: "Household costs where part of the home is used for the business: a share of energy, council tax, rent or insurance.",
     // Hours, not a private-use percentage: the flat rate is banded by hours, so
     // there is nothing to apportion once the band is known.
     needsCustomerApportionment: false,

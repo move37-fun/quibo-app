@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
     // of the attempt would destroy the very record this policy exists to guarantee, and
     // the Worker log is the only place left to put it.
     console.error(
-      "[audit] file access withheld — audit row could not be written",
+      "[audit] file access withheld: audit row could not be written",
       { actor: profile.email, bucket, path },
     );
     // Distinct from 404 on purpose: FileLink shows a different message, so an admin can

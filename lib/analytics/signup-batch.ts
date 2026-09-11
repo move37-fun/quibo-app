@@ -77,7 +77,7 @@ export function readBatch(converted: number, captured: number): BatchReading {
     return {
       verdict: "no_leads_yet",
       reading:
-        "The batch has captured no leads yet — this is NOT a 0% conversion",
+        "The batch has captured no leads yet: this is NOT a 0% conversion",
       shipsNext:
         "Nothing. Wait for leads. Reading an empty denominator as a failed gate condemns a step nobody has taken.",
     };
@@ -90,7 +90,7 @@ export function readBatch(converted: number, captured: number): BatchReading {
       verdict: "front_door",
       reading: "Do NOT read this as a gate-position result",
       shipsNext:
-        "Suspect the front door. Deliverability was measured 17 Aug as 'volume passes, Outlook junking does not' — no gate position survives an undelivered magic link. Fix delivery, re-run the batch.",
+        "Suspect the front door. Deliverability was measured 17 Aug as 'volume passes, Outlook junking does not'. No gate position survives an undelivered magic link. Fix delivery, re-run the batch.",
     };
   }
 
@@ -110,7 +110,7 @@ export function readBatch(converted: number, captured: number): BatchReading {
       verdict: "leaking_but_usable",
       reading: "Leaking but usable",
       shipsNext:
-        "Trial option 2 on the NEXT batch as a genuine A/B — require the account to see the number. Not before; one batch cannot A/B three variants.",
+        "Trial option 2 on the NEXT batch as a genuine A/B: require the account to see the number. Not before; one batch cannot A/B three variants.",
     };
   }
 
@@ -118,6 +118,6 @@ export function readBatch(converted: number, captured: number): BatchReading {
     verdict: "account_step_is_the_leak",
     reading: "The account step IS the leak",
     shipsNext:
-      "Two fixes point opposite ways — gate earlier so the account is the price of the estimate, or take the account off the critical path entirely and accept statements through the tokenised upload link. Choose by WHY they dropped, from the reminder replies, not by the number.",
+      "Two fixes point opposite ways: gate earlier so the account is the price of the estimate, or take the account off the critical path entirely and accept statements through the tokenised upload link. Choose by WHY they dropped, from the reminder replies, not by the number.",
   };
 }

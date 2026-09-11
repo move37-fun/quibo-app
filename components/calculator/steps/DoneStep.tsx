@@ -130,11 +130,11 @@ function DoneStep({
           this is consistency rather than a bug fix; re-escaping would still be a
           step towards the bug. */}
       <h2 className="mt-4 text-2xl font-bold">
-        Got it — we’ll come back with your number
+        Got it. We’ll come back with your number
       </h2>
       <p className="text-muted-foreground mt-2 text-sm">
         We’ll be in touch to confirm exactly what you’re owed as{" "}
-        {withArticle(trade.name)}. Keep your CIS statements handy — they speed
+        {withArticle(trade.name)}. Keep your CIS statements handy. They speed
         things up. If you don’t hear from us, check your spam folder.
       </p>
 
@@ -165,8 +165,8 @@ function DoneStep({
           "your progress is saved" would still be false. */}
       <p className="text-muted-foreground mt-2 text-sm">
         {accountReady
-          ? "Your account is ready and your details are safe with us — you won’t need to fill any of that in again."
-          : "Your details are safe with us — you won’t need to fill any of that in again."}
+          ? "Your account is ready and your details are safe with us. You won’t need to fill any of that in again."
+          : "Your details are safe with us. You won’t need to fill any of that in again."}
       </p>
 
       {/* Above the CTAs and below the confirmation: someone reading this screen has
@@ -267,7 +267,7 @@ function DoneStep({
             </Button>
             {signInLinkState.kind === "rateLimited" && (
               <p className="text-muted-foreground mt-2 text-sm" role="status">
-                We’ve sent a few of these just now — give it a minute and try
+                We’ve sent a few of these just now. Give it a minute and try
                 again.
               </p>
             )}

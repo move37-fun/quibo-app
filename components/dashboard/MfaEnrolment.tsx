@@ -142,10 +142,9 @@ export function MfaEnrolment({
           your claim.
         </p>
         <p className="text-sm text-muted-foreground">
-          If you lose access to your authenticator app, get in touch —
-          we&apos;ll check who you are and reset it. There are no printable
-          backup codes, so the other option is adding a second app on a
-          different device.
+          If you lose access to your authenticator app, get in touch. We&apos;ll
+          check who you are and reset it. There are no printable backup codes,
+          so the other option is adding a second app on a different device.
         </p>
       </div>
 

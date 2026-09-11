@@ -340,7 +340,7 @@ describe("categoriseDisabledReason", () => {
         parse({ readFailed: true, files: [] }),
         "2025/26",
       ),
-    ).toBe("Couldn't check this batch's reconciled state — retry.");
+    ).toBe("Couldn't check this batch's reconciled state. Retry.");
   });
 
   it("names an unreconciled file, when the tax year IS present and the read succeeded", () => {
@@ -365,7 +365,7 @@ describe("categoriseDisabledReason", () => {
 
   it("names a missing parse lookup", () => {
     expect(categoriseDisabledReason(undefined, "2025/26")).toBe(
-      "This batch's state hasn't loaded — retry.",
+      "This batch's state hasn't loaded. Retry.",
     );
   });
 
@@ -391,7 +391,7 @@ describe("categoriseDisabledReason", () => {
     // date or balance.
     expect(
       categoriseDisabledReason(parse({ chain: "broken" }), "2025/26"),
-    ).toBe("These statements don't join up — check the batch chain first.");
+    ).toBe("These statements don't join up. Check the batch chain first.");
   });
 
   it("names an unreadable period as its own reason, never as a missing month", () => {
@@ -404,7 +404,7 @@ describe("categoriseDisabledReason", () => {
         parse({ chain: "period_unreadable" }),
         "2025/26",
       ),
-    ).toBe("Couldn't read this statement's period dates — re-parse the file.");
+    ).toBe("Couldn't read this statement's period dates. Re-parse the file.");
   });
 
   it("names a superseded batch, ahead of every other condition", () => {
@@ -415,10 +415,10 @@ describe("categoriseDisabledReason", () => {
     expect(
       categoriseDisabledReason(parse({ isNewest: false }), "2025/26"),
     ).toBe(
-      "A newer upload supersedes this batch — categorise that one instead.",
+      "A newer upload supersedes this batch. Categorise that one instead.",
     );
     expect(categoriseDisabledReason(parse({ isNewest: false }), null)).toBe(
-      "A newer upload supersedes this batch — categorise that one instead.",
+      "A newer upload supersedes this batch. Categorise that one instead.",
     );
   });
 

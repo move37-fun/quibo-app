@@ -16,7 +16,7 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Upload your CIS documents — Quibo",
+  title: "Upload your CIS documents | Quibo",
   description:
     "Securely send Quibo your UTR, National Insurance number and CIS statements.",
   // No public/shared link should be indexed.
@@ -176,7 +176,7 @@ export default async function UploadPage({
           />
         ) : (
           <MessagePanel
-            title="Thanks — we've already got your documents"
+            title="Thanks. We've already got your documents"
             body="This link has already been used. If you think something's missing, just message Quibo."
           />
         )}

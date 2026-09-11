@@ -57,7 +57,7 @@ export const CATEGORISE_LEAK_MARKERS: readonly string[] = [
 /** The category menu, generated from config so a new category cannot be missed. */
 function renderCategoryMenu(): string {
   return EXPENSE_CATEGORIES.map(
-    (category) => `- ${category.id} — ${category.label}: ${category.hint}`,
+    (category) => `- ${category.id} (${category.label}): ${category.hint}`,
   ).join("\n");
 }
 
@@ -87,7 +87,7 @@ export function buildCategorisePrompt(): string {
     "",
     'If you cannot tell what a merchant sells, use "unknown". A merchant marked "unknown" is expected and useful; a confident-looking answer for a merchant you did not recognise is a serious error.',
     "",
-    'If you can tell what a merchant sells and it is private or household spending — entertainment, streaming, gyms, holidays, personal shopping, ordinary groceries bought for home — use "personal". This is a different answer from "unknown": use it when you DO recognise the merchant and it simply has nothing to do with running a trade.',
+    'If you can tell what a merchant sells and it is private or household spending (entertainment, streaming, gyms, holidays, personal shopping, ordinary groceries bought for home), use "personal". This is a different answer from "unknown": use it when you DO recognise the merchant and it simply has nothing to do with running a trade.',
     "",
     "Rules you must not break:",
     "- Return exactly one entry for every merchantKey you were given, using that exact string.",

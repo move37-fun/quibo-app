@@ -80,7 +80,7 @@ export default async function PreparedReturnPage({
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>
               We prepare your return from the figure you&apos;ve checked and
-              authorised — and we don&apos;t have one for this claim yet.
+              authorised, and we don&apos;t have one for this claim yet.
             </p>
             <p>
               Answer the outstanding questions on your claim, then authorise the

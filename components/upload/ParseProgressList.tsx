@@ -42,8 +42,8 @@ const STATE_COPY: Record<CustomerFileState, string> = {
   waiting: "Waiting to be read",
   read: "Read and checked",
   unreadable:
-    "We couldn’t read this one — send it again below and we’ll try the new copy",
-  missing: "This one didn’t reach us — send it again below",
+    "We couldn’t read this one. Send it again below and we’ll try the new copy",
+  missing: "This one didn’t reach us. Send it again below",
 };
 
 /**
@@ -213,7 +213,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
           AI, and do not drop the second half. */}
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
         Our AI reads every statement you send, finds the payments that count and
-        suggests a category for each one. You check them — nothing goes on your
+        suggests a category for each one. You check them: nothing goes on your
         return until you say so.
       </p>
 
@@ -273,8 +273,8 @@ export function ParseProgressList(props: ParseProgressCredential) {
       {progress.categorised === "done" && (
         <p className="mt-4 text-sm font-medium" role="status">
           {progress.merchants > 0
-            ? `Sorted into categories — ${progress.merchants} places ready for you to check`
-            : "Sorted into categories — ready for you to check"}
+            ? `Sorted into categories: ${progress.merchants} places ready for you to check`
+            : "Sorted into categories: ready for you to check"}
         </p>
       )}
 

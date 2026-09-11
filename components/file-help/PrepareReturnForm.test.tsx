@@ -374,7 +374,7 @@ describe("PrepareReturnForm — the retention notice", () => {
     expect(noticeText()).toContain(
       "We need your UTR, National Insurance number, date of birth and address",
     );
-    expect(noticeText()).toContain("we can't file without them");
+    expect(noticeText()).toContain("We can't file without them");
   });
 
   it("gives our workings the enquiry-window period, from config", () => {

@@ -193,7 +193,7 @@ describe("formatDiff", () => {
     expect(report).toContain("ADDED    Nutun");
     expect(report).toContain("REMOVED");
     expect(report).toContain(
-      'CHANGED  Intercom — location: "United States" → "Ireland"',
+      'CHANGED  Intercom | location: "United States" → "Ireland"',
     );
   });
 });

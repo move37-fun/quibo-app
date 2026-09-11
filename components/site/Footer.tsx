@@ -118,7 +118,7 @@ export function Footer() {
         {/* Legal/compliance disclaimer — kept verbatim. */}
         <p className="text-muted-foreground/70 mt-10 max-w-3xl text-xs leading-relaxed">
           Figures shown are conservative estimates, not tax advice or a
-          guarantee of a refund — your final figure is subject to HMRC review.
+          guarantee of a refund: your final figure is subject to HMRC review.
           Quibo is software that helps you prepare and file your own claim; we
           are not a tax agent and the refund is always paid to your own account.
           We charge a fixed fee, never a percentage, and you can cancel for a

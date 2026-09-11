@@ -63,7 +63,7 @@ export function OtherTrades({
     <section className="mx-auto w-full max-w-3xl px-5 py-14">
       <h2 className="text-2xl font-bold sm:text-3xl">{heading}</h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        Same calculator, same {townDisplayName} — pick the trade that fits.
+        Same calculator, same {townDisplayName}: pick the trade that fits.
       </p>
       <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
         {others.map((trade) => (

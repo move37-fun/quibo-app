@@ -82,7 +82,7 @@ export default async function DashboardPage({
             <p>
               We couldn&apos;t match this email address to a case. If
               you&apos;ve already given us your details through the calculator
-              or spoken to us, get in touch and we&apos;ll link things up — this
+              or spoken to us, get in touch and we&apos;ll link things up: this
               is not an error, just nothing to show yet.
             </p>
             <p>
@@ -197,7 +197,7 @@ export default async function DashboardPage({
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             <p>
-              Something went wrong on our side. Please refresh in a minute —
+              Something went wrong on our side. Please refresh in a minute:
               nothing you&apos;ve already answered has been lost.
             </p>
           </CardContent>

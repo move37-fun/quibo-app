@@ -133,7 +133,7 @@ export function NextStepsPanel({
   return (
     <div className="border-border bg-card rounded-3xl border p-8 shadow-sm shadow-black/5">
       <h2 className="text-xl font-bold">
-        Got them — here&apos;s what happens next
+        Got them. Here&apos;s what happens next
       </h2>
       <ol className="text-muted-foreground mt-5 space-y-3 text-sm">
         <li>
@@ -147,7 +147,7 @@ export function NextStepsPanel({
           <span className="text-foreground font-semibold">
             2. You answer a few questions.
           </span>{" "}
-          A handful of things only you know — your van, working from home,
+          A handful of things only you know: your van, working from home,
           materials.
         </li>
         <li>
@@ -170,7 +170,7 @@ export function NextStepsPanel({
           sales close rather than an answer. */}
       <p className="text-muted-foreground mt-5 text-sm">
         Your documents are saved against your claim, and the link we sent you
-        stays live for 90 days — so you can come back any time, with nothing to
+        stays live for 90 days, so you can come back any time, with nothing to
         keep open and nothing to send twice.
       </p>
 
@@ -188,7 +188,7 @@ export function NextStepsPanel({
         It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
         {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
         {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
-        when your return is ready — the moment we hand you the completed return
+        when your return is ready: the moment we hand you the completed return
         to file with HMRC. If we never produce one, you pay nothing.
       </p>
 
@@ -196,7 +196,7 @@ export function NextStepsPanel({
         // Dashboard dark: no button, no promise of a destination that doesn't
         // exist. Mirrors DoneStep's own fallback for the same flag.
         <p className="text-muted-foreground mt-6 text-sm">
-          We&apos;ll be in touch to take you through the rest — keep an eye on
+          We&apos;ll be in touch to take you through the rest. Keep an eye on
           your email, and check your junk folder if you don&apos;t see it.
         </p>
       ) : state.kind === "sent" ? (
@@ -210,7 +210,7 @@ export function NextStepsPanel({
         </p>
       ) : state.kind === "rateLimited" ? (
         <p className="mt-6 text-sm" role="status">
-          We&apos;ve sent a few of these just now — give it a minute and try
+          We&apos;ve sent a few of these just now. Give it a minute and try
           again.
         </p>
       ) : (

@@ -96,7 +96,7 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // works by pointing at where the work DOES go, rather than by denying it is a
   // job, which is a claim we never needed to make.
   employment:
-    "Yes if you also had a job with an employer at any point in the year — the kind with payslips and a P60 or P45. Your CIS subcontracting work goes under self-employment instead, even though tax was deducted from your payments.",
+    "Yes if you also had a job with an employer at any point in the year, the kind with payslips and a P60 or P45. Your CIS subcontracting work goes under self-employment instead, even though tax was deducted from your payments.",
 
   // The one question that must be Yes for the flow to continue, so the hint says
   // why it is Yes rather than instructing them to pick it.
@@ -115,13 +115,13 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // rule; his keeps the same steer but ends in a way out, because whether a given
   // property receipt belongs on the return is not always obvious.
   ukProperty:
-    "Yes if you received income from property or land in the UK — for example, from renting out a house, flat, room or other property. Simply living in your own home does not count. If you're unsure whether your property income needs to go on the return, ask us.",
+    "Yes if you received income from property or land in the UK, for example, from renting out a house, flat, room or other property. Simply living in your own home does not count. If you're unsure whether your property income needs to go on the return, ask us.",
 
   // Softened for the same reason, in his words: "again, just soften it slightly".
   // The exceptions he has in mind are real and not enumerable in a hint, so the
   // hint stops trying and says so.
   foreign:
-    "Yes if you had foreign income — for example, income from working abroad, property in another country, an overseas pension or interest from a foreign bank account. There are some exceptions, so if you had any income from outside the UK and are unsure, ask us.",
+    "Yes if you had foreign income, for example, income from working abroad, property in another country, an overseas pension or interest from a foreign bank account. There are some exceptions, so if you had any income from outside the UK and are unsure, ask us.",
 
   // The hardest of the nine, and the one Aaron rewrote most firmly.
   //
@@ -148,7 +148,7 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // still handled as trading income elsewhere (config/disposal.ts) — that is where
   // the cash-basis consequence belongs, not in a hint that must cover every case.
   capitalGains:
-    "Yes if you sold, gave away or otherwise disposed of something that may have made a taxable gain — for example, a second property, shares or land. Selling your own home or business equipment does not automatically mean you need these pages. If you sold something valuable and are unsure, ask us.",
+    "Yes if you sold, gave away or otherwise disposed of something that may have made a taxable gain, for example, a second property, shares or land. Selling your own home or business equipment does not automatically mean you need these pages. If you sold something valuable and are unsure, ask us.",
 
   // "FIG regime" is unreadable, and the old hint dealt with that by reducing the
   // question to where they lived. Aaron: "this needs changing because it is
@@ -167,7 +167,7 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // it. Aaron amended the examples (2026-08-18), adding pension tax charges and
   // narrowing "most subcontractors" to those with straightforward CIS income.
   additionalInformation:
-    "Yes if you have less common types of income, tax reliefs or other information that the main return does not cover — for example, certain lump sums, share schemes, losses from earlier years or some pension tax charges. Most subcontractors with straightforward CIS income will not need this section.",
+    "Yes if you have less common types of income, tax reliefs or other information that the main return does not cover, for example, certain lump sums, share schemes, losses from earlier years or some pension tax charges. Most subcontractors with straightforward CIS income will not need this section.",
 };
 
 /**

@@ -147,8 +147,8 @@ export function DeclarationGate({
         </span>
         <h2 className="mt-4 text-xl font-bold">Declaration recorded</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Thanks — your confirmation is saved. This is where your return would
-          be submitted.
+          Thanks. Your confirmation is saved. This is where your return would be
+          submitted.
         </p>
       </div>
     );

@@ -57,7 +57,7 @@ function InputStep({
             from ResultStep's "Edit my numbers". So a FIRST-TIME subbie is no longer
             told, on the screen where they type the figure, that everything else is a
             trade average. What still holds the honesty line is the output itself:
-            the result is always a range carrying "Estimate — confirm before you
+            the result is always a range carrying "Estimate: confirm before you
             file", never a single figure. If that range copy is ever softened, this
             sentence needs to come back here. */}
         <MoneyField
@@ -143,7 +143,7 @@ function InputStep({
                 control={form.control}
                 name="cis"
                 label="CIS tax already deducted"
-                hint="optional — we assume 20%"
+                hint="optional: we assume 20%"
                 placeholder="e.g. 8,400"
               />
               {/* Materials is NOT a cost input (Aaron, 2026-08-13): a materials
@@ -163,7 +163,7 @@ function InputStep({
                 // words"). Both halves Aaron insisted on survive: what the figure
                 // IS for (the labour base CIS was charged on) and what it is NOT
                 // (an expense we deduct).
-                hint="optional — tells us the labour your CIS was charged on. Not a cost."
+                hint="optional: tells us the labour your CIS was charged on. Not a cost."
                 placeholder="e.g. 5,000"
               />
               <MoneyField
@@ -173,7 +173,7 @@ function InputStep({
                 // Trimmed from 21 words to 12, keeping the two instructions that
                 // matter: materials the subbie BOUGHT belong here (unlike the
                 // field above), and the invoices have to be kept.
-                hint="optional — we'll use a trade average. Include materials you bought, and keep the invoices."
+                hint="optional: we'll use a trade average. Include materials you bought, and keep the invoices."
                 placeholder="tools, travel, materials you bought…"
               />
               {/* Capital items — recorded for the accountant, NOT used in the
@@ -183,15 +183,15 @@ function InputStep({
               <MoneyField
                 control={form.control}
                 name="assetPurchases"
-                label="Assets bought this year — van, large tools (optional)"
-                hint="optional — recorded for your accountant, not used here"
+                label="Assets bought this year: van, large tools (optional)"
+                hint="optional: recorded for your accountant, not used here"
                 placeholder="e.g. 12,000"
               />
               <MoneyField
                 control={form.control}
                 name="assetDisposals"
                 label="Assets sold this year (optional)"
-                hint="optional — recorded for your accountant, not used here"
+                hint="optional: recorded for your accountant, not used here"
                 placeholder="e.g. 3,000"
               />
             </FieldGroup>

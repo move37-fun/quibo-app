@@ -243,7 +243,7 @@ export async function POST(
   });
   if (!recorded) {
     console.error(
-      "[audit] CIS parse withheld — audit row could not be written",
+      "[audit] CIS parse withheld: audit row could not be written",
       { actor: profile.email, path: file.path },
     );
     return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });

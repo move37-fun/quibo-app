@@ -59,12 +59,12 @@ const dtFmt = new Intl.DateTimeFormat("en-GB", {
 });
 
 function fmt(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "–";
   return String(value);
 }
 
 function fmtDate(value: unknown): string {
-  if (!value) return "—";
+  if (!value) return "–";
   return dtFmt.format(new Date(String(value)));
 }
 
@@ -266,7 +266,7 @@ export default async function LeadDetailPage({
                       {String(lead.consent_evidence_ref)}
                     </span>
                   ) : (
-                    "—"
+                    "–"
                   )
                 }
               />
@@ -288,7 +288,7 @@ export default async function LeadDetailPage({
             {importBatch ? (
               <div className="border-t pt-4">
                 <p className="text-muted-foreground mb-3 text-xs">
-                  Imported cohort — provenance below is recorded once for the
+                  Imported cohort: provenance below is recorded once for the
                   whole batch.
                 </p>
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -335,7 +335,7 @@ export default async function LeadDetailPage({
                           {String(importBatch.export_sha256)}
                         </span>
                       ) : (
-                        "—"
+                        "–"
                       )
                     }
                   />
@@ -353,9 +353,9 @@ export default async function LeadDetailPage({
                     </blockquote>
                   ) : (
                     <p className="text-sm">
-                      Not captured — the verbatim wording for this cohort was
-                      not recorded at import and cannot be reconstructed from
-                      the export.
+                      Not captured: the verbatim wording for this cohort was not
+                      recorded at import and cannot be reconstructed from the
+                      export.
                     </p>
                   )}
                   {importBatch.notes ? (
@@ -395,7 +395,7 @@ export default async function LeadDetailPage({
                       value={
                         p.amount_pence != null
                           ? `£${(Number(p.amount_pence) / 100).toFixed(2)}`
-                          : "—"
+                          : "–"
                       }
                     />
                     <Field label="Cohort" value={fmt(p.cohort)} />

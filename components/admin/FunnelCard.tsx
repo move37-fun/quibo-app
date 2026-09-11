@@ -20,9 +20,9 @@ import {
 } from "@/components/ui/card";
 import type { FunnelStage } from "@/lib/admin/funnel";
 
-/** "—" for an unreadable table, so it never reads as a real zero. */
+/** "–" for an unreadable table, so it never reads as a real zero. */
 function fmtCount(count: number | null): string {
-  return count === null ? "—" : count.toLocaleString();
+  return count === null ? "–" : count.toLocaleString();
 }
 
 /** Trim a trailing ".0" so 80.0 renders as "80%". */
@@ -39,8 +39,8 @@ export function FunnelCard({ stages }: { stages: FunnelStage[] }) {
           Pipeline funnel
         </CardTitle>
         <CardDescription>
-          Counted from the records themselves — uploads, declarations and
-          succeeded charges — except <strong>Filed</strong>, which only the
+          Counted from the records themselves (uploads, declarations and
+          succeeded charges), except <strong>Filed</strong>, which only the
           recorded lead status knows. Percentages compare each stage&apos;s
           total with the one above it; they do not track individual leads
           through the pipeline.

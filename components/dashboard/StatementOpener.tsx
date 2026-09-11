@@ -121,7 +121,7 @@ function messageFor(
   status: number | undefined,
 ): string {
   if (code === "unavailable") {
-    return "We can't open that statement — it looks like the file is no longer there. Let us know and we'll sort it.";
+    return "We can't open that statement: it looks like the file is no longer there. Let us know and we'll sort it.";
   }
   // Fail-closed on the audit row: nothing is wrong with the file, and retrying works.
   if (code === "audit_unavailable") {

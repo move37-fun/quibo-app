@@ -4,7 +4,7 @@
  *
  * One precedence chain, used by every staff-facing surface:
  *
- *   display_name  →  email local-part  →  shortened id  →  "—"
+ *   display_name  →  email local-part  →  shortened id  →  "–"
  *
  * `display_name` is what the person chose on /admin/profile. It is null until they
  * set one, so the email local-part remains the everyday label for most rows —
@@ -35,7 +35,7 @@ export function displayNameFor(profile: NamedProfile): string {
   const local = (profile.email ?? "").trim().split("@")[0]?.trim();
   if (local) return local;
   const id = (profile.id ?? "").trim();
-  return id ? `${id.slice(0, 8)}…` : "—";
+  return id ? `${id.slice(0, 8)}…` : "–";
 }
 
 /** id → display label, for resolving FK columns without a per-row query. */
@@ -65,9 +65,9 @@ export interface ProfileLabelSpec {
    * Only meaningful for a table that denormalises identity at write time. On
    * admin_audit_log that is actor_email, and the fallback is load-bearing: actor_id
    * has no FK precisely so history survives an account deletion, so without this a
-   * deleted admin's rows would collapse from an attributable email to "—" — the audit
+   * deleted admin's rows would collapse from an attributable email to "–" — the audit
    * trail losing exactly the durability it was designed for. Views with a live FK
-   * (leads.assigned_to) leave this unset and keep the plain "—".
+   * (leads.assigned_to) leave this unset and keep the plain "–".
    */
   fallback?: string;
 }
@@ -84,7 +84,7 @@ function cellText(value: unknown): string | null {
  * would be dead weight in every one of those code paths.
  *
  * Precedence matches the audit-trail card in lib/admin/lead-detail.ts exactly:
- * live profile label → `spec.fallback` column → undefined (rendered as "—").
+ * live profile label → `spec.fallback` column → undefined (rendered as "–").
  */
 export function attachProfileLabels<T extends Record<string, unknown>>(
   rows: readonly T[],

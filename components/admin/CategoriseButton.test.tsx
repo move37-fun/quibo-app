@@ -190,7 +190,7 @@ describe("CategoriseButton", () => {
     fireEvent.click(categoriseButton());
 
     await waitFor(() =>
-      expect(screen.getByText(/not recorded — retry/i)).toBeDefined(),
+      expect(screen.getByText(/not recorded\. retry/i)).toBeDefined(),
     );
     expect(screen.getByText(/3 merchants/i)).toBeDefined();
   });

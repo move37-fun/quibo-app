@@ -113,7 +113,7 @@ function refusalBeforeAsking(
  */
 function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
   return expenseCategoryById(category)?.needsCustomerHours
-    ? "Use of home is worked out from the hours you tell us you work at home, not from individual transactions — so this one isn't added separately."
+    ? "Use of home is worked out from the hours you tell us you work at home, not from individual transactions, so this one isn't added separately."
     : null;
 }
 

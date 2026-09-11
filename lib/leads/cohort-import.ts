@@ -377,7 +377,7 @@ export function validateCreateBatchArgs(args: {
   if (missing.length > 0) {
     throw new CohortImportError(
       `--create-batch requires ${missing.join(", ")}. Minting a batch with no ` +
-        "recorded provenance would defeat the reason it exists — no batch, no " +
+        "recorded provenance would defeat the reason it exists: no batch, no " +
         "recorded wording, no leads flow.",
     );
   }

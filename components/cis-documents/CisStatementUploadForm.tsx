@@ -204,7 +204,7 @@ export function CisStatementUploadForm({
         <h2 className="text-2xl font-bold">Send us your CIS statements</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           These are the monthly payment and deduction statements your contractor
-          gives you — they show what you were paid and how much CIS came off. We
+          gives you: they show what you were paid and how much CIS came off. We
           need the ones covering 6 April 2025 to 5 April 2026.
         </p>
 
@@ -212,7 +212,7 @@ export function CisStatementUploadForm({
           <FormLabel>
             Statements{" "}
             <span className="text-muted-foreground font-normal">
-              (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+              (PDF or photo: up to {MAX_STATEMENT_FILES} files,{" "}
               {MAX_STATEMENT_FILE_MB}MB each)
             </span>
           </FormLabel>
@@ -220,7 +220,7 @@ export function CisStatementUploadForm({
             id="cis-statement-upload-hint"
             className="text-muted-foreground -mt-1 text-xs leading-relaxed"
           >
-            Usually one a month, so twelve for the year — but send whatever you
+            Usually one a month, so twelve for the year, but send whatever you
             have. You can add them in batches; they build up in the list below.
           </p>
           <FormControl>

@@ -414,7 +414,7 @@ export function PreviousAnswer({
       <p className="font-semibold">You&apos;ve already answered this one</p>
       {count > 1 ? (
         <p className="text-muted-foreground mt-0.5">
-          Your answers are filled in below — change any of them and confirm
+          Your answers are filled in below. Change any of them and confirm
           again.
         </p>
       ) : (
@@ -669,7 +669,7 @@ function VehicleRosterQuestion({
         <CardTitle>Which vehicles did you use for work?</CardTitle>
         <CardDescription>
           List each one separately. You can claim mileage on one vehicle and
-          actual costs on another — HMRC treats each vehicle on its own.
+          actual costs on another. HMRC treats each vehicle on its own.
           {question.allowNone
             ? " If you didn't use a vehicle for work this year, say so below."
             : ""}
@@ -708,7 +708,7 @@ function VehicleRosterQuestion({
             segment left to leave unlabelled once car and van are separate. */}
         {added.map(({ label, kind }) => (
           <p key={label} className="text-sm">
-            {label} — {VEHICLE_KIND_LABEL[kind]}
+            {label}: {VEHICLE_KIND_LABEL[kind]}
           </p>
         ))}
 
@@ -849,7 +849,7 @@ function VehicleAttributionQuestion({
               })
             }
           >
-            {choice.vehicle.label} —{" "}
+            {choice.vehicle.label}:{" "}
             {choice.method === "mileage"
               ? "on mileage, so this isn't claimed separately"
               : "on actual costs, so this is claimed"}
@@ -889,8 +889,8 @@ function MotorMethodQuestion({
           <CardTitle>{question.vehicle.label}</CardTitle>
           <CardDescription>
             You claimed actual running costs for this vehicle before, so it
-            stays on actual costs — HMRC doesn&apos;t allow switching methods
-            for a vehicle you&apos;re still using.
+            stays on actual costs. HMRC doesn&apos;t allow switching methods for
+            a vehicle you&apos;re still using.
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-end">
@@ -939,7 +939,7 @@ function MotorMethodQuestion({
            */}
           <CardDescription>
             We&apos;ll record your miles now. Choosing mileage means your fuel
-            and other vehicle costs aren&apos;t claimed separately — we work out
+            and other vehicle costs aren&apos;t claimed separately. We work out
             one mileage figure instead, and you&apos;ll see it in your total
             once you&apos;ve answered everything.
           </CardDescription>
@@ -994,9 +994,9 @@ function MotorMethodQuestion({
          * choice binds their other van too.
          */}
         <CardDescription>
-          This choice sticks to this vehicle for as long as you use it for work
-          — HMRC doesn&apos;t allow switching between mileage and actual costs
-          for the same vehicle. You can still choose differently for a different
+          This choice sticks to this vehicle for as long as you use it for work.
+          HMRC doesn&apos;t allow switching between mileage and actual costs for
+          the same vehicle. You can still choose differently for a different
           vehicle.
         </CardDescription>
       </CardHeader>
@@ -1006,7 +1006,7 @@ function MotorMethodQuestion({
           className="h-auto justify-start whitespace-normal py-2 text-left"
           onClick={() => setMethod("mileage")}
         >
-          Mileage — a flat rate per business mile
+          Mileage: a flat rate per business mile
         </Button>
         <Button
           variant="outline"
@@ -1021,7 +1021,7 @@ function MotorMethodQuestion({
             })
           }
         >
-          Actual costs — fuel, repairs, tax, insurance etc, apportioned for
+          Actual costs: fuel, repairs, tax, insurance etc, apportioned for
           business use
         </Button>
       </CardContent>
@@ -1045,7 +1045,7 @@ function UseOfHomeHoursQuestion({
       <CardHeader>
         <CardTitle>How many hours a month do you work from home?</CardTitle>
         <CardDescription>
-          Admin, quoting, ordering materials — anything for the business done at
+          Admin, quoting, ordering materials: anything for the business done at
           home.
         </CardDescription>
       </CardHeader>
@@ -1067,8 +1067,8 @@ function UseOfHomeHoursQuestion({
          */}
         <p className="text-sm text-muted-foreground">
           Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
-          flat-rate claim applies for use of home — that's fine, just tell us
-          the real number.
+          flat-rate claim applies for use of home. That's fine, just tell us the
+          real number.
         </p>
       </CardContent>
       <CardFooter className="justify-end">
@@ -1189,7 +1189,7 @@ function TurnoverDeclaredQuestion({
       <CardHeader>
         <CardTitle>What were you paid, and how much tax was taken?</CardTitle>
         <CardDescription>
-          The totals for the whole tax year, across every contractor — your CIS
+          The totals for the whole tax year, across every contractor. Your CIS
           statements are the place to check. Enter what you were paid BEFORE any
           deductions.
         </CardDescription>
@@ -1274,8 +1274,8 @@ function CisMaterialsDeclaredQuestion({
           How much of that was for materials, on your CIS statements?
         </CardTitle>
         <CardDescription>
-          Your CIS statements may show a materials figure — the part your CIS
-          tax was not charged on. Enter the total for the whole tax year.
+          Your CIS statements may show a materials figure: the part your CIS tax
+          was not charged on. Enter the total for the whole tax year.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -1296,7 +1296,7 @@ function CisMaterialsDeclaredQuestion({
             assuming this figure already claimed their materials for them. */}
         <p className="text-sm text-muted-foreground">
           If your statements do not show any materials, enter 0. We do not treat
-          this as a cost — it is not proof you paid for anything. What you
+          this as a cost. It is not proof you paid for anything. What you
           actually spent at merchants is claimed from your own receipts and bank
           transactions instead.
         </p>
@@ -1358,7 +1358,7 @@ function DisposalProceedsQuestion({
         <CardDescription>
           If you claimed the cost of something when you bought it and have since
           sold it, what you sold it for counts as income. Only kit you used for
-          work — not anything personal.
+          work, not anything personal.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -1518,7 +1518,7 @@ function ConfirmQuestion({
       <CardHeader>
         <CardTitle>{question.group.exampleDescription}</CardTitle>
         <CardDescription>
-          {formatPence(question.group.totalPence)} — {category?.label}.{" "}
+          {formatPence(question.group.totalPence)}, {category?.label}.{" "}
           {question.reason}
         </CardDescription>
       </CardHeader>
@@ -1663,7 +1663,7 @@ function PersonalSpendQuestion({
               which is the exact shape Turbopack/SWC eats the leading space
               on (see test/jsx-entity-whitespace.test.ts). */}
           {formatPence(question.group.totalPence)}. {question.reason} We haven't
-          claimed this one — if it was for the business, tell us what it was.
+          claimed this one. If it was for the business, tell us what it was.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -1812,7 +1812,7 @@ function ApportionmentQuestion({
           How much of {question.group.exampleDescription} is personal use?
         </CardTitle>
         <CardDescription>
-          {category?.label} — {formatPence(question.group.totalPence)} total.
+          {category?.label}, {formatPence(question.group.totalPence)} total.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -1963,8 +1963,8 @@ function VehicleAcquisitionQuestion({
           Did you buy the {question.vehicle.label} during the tax year?
         </CardTitle>
         <CardDescription>
-          Only say yes if you bought it in this tax year — not a year
-          you&apos;ve already claimed for.
+          Only say yes if you bought it in this tax year, not a year you&apos;ve
+          already claimed for.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -1983,7 +1983,7 @@ function VehicleAcquisitionQuestion({
             </label>
             <p className="text-sm text-muted-foreground">
               The price of the car on its own. If you&apos;re paying for it
-              monthly, don&apos;t include interest or fees — just the price of
+              monthly, don&apos;t include interest or fees, just the price of
               the car.
             </p>
             <Input
@@ -2045,7 +2045,7 @@ function VehicleCo2Question({
           What&apos;s the {question.vehicle.label}&apos;s CO2 figure?
         </CardTitle>
         <CardDescription>
-          In grams per kilometre (g/km) — you&apos;ll find it on the car&apos;s
+          In grams per kilometre (g/km). You&apos;ll find it on the car&apos;s
           V5C log book.
         </CardDescription>
       </CardHeader>
@@ -2170,7 +2170,7 @@ function VehicleFinanceTypeQuestion({
         <CardTitle>How did you pay for the {question.vehicle.label}?</CardTitle>
         <CardDescription>
           Different agreements are treated differently for tax, and some need a
-          person to look at the paperwork. If you are not sure, say so — it is
+          person to look at the paperwork. If you are not sure, say so. It is
           better than guessing.
         </CardDescription>
       </CardHeader>
@@ -2220,9 +2220,9 @@ function VehicleFinanceOwnerOptionQuestion({
   const options: readonly { value: VehicleOwnerOption; label: string }[] = [
     {
       value: "yes",
-      label: "Yes — I can keep it, usually by making a final payment",
+      label: "Yes, I can keep it, usually by making a final payment",
     },
-    { value: "no", label: "No — the car goes back at the end" },
+    { value: "no", label: "No, the car goes back at the end" },
     { value: "unsure", label: "I can't tell from my agreement" },
   ];
 
@@ -2290,7 +2290,7 @@ function DisposalAssetKindQuestion({
     },
     {
       value: "capital_allowance_asset",
-      label: "A car — or something else I claim a capital allowance on",
+      label: "A car, or something else I claim a capital allowance on",
     },
   ];
 
@@ -2392,7 +2392,7 @@ export function LiveQuestionsFlow({
       }
     } catch {
       setError(
-        "Network error — please try again, or come back later and we'll ask again.",
+        "Network error. Please try again, or come back later and we'll ask again.",
       );
       return false;
     }
@@ -2427,7 +2427,7 @@ function saveErrorFor(code: string | undefined): string {
   if (code === "method_locked") {
     return "HMRC fixes how a vehicle's costs are worked out the first time you claim for it, so that choice can't be changed here. Get in touch if you picked the wrong one and we'll sort it.";
   }
-  return "We couldn't save that answer — please try again, or come back later and we'll ask again.";
+  return "We couldn't save that answer. Please try again, or come back later and we'll ask again.";
 }
 
 function BatchSweep({
@@ -2508,7 +2508,7 @@ function BatchSweep({
           confirm
         </CardTitle>
         <CardDescription>
-          We&apos;re confident about these — check they look right, and uncheck
+          We&apos;re confident about these. Check they look right, and uncheck
           any that aren&apos;t.
         </CardDescription>
       </CardHeader>
@@ -2538,8 +2538,9 @@ function BatchSweep({
               <div className="min-w-0 flex-1">
                 <span className="font-medium">
                   {q.group.exampleDescription}
-                </span>{" "}
-                — {formatPence(q.group.totalPence)}, {category?.label}
+                </span>
+                {": "}
+                {formatPence(q.group.totalPence)}, {category?.label}
                 {/* Per row: one click on "Confirm and continue" accepts every
                     row, so each one needs its own way to be inspected. */}
                 <GroupLines group={q.group} category={q.category} />
@@ -2642,8 +2643,9 @@ function PersonalSweep({
               <div className="min-w-0">
                 <span className="font-medium">
                   {q.group.exampleDescription}
-                </span>{" "}
-                — {formatPence(q.group.totalPence)}. {q.reason}
+                </span>
+                {": "}
+                {formatPence(q.group.totalPence)}. {q.reason}
                 {/* Per row: one press submits every row, so each needs its own
                     way to be inspected before that. */}
                 {/* null: we are proposing NOT to classify this at all, so there

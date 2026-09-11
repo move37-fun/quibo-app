@@ -134,7 +134,7 @@ const prepareSchema = z
     region: z.string(),
     fullName: z.string().trim().min(1, "Please enter your full name."),
     utr: z.string().trim().refine(isValidUtr, {
-      message: "That UTR doesn't look right — it should be 10 digits.",
+      message: "That UTR doesn't look right. It should be 10 digits.",
     }),
     nino: z.string().trim().refine(isValidNino, {
       message: "That National Insurance number doesn't look right.",
@@ -218,7 +218,7 @@ const prepareSchema = z
         code: "custom",
         path: ["region"],
         message:
-          "We can't prepare a return for Scotland yet — Scotland sets its own income tax rates.",
+          "We can't prepare a return for Scotland yet. Scotland sets its own income tax rates.",
       });
     }
     // All nine TR2 questions must be answered. HMRC requires an X in Yes or No against every
@@ -317,7 +317,7 @@ type PrepareValues = z.infer<typeof prepareSchema>;
  */
 export const LEAVE_PREPARE_RETURN_WARNING =
   "Leaving this page will clear the details you've typed. " +
-  "We don't save them anywhere — that's deliberate, because they include your " +
+  "We don't save them anywhere. That's deliberate, because they include your " +
   "UTR and National Insurance number. Leave anyway?";
 
 export function PrepareReturnForm({
@@ -704,9 +704,8 @@ export function PrepareReturnForm({
         </h2>
         <p className="text-muted-foreground mt-2 text-sm">
           You chose the {taxYear} tax year, but we can only prepare the official
-          SA100 and SA103S for {supported} at the moment — those are the forms
-          we hold. For {taxYear} you can file free at gov.uk, or ask an
-          accountant.
+          SA100 and SA103S for {supported} at the moment. Those are the forms we
+          hold. For {taxYear} you can file free at gov.uk, or ask an accountant.
         </p>
         <Button
           type="button"
@@ -761,7 +760,7 @@ export function PrepareReturnForm({
         <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. Once they're ready, you choose how to file — we
+          from your figures. Once they're ready, you choose how to file. We
           don't file on your behalf.
         </p>
 
@@ -870,12 +869,12 @@ export function PrepareReturnForm({
           </p>
           <p className="text-muted-foreground mt-2">
             We need your UTR, National Insurance number, date of birth and
-            address because HMRC requires them on your tax return — we
-            can&apos;t file without them.
+            address because HMRC requires them on your tax return. We can&apos;t
+            file without them.
           </p>
           <p className="text-muted-foreground mt-2">
-            We keep <strong>our workings</strong> — the figures that go in each
-            box, and how we got to them — for{" "}
+            We keep <strong>our workings</strong> (the figures that go in each
+            box, and how we got to them) for{" "}
             <strong>{RETURN_RECORD_RETENTION_PERIOD}</strong> after the end of
             the tax year they cover. That's how long HMRC can ask questions
             about a return, so it's how long we need to be able to show how your
@@ -895,8 +894,8 @@ export function PrepareReturnForm({
               <strong>Keep your own bank statements and receipts.</strong>{" "}
               <span className="text-muted-foreground">
                 We use them to work out your figures, but they&apos;re not part
-                of the record above — so don&apos;t throw them away. If HMRC
-                asks to see them, it asks you.
+                of the record above, so don&apos;t throw them away. If HMRC asks
+                to see them, it asks you.
               </span>
             </p>
           )}
@@ -1085,7 +1084,7 @@ export function PrepareReturnForm({
               "When did you trade?", which gets it for free. */}
           <FieldDescription className="-mt-1.5">
             Page TR 2 of the return asks these nine questions, and HMRC needs an
-            answer to every one. Answer them honestly — if any answer other than
+            answer to every one. Answer them honestly. If any answer other than
             Self-employment is Yes, your return needs extra pages we can&apos;t
             prepare yet, and we&apos;ll tell you who to speak to. Most
             subcontractors answer Yes to Self-employment and No to the rest.
@@ -1115,7 +1114,7 @@ export function PrepareReturnForm({
           <FieldDescription>
             Optional. Fill this in and we&apos;ll complete the bank boxes on
             your return. Leave it blank and HMRC will arrange your refund
-            another way — you can also write it on by hand later.
+            another way. You can also write it on by hand later.
           </FieldDescription>
           <FieldGroup>
             <TextField
