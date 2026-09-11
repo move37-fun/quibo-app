@@ -154,13 +154,21 @@ export default async function UploadPage({
         {result.status === "valid" ? (
           // Files only, proved by the token: no identity, and the token is NOT spent,
           // so this link keeps working and the subbie can come back to it.
-          <CisStatementUploadForm
-            ownership={{ kind: "token", token }}
-            // One page, so there is no next step to advance to and nothing to skip
-            // past — both callbacks are the same no-op the page's own layout replaces.
-            onDone={() => {}}
-            onSkip={() => {}}
-          />
+          // ⛔ NO `onDone`/`onSkip` — AND NOT BECAUSE THEY WOULD DO NOTHING.
+          // This file is a Server Component, and passing ANY function to a
+          // Client Component prop throws at render: "Event handlers cannot be
+          // passed to Client Component props". A no-op arrow is still a
+          // function, so `onDone={() => {}}` — exactly what used to sit here —
+          // 500ed this page on every load, reaching the browser as the
+          // deliberately masked React error #441. It type-checks, and the jsdom
+          // tests render the form directly rather than across an RSC boundary,
+          // so neither tsc nor the suite could see it.
+          //
+          // Both props are optional for this reason. One page, so there is no
+          // next step to advance to and nothing to skip past: the form shows
+          // its own "Statements received" acknowledgement instead, and renders
+          // no skip control.
+          <CisStatementUploadForm ownership={{ kind: "token", token }} />
         ) : result.status === "expired" ? (
           <MessagePanel
             title="This link has expired"

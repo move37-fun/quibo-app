@@ -1020,14 +1020,15 @@ describe("Calculator — step ordering around the cis step", () => {
         screen.getByRole("button", { name: /send my statements/i }),
       );
     });
-    await screen.findByText(/statements received/i);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    });
-
+    // ⚠️ NO INTERSTITIAL AND NO SECOND CLICK. A successful submission now
+    // advances straight to the bank step — advancing IS the confirmation
+    // (James, 11 Sep 2026), so the "Statements received" screen that used to
+    // sit here, and its Continue button, are both gone from this flow.
+    //
     // Page 5's heading now states the tax year rather than saying "bank statements"
     // (it also offers a credit-card zone) — see StatementUploadForm.test.tsx.
-    expect(screen.getByText(/6 April 2025/)).toBeTruthy();
+    expect(await screen.findByText(/6 April 2025/)).toBeTruthy();
+    expect(screen.queryByText(/statements received/i)).toBeNull();
   });
 });
 
