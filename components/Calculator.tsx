@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { DoneCaseProgress } from "@/components/calculator/DoneCaseProgress";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import {
   DoneStep,
@@ -22,6 +21,7 @@ import {
   LEAVE_PREPARE_RETURN_WARNING,
   PrepareReturnForm,
 } from "@/components/file-help/PrepareReturnForm";
+import { JourneyRailClient } from "@/components/journey/JourneyRailClient";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -571,6 +571,36 @@ export function Calculator({
 
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
+      {/* THE WHOLE JOURNEY, FROM THE FIRST SCREEN. Gabriel, 11 Sep 2026: a train
+          station map, so a subbie can see how close they are and the job looks less
+          daunting. It starts on the input step deliberately, before any engagement,
+          because the reassurance only works if the shape is visible before they
+          commit.
+
+          It draws nothing on the `vat` and `region` gates: those are dead ends, not
+          stops on the line, and a rail promising more would contradict the screen.
+
+          Summary before detail: `ParseProgressList` renders below this on the two
+          upload steps, matching /upload/[token]'s order. */}
+      <div className="mb-6">
+        <JourneyRailClient
+          leadId={leadId ?? null}
+          step={step}
+          // The form station is absent, not greyed, when it cannot be reached: the
+          // same conditions that gate the declaration and prepare_return blocks
+          // further down this file (paperPostEnabled, a real estimate, and expenses
+          // that were not defaulted — `estimate` must be checked explicitly, since
+          // `estimate?.expensesWereDefaulted` alone reads a missing estimate as
+          // "not defaulted" and would offer the form before anything exists to
+          // prepare it from).
+          formReachable={
+            (paperPostEnabled ?? false) &&
+            !!estimate &&
+            !estimate.expensesWereDefaulted
+          }
+        />
+      </div>
+
       {step === "input" && (
         <InputStep
           form={form}
@@ -737,17 +767,16 @@ export function Calculator({
           // and keeps the progress". Finding 14 closed that: both are keyed on the
           // id now, and BOTH SURFACES BELOW ARE TOO.
           //
-          // THE COARSE STAGE ABOVE THE PER-FILE LIST, matching /upload/[token]'s
-          // order exactly (CaseProgress, then ParseProgressList). Where is my case,
-          // then what happened to each document — summary before detail, and the
-          // same two answers in the same two places wherever a subbie lands.
+          // THE COARSE POSITION NOW LIVES AT THE TOP OF THE CARD, as the
+          // `JourneyRailClient` rail — this node is the PER-FILE DETAIL alone.
+          // `DoneCaseProgress`, which used to sit above `ParseProgressList` here,
+          // is retired: the rail replaced it everywhere the coarse stage was shown.
           //
-          // Each returns null independently on failure, so a lead with a stage but
-          // no batch draws one panel rather than a gap.
+          // Returns null on failure, so a lead with no readable batch draws no
+          // panel rather than a gap.
           progress={
             leadId ? (
               <div className="space-y-4">
-                <DoneCaseProgress leadId={leadId} />
                 <ParseProgressList leadId={leadId} />
               </div>
             ) : undefined
