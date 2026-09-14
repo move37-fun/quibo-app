@@ -13,6 +13,7 @@ import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
+import { UploadStepGate } from "@/components/calculator/UploadStepGate";
 import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
@@ -709,65 +710,80 @@ export function Calculator({
         />
       )}
 
-      {/* WHAT WE ALREADY HOLD, ABOVE BOTH UPLOAD FORMS.
-          The forms keep their "received" acknowledgement in component state, so the
-          browser's Back gesture remounts them blank: James, 11 Sep 2026, uploaded
-          his documents and came back to a screen with no sign they had arrived. The
-          answer has to come from the server, and this is the same rail the done
-          screen and /upload/[token] already show.
+      {/* ⛔ THE TOKENISED JOURNEY WINS. A subbie holding a live upload token
+          belongs on /upload/<token>, not on the calculator's own copy of the same
+          two steps: uploading through the session door while their token page
+          reports nothing arrived is the defect reported on 14 Sep 2026. Since
+          10 Sep 2026 capture redirects every web subbie to their token page, but
+          `clampStep` still honours ?step=cis and ?step=upload out of
+          sessionStorage, so a typed or bookmarked URL reopened the retired door.
 
-          ⛔ `leadId`, NEVER A TOKEN. The token is a credential that resume.ts
-          deliberately keeps out of sessionStorage, so it does not survive a reload;
-          the lead id does, which is the whole reason the route accepts it.
-
-          It renders nothing until it has something true to say, so a subbie who has
-          uploaded nothing yet sees the form alone, exactly as before. */}
+          ⚠️ DEFERRED, NOT CLOSED. The gate renders these forms whenever no token
+          resolves, which is the capture-succeeded-but-mint-failed path they exist
+          for: `provisionCapturedLead` is best effort and never throws, so a lead
+          id with no token is real, and the session door is the only upload route
+          those subbies have. */}
       {(step === "cis" || step === "upload") && leadId && (
-        <div className="mb-8">
-          <ParseProgressList leadId={leadId} />
-        </div>
-      )}
+        <UploadStepGate leadId={leadId} to={step === "cis" ? "page" : "bank"}>
+          {/* WHAT WE ALREADY HOLD, ABOVE BOTH UPLOAD FORMS.
+              The forms keep their "received" acknowledgement in component state, so the
+              browser's Back gesture remounts them blank: James, 11 Sep 2026, uploaded
+              his documents and came back to a screen with no sign they had arrived. The
+              answer has to come from the server, and this is the same rail the done
+              screen and /upload/[token] already show.
 
-      {step === "cis" && leadId && (
-        <CisStatementUploadForm
-          ownership={{
-            kind: "session",
-            leadId,
-            // Read from the cookie, not from state: this step is reachable by a
-            // RESTORE after a reload, and resume persists `leadId` but not the session
-            // id, so state would be empty on that path. Capture already minted it.
-            sessionId: getOrCreateFunctionalSessionId(),
-          }}
-          // Rich's order — CIS statements, then bank statements.
-          onDone={() => setStep("upload")}
-          onSkip={() => setStep("upload")}
-        />
-      )}
+              ⛔ `leadId`, NEVER A TOKEN. The token is a credential that resume.ts
+              deliberately keeps out of sessionStorage, so it does not survive a reload;
+              the lead id does, which is the whole reason the route accepts it.
 
-      {step === "upload" && leadId && (
-        <StatementUploadForm
-          // In-calculator upload: the browser holds both halves of the session proof.
-          // The tokenised upload page passes the other member of this union instead.
-          //
-          // Read from the cookie rather than from state: this step is reachable
-          // by a RESTORE after a reload, and resume persists `leadId` but not the
-          // session id, so state would be empty on that path. Capture already
-          // minted it, so this is a plain read — and if it somehow isn't there,
-          // minting is still right, because the upload is the very service the
-          // cookie exists for.
-          ownership={{
-            kind: "session",
-            leadId,
-            sessionId: getOrCreateFunctionalSessionId(),
-          }}
-          // Both paths end the concierge flow at the "done" screen; capture with no
-          // leadId already skipped straight to "done" (see onCaptured), so this
-          // block only renders with a lead.
-          // Wrapped rather than passed by reference so the offer is explicit — and
-          // so a future argument from StatementUploadForm can never be read as one.
-          onDone={() => goToDone({ accountReady, leadId })}
-          onSkip={() => goToDone({ accountReady, leadId })}
-        />
+              It renders nothing until it has something true to say, so a subbie who has
+              uploaded nothing yet sees the form alone, exactly as before. */}
+          <div className="mb-8">
+            <ParseProgressList leadId={leadId} />
+          </div>
+
+          {step === "cis" && (
+            <CisStatementUploadForm
+              ownership={{
+                kind: "session",
+                leadId,
+                // Read from the cookie, not from state: this step is reachable by a
+                // RESTORE after a reload, and resume persists `leadId` but not the session
+                // id, so state would be empty on that path. Capture already minted it.
+                sessionId: getOrCreateFunctionalSessionId(),
+              }}
+              // Rich's order — CIS statements, then bank statements.
+              onDone={() => setStep("upload")}
+              onSkip={() => setStep("upload")}
+            />
+          )}
+
+          {step === "upload" && (
+            <StatementUploadForm
+              // In-calculator upload: the browser holds both halves of the session proof.
+              // The tokenised upload page passes the other member of this union instead.
+              //
+              // Read from the cookie rather than from state: this step is reachable
+              // by a RESTORE after a reload, and resume persists `leadId` but not the
+              // session id, so state would be empty on that path. Capture already
+              // minted it, so this is a plain read — and if it somehow isn't there,
+              // minting is still right, because the upload is the very service the
+              // cookie exists for.
+              ownership={{
+                kind: "session",
+                leadId,
+                sessionId: getOrCreateFunctionalSessionId(),
+              }}
+              // Both paths end the concierge flow at the "done" screen; capture with no
+              // leadId already skipped straight to "done" (see onCaptured), so this
+              // block only renders with a lead.
+              // Wrapped rather than passed by reference so the offer is explicit — and
+              // so a future argument from StatementUploadForm can never be read as one.
+              onDone={() => goToDone({ accountReady, leadId })}
+              onSkip={() => goToDone({ accountReady, leadId })}
+            />
+          )}
+        </UploadStepGate>
       )}
 
       {step === "done" && (

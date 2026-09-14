@@ -20,6 +20,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test/dom-stubs";
@@ -852,6 +853,14 @@ async function captureThenCisStep(
     if (url === "/api/leads") return json(captureResponse, 201);
     if (url === "/api/upload/sign-in-link")
       return json(signInLink.body, signInLink.status);
+    // UploadStepGate probes this on both upload steps. Answered EXPLICITLY
+    // rather than left to the throw below: the fixture carries no token by
+    // design (see the note above), so the honest answer is `false`, and the
+    // gate then draws the session door these tests are about. Left to the
+    // throw, the same door appears only because the gate catches a failed
+    // probe — the right screen for the wrong reason.
+    if (url === "/api/upload/resume-target")
+      return json({ hasToken: false }, 200);
     throw new Error(`unexpected request to ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -875,6 +884,17 @@ async function captureThenCisStep(
       screen.getByRole("button", { name: /send me my exact figure/i }),
     );
   });
+  // The CIS step no longer paints on the same tick as the capture: UploadStepGate
+  // probes /api/upload/resume-target first, and draws the session door only once
+  // that answers. Waited for HERE so every caller can go on reaching for controls
+  // inside the form synchronously, as they always did.
+  //
+  // SKIPPED WHEN THE FIXTURE CARRIES A TOKEN, because that capture REDIRECTS to
+  // /upload/<token> instead of advancing, and the "after capture" tests assert
+  // exactly that this heading never appears.
+  if (!captureResponse.token) {
+    await screen.findByText(/send us your CIS statements/i);
+  }
   return fetchMock;
 }
 
@@ -924,12 +944,37 @@ async function pressSignInLink() {
 describe("Calculator — account prompt events", () => {
   /** Drive a captured calculator from the upload step to "done" by skipping. */
   async function skipUploadToDone(accountsEnabled: boolean) {
+    // A RESTORE HOLDS NO TOKEN, which is what these tests are about — the done
+    // screen's sign-in prompt is the fallback for exactly that state. Stubbed
+    // rather than left to a failed request: unstubbed, jsdom would put a real
+    // POST on the wire to whatever holds :3000, and the gate would draw the
+    // session door only because that request failed.
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify(
+                url === "/api/upload/resume-target"
+                  ? { hasToken: false }
+                  : { ok: true },
+              ),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          ),
+        ),
+    );
     seed(stored({ captured: true, leadId: "lead-1" }));
     await mountAt(`/${trade.slug}?step=upload`, false, accountsEnabled);
+    // The upload steps now wait on UploadStepGate's token probe before drawing
+    // the session door, so this control is no longer present on first paint.
+    const skip = await screen.findByRole("button", {
+      name: /i'll do this later/i,
+    });
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /i'll do this later/i }),
-      );
+      fireEvent.click(skip);
     });
   }
 
@@ -1189,5 +1234,84 @@ describe("Calculator cookie behaviour", () => {
     await mountAt(`/${trade.slug}`);
 
     expect(sessionCookies()).toEqual([]);
+  });
+});
+
+/**
+ * The session door, deferred.
+ *
+ * Since 10 Sep 2026 capture redirects every web subbie to /upload/<token>, but
+ * ?step=upload stayed reachable from sessionStorage, so a typed or bookmarked
+ * URL opened a second upload journey against the same lead (reported 14 Sep
+ * 2026).
+ */
+describe("Calculator — a restored upload step defers to the token journey", () => {
+  // jsdom does not implement form submission, and the gate calls it directly to
+  // perform a document navigation.
+  //
+  // ⚠️ RESTORED AFTER EVERY CASE. A leaked prototype stub silently disables real
+  // form submission for every later test in this file, so an unrelated case
+  // could go on passing for the wrong reason.
+  const realSubmit = HTMLFormElement.prototype.submit;
+  const submit = vi.fn();
+
+  beforeEach(() => {
+    submit.mockClear();
+    HTMLFormElement.prototype.submit = submit;
+  });
+
+  afterEach(() => {
+    HTMLFormElement.prototype.submit = realSubmit;
+  });
+
+  /** Answer the gate's probe, and anything else with a harmless ok. */
+  function stubProbe(hasToken: boolean) {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify(
+                url === "/api/upload/resume-target"
+                  ? { hasToken }
+                  : { ok: true },
+              ),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          ),
+        ),
+    );
+  }
+
+  it("posts back into the tokenised journey when a token still exists", async () => {
+    stubProbe(true);
+
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=upload`);
+
+    // A document navigation, so the token travels only in the 303's Location
+    // header and never enters this page.
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    // And the session door was never offered alongside it.
+    expect(
+      screen.queryByRole("button", { name: /i'll do this later/i }),
+    ).toBeNull();
+  });
+
+  // ⚠️ THE FALLBACK MUST SURVIVE. A capture can return a lead id and no token,
+  // because provisionCapturedLead is best effort and never throws. The session
+  // door is the only upload route those subbies have.
+  it("still opens the session door when no token resolves", async () => {
+    stubProbe(false);
+
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=upload`);
+
+    expect(
+      await screen.findByRole("button", { name: /i'll do this later/i }),
+    ).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
   });
 });
