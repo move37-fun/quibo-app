@@ -1,5 +1,9 @@
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
-import { type JourneyRailModel, journeyCaption } from "@/lib/journey/stations";
+import {
+  type JourneyRailModel,
+  type JourneyStationNav,
+  journeyCaption,
+} from "@/lib/journey/stations";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,9 +18,58 @@ import { cn } from "@/lib/utils";
  *
  * Plain function component: no hooks, no data access, no `server-only` in its
  * graph, so a Server Component page and the client calculator can both render
- * it. Props stay serialisable, which is also why stations are not clickable:
- * a handler would trip `test/no-function-props-from-server-components.test.ts`.
+ * it. Props stay serialisable: a station's destination (`nav`) is plain data,
+ * opened as a document navigation (an anchor or a form POST) rather than a
+ * function prop, which would trip
+ * `test/no-function-props-from-server-components.test.ts`.
  */
+/**
+ * A station label that can be opened, in the one shape its surface allows.
+ *
+ * ⛔ NEITHER SHAPE IS A `<Link>` OR A `router.push`. Every destination here is
+ * under /upload, whose paths ARE credentials
+ * (CONSENT.CREDENTIAL_ROUTE_PREFIXES): a soft navigation would carry a resident
+ * fbevents.js onto one, which is exactly what
+ * test/no-soft-nav-into-internal-routes.test.ts exists to prevent. An anchor
+ * and a form POST are both document navigations.
+ *
+ * The resume shape is a REAL FORM POST rather than a fetch because
+ * /upload/resume answers 303 with the token in the Location header: only the
+ * browser can follow that without the token ever entering JavaScript. Same
+ * shape as components/calculator/steps/DoneStep.tsx.
+ */
+function StationLabel({
+  nav,
+  label,
+  className,
+}: {
+  nav: JourneyStationNav | undefined;
+  label: string;
+  className: string;
+}) {
+  if (!nav) return <span className={className}>{label}</span>;
+
+  const interactive = cn(className, "underline underline-offset-2");
+
+  if (nav.kind === "href") {
+    return (
+      <a href={nav.href} className={interactive}>
+        {label}
+      </a>
+    );
+  }
+
+  return (
+    <form action="/upload/resume" method="post">
+      <input type="hidden" name="leadId" value={nav.leadId} />
+      <input type="hidden" name="to" value={nav.to} />
+      <button type="submit" className={cn(interactive, "text-left")}>
+        {label}
+      </button>
+    </form>
+  );
+}
+
 export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
   if (stations.length === 0) return null;
 
@@ -52,7 +105,9 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
                   "border-dashed border-primary/50 bg-transparent",
               )}
             />
-            <span
+            <StationLabel
+              nav={entry.nav}
+              label={entry.label}
               className={cn(
                 "text-[11px] leading-tight sm:text-xs",
                 entry.state === "current" && "font-semibold",
@@ -61,9 +116,7 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
                   ? "text-muted-foreground"
                   : "text-foreground",
               )}
-            >
-              {entry.label}
-            </span>
+            />
           </li>
         ))}
       </ol>
