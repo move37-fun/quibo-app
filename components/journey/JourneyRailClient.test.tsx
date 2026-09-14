@@ -44,7 +44,7 @@ describe("JourneyRailClient", () => {
   it("posts the lead id in the body, never in the URL", async () => {
     answer({ ok: true, presence: PRESENCE });
 
-    render(<JourneyRailClient leadId={LEAD} step="done" formReachable />);
+    render(<JourneyRailClient leadId={LEAD} step="capture" formReachable />);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -59,7 +59,7 @@ describe("JourneyRailClient", () => {
     answer({ ok: true, presence: null });
 
     const { container } = render(
-      <JourneyRailClient leadId={LEAD} step="done" formReachable />,
+      <JourneyRailClient leadId={LEAD} step="capture" formReachable />,
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -70,7 +70,7 @@ describe("JourneyRailClient", () => {
     fetchMock.mockRejectedValue(new Error("offline"));
 
     const { container } = render(
-      <JourneyRailClient leadId={LEAD} step="done" formReachable />,
+      <JourneyRailClient leadId={LEAD} step="capture" formReachable />,
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());

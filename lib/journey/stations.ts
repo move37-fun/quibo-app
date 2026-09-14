@@ -288,6 +288,11 @@ export function positionFromArtifacts(
  * `vat` and `region` return null: they are out-of-scope gates, dead ends rather
  * than stops on the line, and a rail suggesting there is more to come is the
  * opposite of what those two screens say.
+ *
+ * Stage 1 narrowed `Step` to the five pre-capture steps — everything past
+ * "capture" (CIS/bank-statement upload, done, file-help, the box guide, the
+ * declaration gate, the paper-post form) now lives only behind the tokenised
+ * /upload/[token] link, so this switch no longer has arms for them.
  */
 export function positionFromStep(step: Step): JourneyStation | null {
   switch (step) {
@@ -296,17 +301,8 @@ export function positionFromStep(step: Step): JourneyStation | null {
     // Capture is the end of the estimate rather than a station of its own.
     case "capture":
       return "estimate";
-    case "cis":
-      return "cis_documents";
-    case "upload":
-      return "bank_documents";
-    case "done":
-      return "ai_review";
-    case "file_help":
-    case "box_guide":
-    case "declaration":
-    case "prepare_return":
-      return "form";
+    // The out-of-scope gates are dead ends rather than stops on the line, and a
+    // rail suggesting there is more to come is the opposite of what they say.
     case "vat":
     case "region":
       return null;

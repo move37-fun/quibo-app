@@ -153,13 +153,10 @@ export function Calculator({
 
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
-  const { step, setStep, restore } = useStepUrl(() => ({
-    // The union goes straight through — the clamp decides what it supports.
-    outcome,
-    captured,
-    hasLeadId: leadId !== null,
-    paperPostEnabled: paperPostEnabled ?? false,
-  }));
+  // ResumeContext is now just `{ outcome }` — everything past "capture" lives
+  // behind the upload token, so clampStep no longer needs `captured`, `hasLeadId`
+  // or `paperPostEnabled` to decide what a restored session can show.
+  const { step, setStep, restore } = useStepUrl(() => ({ outcome }));
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.
@@ -235,12 +232,7 @@ export function Calculator({
           region: stored.region,
         })
       : ({ kind: "none" } as const);
-    restore({
-      outcome: rebuilt,
-      captured: stored?.captured ?? false,
-      hasLeadId: Boolean(stored?.leadId),
-      paperPostEnabled: paperPostEnabled ?? false,
-    });
+    restore({ outcome: rebuilt });
   }, []);
 
   // Mirror the resumable slice into sessionStorage. Only the SUBMITTED figures (never

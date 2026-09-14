@@ -290,12 +290,6 @@ export function estimateFrom(
 export interface ResumeContext {
   /** What the stored figures support: nothing, either out-of-scope gate, or an estimate. */
   outcome: EstimateOutcome;
-  /** A lead was captured in this session. */
-  captured: boolean;
-  /** We hold the lead id, so the CIS and bank-statement upload steps can bind to it. */
-  hasLeadId: boolean;
-  /** The paper-post flow is enabled on this page (server-derived prop). */
-  paperPostEnabled: boolean;
 }
 
 /**
@@ -338,13 +332,11 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   if (requested === "vat") return floor;
   if (ctx.outcome.kind !== "estimate") return floor;
 
-  // An estimate exists, so these two are legitimate. "capture" renders the
-  // acknowledgement rather than the form when the session already captured,
-  // which is the component's decision, not this one's.
-  if (requested === "result" || requested === "capture") return requested;
-  // Everything past capture now lives behind the upload token — the tokenised
-  // /upload/[token] page (CIS + bank statements, questions, filing) is the one
-  // route into any of it. A stored session plus a query parameter is not a
-  // credential, so those steps never restore.
-  return "result";
+  // An estimate exists, so whatever is left — "result" or "capture", the only
+  // two members of Step not already handled above — is legitimate. "capture"
+  // renders the acknowledgement rather than the form when the session already
+  // captured, which is the component's decision, not this one's. Everything
+  // that used to sit past "capture" now lives behind the upload token instead
+  // of the Step union, so there is no longer a step here to floor to.
+  return requested;
 }

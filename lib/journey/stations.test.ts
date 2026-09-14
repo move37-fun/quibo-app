@@ -126,32 +126,17 @@ describe("positionFromArtifacts", () => {
   });
 });
 
+// Stage 1 narrowed `Step` to the five pre-capture steps: "input", "result",
+// "vat", "region" and "capture". Everything past "capture" (the CIS/bank-
+// statement uploads, "done", "file_help", "box_guide", "declaration" and
+// "prepare_return") now lives only behind the tokenised /upload/[token] link,
+// so positionFromStep has no arms left for them — the cases that used to
+// cover those mappings are gone rather than repointed.
 describe("positionFromStep", () => {
   it("maps the estimate steps onto the estimate station", () => {
     expect(positionFromStep("input")).toBe("estimate");
     expect(positionFromStep("result")).toBe("estimate");
     expect(positionFromStep("capture")).toBe("estimate");
-  });
-
-  it("maps the two upload steps onto their own stations", () => {
-    expect(positionFromStep("cis")).toBe("cis_documents");
-    expect(positionFromStep("upload")).toBe("bank_documents");
-  });
-
-  // ⚠️ THE MAPPING THE WHOLE SKIPPED-UPLOADS CASE RIDES ON. `done` is reached
-  // whether or not either upload step was used, so this pushes the position to
-  // AI review with nothing in hand — which is exactly why the caption is chosen
-  // from the artefacts rather than from here.
-  it("maps the done screen onto AI review", () => {
-    expect(positionFromStep("done")).toBe("ai_review");
-  });
-
-  it("maps the filing steps onto the form", () => {
-    expect(positionFromStep("declaration")).toBe("form");
-    expect(positionFromStep("prepare_return")).toBe("form");
-    // The two screens that lead into filing map there too.
-    expect(positionFromStep("file_help")).toBe("form");
-    expect(positionFromStep("box_guide")).toBe("form");
   });
 
   // The two out-of-scope gates are dead ends, not stops on the line. A rail
@@ -266,23 +251,12 @@ describe("what a subbie actually reads", () => {
     station: JourneyStation;
     caption: string | null;
   }[] = [
-    {
-      // ⚠️ THE DEFAULT CALCULATOR PATH. Both upload steps are skippable, and
-      // `positionFromStep("done")` returns `ai_review` regardless, so the
-      // position says "AI review" while we hold nothing at all.
-      name: "skipped both uploads, sitting on the done screen",
-      step: "done",
-      artifacts: artifacts(),
-      station: "ai_review",
-      caption: COPY.ai_review.pendingCaption,
-    },
-    {
-      name: "sent CIS statements, skipped the bank step, on the done screen",
-      step: "done",
-      artifacts: artifacts({ cisDocumentsReceived: true }),
-      station: "ai_review",
-      caption: COPY.ai_review.pendingCaption,
-    },
+    // The two "sitting on the done screen" personas that used to open this list
+    // are gone: Stage 1 narrowed the calculator's `Step` union to the five
+    // pre-capture steps, and "done" (along with every other post-capture
+    // screen) no longer exists there — that whole journey now lives only
+    // behind the tokenised /upload/[token] link, which the `step: null`
+    // personas below already cover via `positionFromArtifacts` alone.
     {
       // On /upload/[token] there is no step, so the artefacts alone place them.
       name: "sent CIS statements, nothing else, on their upload link",
