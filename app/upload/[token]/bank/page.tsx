@@ -1,0 +1,167 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { JourneyRail } from "@/components/journey/JourneyRail";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { Badge } from "@/components/ui/badge";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import {
+  furthestPosition,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
+
+// Per-token live state (validity / expiry) — must never be cached.
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Send us your bank statements | Quibo",
+  description:
+    "Securely send Quibo the bank and credit card statements behind your CIS refund.",
+  // No public or shared link should be indexed.
+  robots: { index: false, follow: false },
+};
+
+/**
+ * The bank documents station of the tokenised journey.
+ *
+ * SPLIT OUT OF /upload/[token] ON 14 SEP 2026. That page carried both document
+ * families at once while the rail modelled them as two stations, so the rail
+ * was wrong about where a subbie stood and the CIS half ended with no route
+ * onward. One page per station is what makes the rail literally true.
+ *
+ * ⚠️ NO ONWARD CONTROL, DELIBERATELY, and this is the asymmetry with the CIS
+ * page. The next station is `ai_review`, which is a wait rather than a task,
+ * and ParseProgressList below already surfaces the questions CTA at the moment
+ * that becomes true. A second route onward would repeat the mistake the
+ * footnote sign-in line made before NextStepsPanel replaced it.
+ *
+ * ⚠️ RENDERS FOR `used` AS WELL AS `valid`. Single use is a property of the CIS
+ * submission, which carries UTR, NI number and date of birth and is claimed
+ * atomically. Bank statements are explicitly repeatable, one batch per account,
+ * and most people reaching this page have already spent the CIS half. Expiry is
+ * what bounds this, and it closes both halves.
+ *
+ * This route needs no addition to CONSENT.CREDENTIAL_ROUTE_PREFIXES: that list
+ * matches on the `/upload` prefix, so analytics suppression is inherited.
+ */
+export default async function BankUploadPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+  const result = await getCisDocumentStore().resolveToken(token);
+
+  // A guessed token should look like a page that does not exist.
+  if (result.status === "not_found") notFound();
+
+  // Resolved through `findLeadForUnexpiredToken`, which deliberately ignores
+  // `submitted_at`: the subbie most in need of the rail is the one whose CIS
+  // half resolveToken already reports as `used`.
+  const progressLeadId =
+    result.status === "expired"
+      ? null
+      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  const artifacts = progressLeadId
+    ? await loadCaseArtefacts(progressLeadId)
+    : null;
+  const knowledge = progressLeadId
+    ? artifacts
+      ? ({ kind: "known", artifacts } as const)
+      : ({ kind: "unreadable" } as const)
+    : ({ kind: "no_lead" } as const);
+  // THE PAGE PARTICIPATES, exactly as the calculator's rail already does.
+  // Artefacts alone would leave the rail on `cis_documents` while the subbie
+  // stands on the bank step; `furthestPosition` takes the later of the two, so
+  // being here is enough to light this station and the rail still never walks
+  // backwards.
+  const stations = artifacts
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("bank_documents", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          nav: { kind: "token", token, here: "bank_documents" },
+        },
+      )
+    : null;
+
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow, anchored to the very top, behind the navbar. */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
+      <Navbar />
+
+      <section className="relative">
+        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
+          <Badge
+            variant="outline"
+            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+          >
+            Secure upload
+          </Badge>
+          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
+            Send us your bank statements
+          </h1>
+          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
+            Still your own private link. Add your bank statements, and your
+            credit card statements if you use one for work, and we&apos;ll find
+            what counts towards your refund.
+          </p>
+        </div>
+      </section>
+
+      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+        {stations && (
+          <div className="mb-10">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
+
+        {/* Gated exactly like the form below, and NOT on `valid` alone: the
+            route behind it resolves the lead through
+            `findLeadForUnexpiredToken`, which answers for a `used` token, and a
+            subbie who has already sent their CIS documents is the likeliest
+            person watching this. It renders nothing until it has something true
+            to say, so it needs no second state check. */}
+        {result.status !== "expired" && (
+          <div className="mb-10">
+            <ParseProgressList token={token} />
+          </div>
+        )}
+
+        {result.status === "expired" ? (
+          <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
+            <h2 className="text-xl font-bold">This link has expired</h2>
+            <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
+              For your security, upload links only last a few days. Ask Quibo
+              for a fresh one and we&apos;ll sort it.
+            </p>
+          </div>
+        ) : (
+          // ⛔ NO `onDone` / `onSkip`. This is a Server Component, and passing
+          // ANY function to a Client Component prop throws at render as the
+          // masked React error #441. A no-op arrow is still a function. The
+          // form shows its own acknowledgement instead.
+          <StatementUploadForm ownership={{ kind: "token", token }} />
+        )}
+
+        <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
+          Your details are encrypted and only used to check your CIS refund.
+          Never share this link with anyone else.
+        </p>
+      </section>
+
+      <Footer />
+    </main>
+  );
+}
