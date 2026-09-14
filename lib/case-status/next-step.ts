@@ -53,7 +53,7 @@ export interface CaseFacts {
    */
   proposalCount: number;
   /** Whether this case already carries an authorisation. */
-  authorised: boolean;
+  authorized: boolean;
   /** `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is off. */
   preparedReturnHref: string | null;
 }
@@ -65,7 +65,7 @@ export interface CaseFacts {
  * already has — and that return is the thing the customer is waiting for.
  */
 export function caseNextStep(facts: CaseFacts): CaseNextStep {
-  if (facts.authorised) {
+  if (facts.authorized) {
     return {
       kind: "authorised",
       preparedReturnHref: facts.preparedReturnHref,

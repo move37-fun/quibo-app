@@ -899,6 +899,23 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     expect((await boxValues(res))["20"]).toBe("7250");
   });
 
+  // COMPATIBILITY SHIM coverage: a tab open before this rename deploys still
+  // POSTs the old body key. Without the route's fallback this would fall
+  // through to the calculator branch and prepare from the body's own figures
+  // (9,000) instead of the snapshot (7,250) — a silent mid-flow break on the
+  // live paper-post filing path, not an error either side would see.
+  it("still reads the snapshot from the OLD authorisedCase body key", async () => {
+    state.flag = true;
+    signedInWithAuthorization();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
   it("takes turnover and CIS deducted from the snapshot too", async () => {
     state.flag = true;
     signedInWithAuthorization();

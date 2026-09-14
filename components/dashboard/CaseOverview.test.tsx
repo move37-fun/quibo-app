@@ -43,7 +43,7 @@ describe("CaseOverview", () => {
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
-        authorised
+        authorized
         preparedReturnHref="/dashboard/return?case=lead-9"
       />,
     );
@@ -60,7 +60,7 @@ describe("CaseOverview", () => {
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
-        authorised
+        authorized
         preparedReturnHref={null}
       />,
     );

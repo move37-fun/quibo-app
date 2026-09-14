@@ -45,7 +45,7 @@ export interface CaseOverviewProps {
    * return used to exist only while `AuthorizationFlow` held `state === "done"`
    * in memory, so authorising and closing the tab lost it for good.
    */
-  authorised?: boolean;
+  authorized?: boolean;
   /**
    * `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is dark.
    * Read server-side like `AuthorizationFlow`'s copy of it — this component
@@ -80,10 +80,7 @@ export function CaseOverview({
   leadId,
   proposalCount,
   outstanding,
-  // The prop name (CaseOverviewProps.authorised) stays as-is: it is matched by
-  // callers and by CaseFacts.authorised below. Only this function's own local
-  // binding takes the American spelling.
-  authorised: authorized = false,
+  authorized = false,
   preparedReturnHref = null,
 }: CaseOverviewProps) {
   // ONE derivation for all four states, so no branch can quietly ship without a
@@ -91,7 +88,7 @@ export function CaseOverview({
   const step = caseNextStep({
     outstandingCount: outstanding.length,
     proposalCount,
-    authorised: authorized,
+    authorized,
     preparedReturnHref,
   });
   const href = nextStepHref(step, leadId);

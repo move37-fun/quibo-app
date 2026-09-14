@@ -196,7 +196,15 @@ export async function POST(request: Request) {
   // exists is that the money is NOT client-supplied. The tax year and region
   // come from the same row for the same reason: read separately they could
   // disagree with the figures they were computed against.
-  const rawAuthorized = body.authorizedCase;
+  // COMPATIBILITY SHIM: accept the old British key alongside the renamed one.
+  // A browser tab already open when this rename deploys still POSTs the old
+  // `authorisedCase` body key (it was loaded before the client's spelling
+  // changed), and this route reading only `authorizedCase` would silently
+  // drop that tab onto the calculator branch mid-flow on the live paper-post
+  // filing path. The client only ever SENDS the new key now; this fallback is
+  // read-only compatibility for a tab that has not reloaded. Remove in the
+  // contract release, alongside the Task 6 route shims.
+  const rawAuthorized = body.authorizedCase ?? body.authorisedCase;
   const authorizedLeadId =
     typeof rawAuthorized === "object" && rawAuthorized !== null
       ? asRequired((rawAuthorized as Record<string, unknown>).leadId)

@@ -229,7 +229,7 @@ export default async function DashboardPage({
         outstanding={outstanding}
         // From the artefact, never from client state — this is what makes the
         // prepared return survive a reload. See lib/case-status/next-step.ts.
-        authorised={authorization !== null}
+        authorized={authorization !== null}
         // The flag is read HERE, server-side, exactly as the questions page
         // does it; CaseOverview never reads one.
         preparedReturnHref={
