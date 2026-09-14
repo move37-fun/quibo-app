@@ -724,6 +724,8 @@ Expected: PASS.
 
 ### Task 3: The rail component
 
+> ⚠️ **The bar styling in Step 3 below is SUPERSEDED and must not be copied.** As drafted it gave `done` a solid primary bar and `current` the same bar at `bg-primary/60`, so two of the four states differed only by the alpha of one hue, which fails this plan's own "distinguishable without colour" constraint. The parenthetical in the spec ("fill, outline, and a hatched or dashed treatment") named three treatments for four states, and that is the drafting error underneath it. Corrected in commit `e9ab1e2`: `current` keeps a solid fill matching `done` and gains `ring-2 ring-primary/40 ring-offset-2 ring-offset-background` plus a `font-semibold` label, so the two differ by shape and typography. The Step 1 test that asserted only on `data-state` presence was tautological for the same reason and now asserts on rendered class names.
+
 **Files:**
 - Create: `components/journey/JourneyRail.tsx`
 - Test: `components/journey/JourneyRail.test.tsx`
