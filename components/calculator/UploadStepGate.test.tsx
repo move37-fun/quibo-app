@@ -83,6 +83,34 @@ describe("UploadStepGate", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  // ⛔ THE LEAD ID TRAVELS IN THE BODY, NEVER THE URL, and nothing else in this
+  // file would notice if that changed: every other case here stubs the probe by
+  // resolving whatever it is called with, so a refactor to
+  // `fetch("/api/upload/resume-target?leadId=" + leadId)` would keep them all
+  // green. The Meta Pixel reads the full document URL on load, and
+  // /cookie-policy publishes the promise that Meta never receives these values,
+  // so a query string here would silently falsify shipped copy.
+  it("puts the lead id in the POST body, never in the URL", async () => {
+    stubProbe(false);
+    render(
+      <UploadStepGate leadId="lead-1" to="page">
+        <div data-testid="session-door" />
+      </UploadStepGate>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("session-door")).toBeTruthy(),
+    );
+
+    const call = vi.mocked(fetch).mock.calls[0];
+    const [url, init] = call as [string, RequestInit];
+    expect(url).toBe("/api/upload/resume-target");
+    // Asserted separately from the equality above so the failure names the
+    // actual fault: a query string of ANY shape is the thing being refused.
+    expect(url).not.toContain("?");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ leadId: "lead-1" });
+  });
+
   // Never flash an upload form at someone about to be navigated away from it.
   it("renders neither while the probe is in flight", () => {
     vi.stubGlobal(

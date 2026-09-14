@@ -72,7 +72,8 @@ export function UploadStepGate({
           method: "POST",
           headers: { "content-type": "application/json" },
           // In the BODY, never a query string: a URL is read by the Meta Pixel
-          // on load.
+          // on load. Pinned by "puts the lead id in the POST body, never in the
+          // URL" in this component's test.
           body: JSON.stringify({ leadId }),
         });
         const body = (await response.json()) as { hasToken?: boolean };

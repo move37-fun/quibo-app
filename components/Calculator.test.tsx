@@ -945,10 +945,16 @@ describe("Calculator — account prompt events", () => {
   /** Drive a captured calculator from the upload step to "done" by skipping. */
   async function skipUploadToDone(accountsEnabled: boolean) {
     // A RESTORE HOLDS NO TOKEN, which is what these tests are about — the done
-    // screen's sign-in prompt is the fallback for exactly that state. Stubbed
-    // rather than left to a failed request: unstubbed, jsdom would put a real
-    // POST on the wire to whatever holds :3000, and the gate would draw the
-    // session door only because that request failed.
+    // screen's sign-in prompt is the fallback for exactly that state.
+    //
+    // Stubbed rather than left unanswered, so the door is drawn for the reason
+    // the test claims. Unstubbed, `globalThis.fetch` is Node's undici (jsdom
+    // implements no fetch and vitest.config.ts declares no setupFiles), which
+    // REJECTS a relative URL while parsing it — "Failed to parse URL from
+    // /api/upload/resume-target", before any socket is opened. The gate catches
+    // that and degrades, so the session door would still appear, but only
+    // because the probe errored; an explicit `{ hasToken: false }` is the
+    // honest answer for a restore and makes the door prove what it should.
     vi.stubGlobal(
       "fetch",
       vi

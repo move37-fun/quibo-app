@@ -593,8 +593,12 @@ export function Calculator({
           screens for a returning subbie, showing where their case stands rather
           than where this gate is.
 
-          Summary before detail: `ParseProgressList` renders below this on the two
-          upload steps, matching /upload/[token]'s order.
+          Summary before detail: on the two upload steps `ParseProgressList` renders
+          below this, matching /upload/[token]'s order. Not unconditionally, though,
+          and this rail is deliberately OUTSIDE that: the list sits inside
+          `UploadStepGate`, so it waits for the token probe and is skipped entirely
+          for a subbie being sent back to their tokenised journey. This rail is not
+          gated on that probe and so is unaffected either way.
 
           The rail owns its own bottom margin, because it is the only thing that
           knows whether it drew anything at all. */}
@@ -901,12 +905,14 @@ export function Calculator({
           // from anything already in state. Sends them to the bank-statement step, which
           // is repeatable, so a subbie who already uploaded can land here again harmlessly.
           //
-          // ⚠️ REQUIRES A LEAD, unlike the CTA it replaced. `{step === "upload" && leadId}`
-          // renders NOTHING without one, and file_help IS reachable with a null leadId —
-          // onCaptured sends a capture with no id straight to "done", from which this
-          // screen is one click away. Offering it there would land the subbie on a blank
-          // screen. clampStep makes the same call for the same reason: a ?step=upload
-          // token with no lead floors to "done".
+          // ⚠️ REQUIRES A LEAD, unlike the CTA it replaced. The upload steps render
+          // NOTHING without one: their shared outer guard demands a `leadId`, which
+          // both the session-door forms and the token probe now in front of them
+          // need. And file_help IS reachable with a null leadId — onCaptured sends a
+          // capture with no id straight to "done", from which this screen is one
+          // click away. Offering it there would land the subbie on a blank screen.
+          // clampStep makes the same call for the same reason: a ?step=upload token
+          // with no lead floors to "done".
           onSendStatements={
             SELF_REPORTED_FILING_OPEN || !leadId
               ? undefined
