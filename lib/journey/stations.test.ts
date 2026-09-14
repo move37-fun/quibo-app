@@ -374,3 +374,103 @@ describe("JOURNEY_STATIONS", () => {
     }
   });
 });
+
+describe("journeyStationsFrom — navigation", () => {
+  const navOf = (
+    rail: ReturnType<typeof journeyStationsFrom>,
+    station: string,
+  ) => rail?.find((s) => s.station === station)?.nav;
+
+  // The default is what every surface that passes no source gets, including
+  // app/estimate/[token] and app/dashboard/questions. Silence, not links.
+  it("gives no station a destination when no source is passed", () => {
+    const rail = journeyStationsFrom(known(), "questions", OPEN);
+    for (const entry of rail ?? []) expect(entry.nav).toBeUndefined();
+  });
+
+  it("links the three stations that have a page of their own", () => {
+    const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
+      formReachable: true,
+      nav: { kind: "token", token: "tok 1", here: "cis_documents" },
+    });
+    expect(navOf(rail, "bank_documents")).toEqual({
+      kind: "href",
+      href: "/upload/tok%201/bank",
+    });
+    expect(navOf(rail, "questions")).toEqual({
+      kind: "href",
+      href: "/upload/tok%201/questions",
+    });
+  });
+
+  // A wait and a surface behind the dashboard: neither is a page the rail can
+  // open, so neither may look like one.
+  it("never links estimate, ai_review or form", () => {
+    const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
+      formReachable: true,
+      nav: { kind: "token", token: "tok-1", here: "cis_documents" },
+    });
+    expect(navOf(rail, "estimate")).toBeUndefined();
+    expect(navOf(rail, "ai_review")).toBeUndefined();
+    expect(navOf(rail, "form")).toBeUndefined();
+  });
+
+  // Standing on a page, the station for that page is where you already are.
+  it("does not link the station whose page is being drawn", () => {
+    const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
+      formReachable: true,
+      nav: { kind: "token", token: "tok-1", here: "bank_documents" },
+    });
+    expect(navOf(rail, "bank_documents")).toBeUndefined();
+    expect(navOf(rail, "cis_documents")).toEqual({
+      kind: "href",
+      href: "/upload/tok-1",
+    });
+  });
+
+  // ⚠️ THE ONE THAT PREVENTS A LINK INTO A 404. /upload/[token]/questions 404s
+  // while EXPENSE_TAXONOMY_SIGNED_OFF is false and while nothing has been
+  // derived to ask. A rail that opens a 404 is worse than a rail that opens
+  // nothing.
+  it("withholds the questions link until the position reaches it", () => {
+    const rail = journeyStationsFrom(known(), "cis_documents", {
+      formReachable: true,
+      nav: { kind: "token", token: "tok-1", here: "cis_documents" },
+    });
+    expect(navOf(rail, "questions")).toBeUndefined();
+  });
+
+  // The calculator holds no token and must never be given one, so its stations
+  // describe a POST rather than a path.
+  it("describes a resume POST when the source holds only a lead id", () => {
+    const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
+      formReachable: true,
+      nav: { kind: "resume", leadId: "lead-1" },
+    });
+    expect(navOf(rail, "cis_documents")).toEqual({
+      kind: "resume",
+      to: "page",
+      leadId: "lead-1",
+    });
+    expect(navOf(rail, "bank_documents")).toEqual({
+      kind: "resume",
+      to: "bank",
+      leadId: "lead-1",
+    });
+    expect(navOf(rail, "questions")).toEqual({
+      kind: "resume",
+      to: "questions",
+      leadId: "lead-1",
+    });
+  });
+
+  // No token may appear anywhere in a resume descriptor: that is the whole
+  // reason the two shapes differ.
+  it("puts no token in a resume descriptor", () => {
+    const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
+      formReachable: true,
+      nav: { kind: "resume", leadId: "lead-1" },
+    });
+    expect(JSON.stringify(rail)).not.toContain("/upload/");
+  });
+});
