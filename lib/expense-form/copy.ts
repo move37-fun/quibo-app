@@ -146,6 +146,27 @@ export const FORM_COPY = {
   // know, this value is fully known here, statically, so there is nothing to
   // defer), so the two strings cannot drift apart.
   accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+  // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
+  // figure we could not use blanked BOTH linked boxes on every keystroke past
+  // the limit and said nothing, so a subbie who remembers a bigger real spend
+  // than our statements captured watched the screen empty itself. The maximum
+  // is substituted at the call site, like `denyListWarning`'s `{matched}` and
+  // for the same reason: it is a per-card runtime figure this file cannot
+  // know, and a function value here would drop the string out of
+  // copy.test.ts's scan over Object.values(FORM_COPY).
+  //
+  // Neither says the entry was WRONG. The subbie's number may well be right
+  // and our found total short of it; what we can say is what this box accepts.
+  workAmountOutOfRange:
+    "We only found {max} of spending here, so we can't use a figure above that. If you spent more, it may be on a statement you haven't sent us yet.",
+  // ⚠️ A SECOND AMOUNT MESSAGE, because one cannot cover both faults. The box
+  // rejects an unreadable figure (a stray character, too many decimals, a
+  // minus sign) by the same route as one above the total, and telling someone
+  // who has simply mistyped that their spending may be on a statement they
+  // have not sent asserts something untrue and sends them looking for a
+  // document. This one says nothing about the total, so it carries no `{max}`.
+  workAmountUnreadable: "Enter an amount in pounds, like 250 or 250.50.",
+  workShareOutOfRange: "Enter a percentage between 0 and 100.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */
