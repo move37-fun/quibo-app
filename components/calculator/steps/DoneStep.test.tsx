@@ -569,4 +569,27 @@ describe("DoneStep: the ending", () => {
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
   });
+
+  it("hides the sign-in link when a token exists, even though it would otherwise render", async () => {
+    // The account props here are exactly the three conditions that would draw
+    // the sign-in-link CTA on its own (see the module's onSendSignInLink
+    // button) — supplying them is what makes this test actually exercise the
+    // hasToken===false gate, rather than passing because the button was never
+    // eligible in the first place. Two CTAs answering "what do I do now" at
+    // once is precisely the confusing ending this task exists to remove.
+    answerProbe(true);
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await screen.findByRole("button", { name: /pick up where you left off/i });
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
 });
