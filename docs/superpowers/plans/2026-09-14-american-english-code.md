@@ -1028,8 +1028,11 @@ The task `Rename the three normalize* identifiers to British spelling`
 (uuid `2YwaezmwqTCVkhX7ChNLvA`, area Quibo) is backwards under the new rule. Retitle it to
 `Contract the American-English rename` and replace its note with the contract checklist:
 
-- Drop `app/api/dashboard/authorise/route.ts` and the admin shim, and remove both from the
-  guard's `ALLOW` list.
+- Drop `app/api/dashboard/authorise/route.ts` and the admin shim, their two test files, and
+  remove both paths from the guard's `ALLOW` list.
+- Remove `"app/api/dashboard/authorise/**"` from `.claude/rules/recompute.md`'s `paths:`
+  frontmatter. It is listed there ONLY so the rule keeps auto-loading for whoever edits or
+  deletes the shim; once the shim is gone the glob matches nothing.
 - Drop the request-body fallback in `app/api/prepared-return/route.ts`
   (`body.authorizedCase ?? body.authorisedCase`) and the test that covers it, named
   "still reads the snapshot from the OLD authorisedCase body key". It exists for the same
