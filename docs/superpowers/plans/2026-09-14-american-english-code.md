@@ -32,6 +32,17 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   version-keyed to stored lead rows), `config/hmrc-boxes.ts` (label wording pinned by
   `config/hmrc-boxes.test.ts`), trade prose in Supabase, and the `admin_audit_log.action`
   vocabulary (`categorise_proposed`, `categorise_overridden`).
+- ⛔ **Rename the BINDING, never the wire value it compares against.** A British string
+  literal is data, not a name: it may be a third-party status, a stored column value, or a
+  spelling we deliberately tolerate. The guard ignores string literals for exactly this
+  reason, so it will never push you to change one. A `sed` will.
+  - The case that proves it: `lib/admin/status.ts:79` is
+    `const CANCELLED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);`.
+    It holds **both** spellings on purpose: `"canceled"` is Stripe's own status string, and
+    `"cancelled"` is the second spelling we tolerate alongside it. The constant NAME
+    `CANCELLED` is ours and is renamed. **Neither string may be touched**, and a blind
+    `cancelled` to `canceled` replace collapses the Set to a duplicate member, silently
+    dropping a tolerated status with no error anywhere. Hand-edit this one.
 - **Never commit to `develop` or `main`.** A PreToolUse hook blocks it. Branch, then PR.
 - **Work in the worktree** at `.claude/worktrees/american-english-code`, branch
   `refactor/american-english-code`. Use `/usr/bin/git -C <abs path>`; the RTK hook otherwise
@@ -541,10 +552,31 @@ suite that crashes on import registers zero tests and still looks green.
 - Modify: `lib/dashboard/documents.test.ts:138`
 - Modify: `lib/statement-parse/response-schema.test.ts:52,135,287,314`
 - Modify: `lib/upload/parse-progress.test.ts:114,125`
+- Modify: `lib/admin/status.ts:79` (the `CANCELLED` constant NAME only, see below)
+- Modify: `components/admin/ChatThread.tsx:211`, `components/billing/CardMandateForm.tsx:57`,
+  `components/calculator/DoneCaseProgress.tsx:14`, `components/upload/ParseProgressList.tsx:66`
+  (each declares a local `cancelled`)
+- Modify: `components/Calculator.test.tsx:459`,
+  `components/calculator/steps/CaptureStep.test.tsx:69`,
+  `components/file-help/PrepareReturnForm.test.tsx:62`,
+  `components/forms/TextField.test.tsx:38` (each declares a local `labelled`)
 
 **Interfaces:**
 - Consumes: Task 3's renames (the file paths above are the post-Task-3 names).
-- Produces: nothing exported. All are function-local variables.
+- Produces: nothing exported. All are function-local variables, except `CANCELLED`, which is
+  a module-private constant in `lib/admin/status.ts` renamed to `CANCELED`.
+
+⛔ **`lib/admin/status.ts:79` is the one dangerous site in this task.** Rename the constant
+`CANCELLED` to `CANCELED` and its references. Do NOT touch the Set's members: `"canceled"`
+is Stripe's wire value and `"cancelled"` is a second spelling deliberately tolerated
+beside it. Replacing the string collapses the Set to a duplicate and silently drops a status
+the admin UI relies on, with no test or type error to catch it.
+
+⚠️ The first nine of these sites came from the guard, not from the original enumeration:
+`cancelled`, `CANCELLED` and `labelled` are British forms that the plan's first pass missed
+because it searched only the `-ise`/`-isation` families. Re-run
+`npm run check:american-identifiers` after finishing and treat any remaining `declares` line
+as a site this list still does not know about.
 
 These are separate from Task 3 because the words `authorised`, `categorised` and
 `serialised` occur throughout British prose, so a global replace would rewrite comments and
