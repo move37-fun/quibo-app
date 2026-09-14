@@ -111,7 +111,7 @@ function Button({
   // and `tabIndex={0}` on it so that a <div> or <span> still announces and focuses as a
   // control. That is exactly right for those, and wrong for an <a href>: it is already
   // focusable, and it already has an interactive role — one that tells the user the
-  // thing NAVIGATES rather than acts. Before this, 18 call sites (Navbar,
+  // thing NAVIGATES rather than acts. Before this, 18 call sites (DoneStep, Navbar,
   // CaseOverview, the admin shell, the estimate page's one CTA…) shipped links that a
   // screen reader called buttons, and the only visible symptom was `getByRole("link")`
   // failing in a test.

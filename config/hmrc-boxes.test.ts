@@ -581,10 +581,14 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
 });
 
 describe("box 25 and box 28 hints stay true whether or not a capital allowance exists", () => {
-  // Box 28's hint is shown on BOTH the estimate-based guide (box 25
-  // always notApplicable) and the online handover (a real box 25 can be
-  // present) — see OnlineHandover.tsx's "row.hint" and the box map's own
-  // "entry.hint". One row map, one hint, so it must hold on both surfaces.
+  // Box 28's hint used to be shown on BOTH the estimate-based guide (box 25 always
+  // notApplicable) and the online handover (a real box 25 can be present) — see
+  // OnlineHandover.tsx's "row.hint" and the box map's own "entry.hint" — before
+  // HmrcBoxGuide was deleted. The online handover is now the ONLY surface that renders it,
+  // so the invariant is single-surface today; it still has to hold for the notApplicable
+  // shape too, because `deriveSa103sValues` — which used to feed the deleted guide — is
+  // orphaned rather than removed (see the note by its declaration in config/hmrc-boxes.ts),
+  // so that shape returns the moment it is revived.
   it("box 28's hint does not assert there are no capital allowances to apply", () => {
     const box28 = SA103S_BOX_MAP.find((b) => b.box === "28");
     // The old wording ("you have no adjustments or capital allowances to
@@ -598,9 +602,10 @@ describe("box 25 and box 28 hints stay true whether or not a capital allowance e
 
   it("box 25's hint does not claim we asked the customer, on the surface that never does", () => {
     const box25 = SA103S_BOX_MAP.find((b) => b.box === "25");
-    // The estimate-based guide asks nothing about a vehicle at all (see
-    // NOT_APPLICABLE_ON_THE_ESTIMATE) — "we work this out from what you told
-    // us" is imprecise there, since nothing was ever asked.
+    // The deleted HmrcBoxGuide asked nothing about a vehicle at all, and
+    // `deriveSa103sValues` — orphaned now, not removed (see NOT_APPLICABLE_ON_THE_ESTIMATE
+    // and the note by its declaration) — still encodes that: "we work this out from what
+    // you told us" is imprecise there, since nothing was ever asked.
     expect(box25?.hint.toLowerCase()).not.toContain("what you told us");
     // Must still tell the subbie the figure is OURS, and instruct only in the
     // safe direction (no amount shown ⇒ empty) — see the hint's own doc block

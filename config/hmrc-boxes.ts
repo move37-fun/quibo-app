@@ -282,8 +282,10 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // beside box 9.
     label: "Any other business income not included in box 9",
     // Same hazard as box 25's hint — never invite the subbie to supply their own
-    // figure — and here it is sharper, because on the estimate-based guide nothing
-    // about a disposal is ever asked, so this box is always `notApplicable` there.
+    // figure — and here it is sharper: `deriveSa103sValues` (orphaned now that its only
+    // production consumer, HmrcBoxGuide, was deleted — see the note by its declaration)
+    // never asks about a disposal, so it always marks this box `notApplicable`. The hint
+    // still has to hold if that path is ever revived.
     hint: "Money from your business that isn't in your CIS turnover, for example selling tools or equipment you'd already claimed as an expense. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
@@ -305,9 +307,10 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // "24.1 Zero-emission car allowance", directly ABOVE box 25 in the left column.
     label: "Zero-emission car allowance",
     // Same hazard as box 25's hint, and the same resolution: never invite the subbie to
-    // supply their own figure. On the estimate-based guide this box is always
-    // `notApplicable` (the calculator asks nothing about a vehicle), so the sentence must
-    // be true where no figure exists as well as where one does.
+    // supply their own figure. `deriveSa103sValues` (orphaned since HmrcBoxGuide, its only
+    // consumer, was deleted — see the note by its declaration) always marks this box
+    // `notApplicable`, since the calculator asks nothing about a vehicle, so the sentence
+    // must stay true where no figure exists as well as where one does.
     hint: "Tax relief for a brand-new electric car, bought new and unused. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
@@ -317,23 +320,27 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // remembered: SES 2 prints "25 Other capital allowances".
     label: "Other capital allowances",
     // THE HINT MUST NEVER INVITE THE SUBBIE TO SUPPLY THEIR OWN FIGURE, and this row is
-    // the one place in the map where that is a live hazard. The hint is shared by every
-    // surface: the online handover (where we DO supply a figure) and the estimate-based
-    // guide (where box 25 is always `notApplicable`, because the calculator has no
-    // vehicle question). An earlier wording ended "leave it blank if you have no vehicle
-    // claim" — which reads, to a subbie who HAS one, as an invitation to write their own
-    // number in. They would then copy OUR box 28, computed with `capitalAllowances: 0`,
-    // and post a return whose box 28 does not reconcile against the box 25 above it.
-    // So: state what the box is, say the figure is ours, and instruct only in the safe
-    // direction (no amount shown ⇒ empty).
+    // the one place in the map where that is a live hazard. The invariant used to be TWO
+    // surfaces sharing this hint; since HmrcBoxGuide was deleted, the online handover
+    // (where we DO supply a figure) is the ONLY surface that renders it today. The
+    // `notApplicable` branch below (box 25 with no vehicle question) is no longer reachable
+    // from any live surface — `deriveSa103sValues`, the function that produced it, is now
+    // orphaned rather than removed (see the note by its declaration) — but the wording still
+    // has to hold for it, since reviving that function is the obvious way a later stage's
+    // estimate-based preview gets built. An earlier wording ended "leave it blank if you
+    // have no vehicle claim" — which reads, to a subbie who HAS one, as an invitation to
+    // write their own number in. They would then copy OUR box 28, computed with
+    // `capitalAllowances: 0`, and post a return whose box 28 does not reconcile against the
+    // box 25 above it. So: state what the box is, say the figure is ours, and instruct only
+    // in the safe direction (no amount shown ⇒ empty).
     //
-    // "WE WORK THIS FIGURE OUT FROM WHAT YOU TOLD US" IS GONE, deliberately: that clause
-    // was imprecise on the estimate-based guide, where nothing about a vehicle is EVER
-    // asked — box 25 is `notApplicable` there, not a computed nil, so "from what you told
-    // us" describes a conversation that never happened. The replacement is true on both
-    // surfaces without claiming a question was asked: on the handover it says a real figure
-    // is shown when there is one; on the guide there is never a figure, so the sentence is
-    // vacuously true rather than false.
+    // "WE WORK THIS FIGURE OUT FROM WHAT YOU TOLD US" IS GONE, deliberately: that clause was
+    // imprecise for the orphaned `notApplicable` branch, where nothing about a vehicle is
+    // EVER asked — box 25 is `notApplicable` there, not a computed nil, so "from what you
+    // told us" describes a conversation that never happened. The replacement holds for both
+    // shapes without claiming a question was asked: on the handover it says a real figure is
+    // shown when there is one; in the orphaned branch there is never a figure, so the
+    // sentence is vacuously true rather than false.
     hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
@@ -465,8 +472,8 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
  * - `onlyIfPositive` — the FORM says to complete the box only if the figure is positive
  *   (boxes 28 and 31). Nothing for the subbie to do: the box stays blank.
  * - `notApplicable` — the box is outside what THIS surface covers, so there is no figure
- *   to hold back and nothing for the subbie to supply either (box 25, on the estimate-based
- *   guide: the calculator has no vehicle question at all).
+ *   to hold back and nothing for the subbie to supply either (box 25, in the now-orphaned
+ *   `deriveSa103sValues`: the calculator has no vehicle question at all).
  *
  * DELIBERATELY THREE REASONS AND NOT TWO. `notApplicable` reads like `onlyIfPositive` — both
  * end in a blank box — but they state different things to the subbie, and reusing the latter
@@ -617,10 +624,11 @@ export function roundCostUp(value: number): number {
 
 /**
  * THE single definition of the SA103S box arithmetic, over RAW figures (no RefundEstimate).
- * Both the estimate-based guide (`deriveSa103sValues`) and the paper-return generator
- * (`lib/filing/sa103s-return.ts`) call this, so the box→field mapping and the net-profit
- * formula live in ONE place and can never drift. Figures are rounded to whole pounds
- * (HMRC's boxes take a bare whole-pound number).
+ * Both `deriveSa103sValues` (now orphaned — see the note by its declaration) and the
+ * paper-return generator (`lib/filing/sa103s-return.ts`, the one with a live consumer
+ * today) call this, so the box→field mapping and the net-profit formula live in ONE place
+ * and can never drift, whichever of the two is exercised. Figures are rounded to whole
+ * pounds (HMRC's boxes take a bare whole-pound number).
  *
  *   box 9  = turnover
  *   box 10 = other business income (disposal proceeds of previously-expensed kit; null
@@ -746,7 +754,7 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
  *   whenever box 21 isn't a profit.
  */
 /**
- * Box 25's value on the estimate-based guide, in BOTH branches below.
+ * Box 25's value in `deriveSa103sValues`, in BOTH branches below.
  *
  * The calculator asks nothing about a vehicle — no vehicle, no method, no acquisition date —
  * so this box is not merely nil for a given subbie, it is outside what the estimate covers.
@@ -761,6 +769,16 @@ const NOT_APPLICABLE_ON_THE_ESTIMATE: Sa103sBoxValue = {
   unavailableReason: "notApplicable",
 };
 
+/**
+ * ⛔ ORPHANED, NOT DEAD — DO NOT DELETE. HmrcBoxGuide.tsx was this function's only
+ * production consumer; since that component was deleted, `deriveSa103sValues` is reachable
+ * only from its own test (config/hmrc-boxes.test.ts). It derives SA103S box values straight
+ * from a `RefundEstimate` — no `PreparedReturn`, no PII — which is very likely what a later
+ * stage's watermarked-return preview will need. It is also regulated-adjacent, the same
+ * class of code the traps elsewhere in this file exist to protect, and no task in this
+ * stage owns a decision to remove or repurpose it. Leave it as a flagged follow-up rather
+ * than deleting it or reviving a caller unasked.
+ */
 export function deriveSa103sValues(
   estimate: RefundEstimate,
 ): Record<Sa103sBoxKey, Sa103sBoxValue> {

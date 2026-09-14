@@ -99,8 +99,9 @@ export type TrackEvent =
   // The rest of this note is how it worked while the done screen still fired it, kept for
   // whoever re-instruments the equivalent screen. It fired on the TRANSITION into the done
   // screen, not on rendering it, and only when the CTA was genuinely DRAWN — three
-  // conditions (`signInCtaDrawn` in components/Calculator.tsx): accounts enabled here,
-  // provisioning actually reported an account for this capture, and a live upload token held
+  // conditions the deleted `signInCtaDrawn` gate checked in the calculator: accounts
+  // enabled here, provisioning actually reported an account for this capture, and a live
+  // upload token held
   // (it authenticates the send, and is never persisted). A RESTORE into the done screen
   // fired nothing — a refresh would otherwise have inflated the denominator of the gate's
   // own conversion rate. And it was de-duplicated per CALCULATOR SESSION, so a subbie who

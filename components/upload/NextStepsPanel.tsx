@@ -107,6 +107,8 @@ export function NextStepsPanel({
         error?: string;
         maskedEmail?: string | null;
       };
+      // Checked BEFORE `!json.ok`, load-bearing: the cap clears itself within the hour, and
+      // a generic failure would send someone to support for something that fixes itself.
       if (json.error === "rate_limited") {
         setState({ kind: "rateLimited" });
         return;
