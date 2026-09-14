@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   JOURNEY_STATION_COPY,
   JOURNEY_STATIONS,
-  type JourneyArtefacts,
+  type JourneyArtifacts,
   type JourneyKnowledge,
   journeyCaption,
   journeyStationsFrom,
   furthestPosition,
-  positionFromArtefacts,
+  positionFromArtifacts,
   positionFromStep,
 } from "./stations";
 
-function artefacts(over: Partial<JourneyArtefacts> = {}): JourneyArtefacts {
+function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
@@ -22,9 +22,9 @@ function artefacts(over: Partial<JourneyArtefacts> = {}): JourneyArtefacts {
   };
 }
 
-const known = (over: Partial<JourneyArtefacts> = {}): JourneyKnowledge => ({
+const known = (over: Partial<JourneyArtifacts> = {}): JourneyKnowledge => ({
   kind: "known",
-  artefacts: artefacts(over),
+  artifacts: artifacts(over),
 });
 
 const OPEN = { formReachable: true };
@@ -93,23 +93,23 @@ describe("journeyStationsFrom", () => {
   });
 });
 
-describe("positionFromArtefacts", () => {
+describe("positionFromArtifacts", () => {
   it("starts at the estimate when nothing has arrived", () => {
-    expect(positionFromArtefacts(artefacts())).toBe("cis_documents");
+    expect(positionFromArtifacts(artifacts())).toBe("cis_documents");
   });
 
   it("advances past the documents once both have arrived", () => {
     expect(
-      positionFromArtefacts(
-        artefacts({ cisDocumentsReceived: true, statementBatchCount: 1 }),
+      positionFromArtifacts(
+        artifacts({ cisDocumentsReceived: true, statementBatchCount: 1 }),
       ),
     ).toBe("ai_review");
   });
 
   it("reaches the form once a declaration is recorded", () => {
     expect(
-      positionFromArtefacts(
-        artefacts({
+      positionFromArtifacts(
+        artifacts({
           cisDocumentsReceived: true,
           statementBatchCount: 1,
           parsedStatementCount: 2,

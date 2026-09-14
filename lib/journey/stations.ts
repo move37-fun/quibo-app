@@ -45,7 +45,7 @@ export type JourneyStationState =
   | "passed_without_sending";
 
 /** What we actually hold for this lead. Counts, never contents. */
-export interface JourneyArtefacts {
+export interface JourneyArtifacts {
   /** Either arrival marker: `submitted_at` or `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
@@ -68,7 +68,7 @@ export interface JourneyArtefacts {
 export type JourneyKnowledge =
   | { kind: "no_lead" }
   | { kind: "unreadable" }
-  | { kind: "known"; artefacts: JourneyArtefacts };
+  | { kind: "known"; artifacts: JourneyArtifacts };
 
 /** One station, resolved for rendering. */
 export interface JourneyRailModel {
@@ -138,14 +138,14 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> = 
 };
 
 /** Whether this station's own artefact is present. */
-function artefactPresent(
+function artifactPresent(
   station: JourneyStation,
   knowledge: JourneyKnowledge,
 ): boolean {
   // The estimate's artefact IS the lead row, so it is present exactly when we
   // hold counts at all.
   if (knowledge.kind !== "known") return false;
-  const a = knowledge.artefacts;
+  const a = knowledge.artifacts;
   switch (station) {
     case "estimate":
       return true;
@@ -192,7 +192,7 @@ export function journeyStationsFrom(
       i === current
         ? "current"
         : i < current
-          ? artefactPresent(station, knowledge)
+          ? artifactPresent(station, knowledge)
             ? "done"
             : "passed_without_sending"
           : "upcoming",
@@ -204,16 +204,16 @@ export function journeyStationsFrom(
  * artefact, clamped to the last. This is the direct generalisation of
  * `caseStageFrom`.
  */
-export function positionFromArtefacts(
-  artefacts: JourneyArtefacts,
+export function positionFromArtifacts(
+  artifacts: JourneyArtifacts,
 ): JourneyStation {
-  const knowledge: JourneyKnowledge = { kind: "known", artefacts };
+  const knowledge: JourneyKnowledge = { kind: "known", artifacts };
   // `estimate` counts here. Its artefact is the lead row, which exists whenever
   // we hold artefacts at all, so an empty set still puts the position at
   // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (artefactPresent(station, knowledge)) {
+    if (artifactPresent(station, knowledge)) {
       furthest = i;
     }
   });
