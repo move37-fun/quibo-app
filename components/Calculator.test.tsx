@@ -431,6 +431,42 @@ async function captureWithoutToken(
 // to expect "result" instead would have left them passing while asserting
 // nothing about what their names describe, which is worse than removing them.
 
+/**
+ * The journey rail call site is the one thing Task 3 CHANGED rather than
+ * deleted, and it survives the whole of stage 1 — so a regression here would
+ * be silent otherwise: JourneyRailClient.test.tsx exercises the component in
+ * isolation, not this call site's actual props.
+ */
+describe("Calculator — journey rail wiring", () => {
+  it("shows the Form station only when paperPostEnabled is true", async () => {
+    // "Form" is the one JourneyRailClient station journeyStationsFrom filters
+    // out unless formReachable is true (lib/journey/stations.ts), so its
+    // presence/absence is an observable proxy for the prop actually reaching
+    // the rail — no need to mock JourneyRailClient to see it.
+    await mountAt(`/${trade.slug}`, false);
+    expect(screen.queryByText("Form")).toBeNull();
+  });
+
+  it("shows the Form station when paperPostEnabled is true", async () => {
+    await mountAt(`/${trade.slug}`, true);
+    expect(screen.getByText("Form")).toBeTruthy();
+  });
+
+  it("never fetches case progress after a lead is captured, proving the rail always gets a null lead id", async () => {
+    // JourneyRailClient fetches /api/case/progress only when given a truthy
+    // leadId (its own mount effect). Calculator.tsx hardcodes `leadId={null}`
+    // on that call site unconditionally, so a regression that passed the
+    // live `leadId` state instead would only diverge from a clean mount
+    // AFTER a lead exists — which is why this drives a real capture rather
+    // than asserting on the input screen, where both versions look the same.
+    const fetchMock = await captureWithoutToken({
+      captureResponse: { ok: true, id: "lead-1", account: true },
+    });
+    const urls = fetchMock.mock.calls.map((call) => call[0]);
+    expect(urls).toEqual(["/api/leads"]);
+  });
+});
+
 describe("Calculator cookie behaviour", () => {
   /** Session cookies this component could plausibly write. */
   const sessionCookies = () =>

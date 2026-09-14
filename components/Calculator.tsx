@@ -480,10 +480,10 @@ export function Calculator({
               setCaptured(true);
               setLeadId(id || null);
               // The capture also returns the upload token; it is deliberately NOT
-              // destructured or kept — see the note where its state used to live. The
-              // flag is what the done screen is allowed to promise, and unlike the token
-              // it IS persisted (a boolean, no credential), so the sign-in offer
-              // survives a reload.
+              // destructured or kept — see the note where its state used to live.
+              // `accountReady` itself is no longer read for behaviour (the sign-in
+              // CTA it used to gate is gone); it is set here only so it keeps
+              // round-tripping through resume storage until Task 5 drops it.
               setAccountReady(account);
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
