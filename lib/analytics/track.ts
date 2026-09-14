@@ -80,50 +80,52 @@ export type TrackEvent =
   // is a different quantity and comes off `lead_captured.consentAnalytics`,
   // not from these counts.
   | "consent_choice"
-  // The account gate — the optional "Email me a sign-in link →" CTA on the done
-  // screen, which is where the signup gate was decided to sit
+  // The account gate — the optional "Email me a sign-in link →" CTA that used to live on
+  // the calculator's done screen, which is where the signup gate was decided to sit
   // (docs/signup-gate-position.md). Bare: trade/town only, never a figure.
   //
-  // ⚠️ THE COPY AND THE CONDITION BOTH MOVED (7 Sep 2026). This used to describe a
-  // "create an account to send your statements" prompt pointing at /signup, and to
-  // say the event fires "only when accounts are lit". Web capture now provisions
-  // the account itself, so the CTA sends a sign-in link to an account that already
-  // exists, and being lit is no longer sufficient.
+  // ⛔ NO PRODUCER TODAY, AND NOT MERELY A FLAG TURNED OFF. The done screen and DoneStep —
+  // the component that drew this CTA and fired both this event and account_prompt_clicked
+  // below — were deleted along with the rest of the calculator's ending. Nothing in the app
+  // emits either event any more. The event name and its payload shape stay defined, unfired,
+  // because a later stage re-instruments the equivalent screen and should pick this signal
+  // back up rather than invent a new one.
   //
-  // `account_prompt_shown` fires on the TRANSITION into the done screen, not on
-  // rendering it, and only when the CTA is genuinely DRAWN — `signInCtaDrawn` in
-  // components/Calculator.tsx, which is THREE conditions and must keep matching
-  // the CTA's own gate exactly: accounts enabled here, provisioning actually
-  // reported an account for this capture, and a live upload token is held (it
-  // authenticates the send, and is never persisted). Two consequences a reader
-  // counting these needs. A RESTORE into the done screen fires nothing — a refresh
-  // would otherwise inflate the denominator of the gate's own conversion rate, and
-  // the restore effect's contract is that events record what a subbie did, not what
-  // we re-rendered. And it is de-duplicated per CALCULATOR SESSION, so a subbie who
-  // bounces to the file-help intro and back is one person shown one prompt, not two.
+  // lib/analytics/signup-batch.ts documents this pair as the surviving signup-gate intent
+  // signal, and scripts/read-signup-batch.mts (`npm run read:signup-batch`) reads them
+  // straight off the `events` table — that script will return NO NEW ROWS from now until the
+  // replacement screen ships. An empty read means this, not a broken script.
   //
-  // ⚠️ DO NOT MEASURE INTENT BY JOINING TO auth.users ANY MORE. This block used to
-  // say that joining `lead_captured`'s email to auth.users (as findAdoptableCases
-  // does) separated "saw the offer and declined" from "was never offered". Since
-  // capture provisions the account unconditionally, that join answers ~100% for
-  // every successful capture whatever the subbie did — see the VOID notice on the
-  // pre-committed rule in docs/signup-gate-position.md. This PAIR of events is the
-  // surviving intent signal: `shown` is the denominator, `clicked` the numerator.
+  // The rest of this note is how it worked while the done screen still fired it, kept for
+  // whoever re-instruments the equivalent screen. It fired on the TRANSITION into the done
+  // screen, not on rendering it, and only when the CTA was genuinely DRAWN — three
+  // conditions (`signInCtaDrawn` in components/Calculator.tsx): accounts enabled here,
+  // provisioning actually reported an account for this capture, and a live upload token held
+  // (it authenticates the send, and is never persisted). A RESTORE into the done screen
+  // fired nothing — a refresh would otherwise have inflated the denominator of the gate's
+  // own conversion rate. And it was de-duplicated per CALCULATOR SESSION, so a subbie who
+  // bounced to the file-help intro and back was one person shown one prompt, not two.
+  //
+  // ⚠️ DO NOT MEASURE INTENT BY JOINING TO auth.users. Rows here predate web capture
+  // provisioning the account unconditionally, so joining to auth.users now over-reports "saw
+  // the offer and declined" — see the VOID notice in docs/signup-gate-position.md. This PAIR
+  // of events is the surviving intent signal: `shown` the denominator, `clicked` the
+  // numerator.
   | "account_prompt_shown"
-  // Fires on the CLICK, before the sign-in-link request (POST
-  // /api/upload/sign-in-link) resolves, so it measures intent to register
-  // rather than a completed signup — the same relationship filing_route_chosen's
-  // "post" has to a delivered PDF. The click no longer navigates anywhere (it
-  // used to go to /signup); the default tracker still sets `keepalive`
-  // unconditionally on every event, but that property isn't what this one needs
-  // any more.
+  // Historical design, kept for whoever re-instruments the account gate — see the NO
+  // PRODUCER TODAY note on account_prompt_shown above, which applies here too. It fired on
+  // the CLICK, before the sign-in-link request (POST /api/upload/sign-in-link) resolved, so
+  // it measured intent to register rather than a completed signup — the same relationship
+  // filing_route_chosen's "post" has to a delivered PDF. The click no longer navigated
+  // anywhere (it used to go to /signup); the default tracker still sets `keepalive`
+  // unconditionally on every event, but that property wasn't what this one needed.
   //
-  // A FIRST PRESS ONLY. The CTA reports the click while its send state is `idle`
-  // and not on the retry its own `rateLimited`/`error` copy invites, so a
-  // rate-limited hour cannot push this numerator past the once-per-session `shown`
-  // it is read against. Nothing else needed a guard: `sent` removes the button, and
-  // a reload loses the upload token, so the CTA is not drawn — the same condition
-  // that keeps `shown` silent, which is what keeps the two sides comparable.
+  // A FIRST PRESS ONLY. The CTA reported the click while its send state was `idle` and not
+  // on the retry its own `rateLimited`/`error` copy invited, so a rate-limited hour could not
+  // push this numerator past the once-per-session `shown` it was read against. Nothing else
+  // needed a guard: `sent` removed the button, and a reload lost the upload token, so the CTA
+  // was not drawn — the same condition that kept `shown` silent, which is what kept the two
+  // sides comparable.
   | "account_prompt_clicked"
   // A customer turned two-step sign-in on or off, and a failed challenge.
   //
