@@ -375,16 +375,15 @@ export function Calculator({
           rail draws nothing there: those are dead ends, not stops on the line, and
           a rail promising more would contradict the screen.
 
-          `leadId` is always null: the calculator itself never reaches past capture
-          any more — every screen that used to come after it (CIS and bank-statement
-          upload, the questions, the prepared return) lives behind the upload token
-          instead, on /upload/[token]. There is no lead to place before capture, and
-          once one exists the subbie has already left this page.
+          The rail takes no lead id: the calculator itself never reaches past
+          capture any more — every screen that used to come after it (CIS and
+          bank-statement upload, the questions, the prepared return) lives behind
+          the upload token instead, on /upload/[token]. There is no lead to place
+          before capture, and once one exists the subbie has already left this page.
 
           The rail owns its own bottom margin, because it is the only thing that
           knows whether it drew anything at all. */}
       <JourneyRailClient
-        leadId={null}
         step={step}
         formReachable={paperPostEnabled ?? false}
       />

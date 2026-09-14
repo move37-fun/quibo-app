@@ -451,13 +451,15 @@ describe("Calculator — journey rail wiring", () => {
     expect(screen.getByText("Form")).toBeTruthy();
   });
 
-  it("never fetches case progress after a lead is captured, proving the rail always gets a null lead id", async () => {
-    // JourneyRailClient fetches /api/case/progress only when given a truthy
-    // leadId (its own mount effect). Calculator.tsx hardcodes `leadId={null}`
-    // on that call site unconditionally, so a regression that passed the
-    // live `leadId` state instead would only diverge from a clean mount
-    // AFTER a lead exists — which is why this drives a real capture rather
-    // than asserting on the input screen, where both versions look the same.
+  it("makes no fetch beyond /api/leads once a lead is captured", async () => {
+    // Task 7 deleted /api/case/progress and the rail's own fetch along with it:
+    // JourneyRailClient no longer takes a leadId prop at all, so there is no
+    // longer a live `leadId` state a regression could wire back in. This
+    // assertion is stronger than it used to be for exactly that reason — it
+    // now proves the rail makes no network call of any kind, not merely that
+    // it was handed a null id. Still drives a real capture rather than
+    // asserting on the input screen, so a fetch added anywhere else in the
+    // post-capture path would be caught too.
     const fetchMock = await captureWithoutToken({
       captureResponse: { ok: true, id: "lead-1", account: true },
     });
