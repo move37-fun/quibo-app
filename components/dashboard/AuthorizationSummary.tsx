@@ -137,7 +137,7 @@ function basisNote(claim: ConfirmedClaim): string | null {
  * nothing. In particular it does not run the second check: `flags` arrives
  * already filtered through `runSecondCheck`'s closed gate.
  */
-export function AuthorisationSummary({
+export function AuthorizationSummary({
   result,
   applied,
   flags,

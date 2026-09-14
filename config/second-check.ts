@@ -14,7 +14,7 @@
  *
  *  If a model is ever added to WRITE the explanation for a check that has
  *  already fired, it must NOT be told what the thresholds are — the same leak
- *  rule as CATEGORISE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
+ *  rule as CATEGORIZE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
  *  here, because a model that knows the tolerance writes an explanation shaped
  *  to pass it.
  *

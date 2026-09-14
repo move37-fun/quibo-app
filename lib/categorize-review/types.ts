@@ -17,14 +17,14 @@
  * THE JOIN IS DONE IN CODE, NOT IN SQL, and it has to be. `categorise_proposals` holds
  * ONE ROW PER MERCHANT GROUP and stores no amount — deliberately, so the most sensitive
  * field is not duplicated. The amounts and the lines live in `parsed_statements.parsed`.
- * So a per-transaction view is the live parse regrouped by `normaliseNarrative`, joined
- * to the stored rows on `merchantKey` — exactly what `summariseProposals` already does
+ * So a per-transaction view is the live parse regrouped by `normalizeNarrative`, joined
+ * to the stored rows on `merchantKey` — exactly what `summarizeProposals` already does
  * for the customer's questions. Reusing that path is what stops admin and customer
  * disagreeing about a subbie's money.
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { ConfidenceBand } from "@/lib/expense-categorise/types";
+import type { ConfidenceBand } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 
 /**
@@ -135,7 +135,7 @@ export type Provenance =
   /** A human put it back to exactly what the model proposed. */
   | { kind: "restored"; by: string };
 
-export interface CategoriseReview {
+export interface CategorizeReview {
   groups: readonly ReviewGroup[];
   /**
    * Money-in lines, kept apart from the groups because they are not spend and must

@@ -29,7 +29,7 @@ paths:
 | [second-check.ts](../../lib/recompute/second-check.ts) | `evaluateSecondCheck` (pure, ungated) and `runSecondCheck` (the gated door) |
 | [from-answers.ts](../../lib/recompute/from-answers.ts) | `recomputeInputFromAnswers` — the seam from the live-questions flow, reading only the case-level answers |
 
-**Where it is mounted.** [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) renders `AuthorisationFlow` (the client bridge around `AuthorisationSummary`) in place of the old "nothing outstanding" card once `buildQuestions` returns empty. **Every refusal falls back to that plain card** rather than rendering a figure — pinned by tests for both refusals, a 2023/24 case and a Scottish one.
+**Where it is mounted.** [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) renders `AuthorizationFlow` (the client bridge around `AuthorizationSummary`) in place of the old "nothing outstanding" card once `buildQuestions` returns empty. **Every refusal falls back to that plain card** rather than rendering a figure — pinned by tests for both refusals, a 2023/24 case and a Scottish one.
 
 **Three refusals, and the region one is the subtle one.** `incomeTaxBandsFor` deliberately DEGRADES a closed gate to rest-of-UK so internal callers always get an answer, which is exactly what makes it unsafe as a customer-facing decision. Recompute therefore refuses on **`isSupportedTaxRegion`** — the same predicate as the calculator's gate and the prepared-return 400 — so re-opening Scotland re-opens every surface at once. `AdoptableCase` carries `taxRegion` for this, **validated not cast**, since the column is free-form at the DB level.
 
@@ -43,7 +43,7 @@ paths:
 
 > **Correction (12 Aug 2026).** An earlier version of this rule said box 9 came from "the reconciled CIS statements". That was wrong in the dangerous direction and is not merely a scope change: CIS statements cover **CIS work only**, so any non-CIS income would be missing, understating turnover, understating profit and **overstating the refund** — the one direction this product must never err in. CIS statements are corroboration (and the natural source for box 38), not the origin of box 9.
 
-**Withholding is not a nil claim.** A component we hold no signed-off figure for returns `null` and names itself in `withheld` — the same instinct as `mileageClaimPence` and `computeSa103sBoxes`'s boxes 28/31. `AuthorisationSummary` renders that reason, so a total lower than the customer's receipts explains itself instead of inviting the question.
+**Withholding is not a nil claim.** A component we hold no signed-off figure for returns `null` and names itself in `withheld` — the same instinct as `mileageClaimPence` and `computeSa103sBoxes`'s boxes 28/31. `AuthorizationSummary` renders that reason, so a total lower than the customer's receipts explains itself instead of inviting the question.
 
 **`monthsWorkedFromHome` is required and never defaulted to 12.** HMRC's use-of-home flat rate is per month; assuming a full year would over-claim for a subbie who started trading part-way through it.
 
@@ -53,7 +53,7 @@ paths:
 
 ## Traps
 
-- **Treating a recompute component's `null` as a nil claim** — `mileagePence` and `useOfHomePence` in [lib/recompute/types.ts](lib/recompute/types.ts) are `Pence | null`, and `null` means **withheld**, not zero: we hold no signed-off figure, so the total is knowingly incomplete. Coercing with `?? 0` at a render site (or summing them as numbers) turns "we can't tell you this yet" into "you're claiming nothing here" — an under-claim that reconciles against every other figure on the page, and one the customer has no way to spot. `ExpenseComponents.withheld` carries the reason precisely so the surface can say which component is missing; [components/dashboard/AuthorisationSummary.tsx](components/dashboard/AuthorisationSummary.tsx)'s `WITHHELD_TEXT` is a `Record` keyed on the union so adding a reason without wording it is a compile error rather than a blank line. Same instinct as `computeSa103sBoxes` returning `null` for boxes 28/31 and `mileageClaimPence` returning `null` for an unsigned year — zero is a positive assertion, null is a refusal to assert.
+- **Treating a recompute component's `null` as a nil claim** — `mileagePence` and `useOfHomePence` in [lib/recompute/types.ts](lib/recompute/types.ts) are `Pence | null`, and `null` means **withheld**, not zero: we hold no signed-off figure, so the total is knowingly incomplete. Coercing with `?? 0` at a render site (or summing them as numbers) turns "we can't tell you this yet" into "you're claiming nothing here" — an under-claim that reconciles against every other figure on the page, and one the customer has no way to spot. `ExpenseComponents.withheld` carries the reason precisely so the surface can say which component is missing; [components/dashboard/AuthorizationSummary.tsx](components/dashboard/AuthorizationSummary.tsx)'s `WITHHELD_TEXT` is a `Record` keyed on the union so adding a reason without wording it is a compile error rather than a blank line. Same instinct as `computeSa103sBoxes` returning `null` for boxes 28/31 and `mileageClaimPence` returning `null` for an unsigned year — zero is a positive assertion, null is a refusal to assert.
 
 ## Stage detail
 

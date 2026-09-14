@@ -15,7 +15,7 @@
  * decides what to do with a failed read; this function only derives.
  */
 
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer, Question } from "@/lib/live-questions/types";

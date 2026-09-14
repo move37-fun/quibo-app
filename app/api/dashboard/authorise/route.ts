@@ -24,7 +24,7 @@ import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
@@ -122,7 +122,7 @@ export async function POST(request: Request) {
   // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
   // why `chargeFilingFee` carries its own independent already-charged guard:
   // the money must not depend on this read succeeding.
-  const existing = await getAuthorisationStore().latestForLead(
+  const existing = await getAuthorizationStore().latestForLead(
     selectedCase.leadId,
   );
   if (existing) {
@@ -247,7 +247,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const saved = await getAuthorisationStore().saveAuthorisation({
+  const saved = await getAuthorizationStore().saveAuthorization({
     leadId: selectedCase.leadId,
     profileId: profile.id,
     taxYear: selectedCase.taxYear,

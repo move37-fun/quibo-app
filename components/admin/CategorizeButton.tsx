@@ -12,7 +12,7 @@
  * ---------------------------------------------------------------------------
  * The route refuses several ways (409 batch_incomplete, 409 lead_missing_tax_year, ...)
  * anyway, but a button that always fails reads as broken software. `disabledReason` is
- * computed server-side by `categoriseDisabledReason` (lib/admin/lead-detail.ts), which
+ * computed server-side by `categorizeDisabledReason` (lib/admin/lead-detail.ts), which
  * models every one of the route's always-refuse paths this component doesn't need a DB
  * call to check — this component just renders it, it never re-derives readiness.
  * `null` means the route should accept the request.
@@ -31,7 +31,7 @@
  * ---------------------------------------------------------------------------
  * Failure copy is mapped from the route's `error` discriminant, never its prose
  * (which could in principle change to include operator detail later); the success
- * report shows only the counts CategoriseReport itself carries.
+ * report shows only the counts CategorizeReport itself carries.
  */
 
 import { Sparkles } from "lucide-react";
@@ -39,8 +39,8 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
-/** What the categorise route returns on success. Mirrors its exported CategoriseReport. */
-interface CategoriseReport {
+/** What the categorise route returns on success. Mirrors its exported CategorizeReport. */
+interface CategorizeReport {
   batchId: string;
   merchants: number;
   proposed: number;
@@ -54,7 +54,7 @@ interface CategoriseReport {
 type RunState =
   | { kind: "idle" }
   | { kind: "running" }
-  | { kind: "done"; report: CategoriseReport }
+  | { kind: "done"; report: CategorizeReport }
   | { kind: "error"; message: string };
 
 /**
@@ -111,15 +111,15 @@ function messageFor(code: string | undefined, status: number): string {
   }
 }
 
-export function CategoriseButton({
+export function CategorizeButton({
   batchId,
   disabledReason,
-  alreadyCategorised,
+  alreadyCategorized,
 }: {
   batchId: string;
   /** Why the button can't be used yet, or `null` when the route should accept it. */
   disabledReason: string | null;
-  alreadyCategorised: boolean;
+  alreadyCategorized: boolean;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<RunState>({ kind: "idle" });
@@ -137,7 +137,7 @@ export function CategoriseButton({
         },
       );
       const data = (await res.json().catch(() => null)) as
-        | (CategoriseReport & { error?: string })
+        | (CategorizeReport & { error?: string })
         | null;
       if (!res.ok || !data || data.error) {
         setState({
@@ -150,13 +150,13 @@ export function CategoriseButton({
     } catch {
       setState({ kind: "error", message: messageFor(undefined, 0) });
     }
-    // Re-render the server tree so `disabled`/`alreadyCategorised` catch up with what
+    // Re-render the server tree so `disabled`/`alreadyCategorized` catch up with what
     // is now stored — matches StatementParseRunner's reparse().
     router.refresh();
   }
 
   function onClick() {
-    if (alreadyCategorised) {
+    if (alreadyCategorized) {
       // Names the cost, per the brief — the route's guard is the actual enforcement;
       // this is only so a human isn't surprised.
       if (
@@ -190,7 +190,7 @@ export function CategoriseButton({
           <Sparkles />
           {running
             ? "Categorising…"
-            : alreadyCategorised
+            : alreadyCategorized
               ? "Re-categorise"
               : "Categorise"}
         </Button>

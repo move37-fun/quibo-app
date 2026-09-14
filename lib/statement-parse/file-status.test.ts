@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type ParsedFileRecord,
-  summariseFiles,
+  summarizeFiles,
 } from "@/lib/statement-parse/file-status";
 import type { Reconciled, ReconOutcome } from "@/lib/statement-parse/types";
 
@@ -38,11 +38,11 @@ function row(over: Partial<ParsedFileRecord<Toy>>): ParsedFileRecord<Toy> {
   };
 }
 
-describe("summariseFiles", () => {
+describe("summarizeFiles", () => {
   it("reports a null path as no_file WITHOUT shifting later indexes", () => {
     // Dropping a pathless file would pair a file's index with a different file's path,
     // which in the parse route means transmitting the WRONG document.
-    const out = summariseFiles(
+    const out = summarizeFiles(
       [null, "a.pdf"],
       [row({ parsed: { good: true } })],
       reconcile,
@@ -52,14 +52,14 @@ describe("summariseFiles", () => {
   });
 
   it("reports a path with no rows as unparsed", () => {
-    expect(summariseFiles(["a.pdf"], [], reconcile)).toEqual([
+    expect(summarizeFiles(["a.pdf"], [], reconcile)).toEqual([
       { kind: "unparsed" },
     ]);
   });
 
   it("re-derives reconciliation rather than trusting a stored outcome", () => {
     // The row claims nothing; `parsed` is what decides.
-    const out = summariseFiles(
+    const out = summarizeFiles(
       ["a.pdf"],
       [row({ parsed: { good: false } })],
       reconcile,
@@ -72,7 +72,7 @@ describe("summariseFiles", () => {
   });
 
   it("reports an attempt that transcribed nothing using the stored row", () => {
-    const out = summariseFiles(
+    const out = summarizeFiles(
       ["a.pdf"],
       [row({ parsed: null, reconCode: "transport_failed", detail: "timeout" })],
       reconcile,
@@ -85,7 +85,7 @@ describe("summariseFiles", () => {
   });
 
   it("prefers the NEWEST transcription regardless of the input order", () => {
-    const out = summariseFiles(
+    const out = summarizeFiles(
       ["a.pdf"],
       [
         row({ parsedAt: "2026-09-02T00:00:00Z", parsed: { good: true } }),
@@ -99,7 +99,7 @@ describe("summariseFiles", () => {
   it("does not let a later transcription-free failure erase an earlier good parse", () => {
     // The two maps exist for this: a single map would leave the file counting as
     // neither reconciled nor unparsed, and it would silently vanish.
-    const out = summariseFiles(
+    const out = summarizeFiles(
       ["a.pdf"],
       [
         row({ parsedAt: "2026-09-01T00:00:00Z", parsed: { good: true } }),

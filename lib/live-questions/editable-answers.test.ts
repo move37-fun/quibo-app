@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { editableAnswers } from "./editable-answers";
 import type { Vehicle } from "./method-lock";
 import { type Answer, questionId } from "./types";

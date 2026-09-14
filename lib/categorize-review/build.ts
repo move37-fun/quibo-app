@@ -2,7 +2,7 @@
  * Build the reviewable line list from a batch's reconciled statements and its stored
  * proposal rows. PURE: no database, no network, no clock.
  *
- * ⚠️ IT DELIBERATELY DOES NOT RE-IMPLEMENT THE JOIN. `summariseProposals` already owns
+ * ⚠️ IT DELIBERATELY DOES NOT RE-IMPLEMENT THE JOIN. `summarizeProposals` already owns
  * "which stored row wins for this merchant, and is it usable" — including the
  * latest-row-wins rule that makes an admin override work, and the drop-rather-than-
  * coerce rule for rows that cannot form an outcome. A second copy here would drift,
@@ -22,10 +22,10 @@
  * `totalOutPence`/`proposedTotalPence`.
  */
 
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
-import { normaliseNarrative } from "@/lib/expense-categorise/merchant";
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import { normalizeNarrative } from "@/lib/expense-categorize/merchant";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type {
   ParsedBankStatement,
@@ -33,7 +33,7 @@ import type {
   Reconciled,
 } from "@/lib/statement-parse/types";
 import type {
-  CategoriseReview,
+  CategorizeReview,
   LineStatus,
   ReviewGroup,
   ReviewLine,
@@ -92,7 +92,7 @@ function sameConclusion(a: LineStatus, b: LineStatus | null): boolean {
   return true;
 }
 
-export function buildCategoriseReview(input: {
+export function buildCategorizeReview(input: {
   groups: readonly MerchantGroup[];
   proposalRows: readonly ProposalRecord[];
   /**
@@ -128,7 +128,7 @@ export function buildCategoriseReview(input: {
       | Reconciled<ParsedBankStatement>
       | Reconciled<ParsedCardStatement>,
   ) => number | null;
-}): CategoriseReview {
+}): CategorizeReview {
   const {
     groups,
     proposalRows,
@@ -137,13 +137,13 @@ export function buildCategoriseReview(input: {
     resolveSourceIndex,
   } = input;
 
-  const summary = summariseProposals(groups, proposalRows);
+  const summary = summarizeProposals(groups, proposalRows);
   const byKey = new Map<string, Proposal>(
     summary.proposals.map((p) => [p.group.merchantKey, p]),
   );
 
   // Newest row per merchant, for the "edited by a human" marker. Same
-  // latest-wins ordering summariseProposals applies, for the same reason.
+  // latest-wins ordering summarizeProposals applies, for the same reason.
   const newest = new Map<string, ProposalRecord>();
   for (const row of [...proposalRows].sort((a, b) =>
     a.proposedAt.localeCompare(b.proposedAt),
@@ -151,7 +151,7 @@ export function buildCategoriseReview(input: {
     newest.set(row.merchantKey, row);
   }
 
-  // The MODEL's own conclusion, run through summariseProposals a second time over just
+  // The MODEL's own conclusion, run through summarizeProposals a second time over just
   // its rows rather than reading `outcome`/`category` off the record directly. That
   // reuse is the point: `outcomeFor` drops a row whose stored category no longer exists
   // in this build (`capital_item`, deleted with the cash-basis decision) or whose
@@ -163,7 +163,7 @@ export function buildCategoriseReview(input: {
   // one worth reverting to, and it is also what the customer would be asked today.
   const modelRows = proposalRows.filter((row) => row.proposedBy === null);
   const modelByKey = new Map<string, Proposal>(
-    summariseProposals(groups, modelRows).proposals.map((p) => [
+    summarizeProposals(groups, modelRows).proposals.map((p) => [
       p.group.merchantKey,
       p,
     ]),
@@ -275,4 +275,4 @@ export function buildCategoriseReview(input: {
  * Re-exported so a caller validating an override against a batch uses the SAME
  * derivation the grouping used, rather than trusting a key from a request body.
  */
-export { normaliseNarrative };
+export { normalizeNarrative };

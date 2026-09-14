@@ -247,7 +247,7 @@ export interface AppEnv {
    * that turns a Facebook lead-ads sheet row into a captured lead. SERVER-ONLY,
    * DELIBERATELY SEPARATE from CIS_OPS_TOKEN: revoking one door must never close the
    * other. Without this gate the route would be an open lead-insertion (and
-   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
+   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorized in the route.
    */
   LEAD_FORM_TOKEN?: string;
   /**

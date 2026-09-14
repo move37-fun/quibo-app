@@ -1,6 +1,6 @@
 /**
  * The shared orchestrations behind the admin bank-statement AI routes: `runParseFile`
- * (transcribe ONE file from a batch) and `runCategorise` (classify ONE batch's
+ * (transcribe ONE file from a batch) and `runCategorize` (classify ONE batch's
  * money-out lines into Aaron's HMRC expense categories).
  *
  * Both were extracted from their admin routes so a background runner can perform
@@ -28,9 +28,9 @@ import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
 import {
-  CATEGORISE_MODEL,
-  sendGroupsForCategorise,
-} from "@/lib/anthropic/categorise-groups";
+  CATEGORIZE_MODEL,
+  sendGroupsForCategorize,
+} from "@/lib/anthropic/categorize-groups";
 import {
   PARSE_MODEL,
   sendCardStatementForParse,
@@ -38,14 +38,14 @@ import {
 } from "@/lib/anthropic/parse-statement";
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import {
   getParsedStatementsForBatch,
   recordParsedStatement,
   type StatementSourceType,
 } from "@/lib/bank-statements/parsed-store";
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import {
   getProposalsForBatch,
   type ProposalRow,
@@ -53,9 +53,9 @@ import {
 } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { readEnv } from "@/lib/env";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { categoriseGroups } from "@/lib/expense-categorise/categorise";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { categorizeGroups } from "@/lib/expense-categorize/categorize";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import {
   parseBankStatementResponse,
   reconcileBankStatement,
@@ -447,7 +447,7 @@ export async function runParseFile(
     // retry, a wrong transmission cannot be recalled.
     return { kind: "refused", code: "read_failed", status: 503 };
   }
-  const statuses = summariseParsedFiles(
+  const statuses = summarizeParsedFiles(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
@@ -602,7 +602,7 @@ export async function runParseFile(
 }
 
 /** Report handed back on a successful categorise run. */
-export interface CategoriseReport {
+export interface CategorizeReport {
   batchId: string;
   merchants: number;
   proposed: number;
@@ -627,7 +627,7 @@ export interface CategoriseReport {
  * Why a categorise did not run. A stable discriminant, never the human prose — an
  * ops alert names these, and prose gets reworded.
  */
-export type CategoriseRefusalCode =
+export type CategorizeRefusalCode =
   | "disabled"
   | "not_configured"
   | "not_found"
@@ -653,21 +653,21 @@ export type CategoriseRefusalCode =
  * `logAdminAction`, which is the combination that writes the system label over a real
  * person's email.
  */
-export type CategoriseInput = {
+export type CategorizeInput = {
   batchId: string;
   /** Re-send a batch that was already categorised. Never inferred. */
   force: boolean;
 } & AuditActor;
 
-export type CategoriseResult =
-  | { kind: "ok"; report: CategoriseReport }
+export type CategorizeResult =
+  | { kind: "ok"; report: CategorizeReport }
   /**
    * `status` travels with the code so the admin route stays a pure mapping: the HTTP
    * meaning of each refusal is decided once, here, next to the reasoning for it.
    */
   | {
       kind: "refused";
-      code: CategoriseRefusalCode;
+      code: CategorizeRefusalCode;
       status: number;
       /**
        * Extra fields the code cannot carry, spread into the route's error body. Only
@@ -773,9 +773,9 @@ export type CategoriseResult =
  *
  * IMPORTANT: never log a merchant key, a transaction narrative, or an amount.
  */
-export async function runCategorise(
-  input: CategoriseInput,
-): Promise<CategoriseResult> {
+export async function runCategorize(
+  input: CategorizeInput,
+): Promise<CategorizeResult> {
   const { batchId, force, actor, systemActor } = input;
 
   /**
@@ -861,7 +861,7 @@ export async function runCategorise(
 
   // Step 7: EVERY file must be reconciled AND the batch must chain. Both live in
   // `assessBatchForGrouping` (lib/bank-statements/parsed-status.ts), shared with
-  // `loadCaseProposals` and `categoriseDisabledReason` so the three cannot disagree
+  // `loadCaseProposals` and `categorizeDisabledReason` so the three cannot disagree
   // about whether a customer's spend figures are complete. It RE-DERIVES
   // reconciliation rather than trusting the stored `outcome` column, and a
   // zero-file batch is reported `incomplete` rather than passing vacuously.
@@ -869,7 +869,7 @@ export async function runCategorise(
   if (rows === null) {
     return { kind: "refused", code: "read_failed", status: 503 };
   }
-  const statuses = summariseParsedFiles(
+  const statuses = summarizeParsedFiles(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
@@ -918,12 +918,12 @@ export async function runCategorise(
   if (proposalRows === null) {
     // Same "read failure, never []" contract as getParsedStatementsForBatch.
     // Not named in the brief, but required for correctness: without this
-    // branch a read failure here would crash summariseProposals rather than
+    // branch a read failure here would crash summarizeProposals rather than
     // refuse, and — worse — a transient blip would fall through as "never
     // attempted" and authorise a fresh transmission.
     return { kind: "refused", code: "proposals_read_failed", status: 503 };
   }
-  const summary = summariseProposals(groups, proposalRows);
+  const summary = summarizeProposals(groups, proposalRows);
   if (summary.attempted && !force) {
     // subjectId is `batch.leadId` (proven non-null above), NOT a fallback to
     // batchId — that fallback was dead code. batchId instead goes in metadata
@@ -937,7 +937,7 @@ export async function runCategorise(
       subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "denied",
-      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+      metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
     });
     return { kind: "refused", code: "already_categorised", status: 409 };
   }
@@ -953,7 +953,7 @@ export async function runCategorise(
     // a merchantKey, never a narrative, never an amount). batchId is what
     // lets this row be matched to a specific disclosure when a lead has more
     // than one batch.
-    metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+    metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
   });
   if (!recorded) {
     console.error(
@@ -963,7 +963,7 @@ export async function runCategorise(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  const sent = await sendGroupsForCategorise({ groups, apiKey });
+  const sent = await sendGroupsForCategorize({ groups, apiKey });
   if (!sent.ok) {
     // The transmission already happened (or was attempted) by the time this
     // branch runs, so the audit row above stands; this second row records that
@@ -975,7 +975,7 @@ export async function runCategorise(
       subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+      metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
     });
     // sent.error is deliberately DISCARDED here, not surfaced to the client or
     // logged: the transport's error strings are operator diagnostics, not
@@ -990,7 +990,7 @@ export async function runCategorise(
   // about. A structural failure here means the model was not answering the
   // question asked, so it fails the whole batch rather than persisting a
   // partial answer.
-  const parsed = categoriseGroups(groups, sent.text);
+  const parsed = categorizeGroups(groups, sent.text);
   if (!parsed.ok) {
     await logAdminAction({
       action: "categorise_proposed",
@@ -999,7 +999,7 @@ export async function runCategorise(
       subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+      metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
     });
     return { kind: "refused", code: "invalid_response", status: 502 };
   }
@@ -1013,7 +1013,7 @@ export async function runCategorise(
       leadId: batch.leadId,
       taxYear,
       merchantKey: group.merchantKey,
-      model: CATEGORISE_MODEL,
+      model: CATEGORIZE_MODEL,
       usage: sent.usage,
     };
     if (outcome.kind === "proposed") {

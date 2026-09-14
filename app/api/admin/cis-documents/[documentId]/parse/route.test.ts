@@ -75,12 +75,12 @@ vi.mock("@/lib/admin/files", () => ({
     createSignedUrl(bucket, path),
 }));
 
-const summariseFiles = vi.fn((_p?: unknown, _r?: unknown, _f?: unknown) => [
+const summarizeFiles = vi.fn((_p?: unknown, _r?: unknown, _f?: unknown) => [
   { kind: "unparsed" },
 ]);
 vi.mock("@/lib/statement-parse/file-status", () => ({
-  summariseFiles: (p: unknown, r: unknown, f: unknown) =>
-    summariseFiles(p as never, r as never, f as never),
+  summarizeFiles: (p: unknown, r: unknown, f: unknown) =>
+    summarizeFiles(p as never, r as never, f as never),
 }));
 
 const parseCisStatementResponse = vi.fn();
@@ -157,8 +157,8 @@ beforeEach(() => {
   getParsedCisStatementsForDocument.mockImplementation(
     async () => ROWS_FIXTURE,
   );
-  summariseFiles.mockReset();
-  summariseFiles.mockReturnValue([{ kind: "unparsed" }]);
+  summarizeFiles.mockReset();
+  summarizeFiles.mockReturnValue([{ kind: "unparsed" }]);
   parseCisStatementResponse.mockReset();
   reconcileCisStatement.mockReset();
   createSignedUrl.mockReset();
@@ -248,7 +248,7 @@ describe("the re-transmission guard", () => {
   });
 
   it("409s rather than re-sending a file that already reconciled", async () => {
-    summariseFiles.mockReturnValue([
+    summarizeFiles.mockReturnValue([
       { kind: "reconciled", statement: {} },
     ] as never);
     const res = await callPost(0);
@@ -264,7 +264,7 @@ describe("the re-transmission guard", () => {
   });
 
   it("re-sends a reconciled file when force is explicitly true", async () => {
-    summariseFiles.mockReturnValue([
+    summarizeFiles.mockReturnValue([
       { kind: "reconciled", statement: {} },
     ] as never);
     stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
@@ -287,12 +287,12 @@ describe("the re-transmission guard", () => {
 
   it("forwards the rows it read, not an array it invented", async () => {
     // Only the summariser's OWN arguments are under test here; the rest of the request
-    // just needs to complete without hitting a real network call, since summariseFiles
+    // just needs to complete without hitting a real network call, since summarizeFiles
     // runs unconditionally before the reconciled-file branch.
     stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
     sendCisStatementForParse.mockResolvedValue({ ok: false, error: "n/a" });
     await callPost(0);
-    expect(summariseFiles).toHaveBeenCalledWith(
+    expect(summarizeFiles).toHaveBeenCalledWith(
       [PDF.path],
       ROWS_FIXTURE,
       expect.any(Function),
@@ -323,7 +323,7 @@ describe("index selects one file", () => {
       type: "application/pdf",
     };
     getCisParseTarget.mockResolvedValue(target([fileA, fileB, fileC]));
-    summariseFiles.mockReturnValue([
+    summarizeFiles.mockReturnValue([
       { kind: "unparsed" },
       { kind: "unparsed" },
       { kind: "unparsed" },

@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
-  CategoriseReview,
+  CategorizeReview,
   ReviewLine,
-} from "@/lib/categorise-review/types";
-import { CategoriseReviewTable } from "./CategoriseReviewTable";
+} from "@/lib/categorize-review/types";
+import { CategorizeReviewTable } from "./CategorizeReviewTable";
 
 /**
  * Scoped to the SOURCE LINK, not to the whole table.
@@ -43,7 +43,7 @@ function outLine(overrides: Partial<ReviewLine> = {}): ReviewLine {
   };
 }
 
-function review(overrides: Partial<CategoriseReview> = {}): CategoriseReview {
+function review(overrides: Partial<CategorizeReview> = {}): CategorizeReview {
   const line = outLine();
   return {
     groups: [
@@ -66,10 +66,10 @@ function review(overrides: Partial<CategoriseReview> = {}): CategoriseReview {
   };
 }
 
-describe("CategoriseReviewTable's source link", () => {
+describe("CategorizeReviewTable's source link", () => {
   it("offers a link for file index 0 once the row is expanded", () => {
     render(
-      <CategoriseReviewTable
+      <CategorizeReviewTable
         review={review()}
         onOpenSource={async () => undefined}
       />,
@@ -84,7 +84,7 @@ describe("CategoriseReviewTable's source link", () => {
   it("passes the file INDEX to the minter, not a path", () => {
     const onOpenSource = vi.fn().mockResolvedValue(undefined);
     render(
-      <CategoriseReviewTable
+      <CategorizeReviewTable
         review={review({
           // Second file of the batch, so a hardcoded 0 would pass the test above
           // and fail this one.
@@ -114,7 +114,7 @@ describe("CategoriseReviewTable's source link", () => {
   // A read-only mount — which is what the batch page renders while the taxonomy is
   // unsigned, since there is no client wrapper there to mint a URL.
   it("offers no link without a minter", () => {
-    render(<CategoriseReviewTable review={review()} />);
+    render(<CategorizeReviewTable review={review()} />);
 
     fireEvent.click(screen.getByText("SCREWFIX DIRECT 1234"));
 
@@ -124,7 +124,7 @@ describe("CategoriseReviewTable's source link", () => {
   // A batch parsed before the source index shipped.
   it("offers no link for a line with no known source file", () => {
     render(
-      <CategoriseReviewTable
+      <CategorizeReviewTable
         review={review({
           lines: [outLine({ sourceFileIndex: null })],
           groups: [
@@ -160,7 +160,7 @@ describe("CategoriseReviewTable's source link", () => {
       sourceFileIndex: 0,
     });
     render(
-      <CategoriseReviewTable
+      <CategorizeReviewTable
         review={review({ incomeLines: [income] })}
         onOpenSource={async () => undefined}
       />,

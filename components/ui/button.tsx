@@ -78,7 +78,7 @@ const buttonVariants = cva(
         // ⚠️ A full-width action that PAINTS must not use `subtle-link`: on a filled
         // or outlined variant a link-shaped control reads as a squashed button.
         // Four call sites had drifted into exactly that (FilingRouteChoice ×2,
-        // AuthorisationFlow ×2). Those want a normal variant at the default size.
+        // AuthorizationFlow ×2). Those want a normal variant at the default size.
       },
     },
     defaultVariants: {

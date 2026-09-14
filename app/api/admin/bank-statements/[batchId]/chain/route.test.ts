@@ -76,7 +76,7 @@ function makeRow(
     outcome: overrides.outcome ?? "reconciled",
     reconCode: null,
     // This route is scoped to the bank family (see its own file header note).
-    // summariseParsedFiles routes a row by this PERSISTED field, so a fixture
+    // summarizeParsedFiles routes a row by this PERSISTED field, so a fixture
     // omitting it would silently fall out of the bank pass.
     sourceType: "bank" as const,
     detail: null,

@@ -9,7 +9,7 @@
  * unit-testable without a database, in particular the assertion that no amount
  * and no raw model response ever reaches a column.
  *
- * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorise/. The
+ * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorize/. The
  * categorise library is PURE — no network, no secrets, no server-only — and this
  * module imports the service-role Supabase client, so putting it there would break
  * that guarantee for every consumer and every test that relies on it. The parse
@@ -20,7 +20,7 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { ConfidenceBand } from "@/lib/expense-categorise/types";
+import type { ConfidenceBand } from "@/lib/expense-categorize/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ProposalRow {
@@ -132,11 +132,11 @@ export interface ProposalRecord extends ProposalRow {
  *
  * The table is append-only, so more than one row can share a `merchantKey`. This
  * function deliberately does NOT dedupe — that decision belongs to
- * `summariseProposals`, which also holds the rule about what "latest" means.
+ * `summarizeProposals`, which also holds the rule about what "latest" means.
  *
  * ⚠️ The rows this returns are PLAIN JSON: nothing here is a branded `Proposal`.
  * The brand cannot survive a round trip through the database, so a caller must
- * re-brand through `asProposal` — which `summariseProposals` is the one place to do.
+ * re-brand through `asProposal` — which `summarizeProposals` is the one place to do.
  *
  * Returns `null` when the read itself could not be performed — NEVER an empty
  * array. The distinction is load-bearing for exactly the reason

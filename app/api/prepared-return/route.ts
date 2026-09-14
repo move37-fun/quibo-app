@@ -63,9 +63,9 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import {
-  type AuthorisedFigures,
-  getAuthorisationStore,
-} from "@/lib/recompute/authorisation-store";
+  type AuthorizedFigures,
+  getAuthorizationStore,
+} from "@/lib/recompute/authorization-store";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -158,7 +158,7 @@ const asDigits = (v: unknown, length: number): string | null => {
  * Normalise a tax year for comparison: the calculator's Select produces "2025/26" while the
  * form-year constants use "2025-26". Same year, two notations.
  */
-const normaliseTaxYear = (value: string): string =>
+const normalizeTaxYear = (value: string): string =>
   value.trim().replace(/\//g, "-");
 
 export async function POST(request: Request) {
@@ -196,14 +196,14 @@ export async function POST(request: Request) {
   // exists is that the money is NOT client-supplied. The tax year and region
   // come from the same row for the same reason: read separately they could
   // disagree with the figures they were computed against.
-  const rawAuthorised = body.authorisedCase;
-  const authorisedLeadId =
-    typeof rawAuthorised === "object" && rawAuthorised !== null
-      ? asRequired((rawAuthorised as Record<string, unknown>).leadId)
+  const rawAuthorized = body.authorisedCase;
+  const authorizedLeadId =
+    typeof rawAuthorized === "object" && rawAuthorized !== null
+      ? asRequired((rawAuthorized as Record<string, unknown>).leadId)
       : null;
 
-  let authorised: AuthorisedFigures | null = null;
-  if (authorisedLeadId) {
+  let authorised: AuthorizedFigures | null = null;
+  if (authorizedLeadId) {
     // The lead id is client-controlled, so it is checked against THIS session's
     // own lookup rather than trusted — the same discipline as /dashboard's
     // `?case=` re-check. findAdoptableCases has no session of its own and
@@ -212,13 +212,13 @@ export async function POST(request: Request) {
     // not confirm that the lead exists.
     const profile = await getCurrentProfile();
     const cases = profile?.email ? await findAdoptableCases(profile.email) : [];
-    if (!cases.some((c) => c.leadId === authorisedLeadId)) {
+    if (!cases.some((c) => c.leadId === authorizedLeadId)) {
       return NextResponse.json(
         { ok: false, error: "Not found." },
         { status: 404 },
       );
     }
-    authorised = await getAuthorisationStore().latestForLead(authorisedLeadId);
+    authorised = await getAuthorizationStore().latestForLead(authorizedLeadId);
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
@@ -244,7 +244,7 @@ export async function POST(request: Request) {
   // filed against. It reaches no figure, no document and no customer-facing
   // response. Null is an ordinary outcome, not a fault — the calculator can
   // reach this step without ever capturing a lead.
-  const refusalLeadId = authorisedLeadId ?? asRequired(body.leadId);
+  const refusalLeadId = authorizedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
@@ -382,7 +382,7 @@ export async function POST(request: Request) {
   // map (SA_PDF_TEMPLATE_VERSION / SA103S_FORM_VERSION), so any other year would print this
   // year's figures onto this year's form while the subbie believes they're filing for another.
   // A blocked download is recoverable; a wrong-year return posted to HMRC is not.
-  if (normaliseTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
+  if (normalizeTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
     return NextResponse.json(
       {
         ok: false,
@@ -756,7 +756,7 @@ export async function POST(request: Request) {
         "content-type": "application/pdf",
         // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
         // the browser to sanitise or mangle the download name. Use the hyphenated form.
-        "content-disposition": `attachment; filename="prepared-tax-return-${normaliseTaxYear(prepared.sa100.taxYear)}.pdf"`,
+        "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
       },
     });
   }

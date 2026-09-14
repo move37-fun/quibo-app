@@ -6,8 +6,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/leads/store", () => ({ getLeadStore: () => h.leadStore }));
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => h.authStore,
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => h.authStore,
 }));
 
 import {

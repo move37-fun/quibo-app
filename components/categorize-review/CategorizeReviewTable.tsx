@@ -24,12 +24,12 @@ import {
   EXPENSE_CATEGORIES,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import { labelFor, type StatusTone } from "@/lib/categorise-review/labels";
+import { labelFor, type StatusTone } from "@/lib/categorize-review/labels";
 import type {
-  CategoriseReview,
+  CategorizeReview,
   ReviewGroup,
   ReviewLine,
-} from "@/lib/categorise-review/types";
+} from "@/lib/categorize-review/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,12 +47,12 @@ import { cn } from "@/lib/utils";
  * Every row here expands. Do not collapse this into a flat transaction list without
  * that condition being re-examined.
  */
-export function CategoriseReviewTable({
+export function CategorizeReviewTable({
   review,
   onOverride,
   onOpenSource,
 }: {
-  review: CategoriseReview;
+  review: CategorizeReview;
   /**
    * Correct a merchant's category. Omit for a read-only view.
    *

@@ -192,7 +192,7 @@ interface AuditEntryBase {
  * real actor with no system flag, or no actor with an optional system flag.
  *
  * Exported (not inlined into `AuditEntry`) so `lib/bank-statements/pipeline.ts`'s
- * `ParseFileInput`/`CategoriseInput` — which exist specifically to be relayed
+ * `ParseFileInput`/`CategorizeInput` — which exist specifically to be relayed
  * straight through to `logAdminAction`, per their own doc comments — share this
  * exact invariant instead of re-declaring `actor`/`systemActor` as two
  * independently-optional fields, which would let the forbidden combination back in

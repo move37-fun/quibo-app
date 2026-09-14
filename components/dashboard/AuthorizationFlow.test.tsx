@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * `AuthorisationFlow` is where the money outcome becomes visible or is lost.
+ * `AuthorizationFlow` is where the money outcome becomes visible or is lost.
  *
  * Authorising is the moment the filing fee is taken (the charge lives at the end
  * of POST /api/dashboard/authorise), and `return_authorisations` is append-only —
@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
-import { AuthorisationFlow } from "./AuthorisationFlow";
+import { AuthorizationFlow } from "./AuthorizationFlow";
 
 afterEach(() => {
   cleanup();
@@ -48,7 +48,7 @@ function claim(claimablePence: number): ConfirmedClaim {
     claimablePence,
     evidence: "document",
     // Nothing reduced: this flow's tests are about the authorise round trip, and
-    // the basis note is asserted in AuthorisationSummary.test.tsx.
+    // the basis note is asserted in AuthorizationSummary.test.tsx.
     basis: null,
   };
 }
@@ -91,7 +91,7 @@ const APPLIED: AppliedAnswers = {
 };
 
 /** Stub the authorise route with the body it would return. */
-function stubAuthorise(body: unknown, ok = true): ReturnType<typeof vi.fn> {
+function stubAuthorize(body: unknown, ok = true): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(
     async () =>
       new Response(body === undefined ? "not json" : JSON.stringify(body), {
@@ -103,10 +103,10 @@ function stubAuthorise(body: unknown, ok = true): ReturnType<typeof vi.fn> {
 }
 
 function renderFlow(
-  props: Partial<React.ComponentProps<typeof AuthorisationFlow>> = {},
+  props: Partial<React.ComponentProps<typeof AuthorizationFlow>> = {},
 ) {
   return render(
-    <AuthorisationFlow
+    <AuthorizationFlow
       leadId="lead-1"
       result={RESULT}
       applied={APPLIED}
@@ -123,50 +123,50 @@ async function authorise() {
   );
 }
 
-describe("AuthorisationFlow — a lead that has already authorised", () => {
+describe("AuthorizationFlow — a lead that has already authorised", () => {
   // The reload half of the production double-charge, 21 Aug 2026. The "done"
   // state lived only in this component's `useState`, so re-rendering the page
   // brought the authorise button back with nothing on screen saying the customer
   // had already authorised and been charged £10.
   beforeEach(() => {
-    stubAuthorise({ ok: true, charge: "none", feePence: null });
+    stubAuthorize({ ok: true, charge: "none", feePence: null });
   });
 
   it("offers NO authorise button", () => {
-    renderFlow({ alreadyAuthorised: true });
+    renderFlow({ alreadyAuthorized: true });
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
   });
 
   it("says the figure is already recorded", () => {
-    renderFlow({ alreadyAuthorised: true });
+    renderFlow({ alreadyAuthorized: true });
     expect(screen.getByText(/we've recorded that you're happy/i)).toBeTruthy();
   });
 
   it("claims NOTHING about a card", () => {
     // This render knows nothing about how the earlier charge went, so inventing a
     // receipt would be a statement about someone's money that we cannot support.
-    const { container } = renderFlow({ alreadyAuthorised: true });
+    const { container } = renderFlow({ alreadyAuthorized: true });
     expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
     expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
   });
 
   it("never asks for a card, even when one would otherwise be due", () => {
-    // needsCard and alreadyAuthorised can both be true if the mandate read fails.
+    // needsCard and alreadyAuthorized can both be true if the mandate read fails.
     // Asking a customer who has already paid to save a card would be the worst
     // possible reading of that state.
-    renderFlow({ alreadyAuthorised: true, needsCard: true });
+    renderFlow({ alreadyAuthorized: true, needsCard: true });
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
   });
 
   it("still offers the authorise button when it has NOT been authorised", () => {
-    renderFlow({ alreadyAuthorised: false });
+    renderFlow({ alreadyAuthorized: false });
     expect(screen.getByRole("button", { name: /authorise/i })).toBeTruthy();
   });
 });
 
-describe("AuthorisationFlow", () => {
+describe("AuthorizationFlow", () => {
   beforeEach(() => {
-    stubAuthorise({ ok: true, charge: "none", feePence: null });
+    stubAuthorize({ ok: true, charge: "none", feePence: null });
   });
 
   it("prices the authorise action from the saved mandate", () => {
@@ -211,7 +211,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("sends ONLY the lead id — never a figure", async () => {
-    const fetchMock = stubAuthorise({
+    const fetchMock = stubAuthorize({
       ok: true,
       charge: "none",
       feePence: null,
@@ -229,7 +229,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("gives a receipt naming the amount actually charged", async () => {
-    stubAuthorise({ ok: true, charge: "succeeded", feePence: 1000 });
+    stubAuthorize({ ok: true, charge: "succeeded", feePence: 1000 });
     const { container } = renderFlow();
     await authorise();
 
@@ -243,7 +243,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("says the bank is still confirming a processing charge", async () => {
-    stubAuthorise({ ok: true, charge: "processing", feePence: 1000 });
+    stubAuthorize({ ok: true, charge: "processing", feePence: 1000 });
     const { container } = renderFlow();
     await authorise();
 
@@ -253,7 +253,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("TELLS the customer their card was declined, and that the authorisation stands", async () => {
-    stubAuthorise({ ok: true, charge: "failed", feePence: 1000 });
+    stubAuthorize({ ok: true, charge: "failed", feePence: 1000 });
     const { container } = renderFlow();
     await authorise();
 
@@ -271,7 +271,7 @@ describe("AuthorisationFlow", () => {
     // charge: "none" — no mandate to charge, so nothing was taken. The regression
     // guard: any mention of a fee here would tell someone who paid nothing that
     // they were charged, which is the one claim we can never make by accident.
-    stubAuthorise({ ok: true, charge: "none", feePence: null });
+    stubAuthorize({ ok: true, charge: "none", feePence: null });
     const { container } = renderFlow();
     await authorise();
 
@@ -281,7 +281,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("says nothing about a card when the gate skipped the charge", async () => {
-    stubAuthorise({ ok: true, charge: "skipped", feePence: 1000 });
+    stubAuthorize({ ok: true, charge: "skipped", feePence: 1000 });
     const { container } = renderFlow();
     await authorise();
 
@@ -293,7 +293,7 @@ describe("AuthorisationFlow", () => {
     // The route had already committed the authorisation by the time it answered,
     // so a body we cannot parse must not present as a failure — it must only
     // cost us the fee wording.
-    stubAuthorise(undefined);
+    stubAuthorize(undefined);
     const { container } = renderFlow();
     await authorise();
 
@@ -303,7 +303,7 @@ describe("AuthorisationFlow", () => {
   });
 
   it("reports a refused authorisation as an error, not as done", async () => {
-    stubAuthorise({ error: "questions_outstanding" }, false);
+    stubAuthorize({ error: "questions_outstanding" }, false);
     const { container } = renderFlow();
     fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
 
@@ -346,7 +346,7 @@ describe("AuthorisationFlow", () => {
   });
 });
 
-describe("AuthorisationFlow — a second check that ASKS rather than refuses", () => {
+describe("AuthorizationFlow — a second check that ASKS rather than refuses", () => {
   // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
   // it." His option (a), not (b) halt-for-a-human. PR #265 had implemented the
   // stricter reading, so a 409 is now answerable on screen instead of terminal.
@@ -385,7 +385,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
    * The first attempt. Deliberately NOT the file's `authorise()` helper, which
    * waits for the success screen — the whole point here is that it does not appear.
    */
-  async function attemptAuthorise() {
+  async function attemptAuthorize() {
     fireEvent.click(
       screen.getByRole("button", { name: /^Authorise this figure$/i }),
     );
@@ -412,7 +412,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
     // rules think looks aggressive must not read as "something went wrong".
     stubFlaggedThenOk();
     const { container } = renderFlow();
-    await attemptAuthorise();
+    await attemptAuthorize();
 
     expect(
       container.querySelector('[data-slot="second-check-prompt"]'),
@@ -430,7 +430,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
     // that erodes as screens get tightened, so it is pinned.
     stubFlaggedThenOk();
     renderFlow();
-    await attemptAuthorise();
+    await attemptAuthorize();
 
     expect(screen.getByText(/whole return/i)).toBeTruthy();
   });
@@ -440,7 +440,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
     // limits or an indication that anything below them is automatically correct."
     stubFlaggedThenOk();
     renderFlow();
-    await attemptAuthorise();
+    await attemptAuthorize();
 
     expect(screen.getByText(/not HMRC limits/i)).toBeTruthy();
   });
@@ -450,7 +450,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
     // recomputes, which is what stops a direct POST waving the check through.
     const fetchMock = stubFlaggedThenOk();
     renderFlow();
-    await attemptAuthorise();
+    await attemptAuthorize();
     await reconfirm();
 
     const init = fetchMock.mock.calls[1]?.[1];
@@ -463,7 +463,7 @@ describe("AuthorisationFlow — a second check that ASKS rather than refuses", (
   it("confirms the authorisation after the customer re-confirms", async () => {
     stubFlaggedThenOk();
     const { container } = renderFlow();
-    await attemptAuthorise();
+    await attemptAuthorize();
     await reconfirm();
 
     expect(

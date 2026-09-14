@@ -45,7 +45,7 @@
  *
  * See that route's `answerScope` doc.
  */
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { lineKeys, scopeStillCovers } from "./scope";
 

@@ -83,7 +83,7 @@ export function candidateLinesForVerdict(
    * A RESOLVER RATHER THAN A FIELD ON THE STATEMENT, for both families —
    * neither `ParsedBankStatement` nor `ParsedCardStatement` carries file
    * identity, and both are what gets stored, so the caller that happens to
-   * know the ordering (from `summariseParsedFiles`, which is index-aligned
+   * know the ordering (from `summarizeParsedFiles`, which is index-aligned
    * with the batch's own file list) passes it in, and callers that do not
    * are unaffected.
    */

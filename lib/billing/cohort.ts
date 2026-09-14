@@ -48,7 +48,7 @@ import {
   PAID_COHORT_ASSIGNMENT_ENABLED,
 } from "@/config/billing";
 import { getLeadStore } from "@/lib/leads/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
 /**
  * The lead's cohort, assigning one on first use. Returns null when no cohort can be
@@ -63,7 +63,7 @@ export async function resolveCohortForLead(
   const stored = await leads.cohortFor(leadId);
   if (stored) return stored;
 
-  const served = await getAuthorisationStore().servedClientCount();
+  const served = await getAuthorizationStore().servedClientCount();
   if (typeof served !== "number" || !Number.isFinite(served) || served < 0) {
     console.error(
       "[billing] served-client count unavailable; refusing to assign",

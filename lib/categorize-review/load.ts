@@ -16,23 +16,23 @@
 import "server-only";
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
-import { buildCategoriseReview } from "./build";
-import type { CategoriseReview } from "./types";
+import { buildCategorizeReview } from "./build";
+import type { CategorizeReview } from "./types";
 
 export type BatchReview =
-  | { kind: "ready"; review: CategoriseReview }
+  | { kind: "ready"; review: CategorizeReview }
   /**
    * The batch exists but is not yet groupable — a file unparsed, a file that failed
    * to reconcile, or a batch that does not chain. Carries the reason so the screen
@@ -69,7 +69,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   // file nobody has attempted to parse has no rows at all, and judging completeness
   // from rows alone would quietly ignore it.
   const filePaths = batch.files.map((file) => file.path ?? null);
-  const statuses = summariseParsedFiles(filePaths, parsedRows);
+  const statuses = summarizeParsedFiles(filePaths, parsedRows);
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind !== "ready") {
     return {
@@ -84,7 +84,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   // Which file of the batch each reconciled statement came from, so a reviewed line
   // can link back to its source document.
   //
-  // BY INDEX, and that is sound rather than lucky: `summariseParsedFiles` documents
+  // BY INDEX, and that is sound rather than lucky: `summarizeParsedFiles` documents
   // its result as index-aligned with `filePaths`, and its `no_file` kind exists
   // precisely to preserve that alignment instead of dropping a pathless file and
   // shifting everything after it. Keyed on the statement OBJECT because
@@ -140,7 +140,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
 
   return {
     kind: "ready",
-    review: buildCategoriseReview({
+    review: buildCategorizeReview({
       groups,
       proposalRows,
       resolveSourceIndex,
@@ -148,7 +148,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
       // `groupCandidates` has already discarded every spend line by this point.
       statements: bankStatements,
       // The reconciled CARD statements are the source of the payment/credit
-      // lines — see buildCategoriseReview's own doc for why these must render
+      // lines — see buildCategorizeReview's own doc for why these must render
       // as `income` lines without ever becoming claimable spend.
       cardStatements,
     }),

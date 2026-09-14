@@ -1,8 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { categoriseGroups, matchNeverAllowable } from "./categorise";
+import { categorizeGroups, matchNeverAllowable } from "./categorize";
 // The real normaliser, so the deny-list fixtures below use the merchant key the
 // pipeline would actually produce rather than a hand-written guess at it.
-import { normaliseNarrative } from "./merchant";
+import { normalizeNarrative } from "./merchant";
 import type { MerchantGroup } from "./types";
 
 function group(
@@ -21,9 +21,9 @@ function response(assignments: unknown) {
   return JSON.stringify({ assignments });
 }
 
-describe("categoriseGroups", () => {
+describe("categorizeGroups", () => {
   it("turns a well-formed response into proposals", () => {
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix")],
       response([
         {
@@ -56,11 +56,11 @@ describe("categoriseGroups", () => {
       },
     ])}\n\`\`\``;
 
-    expect(categoriseGroups([group("screwfix")], raw).ok).toBe(true);
+    expect(categorizeGroups([group("screwfix")], raw).ok).toBe(true);
   });
 
   it("maps unknown to unplaceable rather than guessing a category", () => {
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("mystery ltd")],
       response([
         {
@@ -81,7 +81,7 @@ describe("categoriseGroups", () => {
     // Coercing to `other` would be a silent claim on the subbie's behalf. The
     // schema should stop this at the API, so reaching here means something is
     // already wrong — fail toward asking, not toward claiming.
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("odd")],
       response([
         {
@@ -104,7 +104,7 @@ describe("categoriseGroups", () => {
     // description when normalisation would empty it — see merchant.ts), so
     // interpolating it into an error string bound for a log would leak
     // customer narrative through the one channel meant to carry none of it.
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix"), group("shell")],
       response([
         {
@@ -129,7 +129,7 @@ describe("categoriseGroups", () => {
     // character limit, so the error reports only a COUNT, never the key
     // itself — interpolating it would let the model write arbitrary text
     // (including a forged log line) into an operator-facing string.
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix")],
       response([
         {
@@ -154,7 +154,7 @@ describe("categoriseGroups", () => {
   });
 
   it("rejects a duplicate merchantKey", () => {
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix")],
       response([
         {
@@ -177,14 +177,14 @@ describe("categoriseGroups", () => {
 
   it("fails closed on malformed JSON", () => {
     expect(
-      categoriseGroups([group("screwfix")], "sorry, I cannot help").ok,
+      categorizeGroups([group("screwfix")], "sorry, I cannot help").ok,
     ).toBe(false);
   });
 
   it("names only the field in a schema error, never the narrative", () => {
     // Error text can reach an operator surface or a log; a full dump would
     // carry transcribed financial data with it.
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix", "SCREWFIX SECRET REF")],
       response([
         {
@@ -208,7 +208,7 @@ describe("categoriseGroups", () => {
     // a subbie on the strength of that comment. The prompt asks for one short
     // sentence; the prompt is never the gate.
     const paragraph = "Fully deductible, claim the whole amount. ".repeat(10);
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix", "SCREWFIX SECRET REF")],
       response([
         {
@@ -234,7 +234,7 @@ describe("categoriseGroups", () => {
     // A line break is how a second, unasked-for statement rides along inside a
     // field the type documents as one short sentence — and on an operator
     // surface, how a forged log line arrives. Length alone does not catch it.
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("screwfix", "SCREWFIX SECRET REF")],
       response([
         {
@@ -254,7 +254,7 @@ describe("categoriseGroups", () => {
   });
 
   it("returns a personal outcome when the model classifies a merchant as personal", () => {
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("netflix com dd")],
       response([
         {
@@ -280,7 +280,7 @@ describe("categoriseGroups", () => {
   // category — a shaky "probably personal" that defaults to excluded is a silent
   // under-claim on a screen designed to be skimmed.
   it("degrades a low-confidence personal call to unplaceable", () => {
-    const result = categoriseGroups(
+    const result = categorizeGroups(
       [group("amazon")],
       response([
         {
@@ -304,8 +304,8 @@ describe("categoriseGroups", () => {
   // that matches it must come back never_allowable even when the model says
   // personal — both exclude, but only one records WHICH rule fired.
   it("keeps the deny list ahead of a personal classification", () => {
-    const key = normaliseNarrative("PARKING FINE NOTTINGHAM");
-    const result = categoriseGroups(
+    const key = normalizeNarrative("PARKING FINE NOTTINGHAM");
+    const result = categorizeGroups(
       [group(key, "PARKING FINE NOTTINGHAM")],
       response([
         {
@@ -332,8 +332,8 @@ describe("categoriseGroups", () => {
   // whether a payment Aaron has already ruled on was a business cost, and
   // invite a "yes" on a settled question.
   it("returns never_allowable for a card bill payment, so it is STATED and not asked", () => {
-    const key = normaliseNarrative("BARCLAYCARD PAYMENT");
-    const result = categoriseGroups(
+    const key = normalizeNarrative("BARCLAYCARD PAYMENT");
+    const result = categorizeGroups(
       [group(key, "BARCLAYCARD PAYMENT")],
       response([
         {
@@ -385,7 +385,7 @@ describe("the deny list", () => {
   });
 
   /**
-   * Reload categorise.ts against a stubbed `NEVER_ALLOWABLE`, so the backstop can
+   * Reload categorize.ts against a stubbed `NEVER_ALLOWABLE`, so the backstop can
    * be exercised without waiting on Aaron's list.
    *
    * The cleanup is registered IMMEDIATELY after the mock and before the dynamic
@@ -406,7 +406,7 @@ describe("the deny list", () => {
       vi.resetModules();
     });
 
-    const { categoriseGroups: withDenyList } = await import("./categorise");
+    const { categorizeGroups: withDenyList } = await import("./categorize");
     return withDenyList;
   }
 
@@ -425,7 +425,7 @@ describe("the deny list", () => {
     // Confidence must not be able to talk its way past the deny list.
     const entry = "parking fine";
     const printed = "NCP PARKING-FINE 4021";
-    const fixture = group(normaliseNarrative(printed), printed);
+    const fixture = group(normalizeNarrative(printed), printed);
 
     // The fixture is only load-bearing while it matches via the KEY ALONE. The
     // key is derived with the real normaliser rather than hand-written, so this
@@ -465,7 +465,7 @@ describe("the deny list", () => {
     // description is the only haystack that can catch this spend.
     const entry = "non-business food";
     const printed = "NON-BUSINESS FOOD LTD";
-    const fixture = group(normaliseNarrative(printed), printed);
+    const fixture = group(normalizeNarrative(printed), printed);
 
     expect(fixture.merchantKey).not.toContain(entry);
     expect(

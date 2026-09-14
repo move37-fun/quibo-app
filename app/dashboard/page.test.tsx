@@ -118,13 +118,13 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 // The artefact that says the customer has already approved their figure. Null
 // by default — the state every other test in this file is in.
 const latestForLead = vi.fn().mockResolvedValue(null);
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: (leadId: string) => latestForLead(leadId),
   }),
 }));
 
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { scopeDigest } from "@/lib/expense-form/scope";
 import DashboardPage from "./page";
 
@@ -542,7 +542,7 @@ describe("/dashboard", () => {
 
   it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
     // The break this closes: /dashboard/return's only link lived in
-    // AuthorisationFlow's in-memory `state === "done"`, so a customer who
+    // AuthorizationFlow's in-memory `state === "done"`, so a customer who
     // authorised and closed the tab could never reach their return again.
     // Reading `return_authorisations` instead makes it survive a reload.
     latestForLead.mockResolvedValue({

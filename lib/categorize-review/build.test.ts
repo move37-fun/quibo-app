@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
-import { buildCategoriseReview } from "./build";
+import { buildCategorizeReview } from "./build";
 
 /**
  * The three things that make this view honest rather than merely present:
@@ -86,7 +86,7 @@ const cardStatement = (
     unreadable: [],
   }) as unknown as Reconciled<ParsedCardStatement>;
 
-describe("buildCategoriseReview", () => {
+describe("buildCategorizeReview", () => {
   it("attaches each line to its group's outcome", () => {
     const groups = [
       group("screwfix", [
@@ -103,7 +103,7 @@ describe("buildCategoriseReview", () => {
       ]),
     ];
 
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups,
       proposalRows: [row("screwfix")],
       statements: [],
@@ -123,7 +123,7 @@ describe("buildCategoriseReview", () => {
   });
 
   it("marks a merchant with no usable row as not categorised", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("mystery", [
           {
@@ -144,7 +144,7 @@ describe("buildCategoriseReview", () => {
   });
 
   it("includes money IN, which groupMoneyOut skips entirely", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [],
       proposalRows: [],
       statements: [
@@ -185,7 +185,7 @@ describe("buildCategoriseReview", () => {
     // not a candidate line (`candidateLinesFromCard` correctly excludes a
     // payment/credit from spend) and, unlike a bank credit, there was nowhere
     // else on this screen it could show up either.
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("toolstation", [
           {
@@ -232,7 +232,7 @@ describe("buildCategoriseReview", () => {
   });
 
   it("counts only PROPOSED groups in the provisional total", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("screwfix", [
           { date: "2025-04-17", description: "SCREWFIX", moneyOutPence: 21000 },
@@ -270,7 +270,7 @@ describe("buildCategoriseReview", () => {
   });
 
   it("reports the latest row per merchant, so an override wins", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("travis", [
           {
@@ -323,7 +323,7 @@ describe("buildCategoriseReview", () => {
    * produce the same conclusion, so they must produce the same label.
    */
   it("calls it RESTORED, not corrected, when a human sets exactly what the model proposed", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("travis", [
           {
@@ -366,7 +366,7 @@ describe("buildCategoriseReview", () => {
   });
 
   it("reports provenance as the model when nobody has touched a merchant", () => {
-    const review = buildCategoriseReview({
+    const review = buildCategorizeReview({
       groups: [
         group("screwfix", [
           { date: "2025-04-17", description: "SCREWFIX", moneyOutPence: 21000 },
@@ -389,11 +389,11 @@ describe("buildCategoriseReview", () => {
     ];
 
     expect(
-      buildCategoriseReview({ groups, proposalRows: [], statements: [] })
+      buildCategorizeReview({ groups, proposalRows: [], statements: [] })
         .attempted,
     ).toBe(false);
     expect(
-      buildCategoriseReview({
+      buildCategorizeReview({
         groups,
         proposalRows: [row("screwfix")],
         statements: [],

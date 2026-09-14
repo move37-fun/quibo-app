@@ -11,7 +11,7 @@
  * prepares figures, the subbie files them.
  *
  * IT APPENDS, IT DOES NOT UPDATE. `categorise_proposals` is append-only by trigger, and
- * `summariseProposals` already resolves LATEST ROW PER MERCHANT KEY WINS — so one new
+ * `summarizeProposals` already resolves LATEST ROW PER MERCHANT KEY WINS — so one new
  * row is the entire mechanism and every existing reader picks it up unchanged. That
  * also makes an override reversible by appending again, and leaves the model's original
  * proposal in place as evidence of what was changed and when.
@@ -45,7 +45,7 @@ import {
   recordProposals,
 } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { loadBatchReview } from "@/lib/categorise-review/load";
+import { loadBatchReview } from "@/lib/categorize-review/load";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +102,7 @@ function readOverride(
     return { ok: false, error: 'outcome must be "proposed" or "personal"' };
   }
   // Resolved through the registry rather than cast: the id must be one this build
-  // actually knows, or the override appends a row `summariseProposals` then DROPS as
+  // actually knows, or the override appends a row `summarizeProposals` then DROPS as
   // unusable — silently leaving the model's original proposal standing.
   const resolved =
     typeof raw.category === "string"
@@ -157,7 +157,7 @@ export async function POST(
 
   // THE MERCHANT KEY MUST EXIST IN THE LIVE BATCH. It arrives in the request body, so
   // it is a claim: accepting an unknown one would append a row that joins to nothing,
-  // which is invisible — `summariseProposals` only ever looks up keys the live parse
+  // which is invisible — `summarizeProposals` only ever looks up keys the live parse
   // produced, so a typo would land silently and change nothing anyone could see.
   const review = await loadBatchReview(batchId);
   if (review.kind === "unavailable") {
@@ -189,7 +189,7 @@ export async function POST(
   // rather than a human's approximation of them.
   //
   // `proposedBy === null` is the model. The LATEST such row wins, matching how
-  // buildCategoriseReview derives `modelStatus`, so what the button offers and what
+  // buildCategorizeReview derives `modelStatus`, so what the button offers and what
   // this writes cannot drift.
   let replay: ProposalRecord | null = null;
   if (override.value.outcome === "revert") {

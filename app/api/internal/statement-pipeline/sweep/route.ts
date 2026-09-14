@@ -48,7 +48,7 @@ import { readEnv } from "@/lib/env";
 // Never prerender / cache — this dispatches work.
 export const dynamic = "force-dynamic";
 
-function isAuthorised(request: Request): boolean {
+function isAuthorized(request: Request): boolean {
   const expected = readEnv("PIPELINE_TOKEN");
   if (!expected) return false; // unset => locked, not open
   const header = request.headers.get("authorization") ?? "";
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   // The response shapes follow the three sibling bearer-secret routes rather than
   // the session-authenticated dashboard ones: `{ ok, error }`, and a bare-text 404
   // for the flag so it is indistinguishable from a route that is not deployed.
-  if (!isAuthorised(request)) {
+  if (!isAuthorized(request)) {
     return NextResponse.json(
       { ok: false, error: "Unauthorised." },
       { status: 401 },

@@ -222,7 +222,7 @@ export function bandedFeePence(claimPence: number): number {
  * `cohort` is typed as `ChargeableCohort`, which is exactly what
  * `isBillingEligible` narrows to — so this cannot be called for an unpriced or
  * absent cohort without the gate having passed first. That is a compile-time
- * check, in the spirit of the `Reconciled<T>` brand in lib/expense-categorise.
+ * check, in the spirit of the `Reconciled<T>` brand in lib/expense-categorize.
  *
  * Reads NO flag, on purpose. `INTRODUCTORY_PRICING_ACTIVE` governs eligibility,
  * not arithmetic, so ending the introductory phase can never re-price a mandate

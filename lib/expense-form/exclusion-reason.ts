@@ -36,7 +36,7 @@
  * proposal. Callers decide EXCLUSION from `applyAnswers`' own `excluded` list
  * (the single source of truth); this function only names the reason.
  */
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import { effectiveCategory } from "@/lib/live-questions/effective-category";
 import type { Answer } from "@/lib/live-questions/types";
 

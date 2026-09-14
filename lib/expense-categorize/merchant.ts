@@ -38,7 +38,7 @@ const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
  * string, so a narrative that is nothing but a reference still groups somewhere
  * instead of vanishing.
  */
-export function normaliseNarrative(description: string): string {
+export function normalizeNarrative(description: string): string {
   const original = description.trim().toLowerCase();
   let text = original;
 
@@ -81,7 +81,7 @@ export function normaliseNarrative(description: string): string {
  * families disagree about which of their columns is a cost (see the warning
  * on `ParsedCardTransaction`). It receives lines that are already spend and
  * already stamped with their source file index — see
- * lib/expense-categorise/candidate-lines.ts, which does both per family
+ * lib/expense-categorize/candidate-lines.ts, which does both per family
  * before a line ever reaches here.
  *
  * Groups come back ordered by total spend, largest first: that is where a wrong
@@ -93,7 +93,7 @@ export function groupCandidates(
   const byKey = new Map<string, { example: string; lines: CandidateLine[] }>();
 
   for (const line of lines) {
-    const key = normaliseNarrative(line.description);
+    const key = normalizeNarrative(line.description);
     const existing = byKey.get(key);
     if (existing) existing.lines.push(line);
     else byKey.set(key, { example: line.description, lines: [line] });

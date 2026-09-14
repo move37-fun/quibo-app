@@ -35,12 +35,12 @@ export interface BankBatchParse {
   readFailed: boolean;
   /**
    * Whether ANY categorise_proposals row exists for this batch — i.e.
-   * summariseProposals(...).attempted (lib/bank-statements/proposal-status.ts), which is
+   * summarizeProposals(...).attempted (lib/bank-statements/proposal-status.ts), which is
    * itself derived from nothing but the row count, so no group list is needed to compute
-   * it. Drives CategoriseButton's confirm-before-force gate; never carries a merchant key
+   * it. Drives CategorizeButton's confirm-before-force gate; never carries a merchant key
    * or narrative, only this boolean.
    */
-  alreadyCategorised: boolean;
+  alreadyCategorized: boolean;
   /**
    * Whether the batch CHAINS as well as reconciling file by file, and when it does not,
    * which of the two refusals applies — from `assessBatchForGrouping`.

@@ -68,7 +68,7 @@ import {
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { summariseParsedFiles } from "./parsed-status";
+import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { readBatchClaimActivity } from "./pipeline-lease";
 import { dispatchNextHop } from "./pipeline-runner";
@@ -198,7 +198,7 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
       return { kind: "blocked", reason: "state_unreadable" };
     }
 
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       // Index-aligned, keeping a pathless file as null rather than dropping it —
       // dropping one shifts every later index, which in the parse step means
       // transmitting the WRONG document. The same call `advancePipeline` makes.

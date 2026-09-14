@@ -16,8 +16,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { candidateLinesFromBank } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import { candidateLinesFromBank } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import {
   reconcileBankBatch,
   reconcileBankStatement,
@@ -124,7 +124,7 @@ describe("specimen statements — what categorise will be given", () => {
 
   it("collapses repeated narratives into one merchant each", () => {
     // 12 months of the same six narratives plus four one-off merchants. If
-    // normaliseNarrative stopped stripping dates or card prefixes this would
+    // normalizeNarrative stopped stripping dates or card prefixes this would
     // balloon and every merchant would be asked about separately.
     expect(groups.length).toBeLessThanOrEqual(12);
     expect(groups.length).toBeGreaterThanOrEqual(8);

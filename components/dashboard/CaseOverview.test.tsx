@@ -35,7 +35,7 @@ describe("CaseOverview", () => {
 
   it("points an AUTHORISED case at its prepared return", () => {
     // The second break: /dashboard/return's only link used to be gated on
-    // AuthorisationFlow's in-memory `state === "done"`, so authorising and
+    // AuthorizationFlow's in-memory `state === "done"`, so authorising and
     // closing the tab lost the return for good. Now it comes from the
     // authorisation artefact, which survives a reload.
     render(

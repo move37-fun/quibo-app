@@ -2,7 +2,7 @@
  * Persistence for TR2 refusals — a return we could not prepare, and why.
  *
  * Supabase-backed when configured, in-memory stub otherwise; call sites never
- * branch on the implementation. Mirrors lib/recompute/authorisation-store.ts.
+ * branch on the implementation. Mirrors lib/recompute/authorization-store.ts.
  *
  * ⚠️ NOT part of the pure `lib/filing/` contract. Everything else in this
  * directory is deterministic and does no I/O — this module imports

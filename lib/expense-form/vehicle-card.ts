@@ -46,7 +46,7 @@
  * functions below — one decision-maker, per effective-category.ts's module
  * doc, rather than this module re-deriving a second one.
  */
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 
 /**

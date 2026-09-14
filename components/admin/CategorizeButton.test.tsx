@@ -8,7 +8,7 @@
  * amount. None of these are visible in a screenshot alone, so each gets its own
  * assertion here. `disabledReason` itself (which condition wins, in what order) is
  * covered separately in lib/admin/lead-detail.test.ts, alongside
- * categoriseDisabledReason — this file only checks that CategoriseButton renders
+ * categorizeDisabledReason — this file only checks that CategorizeButton renders
  * whatever string it's given and disables the button whenever it's non-null.
  */
 
@@ -20,12 +20,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CategoriseButton } from "@/components/admin/CategoriseButton";
+import { CategorizeButton } from "@/components/admin/CategorizeButton";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
-function categoriseButton() {
+function categorizeButton() {
   return screen.getByRole("button", { name: /categorise/i });
 }
 
@@ -52,29 +52,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("CategoriseButton", () => {
+describe("CategorizeButton", () => {
   it("is enabled when disabledReason is null", () => {
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    expect((categoriseButton() as HTMLButtonElement).disabled).toBe(false);
+    expect((categorizeButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("is disabled and shows whatever reason it's given", () => {
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason="This lead has no tax year on file, so it cannot be categorised yet."
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    expect((categoriseButton() as HTMLButtonElement).disabled).toBe(true);
+    expect((categorizeButton() as HTMLButtonElement).disabled).toBe(true);
     expect(
       screen.getByText(/this lead has no tax year on file/i),
     ).toBeDefined();
@@ -84,14 +84,14 @@ describe("CategoriseButton", () => {
     vi.spyOn(window, "confirm");
 
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(window.confirm).not.toHaveBeenCalled();
@@ -104,14 +104,14 @@ describe("CategoriseButton", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
 
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={true}
+        alreadyCategorized={true}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     // Let any stray microtask run, then assert the declined confirm sent nothing —
     // this is the "confirm gates the fetch" half of requirement 2.
@@ -123,14 +123,14 @@ describe("CategoriseButton", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={true}
+        alreadyCategorized={true}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining(
@@ -154,14 +154,14 @@ describe("CategoriseButton", () => {
     );
 
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     await waitFor(() =>
       expect(
@@ -180,14 +180,14 @@ describe("CategoriseButton", () => {
     );
 
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     await waitFor(() =>
       expect(screen.getByText(/not recorded\. retry/i)).toBeDefined(),
@@ -195,16 +195,16 @@ describe("CategoriseButton", () => {
     expect(screen.getByText(/3 merchants/i)).toBeDefined();
   });
 
-  it("refreshes the server tree after a run, so disabledReason/alreadyCategorised catch up", async () => {
+  it("refreshes the server tree after a run, so disabledReason/alreadyCategorized catch up", async () => {
     render(
-      <CategoriseButton
+      <CategorizeButton
         batchId="b1"
         disabledReason={null}
-        alreadyCategorised={false}
+        alreadyCategorized={false}
       />,
     );
 
-    fireEvent.click(categoriseButton());
+    fireEvent.click(categorizeButton());
 
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });

@@ -42,13 +42,13 @@ export interface CaseOverviewProps {
    * from `return_authorisations`.
    *
    * An artefact, deliberately, not client state. The link to the prepared
-   * return used to exist only while `AuthorisationFlow` held `state === "done"`
+   * return used to exist only while `AuthorizationFlow` held `state === "done"`
    * in memory, so authorising and closing the tab lost it for good.
    */
   authorised?: boolean;
   /**
    * `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is dark.
-   * Read server-side like `AuthorisationFlow`'s copy of it — this component
+   * Read server-side like `AuthorizationFlow`'s copy of it — this component
    * never reads a flag.
    */
   preparedReturnHref?: string | null;

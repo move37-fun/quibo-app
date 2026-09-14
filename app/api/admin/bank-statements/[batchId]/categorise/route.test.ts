@@ -85,14 +85,14 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
   getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
 }));
 
-const summariseParsedFiles = vi.fn();
+const summarizeParsedFiles = vi.fn();
 const assessBatchForGrouping = vi.fn();
 vi.mock("@/lib/bank-statements/parsed-status", () => ({
-  summariseParsedFiles: (paths: unknown, rows: unknown) =>
-    summariseParsedFiles(paths, rows),
+  summarizeParsedFiles: (paths: unknown, rows: unknown) =>
+    summarizeParsedFiles(paths, rows),
   // The batch-grouping verdict — "every file reconciled AND the run joins up" —
   // is a single shared derivation (lib/bank-statements/parsed-status.ts), so it is
-  // mocked here exactly like summariseParsedFiles. Its own gap/overlap behaviour
+  // mocked here exactly like summarizeParsedFiles. Its own gap/overlap behaviour
   // is unit-tested against the real reconcileBankBatch in that module's test; what
   // is under test HERE is which verdict maps to which refusal.
   assessBatchForGrouping: (statuses: unknown) =>
@@ -106,35 +106,35 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   recordProposals: (rows: unknown) => recordProposals(rows),
 }));
 
-const summariseProposals = vi.fn();
+const summarizeProposals = vi.fn();
 vi.mock("@/lib/bank-statements/proposal-status", () => ({
-  summariseProposals: (groups: unknown, rows: unknown) =>
-    summariseProposals(groups, rows),
+  summarizeProposals: (groups: unknown, rows: unknown) =>
+    summarizeProposals(groups, rows),
 }));
 
 const candidateLinesForVerdict = vi.fn();
-vi.mock("@/lib/expense-categorise/candidate-lines", () => ({
+vi.mock("@/lib/expense-categorize/candidate-lines", () => ({
   candidateLinesForVerdict: (verdict: unknown, resolveSourceIndex: unknown) =>
     candidateLinesForVerdict(verdict, resolveSourceIndex),
 }));
 
 const groupCandidates = vi.fn();
-vi.mock("@/lib/expense-categorise/merchant", () => ({
+vi.mock("@/lib/expense-categorize/merchant", () => ({
   groupCandidates: (lines: unknown) => groupCandidates(lines),
 }));
 
-const categoriseGroups = vi.fn();
-vi.mock("@/lib/expense-categorise/categorise", () => ({
-  categoriseGroups: (groups: unknown, raw: string) =>
-    categoriseGroups(groups, raw),
+const categorizeGroups = vi.fn();
+vi.mock("@/lib/expense-categorize/categorize", () => ({
+  categorizeGroups: (groups: unknown, raw: string) =>
+    categorizeGroups(groups, raw),
 }));
 
-const sendGroupsForCategorise = vi.fn();
-vi.mock("@/lib/anthropic/categorise-groups", () => ({
-  // A fixed test value distinct from the real CATEGORISE_MODEL — matches the
+const sendGroupsForCategorize = vi.fn();
+vi.mock("@/lib/anthropic/categorize-groups", () => ({
+  // A fixed test value distinct from the real CATEGORIZE_MODEL — matches the
   // parse test's PARSE_MODEL convention.
-  CATEGORISE_MODEL: "claude-opus-5-test",
-  sendGroupsForCategorise: (input: unknown) => sendGroupsForCategorise(input),
+  CATEGORIZE_MODEL: "claude-opus-5-test",
+  sendGroupsForCategorize: (input: unknown) => sendGroupsForCategorize(input),
 }));
 
 import { POST } from "@/app/api/admin/bank-statements/[batchId]/categorise/route";
@@ -181,7 +181,7 @@ function readyVerdict(statements: unknown[]) {
  * Sentinels distinct from `[]`, mirroring parse/route.test.ts's ROWS_FIXTURE.
  * Asserting the route forwards THESE references (not a fresh array it
  * invented) is what catches an argument swap — e.g.
- * `summariseProposals([], proposalRows)` — which `[]` as a default would
+ * `summarizeProposals([], proposalRows)` — which `[]` as a default would
  * silently let pass.
  */
 const PARSED_ROWS_FIXTURE = [{ sentinel: "parsed-rows-fixture" }] as unknown[];
@@ -249,8 +249,8 @@ beforeEach(() => {
   getParsedStatementsForBatch.mockReset();
   getParsedStatementsForBatch.mockResolvedValue(PARSED_ROWS_FIXTURE);
 
-  summariseParsedFiles.mockReset();
-  summariseParsedFiles.mockReturnValue([
+  summarizeParsedFiles.mockReset();
+  summarizeParsedFiles.mockReturnValue([
     { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
   ]);
 
@@ -263,8 +263,8 @@ beforeEach(() => {
   recordProposals.mockReset();
   recordProposals.mockResolvedValue(true);
 
-  summariseProposals.mockReset();
-  summariseProposals.mockReturnValue({
+  summarizeProposals.mockReset();
+  summarizeProposals.mockReturnValue({
     proposals: [],
     missingMerchantKeys: [],
     attempted: false,
@@ -276,11 +276,11 @@ beforeEach(() => {
   groupCandidates.mockReset();
   groupCandidates.mockReturnValue([GROUP]);
 
-  categoriseGroups.mockReset();
-  categoriseGroups.mockReturnValue({ ok: true, value: [PROPOSED_PROPOSAL] });
+  categorizeGroups.mockReset();
+  categorizeGroups.mockReturnValue({ ok: true, value: [PROPOSED_PROPOSAL] });
 
-  sendGroupsForCategorise.mockReset();
-  sendGroupsForCategorise.mockResolvedValue({
+  sendGroupsForCategorize.mockReset();
+  sendGroupsForCategorize.mockResolvedValue({
     ok: true,
     text: "raw-text",
     usage: { inputTokens: 1, outputTokens: 1 },
@@ -301,7 +301,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(404);
     expect(getBatch).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("404s while EXPENSE_TAXONOMY_SIGNED_OFF is false", async () => {
@@ -338,7 +338,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     expect(await res.json()).toEqual({ error: "not_configured" });
     expect(getBatch).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("404s not_found for an unknown batch once the key is present", async () => {
@@ -348,7 +348,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not_found" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("409s lead_missing_tax_year rather than defaulting to the current year", async () => {
@@ -362,7 +362,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await expect(res.json()).resolves.toEqual({
       error: "lead_missing_tax_year",
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("409s batch_incomplete when any file is unreconciled or unparsed", async () => {
@@ -381,7 +381,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
       { kind: "unparsed" },
     ];
-    summariseParsedFiles.mockReturnValue(STATUSES);
+    summarizeParsedFiles.mockReturnValue(STATUSES);
     assessBatchForGrouping.mockReturnValue({
       kind: "incomplete",
       reconciled: 1,
@@ -396,7 +396,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       reconciled: 1,
       files: 2,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     // Fed the shared summariser's own output, not a second derivation — the drift
     // this single verdict exists to prevent.
     expect(assessBatchForGrouping).toHaveBeenCalledWith(STATUSES);
@@ -423,7 +423,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     // discrepancy in pence, and this route's vocabulary is closed-set codes.
     await expect(res.json()).resolves.toEqual({ error: "batch_unchained" });
     expect(candidateLinesForVerdict).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
   });
 
@@ -445,7 +445,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       error: "batch_period_unreadable",
     });
     expect(candidateLinesForVerdict).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
   });
 
@@ -460,7 +460,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     const res = await callPost();
 
     expect(res.status).toBe(200);
-    // No resolver: runCategorise never needs to point a line back at its file.
+    // No resolver: runCategorize never needs to point a line back at its file.
     expect(candidateLinesForVerdict).toHaveBeenCalledWith(
       readyVerdict(ORDERED),
       undefined,
@@ -479,7 +479,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: "batch_superseded" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
     // Checked before the lead's tax year is even read — nothing about the lead
     // can make categorising a superseded batch worth doing.
@@ -498,7 +498,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await expect(res.json()).resolves.toEqual({
       error: "batches_read_failed",
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("503s read_failed when the parsed_statements read itself fails", async () => {
@@ -510,11 +510,11 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toEqual({ error: "read_failed" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("409s already_categorised without force, and writes a denied audit row", async () => {
-    summariseProposals.mockReturnValue({
+    summarizeProposals.mockReturnValue({
       proposals: [],
       missingMerchantKeys: [],
       attempted: true,
@@ -524,7 +524,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: "already_categorised" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "categorise_proposed",
@@ -557,7 +557,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toEqual({ error: "audit_unavailable" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("audits BEFORE transmitting", async () => {
@@ -565,9 +565,9 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await callPost();
 
     expect(logAdminAction).toHaveBeenCalledTimes(1);
-    expect(sendGroupsForCategorise).toHaveBeenCalledTimes(1);
+    expect(sendGroupsForCategorize).toHaveBeenCalledTimes(1);
     expect(logAdminAction.mock.invocationCallOrder[0]).toBeLessThan(
-      sendGroupsForCategorise.mock.invocationCallOrder[0],
+      sendGroupsForCategorize.mock.invocationCallOrder[0],
     );
   });
 
@@ -600,7 +600,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await callPost();
 
     expect(fetchById).toHaveBeenCalledWith("leads", "lead-1", "tax_year");
-    expect(summariseParsedFiles).toHaveBeenCalledWith(
+    expect(summarizeParsedFiles).toHaveBeenCalledWith(
       ["lead-1/batch-1/a.pdf"],
       PARSED_ROWS_FIXTURE,
     );
@@ -609,21 +609,21 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       undefined,
     );
     expect(groupCandidates).toHaveBeenCalledWith(LINES);
-    expect(summariseProposals).toHaveBeenCalledWith(
+    expect(summarizeProposals).toHaveBeenCalledWith(
       [GROUP],
       PROPOSAL_ROWS_FIXTURE,
     );
-    expect(sendGroupsForCategorise).toHaveBeenCalledWith({
+    expect(sendGroupsForCategorize).toHaveBeenCalledWith({
       groups: [GROUP],
       apiKey: "sk-ant-test",
     });
-    expect(categoriseGroups).toHaveBeenCalledWith([GROUP], "raw-text");
+    expect(categorizeGroups).toHaveBeenCalledWith([GROUP], "raw-text");
   });
 
   it("re-transmits when force is true, and writes no denied audit row", async () => {
     // force authorises a SECOND irreversible disclosure, so only its
     // rejection path being tested (above) is not enough.
-    summariseProposals.mockReturnValue({
+    summarizeProposals.mockReturnValue({
       proposals: [],
       missingMerchantKeys: [],
       attempted: true,
@@ -632,7 +632,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     const res = await callPost({ force: true });
 
     expect(res.status).toBe(200);
-    expect(sendGroupsForCategorise).toHaveBeenCalledTimes(1);
+    expect(sendGroupsForCategorize).toHaveBeenCalledTimes(1);
     expect(logAdminAction).not.toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "denied" }),
     );
@@ -645,12 +645,12 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: "no_money_out" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
   });
 
   it("502s transport_failed when the transport itself fails, and writes a failed audit row with no-narrative metadata", async () => {
-    sendGroupsForCategorise.mockResolvedValue({
+    sendGroupsForCategorize.mockResolvedValue({
       ok: false,
       error: "network blip",
     });
@@ -673,8 +673,8 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     });
   });
 
-  it("502s invalid_response when categoriseGroups fails validation, and writes a failed audit row with no-narrative metadata", async () => {
-    categoriseGroups.mockReturnValue({
+  it("502s invalid_response when categorizeGroups fails validation, and writes a failed audit row with no-narrative metadata", async () => {
+    categorizeGroups.mockReturnValue({
       ok: false,
       error: "response omitted a merchant",
     });
@@ -726,7 +726,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       unplaceable.group,
       neverAllowable.group,
     ]);
-    categoriseGroups.mockReturnValue({
+    categorizeGroups.mockReturnValue({
       ok: true,
       value: [PROPOSED_PROPOSAL, unplaceable, neverAllowable],
     });
@@ -781,7 +781,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toEqual({ error: "lead_read_failed" });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("409s lead_missing_tax_year when the batch has no lead, without calling fetchById", async () => {
@@ -806,7 +806,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
   it("503s proposals_read_failed when the categorise_proposals read itself fails", async () => {
     // Same null-vs-[] contract as getParsedStatementsForBatch. Required for
     // correctness (not named in the brief): without this, a transient read
-    // failure here would either crash summariseProposals or be mistaken for
+    // failure here would either crash summarizeProposals or be mistaken for
     // "never attempted" and authorise a fresh transmission.
     getProposalsForBatch.mockResolvedValue(null);
 
@@ -816,11 +816,11 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await expect(res.json()).resolves.toEqual({
       error: "proposals_read_failed",
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("counts and stores a personal outcome", async () => {
-    categoriseGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
+    categorizeGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
 
     const res = await callPost();
     const report = await res.json();
@@ -832,7 +832,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
   });
 
   it("stores a personal row with its confidence and no deny-list entry", async () => {
-    categoriseGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
+    categorizeGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
 
     await callPost();
 

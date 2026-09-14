@@ -49,8 +49,8 @@ vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: async () =>
     authState.caseIds.map((leadId) => ({ leadId })),
 }));
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: async () => authState.authorised,
   }),
 }));
@@ -866,7 +866,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
    * A signed-in customer who owns LEAD and has authorised a figure. Overrides
    * let a test spoil one field of the snapshot without rebuilding it.
    */
-  function signedInWithAuthorisation(
+  function signedInWithAuthorization(
     overrides: Partial<NonNullable<typeof authState.authorised>> = {},
   ) {
     authState.email = "subbie@example.com";
@@ -889,7 +889,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
   // snapshot — an evidence-backed box 20 rather than a self-reported one.
   it("prepares from the SNAPSHOT and ignores the figures in the body", async () => {
     state.flag = true;
-    signedInWithAuthorisation();
+    signedInWithAuthorization();
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -901,7 +901,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   it("takes turnover and CIS deducted from the snapshot too", async () => {
     state.flag = true;
-    signedInWithAuthorisation();
+    signedInWithAuthorization();
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -918,7 +918,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
   // non-reconciling return this pair of tasks exists to prevent.
   it("feeds the snapshot's box 25 into box 28's subtraction", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ box25: 1_200 });
+    signedInWithAuthorization({ box25: 1_200 });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -930,7 +930,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   it("hands box 25 itself over to the subbie to type in", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ box25: 1_200 });
+    signedInWithAuthorization({ box25: 1_200 });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -944,7 +944,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   it("treats a null box 25 as no allowance, not a zero", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ box25: null });
+    signedInWithAuthorization({ box25: null });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -994,7 +994,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
   // snapshot is not a way past the gates a hand-posted body must clear.
   it("still refuses a snapshot from an unsupported tax year", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ taxYear: "2022/23" });
+    signedInWithAuthorization({ taxYear: "2022/23" });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -1004,7 +1004,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   it("still refuses a snapshot at or above the short-form turnover limit", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ box9: 90_000 });
+    signedInWithAuthorization({ box9: 90_000 });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
@@ -1016,7 +1016,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
   // though the store widened the stored text to TaxRegion on the way out.
   it("still refuses a snapshot carrying an unrecognised region", async () => {
     state.flag = true;
-    signedInWithAuthorisation({ taxRegion: "atlantis" });
+    signedInWithAuthorization({ taxRegion: "atlantis" });
 
     const res = await POST(
       boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),

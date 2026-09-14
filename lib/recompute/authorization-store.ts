@@ -22,7 +22,7 @@ import type { TaxRegion } from "@/config/tax-rates";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { RecomputeResult } from "./types";
 
-export interface SaveAuthorisationInput {
+export interface SaveAuthorizationInput {
   leadId: string;
   /** WHO authorised. The attributable half of the evidence. */
   profileId: string;
@@ -56,7 +56,7 @@ export interface SaveAuthorisationInput {
  * — never re-derived from `expenses` or from pence, which would re-round a
  * figure that has already been signed off.
  */
-export interface AuthorisedFigures {
+export interface AuthorizedFigures {
   taxYear: string;
   /** An input to the figures, so it travels with them and cannot disagree. */
   taxRegion: TaxRegion;
@@ -88,8 +88,8 @@ export interface AuthorisedFigures {
   box24_1: number | null;
 }
 
-export interface AuthorisationStore {
-  saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean>;
+export interface AuthorizationStore {
+  saveAuthorization(input: SaveAuthorizationInput): Promise<boolean>;
   /**
    * The LATEST authorisation for a lead, or null when they have never
    * authorised one.
@@ -103,7 +103,7 @@ export interface AuthorisationStore {
    * prepare rather than falling back to a client-supplied figure — the whole
    * point of this path is that the money is not client-supplied.
    */
-  latestForLead(leadId: string): Promise<AuthorisedFigures | null>;
+  latestForLead(leadId: string): Promise<AuthorizedFigures | null>;
   /**
    * How many DISTINCT clients have had a return authorised — the count billing uses
    * to decide whether the free allowance is used up (see lib/billing/cohort.ts).
@@ -118,12 +118,12 @@ export interface AuthorisationStore {
 
 /**
  * The row shape, split out so both implementations build it identically.
- * Exported for authorisation-store.test.ts, which asserts on it directly —
+ * Exported for authorization-store.test.ts, which asserts on it directly —
  * box25 in particular, where the only observable difference between "no car"
  * and "a nil allowance nobody asserted" is null surviving as null rather than
  * becoming 0.
  */
-export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
+export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
   const { result } = input;
   return {
     lead_id: input.leadId,
@@ -134,7 +134,7 @@ export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
     box20: result.boxes.box20,
     box21: result.boxes.box21,
     // Null means no car (or a nil allowance nobody asserted) and must reach the
-    // row as null, never 0 — see AuthorisedFigures.box25.
+    // row as null, never 0 — see AuthorizedFigures.box25.
     box25: result.boxes.box25,
     box24_1: result.boxes.box24_1,
     // Null rather than an empty array when nothing fired — see the migration on
@@ -163,9 +163,9 @@ export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
  * box is a corrupt record, and preparing a return from a partial one would
  * print a zero where a real figure belongs.
  */
-function toAuthorisedFigures(
+function toAuthorizedFigures(
   row: Record<string, unknown>,
-): AuthorisedFigures | null {
+): AuthorizedFigures | null {
   const { tax_year, tax_region, box9, box20, box38, box25, box24_1 } = row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
     return null;
@@ -206,10 +206,10 @@ function toAuthorisedFigures(
 }
 
 /** In-memory stub — local dev and tests only. */
-class MemoryAuthorisationStore implements AuthorisationStore {
+class MemoryAuthorizationStore implements AuthorizationStore {
   private readonly rows: Record<string, unknown>[] = [];
 
-  async saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean> {
+  async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
     this.rows.push(toRow(input));
     return true;
   }
@@ -219,10 +219,10 @@ class MemoryAuthorisationStore implements AuthorisationStore {
    * backwards rather than with `findLast`, which this tsconfig's lib target
    * does not carry.
    */
-  async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
+  async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
     for (let i = this.rows.length - 1; i >= 0; i--) {
       const row = this.rows[i];
-      if (row.lead_id === leadId) return toAuthorisedFigures(row);
+      if (row.lead_id === leadId) return toAuthorizedFigures(row);
     }
     return null;
   }
@@ -232,17 +232,17 @@ class MemoryAuthorisationStore implements AuthorisationStore {
   }
 }
 
-class SupabaseAuthorisationStore implements AuthorisationStore {
+class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean> {
+  async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
     const { error } = await this.client
       .from("return_authorisations")
       .insert(toRow(input));
 
     if (error) {
       // Message only — never the row, which carries a customer's figures.
-      console.error("[recompute] saveAuthorisation failed", error.message);
+      console.error("[recompute] saveAuthorization failed", error.message);
       return false;
     }
     return true;
@@ -258,7 +258,7 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
    * row, and the year travels with the figures precisely so it cannot disagree
    * with them.
    */
-  async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
+  async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
     const { data, error } = await this.client
       .from("return_authorisations")
       .select("tax_year, tax_region, box9, box20, box38, box25, box24_1")
@@ -273,7 +273,7 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
       console.error("[recompute] latestForLead failed", error.message);
       return null;
     }
-    return data ? toAuthorisedFigures(data as Record<string, unknown>) : null;
+    return data ? toAuthorizedFigures(data as Record<string, unknown>) : null;
   }
 
   /**
@@ -294,13 +294,13 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
   }
 }
 
-let memo: AuthorisationStore | null = null;
+let memo: AuthorizationStore | null = null;
 
-export function getAuthorisationStore(): AuthorisationStore {
+export function getAuthorizationStore(): AuthorizationStore {
   if (memo) return memo;
   const client = getServiceSupabase();
   memo = client
-    ? new SupabaseAuthorisationStore(client)
-    : new MemoryAuthorisationStore();
+    ? new SupabaseAuthorizationStore(client)
+    : new MemoryAuthorizationStore();
   return memo;
 }

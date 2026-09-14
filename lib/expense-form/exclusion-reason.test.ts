@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { exclusionReasonFor } from "./exclusion-reason";
 

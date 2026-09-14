@@ -129,8 +129,8 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 const latestForLead = vi.fn<(leadId: string) => Promise<unknown>>(
   async () => null,
 );
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: (leadId: string) => latestForLead(leadId),
     // The OTHER caller on this page, and easy to miss: `resolveCohortForLead`
     // reads the served-client count to decide which cohort a new lead lands in.
@@ -186,7 +186,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ),
 }));
 
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
 
@@ -367,13 +367,13 @@ describe("/dashboard/questions", () => {
 
   /**
    * Confirms the fix's own premise: the all-answered branch — the one that
-   * produces `AuthorisationFlow` and its figure — is reachable once the
+   * produces `AuthorizationFlow` and its figure — is reachable once the
    * runner's remainder is answered, not just the cards'. `questions.length
    * === 0` is the SAME gate this page always had; nothing about it changed,
    * so answering `motor_method` through `LiveQuestionsFlow` has to remove it
    * from `buildQuestions()`'s outstanding set exactly like a card answer does.
    */
-  it("reaches AuthorisationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
+  it("reaches AuthorizationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
     listVehicles.mockResolvedValue([
       { id: "veh-1", label: "Van", kind: "van" },
     ]);

@@ -67,7 +67,7 @@ const withBatch = (batch: unknown) =>
  * A row for file `index` that FAILED to reconcile.
  *
  * Deliberately the terminal state used throughout this file rather than a
- * hand-written "reconciling" statement: `summariseParsedFiles` and the real
+ * hand-written "reconciling" statement: `summarizeParsedFiles` and the real
  * reconcilers are NOT mocked here, so a payload invented to look reconciling could
  * silently fail its gate and make a "nothing to do" assertion pass for the wrong
  * reason. `parsed: null` cannot reconcile under any gate, so `failed` is

@@ -3,7 +3,7 @@
  *
  * THE PROBLEM THIS SOLVES: the categorise report printed the internal vocabulary raw —
  * "12 merchants — 8 proposed, 1 personal, 0 unplaceable, 3 never allowable". Three of
- * those four words mean nothing to a reader who has not read `lib/expense-categorise/
+ * those four words mean nothing to a reader who has not read `lib/expense-categorize/
  * types.ts`, and "never allowable" in particular reads as an accusation rather than as
  * "a deny-list rule matched".
  *
@@ -95,7 +95,7 @@ export function labelFor(status: LineStatus): StatusLabel {
  * to answer it.
  */
 export function nextActionsFor(input: {
-  notCategorisedCount: number;
+  notCategorizedCount: number;
   unplaceableCount: number;
   attempted: boolean;
 }): string[] {
@@ -108,9 +108,9 @@ export function nextActionsFor(input: {
     return actions;
   }
 
-  if (input.notCategorisedCount > 0) {
+  if (input.notCategorizedCount > 0) {
     actions.push(
-      `${input.notCategorisedCount} merchant${input.notCategorisedCount === 1 ? "" : "s"} could not be read back from storage. That spend will be neither claimed nor asked about. Re-run Categorise to fix it.`,
+      `${input.notCategorizedCount} merchant${input.notCategorizedCount === 1 ? "" : "s"} could not be read back from storage. That spend will be neither claimed nor asked about. Re-run Categorise to fix it.`,
     );
   }
 

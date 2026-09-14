@@ -76,7 +76,7 @@ export interface CandidateLine {
  * per-merchant answer, not a per-transaction one.
  */
 export interface MerchantGroup {
-  /** Normalised key produced by `normaliseNarrative`. */
+  /** Normalised key produced by `normalizeNarrative`. */
   merchantKey: string;
   /** The first raw narrative seen, so the customer sees something recognisable. */
   exampleDescription: string;
@@ -143,7 +143,7 @@ export type ProposalOutcome =
    *
    * `confidence` is carried for AUDIT, not for the claim: it is how the first
    * real batch gets reviewed for how often the classifier reaches for this. In
-   * practice only `high` and `medium` ever reach here — `categoriseGroups`
+   * practice only `high` and `medium` ever reach here — `categorizeGroups`
    * degrades a `low` call to `unplaceable` so the weakest judgements are asked
    * about properly rather than skimmed past.
    */

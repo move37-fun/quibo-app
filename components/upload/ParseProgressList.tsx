@@ -220,7 +220,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
    *
    * THE POSITION IS THE IDENTITY, and that is a fact about the data rather than a
    * shortcut: `progress.files` is index-aligned with the batch's own file list — the
-   * alignment `summariseParsedFiles` and `buildParseProgress` both preserve
+   * alignment `summarizeParsedFiles` and `buildParseProgress` both preserve
    * deliberately — so it is fixed-length, never reordered and never spliced, and
    * position i is the same document on every poll.
    *
@@ -335,7 +335,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
           {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
           "this statement has been categorised" is not a fact that exists; see
-          CategoriseState in lib/upload/parse-progress.ts.
+          CategorizeState in lib/upload/parse-progress.ts.
 
           `pending` and `unknown` both render NOTHING, for different reasons that
           land in the same place: pending has nothing to report yet, and unknown

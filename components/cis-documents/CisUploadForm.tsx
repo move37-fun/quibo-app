@@ -56,7 +56,7 @@ import {
   isValidPostcode,
   isValidUkPhone,
   NINO_RE,
-  normaliseNino,
+  normalizeNino,
   UTR_RE,
 } from "@/lib/cis-documents/validation";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
@@ -90,7 +90,7 @@ const uploadSchema = z.object({
   ni: z
     .string()
     .trim()
-    .refine((v) => NINO_RE.test(normaliseNino(v)), {
+    .refine((v) => NINO_RE.test(normalizeNino(v)), {
       message:
         "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),

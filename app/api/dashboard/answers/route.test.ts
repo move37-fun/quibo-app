@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { buildQuestions } from "@/lib/live-questions/questions";

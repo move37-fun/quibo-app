@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
 

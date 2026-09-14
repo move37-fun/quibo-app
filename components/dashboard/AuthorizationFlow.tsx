@@ -15,7 +15,7 @@ import type {
 } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
-import { AuthorisationSummary } from "./AuthorisationSummary";
+import { AuthorizationSummary } from "./AuthorizationSummary";
 
 /**
  * What `POST /api/dashboard/authorise` reports about the fee.
@@ -26,14 +26,14 @@ import { AuthorisationSummary } from "./AuthorisationSummary";
  * refused it. It is no longer the ordinary case for the launch cohort: they are
  * priced at £10 and do save a card.
  */
-type AuthoriseOutcome = {
+type AuthorizeOutcome = {
   charge: "succeeded" | "processing" | "failed" | "skipped" | "none";
   /** The amount charged, in pence, as stored on the payment row. */
   feePence: number | null;
 };
 
 /**
- * The thin client bridge around `AuthorisationSummary` — it owns POSTing the
+ * The thin client bridge around `AuthorizationSummary` — it owns POSTing the
  * authorisation and nothing else, exactly as `LiveQuestionsFlow` does for
  * answers.
  *
@@ -41,14 +41,14 @@ type AuthoriseOutcome = {
  * number back would let a customer authorise any figure they liked, and it
  * would render perfectly everywhere afterwards.
  */
-export function AuthorisationFlow({
+export function AuthorizationFlow({
   leadId,
   result,
   applied,
   flags,
   needsCard = false,
   preparedReturnHref = null,
-  alreadyAuthorised = false,
+  alreadyAuthorized = false,
   savedFeePence = null,
 }: {
   leadId: string;
@@ -84,14 +84,14 @@ export function AuthorisationFlow({
    * claiming anything about a card. The charge happened in an earlier request
    * and this render knows nothing about how it went.
    */
-  alreadyAuthorised?: boolean;
+  alreadyAuthorized?: boolean;
   /**
    * The fee already resolved onto this person's saved mandate, in pence, or null.
    *
    * Decided SERVER-side and passed in, exactly like `needsCard` — this component
    * never works out who is chargeable or what they pay. The caller reads it off the
    * payment row (`latestMandateForLead(...).amountPence`), which is the SAME row
-   * `chargeFilingFee` bills; see `AuthorisationSummary`'s own prop comment for why it
+   * `chargeFilingFee` bills; see `AuthorizationSummary`'s own prop comment for why it
    * must never be re-derived from config.
    *
    * WHY IT EXISTS AT ALL: a customer who already holds a mandate saw NO price at the
@@ -107,7 +107,7 @@ export function AuthorisationFlow({
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "done" | "failed"
-  >(alreadyAuthorised ? "done" : "idle");
+  >(alreadyAuthorized ? "done" : "idle");
   /**
    * The flags the SERVER said fired, when it refused a first attempt.
    *
@@ -125,7 +125,7 @@ export function AuthorisationFlow({
   // What happened to the money, as reported by the route. Null once authorised
   // means the response body could not be read — the authorisation still stands
   // (the route had already committed it), so this must never downgrade `done`.
-  const [outcome, setOutcome] = useState<AuthoriseOutcome | null>(null);
+  const [outcome, setOutcome] = useState<AuthorizeOutcome | null>(null);
 
   /**
    * Authorise, optionally confirming the second-check warnings just shown.
@@ -168,7 +168,7 @@ export function AuthorisationFlow({
       // `outcome` null and shows the plain acknowledgement rather than claiming
       // anything about a card.
       setOutcome(
-        (await res.json().catch(() => null)) as AuthoriseOutcome | null,
+        (await res.json().catch(() => null)) as AuthorizeOutcome | null,
       );
       setState("done");
     } catch {
@@ -238,7 +238,7 @@ export function AuthorisationFlow({
         {/* Still shown afterwards: the customer has just authorised a number
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
-        <AuthorisationSummary result={result} applied={applied} flags={flags} />
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
       </div>
     );
   }
@@ -248,7 +248,7 @@ export function AuthorisationFlow({
   if (needsCard && !cardSaved) {
     return (
       <div className="flex flex-col gap-4">
-        <AuthorisationSummary result={result} applied={applied} flags={flags} />
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
         <CardMandateForm
           leadId={leadId}
           // The claim is the figure the server just recomputed, so the fee band
@@ -299,7 +299,7 @@ export function AuthorisationFlow({
         >
           I&apos;ve checked these, authorise my return
         </Button>
-        <AuthorisationSummary result={result} applied={applied} flags={flags} />
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
       </div>
     );
   }
@@ -312,7 +312,7 @@ export function AuthorisationFlow({
           you&apos;ve answered has been lost.
         </p>
       )}
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result}
         applied={applied}
         flags={flags}

@@ -18,7 +18,7 @@
  *    list, the batch row, the parsed rows, the proposal rows) means "could
  *    not look" — telling a customer "nothing outstanding" during a read
  *    outage would be a false statement about their own tax return.
- * 3. Reconciliation is RE-DERIVED through `summariseParsedFiles`, never
+ * 3. Reconciliation is RE-DERIVED through `summarizeParsedFiles`, never
  *    trusted off a stored `outcome` column — the `Reconciled<T>` brand
  *    cannot survive jsonb. An unreconciled OR INCOMPLETE batch returns
  *    `awaiting_processing`, never a partial set of proposals: a partial set
@@ -53,15 +53,15 @@
 
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -161,7 +161,7 @@ export async function loadCaseProposals(
   // just the ones a row happens to exist for — and require the batch to
   // CHAIN, not merely to have every file reconcile individually. Both live in
   // `assessBatchForGrouping`, shared with the admin categorise route and
-  // `categoriseDisabledReason`. A batch with a hole (or the same month twice)
+  // `categorizeDisabledReason`. A batch with a hole (or the same month twice)
   // returns `awaiting_processing`, never a partial set of proposals: showing
   // a customer merchant totals derived from it would ask them to confirm
   // spend that is understated or double-counted, with nothing on the screen
@@ -169,7 +169,7 @@ export async function loadCaseProposals(
   // exist, so it must not be silently authorised over rather than surfaced
   // as not-yet-ready.
   const filePaths = batch.files.map((file) => file.path ?? null);
-  const statuses = summariseParsedFiles(filePaths, parsedRows);
+  const statuses = summarizeParsedFiles(filePaths, parsedRows);
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind !== "ready") return { kind: "awaiting_processing" };
 
@@ -177,7 +177,7 @@ export async function loadCaseProposals(
   // screen can be traced back to the document it was transcribed from.
   //
   // The SAME derivation `loadBatchReview` uses, and sound for the same reason:
-  // `summariseParsedFiles` documents its result as index-aligned with `filePaths`,
+  // `summarizeParsedFiles` documents its result as index-aligned with `filePaths`,
   // and its `no_file` kind exists precisely to preserve that alignment rather than
   // drop a pathless file and shift everything after it. Keyed on the statement
   // OBJECT because `reconcileBankBatch` re-sorts by period start — the order
@@ -212,7 +212,7 @@ export async function loadCaseProposals(
   const proposalRows = await getProposalsForBatch(batchId);
   if (proposalRows === null) return { kind: "unavailable" };
 
-  const summary = summariseProposals(groups, proposalRows);
+  const summary = summarizeProposals(groups, proposalRows);
   if (!summary.attempted) return { kind: "awaiting_processing" };
 
   return {

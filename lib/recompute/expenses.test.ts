@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { categoriseGroups } from "@/lib/expense-categorise/categorise";
-import { normaliseNarrative } from "@/lib/expense-categorise/merchant";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import { categorizeGroups } from "@/lib/expense-categorize/categorize";
+import { normalizeNarrative } from "@/lib/expense-categorize/merchant";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import {
@@ -558,12 +558,12 @@ describe("a card-bought expense is counted once, across both statements", () => 
   it("counts a card-bought expense ONCE, not twice", () => {
     // The bank statement shows a £500 payment settling the card; the card
     // statement shows the £500 of purchases it settled.
-    const bankKey = normaliseNarrative("BARCLAYCARD PAYMENT");
-    const cardKey = normaliseNarrative("SCREWFIX");
+    const bankKey = normalizeNarrative("BARCLAYCARD PAYMENT");
+    const cardKey = normalizeNarrative("SCREWFIX");
     const bankGroup = group(bankKey, "BARCLAYCARD PAYMENT");
     const cardGroup = group(cardKey, "SCREWFIX");
 
-    const categorised = categoriseGroups(
+    const categorised = categorizeGroups(
       [bankGroup, cardGroup],
       JSON.stringify({
         assignments: [

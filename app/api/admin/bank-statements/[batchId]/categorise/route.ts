@@ -5,7 +5,7 @@
  * A THIN WRAPPER, on purpose. Everything about *categorising* — the one-call-per-batch
  * reasoning, the partial/unchained/superseded refusals, the never-defaulted tax year,
  * the log-before-transmit ordering and the fail-closed audit row — lives in
- * lib/bank-statements/pipeline.ts `runCategorise`, because a background runner must
+ * lib/bank-statements/pipeline.ts `runCategorize`, because a background runner must
  * perform exactly the same categorise. Two implementations of "transmit a customer's
  * transaction narratives to a third-party model" would drift, and one of them would
  * eventually lose a guard. The reasoning for each of those positions moved with the
@@ -15,7 +15,7 @@
  *
  * What stays here is what is genuinely about being an ADMIN request: the dashboard gate
  * and role check (`requireAdminApi()`), body validation (`readForce`), and the mapping
- * from a refusal code to an HTTP response. `runCategorise` is handed the resolved
+ * from a refusal code to an HTTP response. `runCategorize` is handed the resolved
  * `Profile` and does not know how identity was established.
  */
 
@@ -23,12 +23,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
 import { requireAdminApi } from "@/lib/admin/api-guard";
-import { runCategorise } from "@/lib/bank-statements/pipeline";
+import { runCategorize } from "@/lib/bank-statements/pipeline";
 
 export const dynamic = "force-dynamic";
 
 // Re-exported so existing consumers of the route's response shape keep one import.
-export type { CategoriseReport } from "@/lib/bank-statements/pipeline";
+export type { CategorizeReport } from "@/lib/bank-statements/pipeline";
 
 /**
  * Validate the optional `force` flag: re-send a batch that was already categorised.
@@ -64,7 +64,7 @@ export async function POST(
   // generate regulated assertions we cannot stand behind (matches the questions
   // page's own gate).
   //
-  // Deliberately read HERE as well as inside runCategorise (which answers `disabled`
+  // Deliberately read HERE as well as inside runCategorize (which answers `disabled`
   // for a non-HTTP caller): reading them BEFORE the body is what makes this endpoint
   // respond identically to one that is not deployed. Dropping these and relying on
   // the refusal alone would 400 a malformed body while categorising is off,
@@ -91,7 +91,7 @@ export async function POST(
   const { force } = parsedForce;
 
   const { batchId } = await context.params;
-  const result = await runCategorise({ batchId, force, actor: profile });
+  const result = await runCategorize({ batchId, force, actor: profile });
 
   if (result.kind === "refused") {
     // The gate above normally answers first, so this branch is belt-and-braces — but

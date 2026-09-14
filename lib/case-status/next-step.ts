@@ -10,7 +10,7 @@
  *     /dashboard/questions in its `questions.length === 0` branch. So a
  *     customer who answered their last question and then reloaded /dashboard
  *     could never reach their own figure again.
- *   - /dashboard/return's only link was gated on `AuthorisationFlow`'s
+ *   - /dashboard/return's only link was gated on `AuthorizationFlow`'s
  *     in-memory `state === "done"`. Authorise, close the tab, and the prepared
  *     return was unreachable.
  *

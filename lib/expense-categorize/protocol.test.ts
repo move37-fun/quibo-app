@@ -5,24 +5,24 @@ import {
 } from "@/config/expense-categories";
 import * as protocol from "./protocol";
 import {
-  buildCategorisePrompt,
-  CATEGORISE_LEAK_MARKERS,
-  CATEGORISE_RESPONSE_SCHEMA,
+  buildCategorizePrompt,
+  CATEGORIZE_LEAK_MARKERS,
+  CATEGORIZE_RESPONSE_SCHEMA,
   renderGroupsForPrompt,
 } from "./protocol";
 
-const prompt = buildCategorisePrompt();
+const prompt = buildCategorizePrompt();
 
-describe("CATEGORISE_LEAK_MARKERS", () => {
+describe("CATEGORIZE_LEAK_MARKERS", () => {
   it("is non-empty", () => {
     // Meta-guard: the assertions below are all "contains none of these", which
     // would pass vacuously if the list were emptied. Same reasoning as
     // RECONCILIATION_LEAK_MARKERS in lib/statement-parse/protocol.ts.
-    expect(CATEGORISE_LEAK_MARKERS.length).toBeGreaterThan(0);
+    expect(CATEGORIZE_LEAK_MARKERS.length).toBeGreaterThan(0);
   });
 });
 
-describe("buildCategorisePrompt", () => {
+describe("buildCategorizePrompt", () => {
   it("is generated from the config, so a new category cannot be forgotten", () => {
     for (const category of EXPENSE_CATEGORIES) {
       expect(prompt).toContain(category.id);
@@ -47,7 +47,7 @@ describe("buildCategorisePrompt", () => {
     // lean on that instead of answering carefully — and the output still looks
     // like success.
     const lowered = prompt.toLowerCase();
-    for (const marker of CATEGORISE_LEAK_MARKERS) {
+    for (const marker of CATEGORIZE_LEAK_MARKERS) {
       expect(lowered).not.toContain(marker);
     }
   });
@@ -63,7 +63,7 @@ describe("buildCategorisePrompt", () => {
   });
 
   it("offers a personal classification and restricts other to business costs", () => {
-    const prompt = buildCategorisePrompt();
+    const prompt = buildCategorizePrompt();
     expect(prompt).toContain("personal");
     // The model was previously forced into `other` for a merchant it knew was
     // personal, because `other`'s only description called it a business cost and
@@ -87,8 +87,8 @@ describe("the prompt-caching split", () => {
     // buildPrompt(groups) would put varying data in the prefix and destroy
     // caching on every request — with no test failing and nothing looking
     // wrong. This assertion is what makes that refactor fail loudly.
-    expect(buildCategorisePrompt.length).toBe(0);
-    expect(buildCategorisePrompt()).toBe(buildCategorisePrompt());
+    expect(buildCategorizePrompt.length).toBe(0);
+    expect(buildCategorizePrompt()).toBe(buildCategorizePrompt());
   });
 
   it("keeps merchant data out of the instruction", () => {
@@ -153,11 +153,11 @@ describe("renderGroupsForPrompt", () => {
   });
 });
 
-describe("CATEGORISE_RESPONSE_SCHEMA", () => {
+describe("CATEGORIZE_RESPONSE_SCHEMA", () => {
   it("constrains category to the nine ids plus personal and unknown", () => {
     // Cast through `unknown`: the schema is `as const`, so a direct cast to a
     // mutable shape is rejected as a possible mistake.
-    const schema = CATEGORISE_RESPONSE_SCHEMA as unknown as {
+    const schema = CATEGORIZE_RESPONSE_SCHEMA as unknown as {
       properties: {
         assignments: {
           items: { properties: { category: { enum: string[] } } };
@@ -175,7 +175,7 @@ describe("CATEGORISE_RESPONSE_SCHEMA", () => {
   });
 
   it("forbids extra properties so a stray field fails at the API rather than here", () => {
-    expect(JSON.stringify(CATEGORISE_RESPONSE_SCHEMA)).toContain(
+    expect(JSON.stringify(CATEGORIZE_RESPONSE_SCHEMA)).toContain(
       '"additionalProperties":false',
     );
   });

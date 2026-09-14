@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CandidateLine } from "@/lib/expense-categorise/types";
+import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 

@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
 import { lineKeys, scopeDigest } from "./scope";

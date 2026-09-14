@@ -11,7 +11,7 @@
  * a 400 (PR #200 removed `PARSE_TEMPERATURE` for exactly this reason). Shape
  * behaviour with the prompt and `output_config.effort` instead.
  *
- * THE TWO-FUNCTION SPLIT IS LOAD-BEARING. `buildCategorisePrompt()` takes no
+ * THE TWO-FUNCTION SPLIT IS LOAD-BEARING. `buildCategorizePrompt()` takes no
  * arguments and `renderGroupsForPrompt()` is separate, because the instruction
  * is the CACHEABLE PREFIX and the merchant batch belongs after the cache
  * breakpoint. A year of transactions is many batches against one unchanging
@@ -39,7 +39,7 @@ import type { MerchantGroup } from "./types";
  * copy, and so emptying the list fails its own non-empty test instead of
  * silently retiring every assertion.
  */
-export const CATEGORISE_LEAK_MARKERS: readonly string[] = [
+export const CATEGORIZE_LEAK_MARKERS: readonly string[] = [
   "deny list",
   "denylist",
   "never allowable",
@@ -76,7 +76,7 @@ function renderCategoryMenu(): string {
  * not whether it may be claimed — so it stays inside what this step is
  * qualified to decide, and no allowability wording enters the prompt.
  */
-export function buildCategorisePrompt(): string {
+export function buildCategorizePrompt(): string {
   return [
     "You are sorting a sole trader's business bank transactions by the kind of spend each merchant represents.",
     "",
@@ -135,7 +135,7 @@ export function renderGroupsForPrompt(
  * enum so declining is a valid answer rather than something the model has to
  * smuggle out in the reason field.
  */
-export const CATEGORISE_RESPONSE_SCHEMA = {
+export const CATEGORIZE_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
     assignments: {

@@ -3,13 +3,13 @@ import { matchCardBillPayment } from "./card-bill-payment";
 // The real normaliser, so `groupOf` builds the merchant key the pipeline would
 // actually produce rather than a hand-written guess at it — matching the
 // convention `categorise.test.ts` already uses for its deny-list fixtures.
-import { normaliseNarrative } from "./merchant";
+import { normalizeNarrative } from "./merchant";
 import type { MerchantGroup } from "./types";
 
 /** Build the group a printed narrative would actually group into. */
 function groupOf(description: string): MerchantGroup {
   return {
-    merchantKey: normaliseNarrative(description),
+    merchantKey: normalizeNarrative(description),
     exampleDescription: description,
     lines: [{ date: "2025-06-02", description, moneyOutPence: 50_000 }],
     totalPence: 50_000,
@@ -37,7 +37,7 @@ describe("matchCardBillPayment", () => {
   });
 
   it("checks the raw description as well as the normalised key", () => {
-    // "card payment to" is stripped by normaliseNarrative as debit-card
+    // "card payment to" is stripped by normalizeNarrative as debit-card
     // narrative noise (merchant.ts), leaving a remainder ("amex online") that
     // matches none of the settlement shapes on its own — so this can only pass
     // via the RAW line, proving that haystack is really searched and not

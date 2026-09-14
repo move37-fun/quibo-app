@@ -59,7 +59,7 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import {
   groupScopedMerchantKey,
   splitByScope,

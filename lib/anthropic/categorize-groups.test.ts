@@ -1,8 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
-import { CATEGORISE_LEAK_MARKERS } from "@/lib/expense-categorise/protocol";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
-import { CATEGORISE_MODEL, sendGroupsForCategorise } from "./categorise-groups";
+import { CATEGORIZE_LEAK_MARKERS } from "@/lib/expense-categorize/protocol";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
+import { CATEGORIZE_MODEL, sendGroupsForCategorize } from "./categorize-groups";
 
 const groups: readonly MerchantGroup[] = [
   {
@@ -35,10 +35,10 @@ const okReply = {
   usage: { input_tokens: 11, output_tokens: 22 },
 };
 
-describe("sendGroupsForCategorise", () => {
+describe("sendGroupsForCategorize", () => {
   it("sends NO sampling parameter — any of the three is a 400 on Opus 5", async () => {
     const { calls, client } = spy(okReply);
-    await sendGroupsForCategorise({ groups, apiKey: "k", client });
+    await sendGroupsForCategorize({ groups, apiKey: "k", client });
     const body = calls[0] as unknown as Record<string, unknown>;
     expect(body.temperature).toBeUndefined();
     expect(body.top_p).toBeUndefined();
@@ -50,7 +50,7 @@ describe("sendGroupsForCategorise", () => {
     // the cache prefix and the varying merchant batch sits after the breakpoint.
     // Collapsing them loses the cache on every request and nothing looks wrong.
     const { calls, client } = spy(okReply);
-    await sendGroupsForCategorise({ groups, apiKey: "k", client });
+    await sendGroupsForCategorize({ groups, apiKey: "k", client });
     const content = calls[0].messages[0].content as {
       type: string;
       text: string;
@@ -67,19 +67,19 @@ describe("sendGroupsForCategorise", () => {
 
   it("never leaks what the downstream checks are", async () => {
     const { calls, client } = spy(okReply);
-    await sendGroupsForCategorise({ groups, apiKey: "k", client });
+    await sendGroupsForCategorize({ groups, apiKey: "k", client });
     const sent = (calls[0].messages[0].content as { text: string }[])
       .map((b) => b.text)
       .join("\n")
       .toLowerCase();
-    for (const marker of CATEGORISE_LEAK_MARKERS) {
+    for (const marker of CATEGORIZE_LEAK_MARKERS) {
       expect(sent).not.toContain(marker);
     }
   });
 
   it("sends NO amount for any merchant — data minimisation", async () => {
     const { calls, client } = spy(okReply);
-    await sendGroupsForCategorise({ groups, apiKey: "k", client });
+    await sendGroupsForCategorize({ groups, apiKey: "k", client });
     const sent = (calls[0].messages[0].content as { text: string }[])
       .map((b) => b.text)
       .join("\n");
@@ -89,12 +89,12 @@ describe("sendGroupsForCategorise", () => {
 
   it("pins the model and returns text plus usage", async () => {
     const { calls, client } = spy(okReply);
-    const result = await sendGroupsForCategorise({
+    const result = await sendGroupsForCategorize({
       groups,
       apiKey: "k",
       client,
     });
-    expect(calls[0].model).toBe(CATEGORISE_MODEL);
+    expect(calls[0].model).toBe(CATEGORIZE_MODEL);
     expect(result).toEqual({
       ok: true,
       text: '{"assignments":[]}',
@@ -107,7 +107,7 @@ describe("sendGroupsForCategorise", () => {
       stop_reason: "refusal",
       stop_details: { category: "other" },
     });
-    const result = await sendGroupsForCategorise({
+    const result = await sendGroupsForCategorize({
       groups,
       apiKey: "k",
       client,
@@ -118,7 +118,7 @@ describe("sendGroupsForCategorise", () => {
 
   it("names a truncation rather than passing partial JSON on", async () => {
     const { client } = spy({ stop_reason: "max_tokens", content: [] });
-    const result = await sendGroupsForCategorise({
+    const result = await sendGroupsForCategorize({
       groups,
       apiKey: "k",
       client,
@@ -131,7 +131,7 @@ describe("sendGroupsForCategorise", () => {
     const client = async () => {
       throw new Error("boom");
     };
-    const result = await sendGroupsForCategorise({
+    const result = await sendGroupsForCategorize({
       groups,
       apiKey: "k",
       client,

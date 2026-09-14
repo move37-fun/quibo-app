@@ -4,7 +4,7 @@
  *
  * Deliberately thin, like its sibling: it assembles a request, sends it, and
  * hands the raw text back. Every judgement about whether that text is
- * trustworthy stays in lib/expense-categorise/, which is pure and
+ * trustworthy stays in lib/expense-categorize/, which is pure and
  * independently tested. Nothing here interprets a category.
  *
  * ⛔ NEVER SEND A SAMPLING PARAMETER. temperature, top_p and top_k are removed
@@ -20,14 +20,14 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  buildCategorisePrompt,
-  CATEGORISE_RESPONSE_SCHEMA,
+  buildCategorizePrompt,
+  CATEGORIZE_RESPONSE_SCHEMA,
   renderGroupsForPrompt,
-} from "@/lib/expense-categorise/protocol";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/protocol";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 
 /** Pinned model, matching PARSE_MODEL — Opus-tier is what a ZDR org requires. */
-export const CATEGORISE_MODEL = "claude-opus-5" as const;
+export const CATEGORIZE_MODEL = "claude-opus-5" as const;
 
 /**
  * Output ceiling. Far smaller than the parse transport's 64000: the response is
@@ -62,7 +62,7 @@ export type MessageCreator = (
   params: Anthropic.MessageStreamParams,
 ) => Promise<unknown>;
 
-export type CategoriseTransportResult =
+export type CategorizeTransportResult =
   | {
       ok: true;
       text: string;
@@ -95,26 +95,26 @@ function defaultClient(apiKey: string): MessageCreator {
 
 /**
  * Send one batch of merchant groups for classification. Returns raw model text —
- * NOT validated proposals. The caller passes the text to `categoriseGroups`.
+ * NOT validated proposals. The caller passes the text to `categorizeGroups`.
  *
  * Every error string is an operator-facing diagnostic and never contains a
  * merchant narrative or an amount.
  */
-export async function sendGroupsForCategorise(
+export async function sendGroupsForCategorize(
   input: SendInput,
-): Promise<CategoriseTransportResult> {
+): Promise<CategorizeTransportResult> {
   const create = input.client ?? defaultClient(input.apiKey);
 
   let message: FinalMessage;
   try {
     message = (await create({
-      model: CATEGORISE_MODEL,
+      model: CATEGORIZE_MODEL,
       max_tokens: MAX_TOKENS,
       output_config: {
         effort: EFFORT,
         format: {
           type: "json_schema",
-          schema: CATEGORISE_RESPONSE_SCHEMA,
+          schema: CATEGORIZE_RESPONSE_SCHEMA,
         },
       },
       messages: [
@@ -128,7 +128,7 @@ export async function sendGroupsForCategorise(
             // every request, and nothing about the output looks wrong.
             {
               type: "text",
-              text: buildCategorisePrompt(),
+              text: buildCategorizePrompt(),
               cache_control: { type: "ephemeral" },
             },
             { type: "text", text: renderGroupsForPrompt(input.groups) },

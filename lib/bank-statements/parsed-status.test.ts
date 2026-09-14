@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * `reconcileBankStatement` is mocked so the `summariseParsedFiles` tests exercise
+ * `reconcileBankStatement` is mocked so the `summarizeParsedFiles` tests exercise
  * THIS module's rules — dedup, re-derivation, index alignment — rather than the
  * reconciliation gate, which has its own suite. The mock keys off a marker field on
  * the fake statement.
@@ -31,7 +31,7 @@ vi.mock("@/lib/statement-parse/bank-statement", async (importOriginal) => ({
 import {
   assessBatchForGrouping,
   type FileParseStatus,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
 import type {
@@ -83,21 +83,21 @@ function cardStmt() {
   } as unknown as ParsedStatementRecord["parsed"];
 }
 
-describe("summariseParsedFiles", () => {
+describe("summarizeParsedFiles", () => {
   it("reports a file with no rows as unparsed", () => {
-    expect(summariseParsedFiles(["l1/jan.pdf"], [])).toEqual([
+    expect(summarizeParsedFiles(["l1/jan.pdf"], [])).toEqual([
       { kind: "unparsed" },
     ] satisfies FileParseStatus[]);
   });
 
   it("reports a null path as no_file without consulting rows", () => {
-    expect(summariseParsedFiles([null], [])).toEqual([
+    expect(summarizeParsedFiles([null], [])).toEqual([
       { kind: "no_file" },
     ] satisfies FileParseStatus[]);
   });
 
   it("keeps the result index-aligned with the paths given", () => {
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf", null, "l1/mar.pdf"],
       [row({ filePath: "l1/mar.pdf", parsed: stmt(true) })],
     );
@@ -110,7 +110,7 @@ describe("summariseParsedFiles", () => {
 
   it("re-derives reconciliation instead of trusting the stored outcome", () => {
     // The row SAYS reconciled; the live gate disagrees. The live answer wins.
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [row({ outcome: "reconciled", parsed: stmt(false) })],
     );
@@ -125,7 +125,7 @@ describe("summariseParsedFiles", () => {
     // The append-only trap: a retry that dies at the signed-URL mint writes a `failed`
     // row with parsed: null AFTER a good attempt. Keeping "the latest row" would drop
     // the file out of the batch entirely — neither reconciled nor unparsed.
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [
         row({ parsed: stmt(true), parsedAt: "2026-08-01T00:00:00Z" }),
@@ -143,7 +143,7 @@ describe("summariseParsedFiles", () => {
 
   it("falls back to the latest row's stored code when nothing ever transcribed", () => {
     // No `parsed` to re-derive from, so the stored row is the only record of what failed.
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [
         row({
@@ -162,7 +162,7 @@ describe("summariseParsedFiles", () => {
   });
 
   it("ignores rows belonging to other files", () => {
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [row({ filePath: "l1/feb.pdf", parsed: stmt(true) })],
     );
@@ -175,7 +175,7 @@ describe("summariseParsedFiles", () => {
     // for every file — silently stale spend figures for the two consumers that
     // group from them, with nothing failing. The rows are handed over
     // NEWEST-first here, the opposite of the store's contract.
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [
         row({
@@ -199,7 +199,7 @@ describe("summariseParsedFiles", () => {
     // sort is the only thing deciding which one is re-derived. Newest-first input,
     // so an unsorted implementation would pick the OLD (good) one and report
     // reconciled — the stale-figures bug.
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf"],
       [
         row({ parsed: stmt(false), parsedAt: "2026-08-05T00:00:00Z" }),
@@ -215,7 +215,7 @@ describe("summariseParsedFiles", () => {
     // combinator dispatches by the stored column, not by which balance fields
     // happen to be present (a card row here carries no bank-shaped fields at
     // all, since `stmt()` is opaque; sniffing would have nothing to sniff).
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       ["l1/jan.pdf", "l1/card.pdf"],
       [
         row({ filePath: "l1/jan.pdf", sourceType: "bank", parsed: stmt(true) }),

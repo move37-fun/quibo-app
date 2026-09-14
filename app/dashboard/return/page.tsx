@@ -23,7 +23,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +63,7 @@ export default async function PreparedReturnPage({
   // which owns picking one.
   if (!selectedCase) redirect("/dashboard");
 
-  const authorised = await getAuthorisationStore().latestForLead(
+  const authorised = await getAuthorizationStore().latestForLead(
     selectedCase.leadId,
   );
 
@@ -102,7 +102,7 @@ export default async function PreparedReturnPage({
           totalAllowableExpenses: authorised.box20,
           cisDeducted: authorised.box38,
           // Snapshotted alongside the other boxes at authorisation time — see
-          // authorisation-store.ts's AuthorisedFigures.box25. Null means no
+          // authorization-store.ts's AuthorizedFigures.box25. Null means no
           // car (or a nil allowance nobody asserted), and `Sa103sFigures`
           // requires a real number rather than defaulting one, so that is the
           // one place `?? 0` belongs: a genuine nil, not a stand-in for "not

@@ -4,7 +4,7 @@
  * Card-mandate form (client island) — saves a card off-session for the paid
  * (test-2) flow, ready to be charged the flat filing fee later.
  *
- * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
+ * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorizationFlow.tsx — it
  * renders immediately BEFORE the authorise step, because the charge fires when the
  * customer authorises, so the mandate has to exist by then. It appears only when
  * the questions page has decided `needsCard` server-side (billing enabled AND a

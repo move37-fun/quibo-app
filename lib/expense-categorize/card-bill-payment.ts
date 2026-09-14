@@ -108,8 +108,8 @@ function isCardSettlementNarrative(text: string, issuer: string): boolean {
  *
  * Same shape as `matchNeverAllowable`, and the same two haystacks — the
  * normalised merchant key and every raw line description, both
- * case-insensitively — so `categorise.ts` can check both deny lists side by
- * side. Descriptions matter alongside the key because `normaliseNarrative`
+ * case-insensitively — so `categorize.ts` can check both deny lists side by
+ * side. Descriptions matter alongside the key because `normalizeNarrative`
  * strips "card payment to"/"card payment" as leading DEBIT-CARD narrative
  * noise (see merchant.ts) — that stripping is unrelated to this ruling, but it
  * happens to leave the issuer name behind in the key either way, so it is

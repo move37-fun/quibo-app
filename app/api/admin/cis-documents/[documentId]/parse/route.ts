@@ -65,7 +65,7 @@ import {
   parseCisStatementResponse,
   reconcileCisStatement,
 } from "@/lib/statement-parse/cis-statement";
-import { summariseFiles } from "@/lib/statement-parse/file-status";
+import { summarizeFiles } from "@/lib/statement-parse/file-status";
 
 export const dynamic = "force-dynamic";
 
@@ -165,7 +165,7 @@ export async function POST(
     // FIRST parse during an outage — the right direction.
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
   }
-  const statuses = summariseFiles(
+  const statuses = summarizeFiles(
     // `|| null`, not `?? null`: a stored jsonb entry can carry an EMPTY path, and "" must
     // reach the summariser as no_file rather than as a real path it could key a row on.
     // Such a file then fails at createSignedUrl below and is recorded file_unavailable,

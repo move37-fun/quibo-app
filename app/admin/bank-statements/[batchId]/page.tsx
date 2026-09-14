@@ -16,12 +16,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BatchReviewClient } from "@/components/admin/BatchReviewClient";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { CategoriseReviewTable } from "@/components/categorise-review/CategoriseReviewTable";
+import { CategorizeReviewTable } from "@/components/categorize-review/CategorizeReviewTable";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { nextActionsFor } from "@/lib/categorise-review/labels";
-import { loadBatchReview } from "@/lib/categorise-review/load";
+import { nextActionsFor } from "@/lib/categorize-review/labels";
+import { loadBatchReview } from "@/lib/categorize-review/load";
 
 export const dynamic = "force-dynamic";
 
@@ -81,14 +81,14 @@ export default async function BatchReviewPage({
   }
 
   const { review } = result;
-  const notCategorised = review.groups.filter(
+  const notCategorized = review.groups.filter(
     (g) => g.status.kind === "not_categorised",
   ).length;
   const unplaceable = review.groups.filter(
     (g) => g.status.kind === "unplaceable",
   ).length;
   const actions = nextActionsFor({
-    notCategorisedCount: notCategorised,
+    notCategorizedCount: notCategorized,
     unplaceableCount: unplaceable,
     attempted: review.attempted,
   });
@@ -150,7 +150,7 @@ export default async function BatchReviewPage({
               filePaths={batch.files.map((file) => file.path ?? null)}
             />
           ) : (
-            <CategoriseReviewTable review={review} />
+            <CategorizeReviewTable review={review} />
           )}
         </CardContent>
       </Card>

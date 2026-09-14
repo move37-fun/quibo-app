@@ -13,7 +13,7 @@ import type {
   Confirmed,
   MerchantGroup,
   Proposal,
-} from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExpenseMethod, Vehicle, VehicleKind } from "./method-lock";
 

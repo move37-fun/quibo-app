@@ -8,7 +8,7 @@
  * `buildQuestions` instead of reconstructing question shapes, and a parameter
  * would let a caller hand in an outstanding set inconsistent with the answers.
  */
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { isCashWithdrawal } from "@/lib/live-questions/cash";
 import {

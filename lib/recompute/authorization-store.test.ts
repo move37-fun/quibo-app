@@ -7,12 +7,12 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-// getAuthorisationStore() calls getServiceSupabase() internally rather than
+// getAuthorizationStore() calls getServiceSupabase() internally rather than
 // taking a client, so mocking it to null is what selects the in-memory store —
 // the same pattern as lib/live-questions/store.test.ts.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: () => null }));
 
-import { getAuthorisationStore, toRow } from "./authorisation-store";
+import { getAuthorizationStore, toRow } from "./authorization-store";
 import type { RecomputeResult } from "./types";
 
 /** A minimal recompute result whose boxes are what we assert on. */
@@ -61,7 +61,7 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
 }
 
 function save(leadId: string, box20: number) {
-  return getAuthorisationStore().saveAuthorisation({
+  return getAuthorizationStore().saveAuthorization({
     leadId,
     profileId: "p-1",
     taxYear: "2025/26",
@@ -74,13 +74,13 @@ function save(leadId: string, box20: number) {
 
 describe("latestForLead", () => {
   it("returns null for a lead that has never authorised", async () => {
-    expect(await getAuthorisationStore().latestForLead("nobody")).toBeNull();
+    expect(await getAuthorizationStore().latestForLead("nobody")).toBeNull();
   });
 
   it("projects the stored boxes, tax year and region", async () => {
     await save("lead-1", 5_000);
 
-    expect(await getAuthorisationStore().latestForLead("lead-1")).toEqual({
+    expect(await getAuthorizationStore().latestForLead("lead-1")).toEqual({
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",
       box9: 30_000,
@@ -93,7 +93,7 @@ describe("latestForLead", () => {
   });
 
   // Box 25 must survive the round trip through BOTH implementations' write
-  // path (toRow) and read projection (toAuthorisedFigures) — not just one,
+  // path (toRow) and read projection (toAuthorizedFigures) — not just one,
   // since a figure written but not read back is silently lost.
   it("snapshots box 25 so the PDF cannot lose the allowance", async () => {
     const row = toRow({
@@ -107,7 +107,7 @@ describe("latestForLead", () => {
     });
     expect(row.box25).toBe(1_200);
 
-    await getAuthorisationStore().saveAuthorisation({
+    await getAuthorizationStore().saveAuthorization({
       leadId: "lead-5",
       profileId: "p-1",
       taxYear: "2025/26",
@@ -116,7 +116,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
     });
-    const latest = await getAuthorisationStore().latestForLead("lead-5");
+    const latest = await getAuthorizationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
   });
 
@@ -132,7 +132,7 @@ describe("latestForLead", () => {
     });
     expect(row.box25).toBeNull();
 
-    await getAuthorisationStore().saveAuthorisation({
+    await getAuthorizationStore().saveAuthorization({
       leadId: "lead-6",
       profileId: "p-1",
       taxYear: "2025/26",
@@ -141,7 +141,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
     });
-    const latest = await getAuthorisationStore().latestForLead("lead-6");
+    const latest = await getAuthorizationStore().latestForLead("lead-6");
     expect(latest?.box25).toBeNull();
   });
 
@@ -151,7 +151,7 @@ describe("latestForLead", () => {
     await save("lead-2", 4_000);
     await save("lead-2", 9_500);
 
-    const latest = await getAuthorisationStore().latestForLead("lead-2");
+    const latest = await getAuthorizationStore().latestForLead("lead-2");
     expect(latest?.box20).toBe(9_500);
   });
 
@@ -159,10 +159,10 @@ describe("latestForLead", () => {
     await save("lead-3", 1_111);
     await save("lead-4", 2_222);
 
-    expect((await getAuthorisationStore().latestForLead("lead-3"))?.box20).toBe(
+    expect((await getAuthorizationStore().latestForLead("lead-3"))?.box20).toBe(
       1_111,
     );
-    expect((await getAuthorisationStore().latestForLead("lead-4"))?.box20).toBe(
+    expect((await getAuthorizationStore().latestForLead("lead-4"))?.box20).toBe(
       2_222,
     );
   });

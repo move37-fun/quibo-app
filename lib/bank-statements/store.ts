@@ -76,7 +76,7 @@ import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   type StatementSourceType,
-  sanitiseFilename,
+  sanitizeFilename,
   type UploadFile,
   validateCombinedTotalSize,
   validateStatementFiles,
@@ -427,7 +427,7 @@ function validateCaseSubmission(
  */
 function fileMetadata(file: UploadFile, path: string) {
   return {
-    name: sanitiseFilename(file.name),
+    name: sanitizeFilename(file.name),
     type: file.type,
     size: file.size,
     path,
@@ -457,7 +457,7 @@ class MemoryBankStatementStore implements BankStatementStore {
       leadId: input.leadId,
       accountLabel: input.accountLabel,
       files: input.files.map((f) => ({
-        name: sanitiseFilename(f.name),
+        name: sanitizeFilename(f.name),
         size: f.size,
       })),
     });
@@ -480,7 +480,7 @@ class MemoryBankStatementStore implements BankStatementStore {
         leadId: input.leadId,
         accountLabel: input.accountLabel,
         files: input.files.map((f) => ({
-          name: sanitiseFilename(f.name),
+          name: sanitizeFilename(f.name),
           size: f.size,
         })),
       },
@@ -511,7 +511,7 @@ class MemoryBankStatementStore implements BankStatementStore {
         leadId,
         accountLabel: input.accountLabel,
         files: input.files.map((f) => ({
-          name: sanitiseFilename(f.name),
+          name: sanitizeFilename(f.name),
           size: f.size,
         })),
       },
@@ -657,7 +657,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: ReturnType<typeof fileMetadata>[] = [];
     for (const [index, file] of input.files.entries()) {
-      const safeName = sanitiseFilename(file.name);
+      const safeName = sanitizeFilename(file.name);
       // The index is part of the path, not just the filename, because the page 5
       // upload form runs TWO independent drop zones (bank + card), each deduping
       // client-side by name:size:lastModified WITHIN its own zone only — nothing

@@ -28,7 +28,7 @@ export const isAllowedMime = (mime: string): boolean => MIME_SET.has(mime);
  * `{lead_id}/{batch}/` prefix. Bounds the length; falls back to a generic name if
  * nothing usable remains.
  */
-export function sanitiseFilename(name: string): string {
+export function sanitizeFilename(name: string): string {
   const segments = name.split(/[\\/]/); // drop any directory components
   const base = (segments.at(-1) ?? name)
     .replace(/[^A-Za-z0-9._-]+/g, "-") // control chars, spaces, anything exotic -> dash

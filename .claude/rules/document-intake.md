@@ -155,7 +155,7 @@ then calls `.../chain` once for the batch verdict. It renders only while
 `AI_PARSE_ENABLED` is set, matching the routes' own 404.
 
 Per-file state comes from `parsed_statements` on page load via
-`summariseParsedFiles` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)) —
+`summarizeParsedFiles` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)) —
 the single definition of "what state is this file in", shared by the chain route, the lead
 page and the parse route's guard so the three cannot drift. It **re-derives**
 reconciliation rather than trusting the stored `outcome` column, because the
@@ -184,7 +184,7 @@ was not.** It said the index made the existing read-then-decide 409s
 `claimPipelineStep` has exactly ONE non-test caller,
 [lib/bank-statements/pipeline-runner.ts](../../lib/bank-statements/pipeline-runner.ts)'s
 `advancePipeline`; the admin parse and categorise routes call `runParseFile` /
-`runCategorise` **directly and take no lease**. So:
+`runCategorize` **directly and take no lease**. So:
 
 - **What IS true:** two hops of the self-invoking automatic chain can never both
   transmit the same file, and the ceilings counted off those claim rows bound the spend.
@@ -192,7 +192,7 @@ was not.** It said the index made the existing read-then-decide 409s
   not — both can still pass a 409 guard and both transmit, exactly as before this
   branch), or that an admin clicking parse during an automatic run is excluded (it is
   not). Those 409s remain good error messages on their own terms, and nothing more.
-  `runCategorise`'s own "KNOWN LIMIT" comment says so and is the statement to trust.
+  `runCategorize`'s own "KNOWN LIMIT" comment says so and is the statement to trust.
 
 That gap is deliberate rather than overlooked: the admin click is the human fallback the
 whole automatic design leans on, and making it claim a lease would change that fallback.
@@ -256,7 +256,7 @@ to come from the CIS side that is not yet wired." BOTH HALVES ARE FALSE**, and t
 half is false in the dangerous direction, so neither should be repeated:
 
 - **`lib/recompute/` IS mounted.** `app/dashboard/questions/page.tsx` renders
-  `AuthorisationFlow` once `buildQuestions` returns empty, and `POST /api/dashboard/authorise`
+  `AuthorizationFlow` once `buildQuestions` returns empty, and `POST /api/dashboard/authorise`
   recomputes server-side and snapshots the figures into `return_authorisations`.
 - **Turnover does NOT come from CIS statements, and must not.** Box 9 and box 38 are the
   customer's own `turnover_declared` answer, read by `recomputeInputFromAnswers` — the only
@@ -318,7 +318,7 @@ belongs to this area.
   writes a `failed` row with `parsed: null` *after* a good attempt, so a naive "latest row
   per path" drops that file out of the batch entirely — neither reconciled nor unparsed,
   silently vanishing from a tax year. Both rules now live in one place,
-  `summariseParsedFiles` ([lib/bank-statements/parsed-status.ts](lib/bank-statements/parsed-status.ts)),
+  `summarizeParsedFiles` ([lib/bank-statements/parsed-status.ts](lib/bank-statements/parsed-status.ts)),
   shared by the chain route, the admin lead page and the parse route's re-transmission
   guard — because a second surface with its own copy would drift, and what it would drift
   about is whether to send a customer's bank statement to a third party again. Related:

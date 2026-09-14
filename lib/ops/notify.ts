@@ -114,7 +114,7 @@ export async function notifyOpsDocumentsReceived(
  * one step short of paying.
  *
  * `reason` is a STABLE CODE, never prose — a PipelineStopReason, a refusal code from
- * runParseFile/runCategorise, or one the pipeline mints itself: "hop_ceiling",
+ * runParseFile/runCategorize, or one the pipeline mints itself: "hop_ceiling",
  * "cap_exceeded", "batch_missing", "counts_unavailable", "state_unreadable",
  * "persist_failed" (the work ran and the row did not save), "runner_threw",
  * "kickoff_failed" (hop 0 was refused, so nothing ever started), "kickoff_threw" (the

@@ -21,7 +21,7 @@
  *  taxonomy is signed off; this one says we are permitted to transmit. Both
  *  must hold.
  *
- *  This gates the TRANSPORT only. lib/expense-categorise/ stays independently
+ *  This gates the TRANSPORT only. lib/expense-categorize/ stays independently
  *  importable and its unit tests run regardless — the library is pure and
  *  sends nothing.
  * ----------------------------------------------------------------------------

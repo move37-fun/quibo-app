@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupCandidates, normaliseNarrative } from "./merchant";
+import { groupCandidates, normalizeNarrative } from "./merchant";
 import type { CandidateLine } from "./types";
 
 /** A candidate line for a test — grouping is now pure over already-normalised
@@ -13,48 +13,48 @@ function line(
   return { date: "2025-06-02", description, moneyOutPence, sourceFileIndex };
 }
 
-describe("normaliseNarrative", () => {
+describe("normalizeNarrative", () => {
   it("collapses the same merchant behind different card references", () => {
     // The case that motivates grouping at all: one merchant, many references.
-    expect(normaliseNarrative("SHELL 1234")).toBe(
-      normaliseNarrative("SHELL 5678"),
+    expect(normalizeNarrative("SHELL 1234")).toBe(
+      normalizeNarrative("SHELL 5678"),
     );
   });
 
   it("strips dates in the forms statements print them", () => {
-    expect(normaliseNarrative("SCREWFIX ON 12/06/25")).toBe("screwfix");
-    expect(normaliseNarrative("SCREWFIX 12-06-2025")).toBe("screwfix");
-    expect(normaliseNarrative("SCREWFIX 12 JUN")).toBe("screwfix");
+    expect(normalizeNarrative("SCREWFIX ON 12/06/25")).toBe("screwfix");
+    expect(normalizeNarrative("SCREWFIX 12-06-2025")).toBe("screwfix");
+    expect(normalizeNarrative("SCREWFIX 12 JUN")).toBe("screwfix");
   });
 
   it("strips card masks and long reference numbers", () => {
-    expect(normaliseNarrative("TOOLSTATION xxxx9012")).toBe("toolstation");
-    expect(normaliseNarrative("TOOLSTATION REF 998877")).toBe("toolstation");
+    expect(normalizeNarrative("TOOLSTATION xxxx9012")).toBe("toolstation");
+    expect(normalizeNarrative("TOOLSTATION REF 998877")).toBe("toolstation");
   });
 
   it("strips the payment-method prefixes banks prepend", () => {
-    expect(normaliseNarrative("CARD PAYMENT TO WICKES")).toBe("wickes");
-    expect(normaliseNarrative("DIRECT DEBIT VODAFONE")).toBe("vodafone");
+    expect(normalizeNarrative("CARD PAYMENT TO WICKES")).toBe("wickes");
+    expect(normalizeNarrative("DIRECT DEBIT VODAFONE")).toBe("vodafone");
   });
 
   it("keeps short numbers that are part of a name", () => {
     // Stripping every digit run would merge "APEX 1 LTD" with "APEX 2 LTD",
     // which are different companies. Only runs of 4+ digits are references.
-    expect(normaliseNarrative("APEX 1 LTD")).not.toBe(
-      normaliseNarrative("APEX 2 LTD"),
+    expect(normalizeNarrative("APEX 1 LTD")).not.toBe(
+      normalizeNarrative("APEX 2 LTD"),
     );
   });
 
   it("does not merge two genuinely different merchants", () => {
-    expect(normaliseNarrative("TESCO STORES")).not.toBe(
-      normaliseNarrative("TESCO PETROL"),
+    expect(normalizeNarrative("TESCO STORES")).not.toBe(
+      normalizeNarrative("TESCO PETROL"),
     );
   });
 
   it("falls back to the trimmed original when normalisation empties the string", () => {
     // A narrative that is nothing but a reference must still group somewhere
     // rather than being silently dropped.
-    expect(normaliseNarrative("99887766")).toBe("99887766");
+    expect(normalizeNarrative("99887766")).toBe("99887766");
   });
 });
 
@@ -85,7 +85,7 @@ describe("groupCandidates", () => {
     // The case that matters: ONE merchant spanning TWO files. A group is a single
     // decision, but its lines are evidence from different documents, so the source
     // has to survive grouping on the LINE — the constructors upstream
-    // (lib/expense-categorise/candidate-lines.ts) are what stamp it, not this
+    // (lib/expense-categorize/candidate-lines.ts) are what stamp it, not this
     // function; this function only carries it through unchanged.
     const groups = groupCandidates([
       line("SHELL 1111", 6000, 0),

@@ -24,7 +24,7 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { CategoriseButton } from "@/components/admin/CategoriseButton";
+import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
@@ -41,7 +41,7 @@ import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
 import { displayNameFor } from "@/lib/admin/display-name";
 import {
   type BankFile,
-  categoriseDisabledReason,
+  categorizeDisabledReason,
   getLeadDetail,
 } from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
@@ -524,11 +524,11 @@ export default async function LeadDetailPage({
                 const parse = bankParse.find((p) => p.batchId === String(b.id));
                 // Models every always-refuse path the categorise route checks
                 // (tax year, parse read failure, unreconciled files) — see
-                // categoriseDisabledReason's own header for what's deliberately
+                // categorizeDisabledReason's own header for what's deliberately
                 // left out (no_money_out, which needs line-item data this page
                 // doesn't have).
-                const categoriseDisabledReasonForBatch =
-                  categoriseDisabledReason(
+                const categorizeDisabledReasonForBatch =
+                  categorizeDisabledReason(
                     parse,
                     (lead.tax_year as string | null | undefined) ?? null,
                   );
@@ -579,10 +579,10 @@ export default async function LeadDetailPage({
                     {EXPENSE_CATEGORISE_ENABLED &&
                     EXPENSE_TAXONOMY_SIGNED_OFF &&
                     parse ? (
-                      <CategoriseButton
+                      <CategorizeButton
                         batchId={parse.batchId}
-                        disabledReason={categoriseDisabledReasonForBatch}
-                        alreadyCategorised={parse.alreadyCategorised}
+                        disabledReason={categorizeDisabledReasonForBatch}
+                        alreadyCategorized={parse.alreadyCategorized}
                       />
                     ) : null}
                     {/* The way in to the line-by-line review. Deliberately NOT gated

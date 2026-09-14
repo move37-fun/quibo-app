@@ -40,7 +40,7 @@
  *  survivor is a car on actual costs (SA103S box 25), owned by the Tax-correctness
  *  task "Build capital allowances for the car-on-actuals case only".
  *
- *  The library itself is now WIRED: lib/expense-categorise/ is imported by the
+ *  The library itself is now WIRED: lib/expense-categorize/ is imported by the
  *  admin categorise route (POST /api/admin/bank-statements/[batchId]/categorise,
  *  behind EXPENSE_CATEGORISE_ENABLED — config/expense-categorise.ts) and, via its
  *  stored proposals, by lib/live-questions/case-proposals.ts's loadCaseProposals,
@@ -265,7 +265,7 @@ export function useOfHomeMonthlyRate(hoursPerMonth: number): number | null {
  * the use-of-home band FIGURES in USE_OF_HOME_FLAT_RATE_BANDS. The library IS now
  * wired — the admin categorise route (POST /api/admin/bank-statements/[batchId]/
  * categorise, behind EXPENSE_CATEGORISE_ENABLED in config/expense-categorise.ts)
- * imports lib/expense-categorise/ directly, and both customer dashboard pages
+ * imports lib/expense-categorize/ directly, and both customer dashboard pages
  * read its stored proposals back via lib/live-questions/case-proposals.ts's
  * loadCaseProposals. A category derived from this taxonomy CAN reach a customer
  * surface as a QUESTION; it never reaches a return as a CLAIM on its own — only

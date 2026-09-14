@@ -124,7 +124,7 @@ export function matchNeverAllowable(group: MerchantGroup): string | null {
  * because that is a legitimate answer about one merchant rather than a broken
  * response.
  */
-export function categoriseGroups(
+export function categorizeGroups(
   groups: readonly MerchantGroup[],
   rawResponse: string,
 ): ParseResult<readonly Proposal[]> {

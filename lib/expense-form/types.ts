@@ -3,7 +3,7 @@ import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type {
   CandidateLine,
   MerchantGroup,
-} from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExclusionReason } from "./exclusion-reason";
 import type { WorkUsePercent } from "./percent";

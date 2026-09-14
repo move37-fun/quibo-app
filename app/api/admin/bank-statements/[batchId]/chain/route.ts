@@ -50,7 +50,7 @@
 import { NextResponse } from "next/server";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { requireAdminApi } from "@/lib/admin/api-guard";
-import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { reconcileBankBatch } from "@/lib/statement-parse/bank-statement";
@@ -116,7 +116,7 @@ export async function POST(
   // lib/bank-statements/parsed-status.ts now — shared with the lead-detail page and the
   // parse route's guard so the three cannot disagree about what "parsed" means. The
   // traps this used to spell out inline are documented there.
-  const statuses = summariseParsedFiles(
+  const statuses = summarizeParsedFiles(
     batch.files.map((f) => f.path ?? null),
     rows,
   );

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 
 const flags = vi.hoisted(() => ({
@@ -150,12 +150,12 @@ vi.mock("@/lib/live-questions/store", () => ({
   }),
 }));
 
-const saveAuthorisation = vi.fn(async (_i: unknown) => state.saveResult);
+const saveAuthorization = vi.fn(async (_i: unknown) => state.saveResult);
 /** Null = this lead has never authorised, which is every pre-existing test. */
 const latestForLead = vi.fn(async (_leadId: string): Promise<unknown> => null);
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
-    saveAuthorisation: (i: unknown) => saveAuthorisation(i),
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    saveAuthorization: (i: unknown) => saveAuthorization(i),
     latestForLead: (id: string) => latestForLead(id),
   }),
 }));
@@ -219,7 +219,7 @@ beforeEach(() => {
   state.secondCheckFlags = [];
   state.saveResult = true;
   state.mandate = null;
-  saveAuthorisation.mockClear();
+  saveAuthorization.mockClear();
   chargeFilingFee.mockClear();
   latestMandateForLead.mockClear();
   latestForLead.mockClear();
@@ -240,7 +240,7 @@ describe("POST /api/dashboard/authorise — one authorisation per lead", () => {
 
   it("refuses a second authorisation and takes NO second fee", async () => {
     // The double-charge path found on production, 21 Aug 2026: the "done" state
-    // lived only in AuthorisationFlow's client state, so a reload re-offered the
+    // lived only in AuthorizationFlow's client state, so a reload re-offered the
     // authorise button with nothing saying the customer had already paid. A
     // second POST used to mint a second append-only row AND charge again —
     // `chargeFilingFee` reads the stored mandate and would create another
@@ -255,7 +255,7 @@ describe("POST /api/dashboard/authorise — one authorisation per lead", () => {
       error: "already_authorised",
     });
     // Both halves matter: no second row, and — the expensive one — no second charge.
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
@@ -274,7 +274,7 @@ describe("POST /api/dashboard/authorise — one authorisation per lead", () => {
     // The guard must not break the first, normal authorisation.
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
-    expect(saveAuthorisation).toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
   });
 });
 
@@ -285,7 +285,7 @@ describe("POST /api/dashboard/authorise — the charge at handover", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toMatchObject({ charge: "none" });
-    expect(saveAuthorisation).toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
@@ -311,7 +311,7 @@ describe("POST /api/dashboard/authorise — the charge at handover", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toMatchObject({ charge: "failed" });
-    expect(saveAuthorisation).toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
   });
 
   it("reports the fee from the PAYMENT ROW, so the receipt names what was charged", async () => {
@@ -353,13 +353,13 @@ describe("POST /api/dashboard/authorise", () => {
     flags.customerDashboardEnabled = false;
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(404);
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("rejects a lead the session does not own, and writes nothing", async () => {
     const res = await POST(post({ leadId: "someone-elses-lead" }));
     expect(res.status).toBe(404);
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("STORES THE FIGURE IT COMPUTED, never one from the request body", async () => {
@@ -370,7 +370,7 @@ describe("POST /api/dashboard/authorise", () => {
       post({ leadId: "lead-1", box20: 999_999, turnoverPence: 1 }),
     );
     expect(res.status).toBe(201);
-    const saved = saveAuthorisation.mock.calls[0]?.[0] as {
+    const saved = saveAuthorization.mock.calls[0]?.[0] as {
       result: { boxes: { box9: number; box20: number } };
     };
     // £30,000 turnover and no confirmed claims — from the ANSWERS, not the body.
@@ -438,7 +438,7 @@ describe("POST /api/dashboard/authorise", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("unsupported_tax_region");
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("refuses to authorise while uploaded statements are still unprocessed", async () => {
@@ -451,7 +451,7 @@ describe("POST /api/dashboard/authorise", () => {
     await expect(res.json()).resolves.toMatchObject({
       error: "statements_awaiting_processing",
     });
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("still authorises a subbie who never uploaded statements", async () => {
@@ -460,7 +460,7 @@ describe("POST /api/dashboard/authorise", () => {
     state.proposals = { kind: "none" };
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
-    expect(saveAuthorisation).toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
   });
 
   it("refuses when the proposal read failed, rather than guessing", async () => {
@@ -474,7 +474,7 @@ describe("POST /api/dashboard/authorise", () => {
     await expect(res.json()).resolves.toMatchObject({
       error: "statements_awaiting_processing",
     });
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("does not commit a flagged figure until the customer confirms it", async () => {
@@ -496,7 +496,7 @@ describe("POST /api/dashboard/authorise", () => {
     // Returned so the client can name the points to look at, rather than
     // showing a bare failure on the one screen that has to be trustworthy.
     expect(body.flags).toHaveLength(1);
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("authorises once the acknowledgement names the flags that fired", async () => {
@@ -514,7 +514,7 @@ describe("POST /api/dashboard/authorise", () => {
       }),
     );
     expect(res.status).toBe(201);
-    expect(saveAuthorisation).toHaveBeenCalledTimes(1);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("RECORDS what was acknowledged, because a confirmation nobody stored is not evidence", async () => {
@@ -528,7 +528,7 @@ describe("POST /api/dashboard/authorise", () => {
         acknowledgedFlagCodes: ["single_claim_large", "expense_ratio_high"],
       }),
     );
-    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+    const input = saveAuthorization.mock.calls[0]?.[0] as {
       acknowledgedFlagCodes: readonly string[];
     };
     expect([...input.acknowledgedFlagCodes].sort()).toEqual([
@@ -550,7 +550,7 @@ describe("POST /api/dashboard/authorise", () => {
       post({ leadId: "lead-1", acknowledgedFlagCodes: ["expense_ratio_high"] }),
     );
     expect(res.status).toBe(409);
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("REFUSES an acknowledgement naming a flag that is NOT firing", async () => {
@@ -566,7 +566,7 @@ describe("POST /api/dashboard/authorise", () => {
       }),
     );
     expect(res.status).toBe(409);
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("ignores a non-array acknowledgement rather than trusting it", async () => {
@@ -574,12 +574,12 @@ describe("POST /api/dashboard/authorise", () => {
       { code: "expense_ratio_high", message: "m", merchantKey: null },
     ];
     for (const bogus of [true, "expense_ratio_high", 1, {}, null]) {
-      saveAuthorisation.mockClear();
+      saveAuthorization.mockClear();
       const res = await POST(
         post({ leadId: "lead-1", acknowledgedFlagCodes: bogus }),
       );
       expect(res.status, JSON.stringify(bogus)).toBe(409);
-      expect(saveAuthorisation).not.toHaveBeenCalled();
+      expect(saveAuthorization).not.toHaveBeenCalled();
     }
   });
 
@@ -588,7 +588,7 @@ describe("POST /api/dashboard/authorise", () => {
     // was accepted", so an unflagged authorisation must not claim the latter.
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
-    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+    const input = saveAuthorization.mock.calls[0]?.[0] as {
       acknowledgedFlagCodes: readonly string[];
     };
     expect(input.acknowledgedFlagCodes).toEqual([]);
@@ -688,7 +688,7 @@ describe("POST /api/dashboard/authorise — answers a later upload has outgrown"
     // fee is taken; the customer answers the group as it stands now.
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("questions_outstanding");
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
     state.answers = saved;
   });
 
@@ -706,7 +706,7 @@ describe("POST /api/dashboard/authorise — answers a later upload has outgrown"
     const res = await POST(post({ leadId: "lead-1" }));
 
     expect(res.status).toBe(201);
-    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+    const input = saveAuthorization.mock.calls[0]?.[0] as {
       result: { boxes: { box20: number } };
     };
     expect(input.result.boxes.box20).toBe(150);
@@ -726,7 +726,7 @@ describe("POST /api/dashboard/authorise — answers a later upload has outgrown"
 
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe("answer_scopes_unavailable");
-    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
     state.answers = saved;
   });
 });

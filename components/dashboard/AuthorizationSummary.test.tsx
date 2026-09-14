@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim, Question } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
-import { AuthorisationSummary } from "./AuthorisationSummary";
+import { AuthorizationSummary } from "./AuthorizationSummary";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own.
@@ -111,10 +111,10 @@ const applied: AppliedAnswers = {
   outstanding: [],
 };
 
-describe("AuthorisationSummary", () => {
+describe("AuthorizationSummary", () => {
   it("shows the box 20 total", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -131,7 +131,7 @@ describe("AuthorisationSummary", () => {
 
   it("leads with the refund, and keeps the expenses total above its itemisation", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -155,7 +155,7 @@ describe("AuthorisationSummary", () => {
 
   it("does not call it a refund when there is none", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({ overpaidPence: 0 })}
         applied={applied}
         flags={[]}
@@ -170,7 +170,7 @@ describe("AuthorisationSummary", () => {
 
   it("says what they may owe when the tax due exceeds the CIS deducted", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({ overpaidPence: -12_345 })}
         applied={applied}
         flags={[]}
@@ -191,7 +191,7 @@ describe("AuthorisationSummary", () => {
 
   it("offers the priced action only when a saved fee is passed", () => {
     const { container, unmount } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -208,7 +208,7 @@ describe("AuthorisationSummary", () => {
     unmount();
 
     const { container: priced } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -230,7 +230,7 @@ describe("AuthorisationSummary", () => {
     // `bandedFeePence` lookup and a claim that moved since the mandate was saved
     // quotes the customer a price they never authorised — so this test fails instead.
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -245,7 +245,7 @@ describe("AuthorisationSummary", () => {
 
   it("drills from the total to each payment WITH its classification", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -278,7 +278,7 @@ describe("AuthorisationSummary", () => {
       ],
     };
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={withExcluded}
         flags={[]}
@@ -292,7 +292,7 @@ describe("AuthorisationSummary", () => {
 
   it("REFUSES authorisation while the result is provisional", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({ status: "provisional", outstandingCount: 2 })}
         applied={{ ...applied, outstanding: [{} as Question, {} as Question] }}
         flags={[]}
@@ -308,7 +308,7 @@ describe("AuthorisationSummary", () => {
 
   it("offers authorisation once the result is final", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -320,7 +320,7 @@ describe("AuthorisationSummary", () => {
 
   it("names a withheld component instead of silently omitting it", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({
           expenses: {
             confirmedClaimsPence: 500_000,
@@ -343,7 +343,7 @@ describe("AuthorisationSummary", () => {
   // as the cost, so they need to tell us the cost separately."
   it("says the declared CIS materials figure is NOT counted as a cost", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({ declaredCisMaterialsPence: 800_000 })}
         applied={applied}
         flags={[]}
@@ -366,7 +366,7 @@ describe("AuthorisationSummary", () => {
     // is noise about a figure that never existed.
     for (const declaredCisMaterialsPence of [null, 0]) {
       const { container, unmount } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({ declaredCisMaterialsPence })}
           applied={applied}
           flags={[]}
@@ -386,7 +386,7 @@ describe("AuthorisationSummary", () => {
   // is explaining the figure.
   it("names a car whose capital allowance is withheld because it wasn't bought this year", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({
           capitalAllowances: [
             {
@@ -408,7 +408,7 @@ describe("AuthorisationSummary", () => {
 
   it("names a car whose capital allowance is outstanding pending CO2 or private-use answers", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({
           capitalAllowances: [
             {
@@ -428,7 +428,7 @@ describe("AuthorisationSummary", () => {
 
   it("names a car whose capital allowance is withheld for an unsigned tax year", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({
           capitalAllowances: [
             {
@@ -448,7 +448,7 @@ describe("AuthorisationSummary", () => {
 
   it("shows nothing about capital allowances when there is no car at all", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result({ capitalAllowances: [] })}
         applied={applied}
         flags={[]}
@@ -462,7 +462,7 @@ describe("AuthorisationSummary", () => {
 
   it("shows a second-check flag when one is passed", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[
@@ -482,7 +482,7 @@ describe("AuthorisationSummary", () => {
 
   it("REFUSES authorisation while a second-check flag stands", () => {
     render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[
@@ -510,7 +510,7 @@ describe("AuthorisationSummary", () => {
   // authorise them", and this is the screen that has to meet it.
   it("explains an apportioned header that does NOT equal its own payment lines", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={{
           confirmed: [apportionedClaim()],
@@ -534,7 +534,7 @@ describe("AuthorisationSummary", () => {
 
   it("shows the BUSINESS share, never the private one it is stored as", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={{
           confirmed: [apportionedClaim()],
@@ -555,7 +555,7 @@ describe("AuthorisationSummary", () => {
 
   it("says nothing extra when the claim IS the sum of its lines", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={applied}
         flags={[]}
@@ -569,7 +569,7 @@ describe("AuthorisationSummary", () => {
 
   it("explains a cash withdrawal claimed below what was withdrawn", () => {
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={{
           confirmed: [
@@ -603,7 +603,7 @@ describe("AuthorisationSummary", () => {
     // instead. See "apportions a cash withdrawal answered as an apportionable
     // category" in lib/live-questions/apply.test.ts.
     const { container } = render(
-      <AuthorisationSummary
+      <AuthorizationSummary
         result={result()}
         applied={{
           confirmed: [
@@ -646,7 +646,7 @@ describe("AuthorisationSummary", () => {
 
     it("names the use-of-home allowance when it is the whole figure", () => {
       const { container } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
@@ -668,7 +668,7 @@ describe("AuthorisationSummary", () => {
 
     it("names mileage and vehicle running costs too", () => {
       const { container } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
@@ -692,7 +692,7 @@ describe("AuthorisationSummary", () => {
 
     it("lists allowances ALONGSIDE merchant claims, not instead of them", () => {
       const { container } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 500_000,
@@ -721,7 +721,7 @@ describe("AuthorisationSummary", () => {
       // The orphaned-heading bug itself. A heading over nothing reads as a broken
       // control, which is how it was reported.
       const { container } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
@@ -744,7 +744,7 @@ describe("AuthorisationSummary", () => {
       // A £0 row reads as a decided nil claim — the same reason
       // useOfHomeMonthlyRate returns null rather than 0 below the hours floor.
       const { container } = render(
-        <AuthorisationSummary
+        <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 0,

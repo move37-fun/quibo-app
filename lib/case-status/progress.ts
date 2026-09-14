@@ -81,7 +81,7 @@ export interface CaseStageCopy {
  *
  * A Record keyed on the union, so adding a `CaseStage` without writing its copy
  * is a compile error rather than a blank panel on a customer's screen — the same
- * guard `WITHHELD_TEXT` uses in AuthorisationSummary.
+ * guard `WITHHELD_TEXT` uses in AuthorizationSummary.
  *
  * None of these promises a timeframe. The duration, if we ever state one, is
  * appended from `CASE_RESPONSE_TIME` — which is null until Aaron sets it.

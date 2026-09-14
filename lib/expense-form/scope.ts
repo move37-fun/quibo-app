@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import type {
   CandidateLine,
   MerchantGroup,
-} from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/types";
 
 /**
  * A stable digest of a transaction-id set.
@@ -37,7 +37,7 @@ export function scopeDigest(transactionIds: readonly string[]): string {
  * One stable key per line, derived from the three fields a re-parse of the
  * same statement reproduces exactly: `date`, `description` and
  * `moneyOutPence`. `sourceFileIndex` is deliberately excluded — its own
- * docblock (lib/expense-categorise/types.ts) says it is neither stable nor
+ * docblock (lib/expense-categorize/types.ts) says it is neither stable nor
  * stored, so keying on it would make the same statement re-parsed into a
  * different file order produce a different scope for no real reason.
  *
