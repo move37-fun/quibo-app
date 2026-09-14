@@ -48,6 +48,16 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   `refactor/american-english-code`. Use `/usr/bin/git -C <abs path>`; the RTK hook otherwise
   rewrites `git` and the worktree guard refuses it. Run `npm ci` in the worktree before any
   build, or `next build` fails.
+- ⛔ **`rg` is NOT ripgrep in this environment.** It resolves to a shell function that ends up
+  running BSD `grep`, which rejects `--glob` and exits 0 while matching nothing. Every bulk
+  replace therefore enumerates files with `/usr/bin/git ls-files -- <pathspecs>` filtered by
+  extension, which is deterministic, respects `.gitignore`, and cannot wander into
+  `docs/`, `.superpowers/`, `supabase/migrations/` or a nested worktree because none of them
+  are in the pathspec list. Do not reintroduce `rg` into a command in this plan.
+- **Run `npm ci` in the worktree before any typecheck, test or build.** It is not installed
+  there. Node is already correct at 24.15.0, matching `.nvmrc`; if `node -v` ever disagrees,
+  stop, because a failed install leaves a stale `node_modules` and the checks then pass
+  against the OLD dependency versions.
 - **Pre-PR gauntlet:** `npm test`, `npm run typecheck`, `npm run build`,
   `npm run check:no-em-dash`. Add `npm run preview` for PR3, which the Cloudflare runtime
   sees.
@@ -432,7 +442,8 @@ The list is long and order matters: replace longer names before their prefixes, 
 `CategoriseReviewTable` is rewritten before `CategoriseReview`. Run from the worktree root:
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'Categoris|Authoris|categoris|authoris|normalis|summaris|sanitis|Summaris|Sanitis' \
+/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+  | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/CategoriseReviewTable/CategorizeReviewTable/g' \
     -e 's/CategoriseTransportResult/CategorizeTransportResult/g' \
@@ -493,7 +504,8 @@ This is macOS `sed`, hence `-i ''`.
 - [ ] **Step 3: Fix the import paths the file renames broke**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'expense-categorise|categorise-review|categorise-groups|authorisation-store' \
+/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+  | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's#lib/expense-categorise#lib/expense-categorize#g' \
     -e 's#categorise-review#categorize-review#g' \
@@ -644,7 +656,8 @@ non-secret var declared in `wrangler.jsonc`, so the deploy is atomic.
 - [ ] **Step 2: Rename the symbol, the env key and the importers**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'EXPENSE_CATEGORISE_ENABLED|config/expense-categorise' \
+/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+  | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/EXPENSE_CATEGORISE_ENABLED/EXPENSE_CATEGORIZE_ENABLED/g' \
     -e 's#config/expense-categorise#config/expense-categorize#g'
@@ -882,8 +895,8 @@ comment on view public.return_authorisations is
 - [ ] **Step 2: Switch the code to the new table names**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' --glob '!supabase/migrations' \
-   -e 'return_authorisations|categorise_proposals' \
+/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+  | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/return_authorisations/return_authorizations/g' \
     -e 's/categorise_proposals/categorize_proposals/g'
