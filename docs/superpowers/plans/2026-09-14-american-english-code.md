@@ -36,6 +36,23 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   literal is data, not a name: it may be a third-party status, a stored column value, or a
   spelling we deliberately tolerate. The guard ignores string literals for exactly this
   reason, so it will never push you to change one. A `sed` will.
+- ⛔ **String-literal VALUES stay as they are, British included. Names around them go
+  American.** This is the line, and it is drawn where it is for one reason: **the guard
+  cannot see inside strings, and must not learn to.** Its entire prose-safety rests on
+  masking string contents, so any rule about the spelling of a string's value is
+  unenforceable from the day it is written, and an unenforceable spelling rule is precisely
+  what produced the backwards rename task this whole refactor exists to kill. Concretely,
+  these stay British and are NOT defects:
+  - in-memory discriminants: `kind: "awaiting_categorisation"`, `"check_and_authorise"`,
+    `"not_categorised"`
+  - our own HTTP error codes: `{ error: "already_authorised" }`, `"already_categorised"`
+  - the frozen audit vocabulary and the `lib/admin/status.ts` Set, as already stated
+  ⚠️ An earlier draft of Task 3's Interfaces block promised to rename the discriminants. No
+  step ever implemented it, and this rule supersedes that promise. Do not "finish the job".
+- ⚠️ **A request-body KEY is a name, not a value, so it does go American, but it crosses a
+  network boundary and needs the same expand/contract care as a route path.** A browser tab
+  loaded before the deploy posts the old key to the new handler. Accept both spellings for
+  one release and drop the old one in the contract release with the route shims.
   - The case that proves it: `lib/admin/status.ts:79` is
     `const CANCELLED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);`.
     It holds **both** spellings on purpose: `"canceled"` is Stripe's own status string, and
