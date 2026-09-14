@@ -212,72 +212,29 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 
-  it("refuses a body with no usable credential", async () => {
+  it("answers progress null for a body with no usable token", async () => {
+    // No distinct refusal for a missing or malformed token: Task 8 removed the
+    // leadId fallback this route used to accept, so there is no longer a
+    // second credential shape to fall back to or to 400 against. Every one of
+    // these now answers exactly like an unknown token.
     for (const body of [{}, { token: "" }, { token: "   " }, { token: 7 }]) {
       const res = await post(body);
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual({ ok: true, progress: null });
     }
     expect(mockResume).not.toHaveBeenCalled();
   });
 
-  describe("the lead id credential", () => {
-    it("reports progress for a lead id with no token at all", async () => {
-      // THE RELOAD CASE. The calculator's done screen cannot produce a token —
-      // resume.ts excludes it from sessionStorage as a credential — so the lead id
-      // is the only proof that survives, and this list is useless there without it.
-      const res = await post({ leadId: LEAD });
+  it("refuses a bare lead id", async () => {
+    // A lead id is not a credential. It used to survive in sessionStorage,
+    // which is how a previous session stayed readable with no token in the
+    // URL; the refusal must be indistinguishable from any other missing or
+    // unknown token, never a distinct shape, status or message.
+    const res = await post({ leadId: LEAD });
 
-      expect(res.status).toBe(200);
-      const store = mockBank.mock.results[0]?.value as {
-        listBatchIdsForLead: ReturnType<typeof vi.fn>;
-      };
-      expect(store.listBatchIdsForLead).toHaveBeenCalledWith(LEAD);
-    });
-
-    it("never consults the token store when no token was sent", async () => {
-      const findLead = vi.fn().mockResolvedValue(LEAD);
-      mockCis.mockReturnValue({
-        findLeadForUnexpiredToken: findLead,
-      } as unknown as ReturnType<typeof getCisDocumentStore>);
-
-      await post({ leadId: LEAD });
-
-      expect(findLead).not.toHaveBeenCalled();
-    });
-
-    it("answers an unknown lead id exactly as an unknown token", async () => {
-      // NO ENUMERATION, and the property is what makes the weaker credential safe
-      // to accept: neither response distinguishes a real case from an invented one.
-      cisStore(null);
-      const unknownToken = await (await post({ token: TOKEN })).json();
-
-      bankStore({ ids: [] });
-      const unknownLead = await (
-        await post({ leadId: "12345678-1234-1234-1234-123456789abc" })
-      ).json();
-
-      expect(unknownToken).toEqual({ ok: true, progress: null });
-      expect(unknownLead).toEqual(unknownToken);
-    });
-
-    it("refuses a lead id that is not a uuid, rather than ignoring it", async () => {
-      // A malformed id would reach a Supabase .eq() filter and come back as a query
-      // error, which this route answers as `progress: null` — indistinguishable
-      // from "nothing uploaded yet". /api/case/progress 400s on the same shape.
-      for (const leadId of ["attacker-chosen", "", 7, null]) {
-        const res = await post({ leadId });
-        expect(res.status).toBe(400);
-      }
-      expect(mockResume).not.toHaveBeenCalled();
-    });
-
-    it("prefers the token when both are sent", async () => {
-      // Already asserted for the resolution path above; this pins that a MALFORMED
-      // lead id cannot turn a perfectly good token request into a 400.
-      const res = await post({ token: TOKEN, leadId: "not-a-uuid" });
-
-      expect(res.status).toBe(200);
-    });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ ok: true, progress: null });
+    expect(mockResume).not.toHaveBeenCalled();
   });
 
   describe("the categorise stage", () => {
@@ -318,7 +275,9 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 
-  it("refuses a body that is not JSON", async () => {
+  it("answers progress null for a body that is not JSON", async () => {
+    // Malformed JSON resolves no token the same way an empty body does, so it
+    // takes the same non-enumerating path as every other missing-token case.
     const res = await POST(
       new Request("https://quibo.co.uk/api/upload/parse-status", {
         method: "POST",
@@ -326,12 +285,14 @@ describe("POST /api/upload/parse-status", () => {
       }),
     );
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ ok: true, progress: null });
   });
 
   it("never reads a lead id from the request body", async () => {
-    // The rule that keeps this from becoming a case-enumeration door: the lead is
-    // resolved server-side from the token, so a body-supplied id is ignored.
+    // The lead is resolved server-side from the token alone; the route's body
+    // type no longer even has a `leadId` field, so a stray one alongside a
+    // valid token must be silently ignored rather than acted on.
     const findLead = vi.fn().mockResolvedValue(LEAD);
     mockCis.mockReturnValue({
       findLeadForUnexpiredToken: findLead,
