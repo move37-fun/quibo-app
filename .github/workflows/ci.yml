@@ -37,6 +37,11 @@ jobs:
       - name: No em dashes in copy
         run: npm run check:no-em-dash
 
+      # Identifier guard, same reasoning as the em-dash step above: no lint step
+      # runs in CI, so this has to be its own gate to mean anything.
+      - name: Check American identifiers
+        run: npm run check:american-identifiers
+
       - name: Unit tests
         run: npm test
 
