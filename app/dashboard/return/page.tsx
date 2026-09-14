@@ -63,14 +63,14 @@ export default async function PreparedReturnPage({
   // which owns picking one.
   if (!selectedCase) redirect("/dashboard");
 
-  const authorised = await getAuthorizationStore().latestForLead(
+  const authorized = await getAuthorizationStore().latestForLead(
     selectedCase.leadId,
   );
 
   // REFUSE rather than fall back to an estimate. A case with no authorisation
   // has no evidence-backed figure, and preparing one from anything else is the
   // exact substitution this page exists to remove.
-  if (!authorised) {
+  if (!authorized) {
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
@@ -98,21 +98,21 @@ export default async function PreparedReturnPage({
         leadId={selectedCase.leadId}
         // Display only — the route re-reads these from the same snapshot.
         figures={{
-          turnover: authorised.box9,
-          totalAllowableExpenses: authorised.box20,
-          cisDeducted: authorised.box38,
+          turnover: authorized.box9,
+          totalAllowableExpenses: authorized.box20,
+          cisDeducted: authorized.box38,
           // Snapshotted alongside the other boxes at authorisation time — see
           // authorization-store.ts's AuthorizedFigures.box25. Null means no
           // car (or a nil allowance nobody asserted), and `Sa103sFigures`
           // requires a real number rather than defaulting one, so that is the
           // one place `?? 0` belongs: a genuine nil, not a stand-in for "not
           // wired yet".
-          capitalAllowances: authorised.box25 ?? 0,
-          zeroEmissionCarAllowance: authorised.box24_1 ?? 0,
+          capitalAllowances: authorized.box25 ?? 0,
+          zeroEmissionCarAllowance: authorized.box24_1 ?? 0,
           otherBusinessIncome: 0,
         }}
-        taxYear={authorised.taxYear}
-        region={authorised.taxRegion}
+        taxYear={authorized.taxYear}
+        region={authorized.taxRegion}
         businessDescription={DEFAULT_BUSINESS_DESCRIPTION}
       />
     </main>

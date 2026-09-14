@@ -116,7 +116,7 @@ function renderFlow(
   );
 }
 
-async function authorise() {
+async function authorize() {
   fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
   await waitFor(() =>
     expect(screen.getByText(/we've recorded that you're happy/i)).toBeTruthy(),
@@ -217,7 +217,7 @@ describe("AuthorizationFlow", () => {
       feePence: null,
     });
     renderFlow();
-    await authorise();
+    await authorize();
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("/api/dashboard/authorise");
@@ -231,7 +231,7 @@ describe("AuthorizationFlow", () => {
   it("gives a receipt naming the amount actually charged", async () => {
     stubAuthorize({ ok: true, charge: "succeeded", feePence: 1000 });
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     const receipt = container.querySelector('[data-slot="charge-receipt"]');
     expect(receipt?.textContent).toContain("£10.00");
@@ -245,7 +245,7 @@ describe("AuthorizationFlow", () => {
   it("says the bank is still confirming a processing charge", async () => {
     stubAuthorize({ ok: true, charge: "processing", feePence: 1000 });
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     expect(
       container.querySelector('[data-slot="charge-receipt"]')?.textContent,
@@ -255,7 +255,7 @@ describe("AuthorizationFlow", () => {
   it("TELLS the customer their card was declined, and that the authorisation stands", async () => {
     stubAuthorize({ ok: true, charge: "failed", feePence: 1000 });
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     const failed = container.querySelector('[data-slot="charge-failed"]');
     // "Nothing has been charged" is the load-bearing half: without it a customer
@@ -273,7 +273,7 @@ describe("AuthorizationFlow", () => {
     // they were charged, which is the one claim we can never make by accident.
     stubAuthorize({ ok: true, charge: "none", feePence: null });
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
     expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
@@ -283,7 +283,7 @@ describe("AuthorizationFlow", () => {
   it("says nothing about a card when the gate skipped the charge", async () => {
     stubAuthorize({ ok: true, charge: "skipped", feePence: 1000 });
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
     expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
@@ -295,7 +295,7 @@ describe("AuthorizationFlow", () => {
     // cost us the fee wording.
     stubAuthorize(undefined);
     const { container } = renderFlow();
-    await authorise();
+    await authorize();
 
     expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
     expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
@@ -328,7 +328,7 @@ describe("AuthorizationFlow", () => {
       container.querySelector('[data-slot="prepare-return-cta"]'),
     ).toBeNull();
 
-    await authorise();
+    await authorize();
 
     const cta = container.querySelector('[data-slot="prepare-return-cta"]');
     expect(cta?.getAttribute("href")).toBe("/dashboard/return?case=lead-1");
@@ -338,7 +338,7 @@ describe("AuthorizationFlow", () => {
   // post-authorise screen exactly as it was.
   it("shows no prepared-return link when that flow is dark", async () => {
     const { container } = renderFlow({ preparedReturnHref: null });
-    await authorise();
+    await authorize();
 
     expect(
       container.querySelector('[data-slot="prepare-return-cta"]'),
@@ -382,7 +382,7 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
   }
 
   /**
-   * The first attempt. Deliberately NOT the file's `authorise()` helper, which
+   * The first attempt. Deliberately NOT the file's `authorize()` helper, which
    * waits for the success screen — the whole point here is that it does not appear.
    */
   async function attemptAuthorize() {

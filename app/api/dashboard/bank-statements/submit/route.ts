@@ -12,7 +12,7 @@
  * body, so it is client-controlled and worth nothing on its own; it is re-checked against
  * `findAdoptableCases(profile.email)` — the session's OWN verified email, never anything
  * read from the request — before a single byte is stored. Same rule as
- * POST /api/dashboard/answers and the prepared-return route's authorisedCase mode.
+ * POST /api/dashboard/answers and the prepared-return route's authorizedCase mode.
  *
  * A lead id outside that set gets 404, never 403: a 403 would confirm the id names a real
  * case, turning this into an enumeration oracle for lead ids.

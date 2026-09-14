@@ -233,7 +233,7 @@ export function ChatThread({
   // the common case where the window is open and no template is wanted.
   React.useEffect(() => {
     if (!needsTemplates || templates !== null || templatesError) return;
-    let cancelled = false;
+    let canceled = false;
     (async () => {
       try {
         const res = await fetch("/api/admin/whatsapp/templates");
@@ -241,15 +241,15 @@ export function ChatThread({
           templates?: WhatsAppTemplate[];
           error?: string;
         } | null;
-        if (cancelled) return;
+        if (canceled) return;
         if (res.ok && data?.templates) setTemplates(data.templates);
         else setTemplatesError(data?.error ?? "Could not load templates.");
       } catch {
-        if (!cancelled) setTemplatesError("Could not load templates.");
+        if (!canceled) setTemplatesError("Could not load templates.");
       }
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [needsTemplates, templates, templatesError]);
 

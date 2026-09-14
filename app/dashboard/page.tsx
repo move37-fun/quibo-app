@@ -157,7 +157,7 @@ export default async function DashboardPage({
     answerScopes,
     locks,
     knownVehicles,
-    authorisation,
+    authorization,
     documents,
   ] = await Promise.all([
     loadCaseProposals(selectedCase.leadId),
@@ -229,7 +229,7 @@ export default async function DashboardPage({
         outstanding={outstanding}
         // From the artefact, never from client state — this is what makes the
         // prepared return survive a reload. See lib/case-status/next-step.ts.
-        authorised={authorisation !== null}
+        authorised={authorization !== null}
         // The flag is read HERE, server-side, exactly as the questions page
         // does it; CaseOverview never reads one.
         preparedReturnHref={

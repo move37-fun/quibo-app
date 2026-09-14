@@ -505,13 +505,13 @@ describe.skipIf(!SELF_REPORTED_FILING_OPEN)(
   () => {
     /** The input a field's visible <label> points at. Duplicated from
      * PrepareReturnForm.test.tsx (module-private there) rather than imported. */
-    function labelled(text: string) {
+    function labeled(text: string) {
       const label = screen.getByText(text, { selector: "label" });
       return document.getElementById(label.getAttribute("for") ?? "");
     }
 
     /** Answer one Yes/No question by clicking its segmented control. Duplicated from
-     * PrepareReturnForm.test.tsx for the same reason as `labelled` above. */
+     * PrepareReturnForm.test.tsx for the same reason as `labeled` above. */
     function answer(question: string, choice: "Yes" | "No") {
       const group = screen.getByRole("radiogroup", { name: question });
       fireEvent.click(
@@ -633,7 +633,7 @@ describe.skipIf(!SELF_REPORTED_FILING_OPEN)(
         ["Postcode of your business address", "NE1 4ST"],
         ["What work do you do?", "Plumber"],
       ] as const) {
-        fireEvent.change(labelled(label) as HTMLInputElement, {
+        fireEvent.change(labeled(label) as HTMLInputElement, {
           target: { value },
         });
       }

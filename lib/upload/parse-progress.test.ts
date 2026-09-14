@@ -111,24 +111,24 @@ describe("buildParseProgress", () => {
       },
     ] as FileParseStatus[];
 
-    const serialised = JSON.stringify(
+    const serialized = JSON.stringify(
       buildParseProgress(named("march.pdf"), statuses),
     );
 
-    expect(serialised).not.toContain("918342");
-    expect(serialised).not.toContain("closing_mismatch");
+    expect(serialized).not.toContain("918342");
+    expect(serialized).not.toContain("closing_mismatch");
   });
 
   it("never carries a transcribed figure from a RECONCILED file either", () => {
     // The reconciled variant holds the WHOLE transcription — every transaction and
     // balance. None of it may cross this boundary.
-    const serialised = JSON.stringify(
+    const serialized = JSON.stringify(
       buildParseProgress(named("april.pdf"), [APRIL_WITH_SPEND]),
     );
 
-    expect(serialised).not.toContain("100000");
-    expect(serialised).not.toContain("95000");
-    expect(serialised).not.toContain("SCREWFIX");
+    expect(serialized).not.toContain("100000");
+    expect(serialized).not.toContain("95000");
+    expect(serialized).not.toContain("SCREWFIX");
   });
 
   it("counts the files that were read against the batch total", () => {

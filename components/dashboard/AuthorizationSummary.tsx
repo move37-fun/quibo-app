@@ -141,7 +141,7 @@ export function AuthorizationSummary({
   result,
   applied,
   flags,
-  onAuthorise,
+  onAuthorize,
   savedFeePence,
 }: {
   result: RecomputeResult;
@@ -154,7 +154,7 @@ export function AuthorizationSummary({
    * nothing would be worse than no control, on the one screen whose whole
    * purpose is that the customer can trust what it says.
    */
-  onAuthorise?: () => void;
+  onAuthorize?: () => void;
   /**
    * The filing fee to show against the authorise action, in pence, or null/absent
    * when there is none to show.
@@ -479,7 +479,7 @@ export function AuthorizationSummary({
           <p data-slot="flagged-notice" className="text-sm">
             Please check the points above before you authorise this figure.
           </p>
-        ) : onAuthorise &&
+        ) : onAuthorize &&
           typeof savedFeePence === "number" &&
           reclaimPence > 0 ? (
           /* Rich's page 7: "with the section to pay to see their completed form.
@@ -505,12 +505,12 @@ export function AuthorizationSummary({
                 {formatPence(savedFeePence)}
               </span>
             </div>
-            <Button onClick={onAuthorise} className="w-full">
+            <Button onClick={onAuthorize} className="w-full">
               Pay {formatPence(savedFeePence)} and see my form
             </Button>
           </div>
-        ) : onAuthorise ? (
-          <Button onClick={onAuthorise}>Authorise this figure</Button>
+        ) : onAuthorize ? (
+          <Button onClick={onAuthorize}>Authorise this figure</Button>
         ) : (
           // Says what actually happens, rather than offering a control that
           // would do nothing — the same correction already made on the

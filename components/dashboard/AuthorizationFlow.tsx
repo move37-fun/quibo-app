@@ -135,7 +135,7 @@ export function AuthorizationFlow({
    * `acknowledgesExactly`. Passing the codes the customer actually saw is what makes
    * their confirmation about THESE figures.
    */
-  async function authorise(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
+  async function authorize(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
     setState("saving");
     try {
       const res = await fetch("/api/dashboard/authorise", {
@@ -292,7 +292,7 @@ export function AuthorizationFlow({
         <Button
           // No in-flight guard needed here, unlike the idle button below: clicking
           // moves state to "saving", which unmounts this whole branch.
-          onClick={() => authorise(serverFlags.map((f) => f.code))}
+          onClick={() => authorize(serverFlags.map((f) => f.code))}
           // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
           // to the height of its own text. See the size's comment in button.tsx.
           className="w-full"
@@ -320,14 +320,14 @@ export function AuthorizationFlow({
         savedFeePence={savedFeePence}
         // Disabled while in flight by omitting the handler would hide the
         // button entirely (that is the provisional signal), so the guard is
-        // inside `authorise` instead: a second click while saving re-POSTs,
+        // inside `authorize` instead: a second click while saving re-POSTs,
         // and the table is append-only, so it would write a duplicate row.
-        // WRAPPED, never passed bare. `onAuthorise` is wired straight to a
+        // WRAPPED, never passed bare. `onAuthorize` is wired straight to a
         // Button's onClick, so React would supply the click EVENT as the first
-        // argument — which `authorise` would read as `acknowledgedFlagCodes` and
+        // argument — which `authorize` would read as `acknowledgedFlagCodes` and
         // then try to JSON.stringify, throwing on the event's circular structure
         // and reporting a failure the server never saw.
-        onAuthorise={state === "saving" ? () => {} : () => authorise()}
+        onAuthorize={state === "saving" ? () => {} : () => authorize()}
       />
     </div>
   );

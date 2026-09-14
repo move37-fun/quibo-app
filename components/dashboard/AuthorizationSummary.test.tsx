@@ -118,7 +118,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // Queried by slot, not by text: the single claim behind this total is also
@@ -135,7 +135,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // Rich's page 7 leads with the amount to reclaim. Before 9 Sep 2026 this figure
@@ -159,7 +159,7 @@ describe("AuthorizationSummary", () => {
         result={result({ overpaidPence: 0 })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(container.querySelector('[data-slot="reclaim-none"]')).toBeTruthy();
@@ -174,7 +174,7 @@ describe("AuthorizationSummary", () => {
         result={result({ overpaidPence: -12_345 })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
         savedFeePence={4900}
       />,
     );
@@ -195,7 +195,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // No fee ⇒ the button exactly as it was. This is the rendering an unpriced
@@ -212,7 +212,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
         savedFeePence={4900}
       />,
     );
@@ -234,7 +234,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
         savedFeePence={1234}
       />,
     );
@@ -249,7 +249,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // The payments sit behind GroupLines' disclosure, so open it first — that
@@ -282,7 +282,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={withExcluded}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(
@@ -296,7 +296,7 @@ describe("AuthorizationSummary", () => {
         result={result({ status: "provisional", outstandingCount: 2 })}
         applied={{ ...applied, outstanding: [{} as Question, {} as Question] }}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // Not merely labelled — the control is ABSENT. A provisional total is a
@@ -312,7 +312,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /authorise/i })).toBeTruthy();
@@ -333,7 +333,7 @@ describe("AuthorizationSummary", () => {
         })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(screen.getByText(/mileage/i)).toBeTruthy();
@@ -347,7 +347,7 @@ describe("AuthorizationSummary", () => {
         result={result({ declaredCisMaterialsPence: 800_000 })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     const panel = container.querySelector(
@@ -370,7 +370,7 @@ describe("AuthorizationSummary", () => {
           result={result({ declaredCisMaterialsPence })}
           applied={applied}
           flags={[]}
-          onAuthorise={vi.fn()}
+          onAuthorize={vi.fn()}
         />,
       );
       expect(
@@ -398,7 +398,7 @@ describe("AuthorizationSummary", () => {
         })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // Must not read as ineligible — it means a human needs to price it.
@@ -420,7 +420,7 @@ describe("AuthorizationSummary", () => {
         })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(screen.getByText(/capital allowance/i)).toBeTruthy();
@@ -440,7 +440,7 @@ describe("AuthorizationSummary", () => {
         })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(screen.getByText(/capital allowance/i)).toBeTruthy();
@@ -452,7 +452,7 @@ describe("AuthorizationSummary", () => {
         result={result({ capitalAllowances: [] })}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(
@@ -472,7 +472,7 @@ describe("AuthorizationSummary", () => {
             merchantKey: null,
           },
         ]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     expect(
@@ -492,7 +492,7 @@ describe("AuthorizationSummary", () => {
             merchantKey: null,
           },
         ]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // A flag BLOCKS rather than annotates — a second check that gates nothing
@@ -518,7 +518,7 @@ describe("AuthorizationSummary", () => {
           outstanding: [],
         }}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
 
@@ -542,7 +542,7 @@ describe("AuthorizationSummary", () => {
           outstanding: [],
         }}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // 80% PRIVATE is stored; 20% business is what was claimed. Printing "80%"
@@ -559,7 +559,7 @@ describe("AuthorizationSummary", () => {
         result={result()}
         applied={applied}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     // The common case. A note explaining a difference that isn't there is noise
@@ -586,7 +586,7 @@ describe("AuthorizationSummary", () => {
           outstanding: [],
         }}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     const note = container.querySelector('[data-slot="claim-basis"]');
@@ -620,7 +620,7 @@ describe("AuthorizationSummary", () => {
           outstanding: [],
         }}
         flags={[]}
-        onAuthorise={vi.fn()}
+        onAuthorize={vi.fn()}
       />,
     );
     const note = container.querySelector('[data-slot="claim-basis"]');

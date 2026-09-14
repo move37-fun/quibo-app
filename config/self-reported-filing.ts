@@ -13,7 +13,7 @@
  *  WHY — finding 13 in docs/document-intake-test-plan.md §9.
  *
  *  `POST /api/prepared-return` has two figure sources. The DASHBOARD posts
- *  `authorisedCase: { leadId }` and the money loads server-side from the
+ *  `authorizedCase: { leadId }` and the money loads server-side from the
  *  `return_authorisations` snapshot, so an evidence-backed box 20 reaches the
  *  form. The CALCULATOR posted `figures` — the subbie's own estimate — and that
  *  branch:

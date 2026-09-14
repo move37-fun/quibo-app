@@ -4,7 +4,7 @@
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
  * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
- * estimate. The dashboard posts `authorisedCase: { leadId }` and no figures, and the
+ * estimate. The dashboard posts `authorizedCase: { leadId }` and no figures, and the
  * money is then loaded SERVER-SIDE from the `return_authorisations` snapshot they
  * already authorised, so an evidence-backed box 20 reaches the form instead of a
  * self-reported one. See the note above the branch for why the body is ignored rather
@@ -186,7 +186,7 @@ export async function POST(request: Request) {
   //   - the CALCULATOR posts `figures` — the subbie's own estimate, typed by
   //     them into the expenses field. Their assertion to make on their own
   //     return, and the only source this route had until now.
-  //   - the DASHBOARD posts `authorisedCase: { leadId }` and no figures — the
+  //   - the DASHBOARD posts `authorizedCase: { leadId }` and no figures — the
   //     evidence-backed total that categorisation, the live questions and
   //     recompute produced from real bank statements, which the customer has
   //     already authorised.
@@ -196,13 +196,13 @@ export async function POST(request: Request) {
   // exists is that the money is NOT client-supplied. The tax year and region
   // come from the same row for the same reason: read separately they could
   // disagree with the figures they were computed against.
-  const rawAuthorized = body.authorisedCase;
+  const rawAuthorized = body.authorizedCase;
   const authorizedLeadId =
     typeof rawAuthorized === "object" && rawAuthorized !== null
       ? asRequired((rawAuthorized as Record<string, unknown>).leadId)
       : null;
 
-  let authorised: AuthorizedFigures | null = null;
+  let authorized: AuthorizedFigures | null = null;
   if (authorizedLeadId) {
     // The lead id is client-controlled, so it is checked against THIS session's
     // own lookup rather than trusted — the same discipline as /dashboard's
@@ -218,11 +218,11 @@ export async function POST(request: Request) {
         { status: 404 },
       );
     }
-    authorised = await getAuthorizationStore().latestForLead(authorizedLeadId);
+    authorized = await getAuthorizationStore().latestForLead(authorizedLeadId);
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (!authorised) {
+    if (!authorized) {
       return NextResponse.json(
         {
           ok: false,
@@ -253,7 +253,7 @@ export async function POST(request: Request) {
     rawPersonal === null ||
     // Figures are required ONLY in calculator mode — the dashboard has none to
     // send, which is the point.
-    (authorised === null &&
+    (authorized === null &&
       (typeof rawFigures !== "object" || rawFigures === null))
   ) {
     return NextResponse.json(
@@ -282,7 +282,7 @@ export async function POST(request: Request) {
   // table they were computed on. Every existing year refusal below still runs
   // against it — a snapshot from a year we no longer hold a form for must be
   // rejected exactly like a hand-posted one.
-  const taxYear = authorised ? authorised.taxYear : asRequired(p.taxYear);
+  const taxYear = authorized ? authorized.taxYear : asRequired(p.taxYear);
   // Which income tax bands the SA110 figures are computed against. Anything that
   // isn't a region we offer is REJECTED below rather than defaulted: silently
   // falling back to rest-of-UK would print understated tax for a Scottish subbie on
@@ -292,7 +292,7 @@ export async function POST(request: Request) {
   // rather than trusted: the store widens the stored text to `TaxRegion` on the
   // way out without checking it, so an old row holding a region we have since
   // stopped recognising must fail the gate below, not slip past it.
-  const regionSource = authorised ? authorised.taxRegion : p.region;
+  const regionSource = authorized ? authorized.taxRegion : p.region;
   const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
@@ -575,16 +575,16 @@ export async function POST(request: Request) {
   // client-side, like the box guide), so we don't recompute them here, but we DO
   // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
   // mode they come from the snapshot the customer signed off and the body is not read
-  // at all — see the note on `authorisedCase` above.
+  // at all — see the note on `authorizedCase` above.
   //
   // The snapshot's boxes are already whole pounds, which is the same unit
   // `FilingFigures` wants, so nothing is re-rounded on the way through.
   const f = (rawFigures ?? {}) as Record<string, unknown>;
-  const turnover = authorised ? authorised.box9 : asMoney(f.turnover);
-  const totalAllowableExpenses = authorised
-    ? authorised.box20
+  const turnover = authorized ? authorized.box9 : asMoney(f.turnover);
+  const totalAllowableExpenses = authorized
+    ? authorized.box20
     : asMoney(f.totalAllowableExpenses);
-  const cisDeducted = authorised ? authorised.box38 : asMoney(f.cisDeducted);
+  const cisDeducted = authorized ? authorized.box38 : asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||
@@ -700,14 +700,14 @@ export async function POST(request: Request) {
   // and accepting a client-supplied figure here would put an unaudited
   // deduction on a return the subbie signs. `?? 0` is safe ONLY here: it is
   // the point where `computeSa103sBoxes` needs a number, not a place that
-  // turns "no car" into "a nil allowance" upstream — `authorised.box25` itself
+  // turns "no car" into "a nil allowance" upstream — `authorized.box25` itself
   // stays `number | null` all the way from the row.
-  const capitalAllowances = authorised ? (authorised.box25 ?? 0) : 0;
+  const capitalAllowances = authorized ? (authorized.box25 ?? 0) : 0;
   // Box 24.1 comes from the snapshot too, never recomputed here — same reason as
   // box 25: the figure must be the one the customer authorised, not one derived
   // from a request body. Zero when there is no authorisation, which is the
   // calculator path, where nothing about a vehicle is ever asked.
-  const zeroEmissionCarAllowance = authorised ? (authorised.box24_1 ?? 0) : 0;
+  const zeroEmissionCarAllowance = authorized ? (authorized.box24_1 ?? 0) : 0;
 
   const figures: FilingFigures = {
     turnover,

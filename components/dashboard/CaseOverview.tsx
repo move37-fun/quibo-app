@@ -80,7 +80,10 @@ export function CaseOverview({
   leadId,
   proposalCount,
   outstanding,
-  authorised = false,
+  // The prop name (CaseOverviewProps.authorised) stays as-is: it is matched by
+  // callers and by CaseFacts.authorised below. Only this function's own local
+  // binding takes the American spelling.
+  authorised: authorized = false,
   preparedReturnHref = null,
 }: CaseOverviewProps) {
   // ONE derivation for all four states, so no branch can quietly ship without a
@@ -88,7 +91,7 @@ export function CaseOverview({
   const step = caseNextStep({
     outstandingCount: outstanding.length,
     proposalCount,
-    authorised,
+    authorised: authorized,
     preparedReturnHref,
   });
   const href = nextStepHref(step, leadId);

@@ -34,9 +34,9 @@ export function DoneCaseProgress({ leadId }: { leadId: string }) {
   const [stage, setStage] = useState<CaseStage | null>(null);
 
   useEffect(() => {
-    // `cancelled` rather than an AbortController: the request is tiny and the only
+    // `canceled` rather than an AbortController: the request is tiny and the only
     // thing that must not happen is a setState after unmount.
-    let cancelled = false;
+    let canceled = false;
 
     void (async () => {
       try {
@@ -52,7 +52,7 @@ export function DoneCaseProgress({ leadId }: { leadId: string }) {
         // Validated against the stages this build actually has copy for, not cast:
         // CASE_STAGE_COPY is a Record over the union, so an unknown value would
         // index to undefined and throw inside CaseProgress.
-        if (!cancelled && CASE_STAGES.includes(body?.stage as CaseStage)) {
+        if (!canceled && CASE_STAGES.includes(body?.stage as CaseStage)) {
           setStage(body.stage as CaseStage);
         }
       } catch {
@@ -61,7 +61,7 @@ export function DoneCaseProgress({ leadId }: { leadId: string }) {
     })();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [leadId]);
 

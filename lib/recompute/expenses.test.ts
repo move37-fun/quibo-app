@@ -563,7 +563,7 @@ describe("a card-bought expense is counted once, across both statements", () => 
     const bankGroup = group(bankKey, "BARCLAYCARD PAYMENT");
     const cardGroup = group(cardKey, "SCREWFIX");
 
-    const categorised = categorizeGroups(
+    const categorized = categorizeGroups(
       [bankGroup, cardGroup],
       JSON.stringify({
         assignments: [
@@ -585,12 +585,12 @@ describe("a card-bought expense is counted once, across both statements", () => 
         ],
       }),
     );
-    expect(categorised.ok).toBe(true);
-    if (!categorised.ok) return;
+    expect(categorized.ok).toBe(true);
+    if (!categorized.ok) return;
 
     // The bank line settling the card is excluded, stated rather than asked —
     // never a question the customer could confirm their way past.
-    const bankProposal = categorised.value.find(
+    const bankProposal = categorized.value.find(
       (p) => p.group.merchantKey === bankKey,
     );
     expect(bankProposal?.outcome.kind).toBe("never_allowable");
@@ -607,7 +607,7 @@ describe("a card-bought expense is counted once, across both statements", () => 
       },
     ];
 
-    const applied: AppliedAnswers = applyAnswers(categorised.value, answers);
+    const applied: AppliedAnswers = applyAnswers(categorized.value, answers);
     expect(applied.confirmed).toHaveLength(1);
     expect(applied.excluded).toHaveLength(1);
     expect(applied.excluded[0]?.reason).toBe(

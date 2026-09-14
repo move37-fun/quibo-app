@@ -133,7 +133,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
   const leadId = "leadId" in props ? props.leadId : null;
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
 
@@ -153,7 +153,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
         const body = (await response.json()) as {
           progress?: WatchedProgress | null;
         };
-        if (cancelled) return;
+        if (canceled) return;
 
         const next = body?.progress ?? null;
         setProgress(next);
@@ -169,7 +169,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
         // In `finally`, so a non-ok response and a thrown fetch both release the
         // button. Leaving it disabled would strand the one control that recovers
         // this screen exactly when the screen is failing.
-        if (!cancelled) setChecking(false);
+        if (!canceled) setChecking(false);
       }
     };
 
@@ -186,7 +186,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
 
     void tick();
     return () => {
-      cancelled = true;
+      canceled = true;
       restartRef.current = null;
       if (timer) clearTimeout(timer);
     };

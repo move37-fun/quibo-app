@@ -892,7 +892,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization();
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
 
     expect(res.status).toBe(200);
@@ -904,7 +904,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization();
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
 
     const boxes = await boxValues(res);
@@ -921,7 +921,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ box25: 1_200 });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
 
     // box21 = box9 (31,000) − box20 (7,250) = 23,750; box28 = box21 − box25.
@@ -933,7 +933,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ box25: 1_200 });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
 
     const boxes = await boxValues(res);
@@ -947,7 +947,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ box25: null });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
 
     // No car ⇒ box28 equals box21 unreduced.
@@ -961,7 +961,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     authState.caseIds = ["22222222-2222-4222-8222-222222222222"];
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(404);
   });
@@ -971,7 +971,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     authState.email = null;
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(404);
   });
@@ -985,7 +985,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     authState.authorised = null;
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(409);
   });
@@ -997,7 +997,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ taxYear: "2022/23" });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(400);
   });
@@ -1007,7 +1007,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ box9: 90_000 });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(400);
   });
@@ -1019,14 +1019,14 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     signedInWithAuthorization({ taxRegion: "atlantis" });
 
     const res = await POST(
-      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
     );
     expect(res.status).toBe(400);
   });
 
   // The calculator must be completely unaffected: no session, no snapshot, and
   // the body's own figures are still what gets prepared.
-  it("leaves the calculator path alone when no authorisedCase is sent", async () => {
+  it("leaves the calculator path alone when no authorizedCase is sent", async () => {
     state.flag = true;
     authState.email = null;
 
