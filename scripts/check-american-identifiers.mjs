@@ -7,6 +7,13 @@
  * literals are stripped first, because this repo's prose is British on purpose
  * and only names are American. `admin_audit_log.action` values survive for the
  * same reason: they are string literals, and that vocabulary is frozen.
+ *
+ * The `from`/`import` scan also catches Supabase `.from("table_name")` calls,
+ * not just ES import statements. That is deliberate: a database table name is
+ * code under this rule too, so `categorise_proposals` and
+ * `return_authorisations` are meant to fail here until they are renamed.
+ * Findings from a `.from(...)` call are labelled `table`, not `import`, so
+ * grepping the reported file:line finds what the label says it will.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -77,7 +84,12 @@ for (const file of files) {
   for (const m of noComments.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
     if (BRITISH_RE.test(m[1]) && !ALLOW.some((a) => m[1].includes(a))) {
       const line = noComments.slice(0, m.index).split("\n").length;
-      failures.push(`${rel}:${line}  import ${m[1]}`);
+      // A `.from("table")` Supabase call is a dot immediately before the
+      // matched keyword; a real ES import never is. This only affects the
+      // LABEL, not which matches are found.
+      const isTableCall = noComments.slice(0, m.index).trimEnd().endsWith(".");
+      const label = isTableCall ? "table" : "import";
+      failures.push(`${rel}:${line}  ${label} ${m[1]}`);
     }
   }
 
