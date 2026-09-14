@@ -186,6 +186,41 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ),
 }));
 
+/**
+ * Fix round 2 (Task 6): this file never mocked `loadCaseArtefacts`, so the real
+ * module ran against `getServiceSupabase()` returning `null` with no Supabase
+ * env in the test process — `artifacts` was `null` and `stations` was `null` in
+ * every scenario here, meaning `{stations && <JourneyRail .../>}` never
+ * evaluated truthy on ANY of this page's six return paths. The rail was
+ * untested on this page even though its markup had already shipped. Mirrors the
+ * mutable-`state` idiom `app/upload/[token]/page.test.tsx` already uses for the
+ * same dependency.
+ */
+const journeyState = vi.hoisted(() => ({
+  artifacts: {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    parsedStatementCount: 1,
+    answerCount: 0,
+    declarationCount: 0,
+  } as {
+    cisDocumentsReceived: boolean;
+    statementBatchCount: number;
+    parsedStatementCount: number;
+    answerCount: number;
+    declarationCount: number;
+  } | null,
+}));
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => journeyState.artifacts,
+}));
+// Stubbed to a `data-testid`, matching how QuestionRunner/ExpenseFormPage are
+// stubbed above — the cleanest way to assert the rail's presence without
+// pulling in JourneyRail's own rendering logic (covered by its own test).
+vi.mock("@/components/journey/JourneyRail", () => ({
+  JourneyRail: () => <div data-testid="journey-rail" />,
+}));
+
 import { asProposal } from "@/lib/expense-categorise/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
@@ -230,6 +265,17 @@ beforeEach(() => {
   loadCaseProposals.mockReset();
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
+  // A "known" artefact set — which values doesn't matter for these tests,
+  // since `positionFromArtifacts` always resolves to some station and the
+  // stub only asserts the rail rendered, not which caption it shows (that's
+  // covered by lib/journey/stations.test.ts and app/upload/[token]/page.test.tsx).
+  journeyState.artifacts = {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    parsedStatementCount: 1,
+    answerCount: 0,
+    declarationCount: 0,
+  };
 });
 
 afterEach(cleanup);
@@ -279,6 +325,10 @@ describe("/dashboard/questions", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByTestId("questions")).toBeNull();
+    // Fix round 2 (Task 6): the rail reads a DIFFERENT data source
+    // (loadCaseArtefacts) from the proposals read that failed here, so the
+    // failure card must not also withhold where the subbie stands.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
     // Pins the leadId the module boundary is called with — passing
     // `profile.id` ("profile-1" in this fixture) instead would fail this
     // specific assertion, though not the others in this file. It does NOT
@@ -323,13 +373,28 @@ describe("/dashboard/questions", () => {
     expect(runnerAsked.textContent).toContain("cis_materials_declared");
     expect(runnerAsked.textContent).toContain("disposal_proceeds");
     expect(runnerAsked.textContent).toContain("vehicle_roster");
-    // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
+    // Title is the retired CaseProgress panel's wording, hardcoded; the body is
+    // now the journey rail's own `ai_review` station caption (Task 6, 2026-09-14).
     expect(
       screen.getByText(/we.re going through your statements/i),
     ).toBeTruthy();
+    // ⚠️ THE BODY, PINNED. This card renders directly ABOVE the outstanding
+    // questions asserted a few lines up, so it must describe what WE are doing
+    // and never tell the customer there is nothing for them to do. It briefly
+    // carried the old "you don't need to do anything else for now" wording,
+    // which contradicted the questions underneath it (fixed 14 Sep 2026).
+    expect(
+      screen.getByText(/which payments count towards your refund/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/don.t need to do anything else for now/i),
+    ).toBeNull();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    // Fix round 2 (Task 6): covers a content branch too, so the rail isn't
+    // verified only on the two failure-card paths.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
   });
 
   /**
@@ -1021,5 +1086,9 @@ describe("an answer a later upload has outgrown", () => {
       screen.getByText(/can.t load your questions right now/i),
     ).toBeTruthy();
     expect(screen.queryByTestId("questions")).toBeNull();
+    // Fix round 2 (Task 6): same reasoning as the proposals-unavailable case
+    // above — a failed answer-scopes read is a different failure from an
+    // unreadable journey-artefact count, so the rail must still show.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
   });
 });

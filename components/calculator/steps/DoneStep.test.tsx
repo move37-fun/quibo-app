@@ -396,11 +396,13 @@ describe("DoneStep — sending the sign-in link", () => {
 });
 
 /**
- * The "where is my case?" slot.
+ * The "where is my case, file by file?" slot.
  *
  * A ReactNode rather than a lead id, so this file stays presentational: the fetch,
- * the lead id and the failure handling all live in
- * components/calculator/DoneCaseProgress.tsx.
+ * the lead id and the failure handling live with whichever component the container
+ * passes in (currently `ParseProgressList` — the coarse position that used to live
+ * here as `DoneCaseProgress` is now the `JourneyRailClient` rail at the top of the
+ * calculator's Card instead).
  */
 describe("DoneStep — the case-progress slot", () => {
   it("renders whatever progress panel it is handed", () => {

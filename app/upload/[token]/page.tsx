@@ -3,14 +3,18 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
-import { CaseProgress } from "@/components/upload/CaseProgress";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { caseStageFrom } from "@/lib/case-status/progress";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import {
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -53,20 +57,31 @@ export default async function UploadPage({
 
   // "Where is my case?" — the gap Aaron raised on 3 Jul 2026. Resolved through
   // `findLeadForUnexpiredToken`, which deliberately ignores `submitted_at`: the
-  // subbie most in need of this panel is the one who has ALREADY submitted, and
+  // subbie most in need of this rail is the one who has ALREADY submitted, and
   // resolveToken reports them as `used`.
   //
-  // Null at any step means no panel, never a default one. An unreadable count
+  // Null at any step means no rail, never a default one. An unreadable count
   // set would render as "we're waiting for your documents", which to someone who
   // uploaded last week reads as though we lost them.
   const progressLeadId =
     result.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
-  const artefacts = progressLeadId
+  const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
-  const stage = artefacts ? caseStageFrom(artefacts) : null;
+  // `unreadable` when a lead exists but the counts failed, so the rail draws
+  // nothing rather than claiming we are still waiting for documents.
+  const knowledge = progressLeadId
+    ? artifacts
+      ? ({ kind: "known", artifacts } as const)
+      : ({ kind: "unreadable" } as const)
+    : ({ kind: "no_lead" } as const);
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      })
+    : null;
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -102,11 +117,11 @@ export default async function UploadPage({
       <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
         {/* Above the forms on purpose: someone returning to this link is here to
             find out where their case stands, not to upload again. Absent
-            entirely when the stage could not be established — see the null
+            entirely when the stations could not be established — see the null
             handling above. */}
-        {stage && (
+        {stations && (
           <div className="mb-10">
-            <CaseProgress stage={stage} />
+            <JourneyRail stations={stations} />
           </div>
         )}
 

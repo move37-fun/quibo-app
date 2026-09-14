@@ -94,11 +94,13 @@ function DoneStep({
    */
   accountReady?: boolean;
   /**
-   * "Where is my case?" — rendered as given, or absent.
+   * "Where is my case, file by file?" — rendered as given, or absent.
    *
    * A SLOT RATHER THAN A LEAD ID, so this file stays presentational (see the module
-   * doc): the fetch, the lead id and the failure handling all live in
-   * components/calculator/DoneCaseProgress.tsx, and this component renders a node.
+   * doc): the fetch, the lead id and the failure handling live with whichever
+   * component the container passes in (Calculator.tsx currently hands it
+   * `ParseProgressList`; the coarse position that `DoneCaseProgress` used to draw
+   * here now lives in the `JourneyRailClient` rail at the top of the Card instead).
    *
    * It sits BESIDE the sign-in CTA below, never instead of it. `account_prompt_shown`
    * counts offers that were actually drawn, so a panel that suppressed the button
@@ -174,8 +176,8 @@ function DoneStep({
           asked to do anything else. Left-aligned inside a centred panel because the
           slot holds a labelled progress list, not a sentence.
 
-          Absent entirely when the stage could not be established — DoneCaseProgress
-          returns null on every failure, so this renders nothing rather than a panel
+          Absent entirely when nothing could be read — the component filling this
+          slot returns null on failure, so this renders nothing rather than a panel
           claiming we are still waiting for documents that have arrived. */}
       {progress && (
         <div data-testid="done-progress" className="mt-6 text-left">

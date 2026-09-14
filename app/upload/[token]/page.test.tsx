@@ -5,14 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  // Shape matches `JourneyArtifacts` (lib/journey/stations.ts) — the six-station
+  // rail's own counts, superseding the narrower three-field `CaseArtefacts`.
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
     parsedStatementCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
     parsedStatementCount: number;
+    answerCount: number;
+    declarationCount: number;
   } | null,
 }));
 
@@ -75,6 +81,8 @@ beforeEach(() => {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
     parsedStatementCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
   };
   state.status = "valid";
   notFound.mockClear();
@@ -144,14 +152,20 @@ describe("/upload/[token] — both halves of one link", () => {
 /**
  * "Where is my case?" — the post-upload gap Aaron raised on 3 Jul 2026.
  *
- * The panel's job is to be truthful about what we hold, so the cases that matter
- * are the ones where it would otherwise say something false.
+ * The rail's job is to be truthful about what we hold, so the cases that matter
+ * are the ones where it would otherwise say something false. Superseded the
+ * three-stage `CaseProgress` panel's own describe block on 2026-09-14 — the
+ * `data-slot` moved from `case-progress` to `journey-rail`
+ * (components/journey/JourneyRail.tsx), and the copy moved from
+ * `CASE_STAGE_COPY` to `JOURNEY_STATION_COPY` (lib/journey/stations.ts).
  */
-describe("/upload/[token] — the case progress panel", () => {
+describe("/upload/[token] — the journey rail", () => {
   it("shows where the case stands on a valid token", async () => {
+    // Nothing has arrived yet, so the furthest artefact is the lead itself
+    // (`estimate`) and the rail's current station is the next one in line.
     const { container } = await renderPage();
-    expect(container.querySelector('[data-slot="case-progress"]')).toBeTruthy();
-    expect(screen.getByText(/waiting for your documents/i)).toBeTruthy();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
+    expect(screen.getByText(/send us your cis statements/i)).toBeTruthy();
   });
 
   // THE ONE THAT MATTERS MOST. A subbie who has already submitted sees a `used`
@@ -164,44 +178,62 @@ describe("/upload/[token] — the case progress panel", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       parsedStatementCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
     };
     const { container } = await renderPage();
-    expect(container.querySelector('[data-slot="case-progress"]')).toBeTruthy();
-    expect(screen.getByText(/we've got your documents/i)).toBeTruthy();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
+    // Both documents are in; the current station is the next unstarted one —
+    // `ai_review`, waiting on us rather than on the subbie.
+    //
+    // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
+    // why. `parsedStatementCount` is 0, so ai_review's own artefact is ABSENT:
+    // nothing has been read yet. This test used to assert the old "in the queue
+    // to be checked" wording, which claimed a queue position we had not yet
+    // given anything, and it passed because the caption was chosen from the
+    // POSITION rather than from the artefact (fixed 14 Sep 2026).
+    expect(
+      screen.getByText(/as soon as your statements are with us/i),
+    ).toBeTruthy();
   });
 
-  it("reports that work has started once a statement is parsed", async () => {
+  it("moves the rail on to Questions once a statement has been parsed", async () => {
+    // Once something has been read, `ai_review`'s own artefact is present, so
+    // the rail's current station advances past it to the next unstarted one —
+    // it does not linger on "checking" the way the retired three-stage panel did.
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       parsedStatementCount: 3,
+      answerCount: 0,
+      declarationCount: 0,
     };
     await renderPage();
-    expect(screen.getByText(/going through your statements/i)).toBeTruthy();
+    expect(screen.getByText(/finish working out your figure/i)).toBeTruthy();
   });
 
-  // A failed read must render NOTHING. The default stage is "we're waiting for
-  // your documents", which to someone who uploaded last week reads as though we
-  // lost them — strictly worse than an absent panel.
-  it("renders NO panel when the counts cannot be read", async () => {
+  // A failed read must render NOTHING. Rendering the first station's copy would
+  // read as "we're waiting for your documents" to someone who uploaded last
+  // week — strictly worse than an absent rail.
+  it("renders NO rail when the counts cannot be read", async () => {
     state.artefacts = null;
     const { container } = await renderPage();
-    expect(container.querySelector('[data-slot="case-progress"]')).toBeNull();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeNull();
   });
 
-  it("renders no panel on an expired link", async () => {
+  it("renders no rail on an expired link", async () => {
     state.status = "expired";
     const { container } = await renderPage();
-    expect(container.querySelector('[data-slot="case-progress"]')).toBeNull();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeNull();
   });
 
   // No timeframe is configured, so none may appear. Promising a turnaround we
   // have not agreed is the failure mode config/case-status.ts exists to prevent.
   it("promises no turnaround while none has been agreed", async () => {
     const { container } = await renderPage();
-    const panel = container.querySelector('[data-slot="case-progress"]');
-    expect(panel?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
     // And never a figure — this surface has no account behind it.
-    expect(panel?.textContent).not.toContain("£");
+    expect(rail?.textContent).not.toContain("£");
   });
 });
