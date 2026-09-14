@@ -159,22 +159,31 @@ function DoneStep({
           dropped him out of the tokenised journey and could not tell what to do
           next. The old copy ("We'll come back with your number", "keep your CIS
           statements handy") was written for the lead-capture moment and read as a
-          dead end once documents are actually being processed — this replaces it
-          with what is true of THIS screen: the pipeline is running, and the
-          subbie can leave and come back (never "keep this tab open", which would
-          be false: the pipeline is server-side). No percentage, no timeframe, no
-          promise of an email — those are separate, deliberately unbuilt.
+          dead end once documents are actually being processed.
+
+          ⚠️ THIS COPY MUST BE TRUE IN EVERY STATE, INCLUDING ZERO UPLOADS — a
+          first draft here claimed "we are reading your statements now", but two
+          ordinary paths reach this screen having sent nothing at all: skipping
+          both upload steps (two clicks, no files), and a capture that returned no
+          lead id (onCaptured sends it straight here). Stating a document-reading
+          claim as fact in those states is the exact kind of false promise
+          "still does not claim the calculator progress is saved" (below) exists
+          to prevent, so the actual reading claim lives ONLY in ParseProgressList,
+          which renders nothing unless a batch genuinely exists (`hasBank`/`cis`
+          gates) — never here.
+
+          Also dropped: "come back to this page any time". False for the same
+          reason "keep this tab open" is banned — resume.ts keeps the step and
+          lead id in sessionStorage, so closing the tab loses this screen and the
+          resume CTA with it.
 
           APOSTROPHES ARE THE LITERAL ’ THROUGHOUT THIS FILE, not `&apos;` — see
           .claude/rules/design-system.md and test/jsx-entity-whitespace.test.ts.
           This new copy has none, so it does not touch that trap either way. */}
-      <h2 className="mt-4 text-2xl font-bold">
-        Got it, we are reading your statements now
-      </h2>
+      <h2 className="mt-4 text-2xl font-bold">Got it, we have your details</h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        Our AI is going through everything you sent and working out which
-        payments count towards your refund. You can wait here and watch it
-        happen, or come back to this page any time.
+        We will work out exactly what you are owed as a subcontractor. If
+        anything needs a decision only you can make, we will come and ask you.
       </p>
 
       {/* PERSISTENCE, STATED — and only as far as it is TRUE of this capture.
@@ -308,9 +317,17 @@ function DoneStep({
           </p>
         ) : (
           <>
+            {/* Spec §3: with no token, this is the PRIMARY action for this
+                ending, not a recovery tool off to the side — a real subbie's
+                complaint about the pre-fix screen was literally "not a yellow
+                one". Default (filled, amber) variant, and a sentence naming
+                what pressing it does, since a primary button with no context
+                reads as a demand rather than an offer. */}
+            <p className="text-muted-foreground mt-3 text-sm">
+              We will email you a link that opens your claim.
+            </p>
             <Button
-              variant="subtle-link"
-              className="w-full mt-3"
+              className="w-full mt-2"
               disabled={signInLinkState.kind === "sending"}
               onClick={() => {
                 // REPORTED ON A FIRST PRESS ONLY, and the asymmetry with the send
