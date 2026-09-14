@@ -8,35 +8,56 @@
  * values survive because they are plain string literals inside a type
  * union, never scanned as declarations: that vocabulary is frozen.
  *
- * COMMENTS are stripped by a single-pass scanner (see scan() below) before
- * either check runs, because two independent regex passes cannot strip
- * comments and strings correctly in either order: strip comments first and
- * a STRING containing "/*" opens a fake comment that silently swallows
- * everything up to the next real closer, anywhere later in the file (this
- * happened for real: config/hmrc-boxes.test.ts:644 has
- * `before.lastIndexOf("/**")`, and it hid a stretch of code from an
- * earlier two-pass version of this guard); strip strings first and a
- * REGEX LITERAL containing an apostrophe (`/it's/`) or a comment
- * containing a quote gets misread as opening a string. scan() tracks line
+ * COMMENTS and STRINGS are stripped by a single-pass scanner (see scan()
+ * below) before either check runs, because independent regex passes cannot
+ * get comment/string/template ordering right: strip comments first and a
+ * STRING containing a block-comment opener silently swallows everything up
+ * to the next real closer, anywhere later in the file (this happened for
+ * real: config/hmrc-boxes.test.ts:644 builds a docblock-locating string
+ * from that exact sequence, and it hid a stretch of code from an earlier
+ * version of this guard); strip strings first and a REGEX LITERAL
+ * containing an apostrophe or a comment containing a quote gets misread as
+ * opening a string; and a TEMPLATE LITERAL NESTED inside another
+ * template's interpolation has its own backtick, which a scanner that
+ * does not track nesting misreads as the OUTER template's closing
+ * delimiter (this also happened for real: lib/whatsapp/templates.ts
+ * builds a Basic-auth header from a template nested inside another
+ * template's interpolation, and it corrupted the scan for a stretch of
+ * the file after it, in that file and three others). scan() tracks line
  * comments, block comments, single- and double-quoted strings, template
- * literals and regex literals in one left-to-right pass, so a delimiter
- * that only looks like a boundary because it sits inside another literal
- * can never be misread. It emits two views, always the same length as the
- * input with newlines preserved, so a reported line number is always the
- * real source line:
- *   - codeOnly: comments AND string/template/regex CONTENTS blanked. Used
- *     for the declaration scan, which only cares about keywords and names.
- *   - commentsStripped: comments blanked, string/template contents kept
- *     intact (regex contents blanked too: a path or table name never
- *     lives in a regex literal). Used for the from/import/table scan.
+ * literals, template interpolations and regex literals with an explicit
+ * STACK, not a flat state: opening a template pushes a "template" frame;
+ * an interpolation opener inside one pushes an "interpolation" frame and
+ * returns to normal code scanning (so an interpolation's content,
+ * including any string, comment, nested template or regex literal inside
+ * it, is scanned exactly like top-level code); a closing brace only
+ * closes the interpolation and pops its frame once the interpolation's
+ * own brace depth returns to zero, so an object literal or block
+ * statement's braces inside it are never mistaken for the closer; a
+ * backtick inside an interpolation opens ANOTHER template (a nested
+ * template): push another template frame, whose own closing backtick pops
+ * only that frame. This is what makes "a delimiter that only looks like a
+ * boundary because it sits inside another literal" (a quote inside a
+ * comment, a comment opener inside a string, a backtick inside an
+ * interpolation) provably unable to be misread, rather than merely
+ * unlikely to be. It emits two views, always the same length as the input
+ * with newlines preserved, so a reported line number is always the real
+ * source line:
+ *   - codeOnly: comments AND template-literal-text CONTENTS (the parts of
+ *     a template outside any `${...}`) blanked, along with string/regex
+ *     contents. Interpolation content is real code and is kept. Used for
+ *     the declaration scan, which only cares about keywords and names.
+ *   - commentsStripped: comments blanked, string/template-text/
+ *     interpolation contents kept intact (regex contents blanked too: a
+ *     path or table name never lives in a regex literal). Used for the
+ *     from/import/table scan.
  *
- * JSX TEXT IS NOT STRIPPED (a previous version of this comment claimed it
- * was; that was false). A JSX text node like `read from 'the previous tax
- * year'` matches the from/import regex exactly the way a comment would, so
- * the from/import/table scan additionally rejects any captured value that
- * contains whitespace: a module specifier or a Supabase table name never
- * contains a space, and a British prose phrase almost always does. That
- * closes the realistic risk without needing a JSX parser.
+ * JSX TEXT IS NOT STRIPPED. A JSX text node like `read from 'the previous
+ * tax year'` matches the from/import regex exactly the way a comment
+ * would, so the from/import/table scan additionally rejects any captured
+ * value that contains whitespace: a module specifier or a Supabase table
+ * name never contains a space, and a British prose phrase almost always
+ * does. That closes the realistic risk without needing a JSX parser.
  *
  * The from/import scan also catches Supabase `.from("table_name")` calls,
  * not just ES import statements. That is deliberate: a database table name
@@ -59,16 +80,22 @@
  * plain parameter is only ever its leading identifier).
  *
  * A CLEAN RUN THEREFORE PROVES: no British names in keyword-prefixed
- * declarations, destructuring patterns, function parameters, import
- * paths, Supabase table references or filenames. IT DOES NOT PROVE: the
- * absence of British object-literal properties or class members (both
- * deliberately out of scope: without JSX-aware parsing, extending to
- * those invites prose false positives, which is worse than a gap), nor
- * arrow-function parameter lists (no keyword anchors them), nor names
- * inside a `${...}` template-literal interpolation (template contents are
- * treated as opaque text, the same limitation the single-quote/
- * double-quote strings have never had to solve because they cannot
- * contain one).
+ * declarations, destructuring patterns, function parameters, import paths,
+ * Supabase table references or filenames, INCLUDING any of those written
+ * inside a template-literal interpolation (interpolation content is
+ * scanned as real code, not opaque text, so a declaration written there,
+ * however unusual, is visible to the same three declaration passes as
+ * top-level code). IT DOES NOT PROVE: the absence of British object-literal
+ * properties or class members (both deliberately out of scope: without
+ * JSX-aware parsing, extending to those invites prose false positives,
+ * which is worse than a gap), nor arrow-function parameter lists (no
+ * keyword anchors them), nor anything the two accepted heuristics can
+ * misread: the regex-versus-division decision (a rare construct like
+ * `if (x) /re/.test(y)` right after a closing paren would be
+ * misclassified as division), and the `function`-keyword parameter list's
+ * location (found via the first opening paren after the keyword, which a
+ * generic constraint containing its own parenthesized function type could
+ * fool). Neither has an occurrence in this repo as of this writing.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -116,16 +143,16 @@ const ALLOW = ["organizeImports", "unoptimized", "authorization-code"];
 // independent regex passes.
 // ---------------------------------------------------------------------
 
-const NORMAL = 0,
+const CODE = 0,
   LINE_COMMENT = 1,
   BLOCK_COMMENT = 2,
   SINGLE = 3,
   DOUBLE = 4,
-  TEMPLATE = 5,
+  TEMPLATE_TEXT = 5,
   REGEX = 6;
 
 // Keywords after which a "/" is a regex literal, not division. Determined
-// by the last significant token seen in NORMAL state; anything not in this
+// by the last significant token seen in CODE mode; anything not in this
 // set, and not an identifier/number/closing bracket/string, also starts a
 // regex (an operator or punctuation can never precede a division).
 const REGEX_CONTEXT_WORDS = new Set([
@@ -150,18 +177,27 @@ const isIdentChar = (ch) => /[A-Za-z0-9_$]/.test(ch);
  * Walk `src` once, tracking which lexical region each character is in, and
  * produce two masked views of the same length (newlines always preserved,
  * everything else masked to a space where hidden). See the header comment
- * for what each view is for.
+ * for what each view is for and why template literals need a STACK, not a
+ * flat state, to nest correctly.
  */
 function scan(src) {
   const n = src.length;
   const codeOnly = new Array(n);
   const commentsStripped = new Array(n);
 
-  let state = NORMAL;
-  let lastSig = ""; // last significant (non-whitespace) char seen in NORMAL state
-  let word = ""; // current run of identifier characters in NORMAL state
+  let mode = CODE;
+  let lastSig = ""; // last significant (non-whitespace) char seen in CODE mode
+  let word = ""; // current run of identifier characters in CODE mode
   let lastWord = ""; // most recently completed identifier/keyword
-  let inCharClass = false; // only meaningful while state === REGEX
+  let inCharClass = false; // only meaningful while mode === REGEX
+
+  // Stack of open template/interpolation frames, innermost last. The
+  // string "template" means: we are (or, once the frame below is active
+  // again, will be) inside a template's literal TEXT. A number >= 0 means:
+  // we are inside an open ${...} interpolation, at this brace depth; the
+  // next unmatched "}" at depth 0 is the interpolation's own closer, not a
+  // nested object literal's or block statement's.
+  const stack = [];
 
   const mask = (ch) => (ch === "\n" ? "\n" : " ");
   const writeBoth = (i, ch, keepInCommentsStripped) => {
@@ -178,23 +214,35 @@ function scan(src) {
     const c = src[i];
     const next = i + 1 < n ? src[i + 1] : "";
 
-    if (state === NORMAL) {
+    if (mode === CODE) {
       if (c === "/" && next === "/") {
-        state = LINE_COMMENT;
+        mode = LINE_COMMENT;
         writeBoth(i, c, false);
         i++;
         continue;
       }
       if (c === "/" && next === "*") {
-        state = BLOCK_COMMENT;
+        mode = BLOCK_COMMENT;
         writeBoth(i, c, false);
         i++;
         continue;
       }
-      if (c === "'" || c === '"' || c === "`") {
-        state = c === "'" ? SINGLE : c === '"' ? DOUBLE : TEMPLATE;
+      if (c === "'" || c === '"') {
+        mode = c === "'" ? SINGLE : DOUBLE;
         writeSame(i, c);
         lastSig = c;
+        word = "";
+        lastWord = "";
+        i++;
+        continue;
+      }
+      if (c === "`") {
+        // Opens a template literal, nested or not: push a frame remembering
+        // to return to TEMPLATE_TEXT once this one closes.
+        stack.push("template");
+        mode = TEMPLATE_TEXT;
+        writeSame(i, c);
+        lastSig = "`";
         word = "";
         lastWord = "";
         i++;
@@ -216,13 +264,36 @@ function scan(src) {
         else startsRegex = true;
 
         if (startsRegex) {
-          state = REGEX;
+          mode = REGEX;
           inCharClass = false;
           writeBoth(i, c, false);
           i++;
           continue;
         }
         // else: division, falls through to default char handling below
+      }
+      // Interpolation brace-depth tracking: only meaningful when the
+      // innermost open frame is an interpolation (top of stack is a
+      // number). A "{"/"}" with no open interpolation (empty stack, or the
+      // top frame is a "template") is ordinary code punctuation.
+      const top = stack.length > 0 ? stack[stack.length - 1] : undefined;
+      if (c === "{" && typeof top === "number") {
+        stack[stack.length - 1] = top + 1;
+      } else if (c === "}" && typeof top === "number") {
+        if (top === 0) {
+          // The interpolation's own closer: pop it and resume the
+          // enclosing template's literal text, not a nested object
+          // literal's or block statement's closing brace.
+          stack.pop();
+          mode = TEMPLATE_TEXT;
+          writeSame(i, c);
+          lastSig = "}";
+          word = "";
+          lastWord = "";
+          i++;
+          continue;
+        }
+        stack[stack.length - 1] = top - 1;
       }
       writeSame(i, c);
       if (/\s/.test(c)) {
@@ -239,9 +310,9 @@ function scan(src) {
       continue;
     }
 
-    if (state === LINE_COMMENT) {
+    if (mode === LINE_COMMENT) {
       if (c === "\n") {
-        state = NORMAL;
+        mode = CODE;
         lastSig = "";
         word = "";
         lastWord = "";
@@ -254,11 +325,11 @@ function scan(src) {
       continue;
     }
 
-    if (state === BLOCK_COMMENT) {
+    if (mode === BLOCK_COMMENT) {
       if (c === "*" && next === "/") {
         writeBoth(i, c, false);
         writeBoth(i + 1, next, false);
-        state = NORMAL;
+        mode = CODE;
         lastSig = "";
         word = "";
         lastWord = "";
@@ -270,8 +341,8 @@ function scan(src) {
       continue;
     }
 
-    if (state === SINGLE || state === DOUBLE) {
-      const quote = state === SINGLE ? "'" : '"';
+    if (mode === SINGLE || mode === DOUBLE) {
+      const quote = mode === SINGLE ? "'" : '"';
       if (c === "\\" && i + 1 < n) {
         writeBoth(i, c, true);
         writeBoth(i + 1, next, true);
@@ -279,9 +350,9 @@ function scan(src) {
         continue;
       }
       if (c === "\n") {
-        // Unterminated string (invalid JS): bail to NORMAL rather than
+        // Unterminated string (invalid JS): bail to CODE rather than
         // swallow the rest of the file.
-        state = NORMAL;
+        mode = CODE;
         lastSig = "";
         word = "";
         lastWord = "";
@@ -291,7 +362,7 @@ function scan(src) {
       }
       if (c === quote) {
         writeSame(i, c);
-        state = NORMAL;
+        mode = CODE;
         lastSig = quote;
         word = "";
         lastWord = "";
@@ -303,7 +374,7 @@ function scan(src) {
       continue;
     }
 
-    if (state === TEMPLATE) {
+    if (mode === TEMPLATE_TEXT) {
       if (c === "\\" && i + 1 < n) {
         writeBoth(i, c, true);
         writeBoth(i + 1, next, true);
@@ -311,12 +382,30 @@ function scan(src) {
         continue;
       }
       if (c === "`") {
+        // Closes the template frame THIS text belongs to (the top of the
+        // stack), never an outer one: nesting is what round 3 fixed.
+        stack.pop();
+        mode = CODE;
         writeSame(i, c);
-        state = NORMAL;
         lastSig = "`";
         word = "";
         lastWord = "";
         i++;
+        continue;
+      }
+      if (c === "$" && next === "{") {
+        // Opens an interpolation: push a fresh depth-0 frame and resume
+        // CODE mode, so everything inside is scanned as real code (a
+        // string, a comment, a nested template, a regex literal, all
+        // handled exactly as they would be at the top level).
+        stack.push(0);
+        mode = CODE;
+        writeSame(i, c);
+        writeSame(i + 1, next);
+        lastSig = "{";
+        word = "";
+        lastWord = "";
+        i += 2;
         continue;
       }
       writeBoth(i, c, true);
@@ -324,7 +413,7 @@ function scan(src) {
       continue;
     }
 
-    if (state === REGEX) {
+    if (mode === REGEX) {
       if (c === "\\" && i + 1 < n) {
         writeBoth(i, c, false);
         writeBoth(i + 1, next, false);
@@ -332,8 +421,8 @@ function scan(src) {
         continue;
       }
       if (c === "\n") {
-        // Unterminated regex literal (invalid JS): bail to NORMAL.
-        state = NORMAL;
+        // Unterminated regex literal (invalid JS): bail to CODE.
+        mode = CODE;
         lastSig = "";
         word = "";
         lastWord = "";
@@ -355,7 +444,7 @@ function scan(src) {
       }
       if (c === "/" && !inCharClass) {
         writeBoth(i, c, false);
-        state = NORMAL;
+        mode = CODE;
         lastSig = "/";
         word = "";
         lastWord = "";
@@ -459,19 +548,50 @@ function namesFromParams(span, baseOffset) {
 }
 
 // ---------------------------------------------------------------------
-// Self-check. Confirms the exact failure mode that shipped once (a string
-// containing "/*" swallowing real code after it) cannot recur, before the
-// real scan is trusted. If this fails, the scanner itself is broken: stop
-// and fix it rather than trusting anything else below.
+// Self-checks. Confirm the two failure modes that have each shipped once
+// cannot recur, before the real scan is trusted. If either fails, the
+// scanner itself is broken: stop and fix it rather than trusting anything
+// else below.
 // ---------------------------------------------------------------------
+
+// Case 1: a string containing a block-comment opener must not swallow real
+// code after it (config/hmrc-boxes.test.ts:644's live reproducer).
 {
   const fixture = 'const marker = "/**"; const colourBad = 1;';
-  const { codeOnly: selfCheck } = scan(fixture);
-  if (!/colourBad/.test(selfCheck)) {
+  const { codeOnly } = scan(fixture);
+  if (!/colourBad/.test(codeOnly)) {
     console.error(
-      "check:american-identifiers self-check FAILED: a string containing " +
-        '"/*" swallowed real code after it. The scanner is broken; fix it ' +
-        "before trusting this guard's output.",
+      "check:american-identifiers self-check FAILED (case 1): a string " +
+        'containing "/*" swallowed real code after it. The scanner is ' +
+        "broken; fix it before trusting this guard's output.",
+    );
+    process.exit(1);
+  }
+}
+
+// Case 2: a template literal nested inside another template's
+// interpolation must not desync the scanner's state
+// (lib/whatsapp/templates.ts's live reproducer: a Basic-auth header built
+// from a template nested inside another template's interpolation). The
+// probe checks the INNER template's own literal ":" separator, not just
+// whether code survives to the end: a flat, non-nesting-aware scanner can
+// still recover correct state by end-of-input purely by the coincidence of
+// an even backtick count, while silently corrupting everything in between
+// (exactly what shipped: real code masked to spaces, and separately, a
+// separator masked to spaces inside what should have been an intact
+// string). So this checks that the ":" is masked (it is opaque template
+// text, not code) AND that code after the whole expression still parses.
+{
+  const fixture =
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture source text the scanner parses, not a mistake
+    "const h = `Basic ${btoa(`${accountSid}:${authToken}`)}`; const colourBad = 1;";
+  const { codeOnly } = scan(fixture);
+  if (codeOnly.includes(":") || !/colourBad/.test(codeOnly)) {
+    console.error(
+      "check:american-identifiers self-check FAILED (case 2): a template " +
+        "literal nested inside another template's interpolation desynced " +
+        "the scanner's state. The scanner is broken; fix it before " +
+        "trusting this guard's output.",
     );
     process.exit(1);
   }
