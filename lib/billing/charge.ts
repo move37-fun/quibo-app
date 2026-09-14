@@ -73,7 +73,7 @@ export async function chargeFilingFee(
 
   // Already charged, or a charge already in flight. INDEPENDENT of the
   // one-authorisation guard in POST /api/dashboard/authorize on purpose: that
-  // one reads `return_authorisations`, and its store cannot tell "no row" from
+  // one reads `return_authorizations`, and its store cannot tell "no row" from
   // "read failed", so it fails open during an outage. This check reads the
   // payment row we are about to charge, so it holds even then — and money is
   // the one thing that must not depend on a second table being readable.

@@ -14,7 +14,7 @@
  *    `buildExpenseForm`, so a filter living inside it was skipped in exactly
  *    the state the mechanism exists for.
  *  - `POST /api/dashboard/authorize` calls `applyAnswers` and SNAPSHOTS the
- *    result into `return_authorisations`. A stale answer reaching there is a
+ *    result into `return_authorizations`. A stale answer reaching there is a
  *    wrong tax return, not a wrong screen.
  *
  * The scenario, end to end: a subbie answers everything, then uploads another

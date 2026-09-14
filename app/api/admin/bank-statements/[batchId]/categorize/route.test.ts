@@ -803,7 +803,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorize", () => {
     expect(fetchById).not.toHaveBeenCalled();
   });
 
-  it("503s proposals_read_failed when the categorise_proposals read itself fails", async () => {
+  it("503s proposals_read_failed when the categorize_proposals read itself fails", async () => {
     // Same null-vs-[] contract as getParsedStatementsForBatch. Required for
     // correctness (not named in the brief): without this, a transient read
     // failure here would either crash summarizeProposals or be mistaken for

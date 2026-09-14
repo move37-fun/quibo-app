@@ -231,7 +231,7 @@ function brokenChainRows() {
 }
 
 /**
- * A stored `categorise_proposals` row the REAL `summarizeProposals` cannot rebuild —
+ * A stored `categorize_proposals` row the REAL `summarizeProposals` cannot rebuild —
  * `proposed` with no category, so it is dropped rather than coerced into a question
  * with nothing in it. It leaves `proposals` empty while `attempted` stays true, which
  * is the distinction the re-send guard turns on: a batch whose rows ALL failed to

@@ -39,7 +39,7 @@
  * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
  * since `editableAnswers` deliberately no longer offers it. It is withheld
  * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
- * `return_authorisations` snapshots the figures.
+ * `return_authorizations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
@@ -291,7 +291,7 @@ export default async function QuestionsPage({
     // (a second press would write a duplicate row and take a second payment) and
     // the change-an-answer panel below.
     //
-    // ⚠️ WHY IT GATES EDITING TOO. `return_authorisations` SNAPSHOTS the figures
+    // ⚠️ WHY IT GATES EDITING TOO. `return_authorizations` SNAPSHOTS the figures
     // at the moment of authorisation. Changing an answer afterwards cannot alter
     // that snapshot, so it would leave the screen showing a figure the customer
     // never authorised, sitting above a record of one they did — with nothing to
@@ -336,7 +336,7 @@ export default async function QuestionsPage({
     // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
     // down; this is what lets it apply.
     //
-    // ⛔ NEVER ONCE AUTHORISED. `return_authorisations` snapshots the figures,
+    // ⛔ NEVER ONCE AUTHORISED. `return_authorizations` snapshots the figures,
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.

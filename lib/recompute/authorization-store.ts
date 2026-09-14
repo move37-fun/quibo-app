@@ -237,7 +237,7 @@ class SupabaseAuthorizationStore implements AuthorizationStore {
 
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
     const { error } = await this.client
-      .from("return_authorisations")
+      .from("return_authorizations")
       .insert(toRow(input));
 
     if (error) {
@@ -260,7 +260,7 @@ class SupabaseAuthorizationStore implements AuthorizationStore {
    */
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
     const { data, error } = await this.client
-      .from("return_authorisations")
+      .from("return_authorizations")
       .select("tax_year, tax_region, box9, box20, box38, box25, box24_1")
       .eq("lead_id", leadId)
       .order("authorised_at", { ascending: false })
@@ -283,7 +283,7 @@ class SupabaseAuthorizationStore implements AuthorizationStore {
    */
   async servedClientCount(): Promise<number | null> {
     const { data, error } = await this.client
-      .from("return_authorisations")
+      .from("return_authorizations")
       .select("lead_id");
 
     if (error) {

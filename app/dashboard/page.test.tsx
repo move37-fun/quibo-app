@@ -544,7 +544,7 @@ describe("/dashboard", () => {
     // The break this closes: /dashboard/return's only link lived in
     // AuthorizationFlow's in-memory `state === "done"`, so a customer who
     // authorised and closed the tab could never reach their return again.
-    // Reading `return_authorisations` instead makes it survive a reload.
+    // Reading `return_authorizations` instead makes it survive a reload.
     latestForLead.mockResolvedValue({
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",

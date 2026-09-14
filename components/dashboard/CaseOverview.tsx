@@ -39,7 +39,7 @@ export interface CaseOverviewProps {
   outstanding: readonly Question[];
   /**
    * Whether this case already carries an authorisation, resolved SERVER-side
-   * from `return_authorisations`.
+   * from `return_authorizations`.
    *
    * An artefact, deliberately, not client state. The link to the prepared
    * return used to exist only while `AuthorizationFlow` held `state === "done"`

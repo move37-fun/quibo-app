@@ -5,7 +5,7 @@
  *
  * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
  * estimate. The dashboard posts `authorizedCase: { leadId }` and no figures, and the
- * money is then loaded SERVER-SIDE from the `return_authorisations` snapshot they
+ * money is then loaded SERVER-SIDE from the `return_authorizations` snapshot they
  * already authorised, so an evidence-backed box 20 reaches the form instead of a
  * self-reported one. See the note above the branch for why the body is ignored rather
  * than preferred in that mode.

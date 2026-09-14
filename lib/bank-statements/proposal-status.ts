@@ -1,6 +1,6 @@
 /**
  * The single definition of "what proposals does this batch have", derived from the
- * append-only `categorise_proposals` rows.
+ * append-only `categorize_proposals` rows.
  *
  * PURE: no database, no network. Three callers share it — the categorise route's
  * re-send guard, the customer questions page, and the admin lead detail — so they

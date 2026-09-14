@@ -611,7 +611,7 @@ describe("POST /api/dashboard/authorize", () => {
 });
 
 /**
- * ⚠️ THE SNAPSHOT IS WHY THIS MATTERS. `return_authorisations` records the
+ * ⚠️ THE SNAPSHOT IS WHY THIS MATTERS. `return_authorizations` records the
  * figures at the moment of authorisation, so an answer a later upload has
  * outgrown does not merely mis-render a screen here — it commits a wider claim
  * than the customer ever saw, out of figures that are every one of them real.

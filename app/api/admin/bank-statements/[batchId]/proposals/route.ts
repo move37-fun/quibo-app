@@ -10,7 +10,7 @@
  * Writing a claim directly from here would cross the software-not-agent line: Quibo
  * prepares figures, the subbie files them.
  *
- * IT APPENDS, IT DOES NOT UPDATE. `categorise_proposals` is append-only by trigger, and
+ * IT APPENDS, IT DOES NOT UPDATE. `categorize_proposals` is append-only by trigger, and
  * `summarizeProposals` already resolves LATEST ROW PER MERCHANT KEY WINS — so one new
  * row is the entire mechanism and every existing reader picks it up unchanged. That
  * also makes an override reversible by appending again, and leaves the model's original
@@ -279,7 +279,7 @@ export async function POST(
     leadId: batch.leadId,
     // No merchant key and no narrative: `merchant_key` is transcribed customer
     // narrative, and the audit trail's no-PII rule is real. The row in
-    // categorise_proposals already records which merchant, and who.
+    // categorize_proposals already records which merchant, and who.
     metadata: {
       batchId,
       // The VERB the admin used, kept alongside the resulting outcome so the trail

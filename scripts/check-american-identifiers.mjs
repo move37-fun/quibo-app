@@ -61,8 +61,8 @@
  *
  * The from/import scan also catches Supabase `.from("table_name")` calls,
  * not just ES import statements. That is deliberate: a database table name
- * is code under this rule too, so `categorise_proposals` and
- * `return_authorisations` are meant to fail here until they are renamed
+ * is code under this rule too, so `categorize_proposals` and
+ * `return_authorizations` are meant to fail here until they are renamed
  * (Task 7). A dot immediately before the matched keyword means a table
  * call; anything else means a real import. Such findings are labelled
  * `table`, not `import`, so grepping the reported file:line finds what the

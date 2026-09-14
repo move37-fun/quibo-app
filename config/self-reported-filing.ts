@@ -14,7 +14,7 @@
  *
  *  `POST /api/prepared-return` has two figure sources. The DASHBOARD posts
  *  `authorizedCase: { leadId }` and the money loads server-side from the
- *  `return_authorisations` snapshot, so an evidence-backed box 20 reaches the
+ *  `return_authorizations` snapshot, so an evidence-backed box 20 reaches the
  *  form. The CALCULATOR posted `figures` — the subbie's own estimate — and that
  *  branch:
  *    · required NO documents (nothing in its guard mentioned an upload),

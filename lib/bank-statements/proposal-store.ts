@@ -98,13 +98,13 @@ export async function recordProposals(
     }
 
     const { error } = await svc
-      .from("categorise_proposals")
+      .from("categorize_proposals")
       .insert(rows.map(buildProposalInsert));
 
     if (error) {
       // Message only — never the rows, which hold transcribed narrative.
       console.error(
-        "[categorise] categorise_proposals insert failed",
+        "[categorise] categorize_proposals insert failed",
         error.message,
       );
       return false;
@@ -128,7 +128,7 @@ export interface ProposalRecord extends ProposalRow {
 }
 
 /**
- * Read every categorise_proposals row for a batch, oldest first.
+ * Read every categorize_proposals row for a batch, oldest first.
  *
  * The table is append-only, so more than one row can share a `merchantKey`. This
  * function deliberately does NOT dedupe — that decision belongs to
@@ -157,7 +157,7 @@ export async function getProposalsForBatch(
     }
 
     const { data, error } = await svc
-      .from("categorise_proposals")
+      .from("categorize_proposals")
       .select(
         "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at, proposed_by",
       )
@@ -166,7 +166,7 @@ export async function getProposalsForBatch(
 
     if (error) {
       console.error(
-        "[categorise] categorise_proposals read failed",
+        "[categorise] categorize_proposals read failed",
         error.message,
       );
       return null;
@@ -190,7 +190,7 @@ export async function getProposalsForBatch(
     }));
   } catch (err) {
     console.error(
-      "[categorise] unexpected failure reading categorise_proposals",
+      "[categorise] unexpected failure reading categorize_proposals",
       err instanceof Error ? err.message : String(err),
     );
     return null;

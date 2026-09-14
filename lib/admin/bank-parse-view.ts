@@ -34,7 +34,7 @@ export interface BankBatchParse {
    */
   readFailed: boolean;
   /**
-   * Whether ANY categorise_proposals row exists for this batch — i.e.
+   * Whether ANY categorize_proposals row exists for this batch — i.e.
    * summarizeProposals(...).attempted (lib/bank-statements/proposal-status.ts), which is
    * itself derived from nothing but the row count, so no group list is needed to compute
    * it. Drives CategorizeButton's confirm-before-force gate; never carries a merchant key

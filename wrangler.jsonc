@@ -52,7 +52,7 @@
   // What actually protects a customer now is the COHORT, not the flag:
   // isBillingEligible requires BOTH BILLING_ENABLED and PAID_COHORT, and
   // resolveCohortForLead hands out FREE_COHORT until DISTINCT leads in
-  // return_authorisations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
+  // return_authorizations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
   // WRITE-ONCE and resolution FAILS CLOSED (null, never the paid cohort, when the
   // count cannot be read). quibo-live held 0 such rows as of 13 Aug 2026.
   //
@@ -621,7 +621,7 @@
         // without it.
         //
         // ⚠️ WHAT A REHEARSAL ON PRODUCTION COSTS, now that it is lit there too.
-        // Since #267 `return_authorisations` is the counter behind the billing
+        // Since #267 `return_authorizations` is the counter behind the billing
         // cohort, and since #336 the launch cohort is priced at £10 rather than
         // free — so a walk-through that reaches "authorise" on production writes an
         // append-only row against a write-once cohort AND charges a real card.

@@ -14,7 +14,7 @@
  * the subbie whose money it is. The one thing that differs by audience is whether an
  * override control is rendered, which is the caller's decision, not this model's.
  *
- * THE JOIN IS DONE IN CODE, NOT IN SQL, and it has to be. `categorise_proposals` holds
+ * THE JOIN IS DONE IN CODE, NOT IN SQL, and it has to be. `categorize_proposals` holds
  * ONE ROW PER MERCHANT GROUP and stores no amount — deliberately, so the most sensitive
  * field is not duplicated. The amounts and the lines live in `parsed_statements.parsed`.
  * So a per-transaction view is the live parse regrouped by `normalizeNarrative`, joined

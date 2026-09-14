@@ -3,7 +3,7 @@
  * `AuthorizationFlow` is where the money outcome becomes visible or is lost.
  *
  * Authorising is the moment the filing fee is taken (the charge lives at the end
- * of POST /api/dashboard/authorize), and `return_authorisations` is append-only —
+ * of POST /api/dashboard/authorize), and `return_authorizations` is append-only —
  * the customer never repeats this request. So whatever this component does with
  * the response is the ONLY account of the payment they ever get. Before these
  * tests the route reported `charge` and the client discarded it, which meant a

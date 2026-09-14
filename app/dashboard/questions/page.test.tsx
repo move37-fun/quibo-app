@@ -786,7 +786,7 @@ describe("/dashboard/questions", () => {
     });
 
     it("withdraws the whole panel AND the form once the return has been authorised", async () => {
-      // ⚠️ `return_authorisations` SNAPSHOTS the figures at authorisation. A later
+      // ⚠️ `return_authorizations` SNAPSHOTS the figures at authorisation. A later
       // edit cannot alter that snapshot, so leaving the panel up would show a
       // figure the customer never authorised above a record of one they did, with
       // nothing to say which is which.

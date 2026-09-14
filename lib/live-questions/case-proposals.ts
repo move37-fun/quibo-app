@@ -42,7 +42,7 @@
  *    cleanly but genuinely holds no money-out lines — that IS a processed
  *    batch with an empty result, so it stays `none`.
  *
- * `categorise_proposals.tax_year` is deliberately NOT filtered on here, even
+ * `categorize_proposals.tax_year` is deliberately NOT filtered on here, even
  * though the write path refuses a lead with no year (409
  * `lead_missing_tax_year`). The column records which year a proposal was made
  * FOR, and the batch id it is joined on already scopes the read to one upload —

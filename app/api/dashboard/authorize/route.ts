@@ -111,7 +111,7 @@ export async function POST(request: Request) {
   // client-side only: a customer who reloads /dashboard/questions gets a fresh
   // idle render with the authorise button back and nothing saying they already
   // authorised. Before this guard, clicking it again minted a SECOND
-  // append-only `return_authorisations` row and took a SECOND fee — the charge
+  // append-only `return_authorizations` row and took a SECOND fee — the charge
   // below reads the stored mandate and, on its own, will happily create another
   // PaymentIntent.
   //
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
       // stored answer was applied as still current, so a subbie who answered
       // a merchant group and then uploaded another statement covering more of
       // it had the old answer applied to the wider group — and this route
-      // SNAPSHOTS the result into `return_authorisations`. That is a wrong tax
+      // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
       // return built out of real figures, reconciling perfectly against every
       // other number on the row.
       store.listAnswerScopes(selectedCase.leadId),
@@ -294,7 +294,7 @@ export async function POST(request: Request) {
   // charge helper does not re-derive it either.
   //
   // Both fields exist so the client can say what happened to the money. This is
-  // the ONLY moment it can: `return_authorisations` is append-only and the
+  // the ONLY moment it can: `return_authorizations` is append-only and the
   // customer never re-POSTs, so an outcome dropped here is one a declined
   // customer is never told about.
   return NextResponse.json(

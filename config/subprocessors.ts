@@ -277,7 +277,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // deploy able to say so. The comment before it spelled out exactly this hazard —
     // "the first customer whose card reaches Stripe can arrive with NO code change
     // and NO deploy to hang this disclosure on, which means this entry can go stale
-    // silently" — and its stated trigger ("watch `return_authorisations` approaching
+    // silently" — and its stated trigger ("watch `return_authorizations` approaching
     // 20") is now wrong, because reaching the paid cohort is no longer what makes
     // someone chargeable.
     //

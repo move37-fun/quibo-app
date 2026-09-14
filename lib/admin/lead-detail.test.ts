@@ -244,7 +244,7 @@ describe("summarizeBatchParse", () => {
     expect(mockSummarize).not.toHaveBeenCalled();
   });
 
-  it("reports alreadyCategorized when any categorise_proposals row exists for the batch", async () => {
+  it("reports alreadyCategorized when any categorize_proposals row exists for the batch", async () => {
     mockGetRows.mockResolvedValue([]);
     mockSummarize.mockReturnValue([{ kind: "unparsed" }]);
     mockGetProposals.mockResolvedValue([
@@ -274,7 +274,7 @@ describe("summarizeBatchParse", () => {
     expect(result.alreadyCategorized).toBe(true);
   });
 
-  it("treats a categorise_proposals read failure as NOT categorised, never crashing", async () => {
+  it("treats a categorize_proposals read failure as NOT categorised, never crashing", async () => {
     // getProposalsForBatch returns null on a genuine read failure (never []). The
     // button is one caller among several, so this degrades to a false negative
     // (skip the confirm) rather than blocking on an unknown state — the route's own

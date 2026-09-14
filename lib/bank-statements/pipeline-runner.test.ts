@@ -507,7 +507,7 @@ describe("advancePipeline — the lease and the hop", () => {
       // THE RE-TRANSMISSION TRAP. `kind: "ok"` with `stored: false` means the work ran
       // — the customer's document (or their narratives) already went to a third-party
       // model — and nothing was written. Dispatching on it would send the next hop to
-      // re-derive state from parsed_statements / categorise_proposals, find the row
+      // re-derive state from parsed_statements / categorize_proposals, find the row
       // ABSENT, select the very same step, and transmit again: once per hop up to the
       // ceiling, every one of them an irreversible disclosure and a fresh bill, with
       // no human involved. So it is a stop, released `failed` and alerted.

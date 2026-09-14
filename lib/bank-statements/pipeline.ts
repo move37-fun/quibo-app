@@ -928,7 +928,7 @@ export async function runCategorize(
     // subjectId is `batch.leadId` (proven non-null above), NOT a fallback to
     // batchId — that fallback was dead code. batchId instead goes in metadata
     // on every row this function writes: a lead can have several batches, and
-    // a denied/failed row has no categorise_proposals rows to correlate
+    // a denied/failed row has no categorize_proposals rows to correlate
     // against, so batchId is what makes THIS disclosure attempt identifiable.
     await logAdminAction({
       action: "categorise_proposed",

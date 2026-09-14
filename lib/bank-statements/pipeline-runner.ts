@@ -404,7 +404,7 @@ export async function advancePipeline(input: {
     // — and the row did not persist (`recordParsedStatement`/`recordProposals`
     // returning false: an insert error, no service client, or a throw). Treating that
     // as success and dispatching is the worst bug this module can have: the next hop
-    // re-derives its state from `parsed_statements` / `categorise_proposals`, where the
+    // re-derives its state from `parsed_statements` / `categorize_proposals`, where the
     // row is ABSENT, so `nextStep` selects the SAME file again and it is transmitted
     // again — once per hop, up to MAX_PIPELINE_STEPS_PER_BATCH, each one a fresh
     // irreversible disclosure of one customer's bank statement and a fresh bill, with
