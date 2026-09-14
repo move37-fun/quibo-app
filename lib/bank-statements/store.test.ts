@@ -263,8 +263,8 @@ describe("SupabaseBankStatementStore — per-file sourceType marker", () => {
   });
 
   it("validates EACH sourceType against its OWN cap, not the combined count", async () => {
-    // 12 bank + 12 card = 24 files, well over MAX_BANK_STATEMENT_FILES (12) if the two
-    // were checked together — but neither sourceType alone exceeds its own cap.
+    // A full year of each is well over MAX_BANK_STATEMENT_FILES if the two were checked
+    // together — but neither sourceType alone exceeds its own cap.
     const store = new SupabaseBankStatementStore(
       fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
     );

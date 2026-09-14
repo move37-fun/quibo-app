@@ -399,18 +399,22 @@ total.** Case B8 exists purely to prove it.
 | B3 | bank step | `wrong-type.docx` | 400 *"Files must be a PDF, JPG or PNG."* |
 | B4 | bank step | `renamed-docx-as.pdf` | **Door ACCEPTS it** — MIME reads `application/pdf` and there is **no extension check** — then it fails at parse. Records that the door trusts `file.type` |
 | B5 | bank step | `zero-byte.pdf` | **Door ACCEPTS** (0 is not `>` the limit) — fails later |
-| B6 | bank step | 13 bank PDFs | 400 *"Please attach no more than 12 files."* |
+| B6 | bank step | 14 bank PDFs | 400 *"Please attach no more than 13 files."* — the cap moved 12 → 13 on 11 Sep 2026, because a 6 April – 5 April year touches April twice, so **13 is now ACCEPTED** |
 | B7 | `cis` step | 25 CIS PDFs | 400 *"Please attach no more than 24 files."* |
 | B8 | bank step | `size-over-by-1.pdf` **+** `wrong-type.docx` | 400 **MIME** message, *not* the size one — proves the order |
 | B9 | bank step | 7 × 14 MB PDFs | 400 *"Your files add up to too much — keep the total under 90MB."* |
 | B10 | bank step | nothing in either zone | 400 *"Please attach at least one statement."* |
 | B11 | bank step | card zone only, bank zone empty | **ACCEPTED** — card-only is a valid submission |
-| B12 | bank step | 13 card PDFs in the card zone | 400 *"Please attach no more than 12 files."* (its own separate 12-file cap) |
-| B13 | token page | 12 bank PDFs, then 12 more | **Both ACCEPTED** — the bank half of the token page is **repeatable**; only the CIS half is single-use |
+| B12 | bank step | 14 card PDFs in the card zone | 400 *"Please attach no more than 13 files."* (its own separate cap, moved with the bank one for the same two-Aprils reason) |
+| B13 | token page | 13 bank PDFs, then 13 more | **Both ACCEPTED** — the bank half of the token page is **repeatable**; only the CIS half is single-use |
 | B14 | token page, CIS half | submit twice | Second: 400 *"This link has already been used or has expired. Ask Quibo for a fresh one."* |
 | B15 | `/upload/` + garbage token | — | **404 page** (`notFound()`), not an error panel |
 | B16 | dashboard door | a `leadId` that isn't yours | **404 `"Not found."`** — deliberately 404 not 403, anti-enumeration |
 | B17 | any door | a filename with directory parts and punctuation | **ACCEPTED and sanitised**, never refused: directory parts dropped, `[^A-Za-z0-9._-]+` → `-`, sliced to 120 chars |
+| B18 | bank step | 2 accounts on the form, each with files, one Send | **TWO batches**, one request each, in order. The form stacks accounts (11 Sep 2026) but the wire is still one account per POST |
+| B19 | bank step | 2 accounts, the second one empty | 400 shown **against that account**, and **NOTHING sent**. The filled account must not go while the empty one passes unnoticed |
+| B20 | bank step | 2 accounts, force the 2nd request to fail, then press Send again | Only the **failed** account is re-posted: **3 requests in total, not 4**. A re-sent account is a duplicate batch and a second paid parse run |
+| B21 | bank step | try to add a 4th account | **No "Add another account" button** past `MAX_ACCOUNTS_PER_SUBMISSION` (3), because one account is one batch and `MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY` is 3 |
 
 **Client-side notes to confirm as you go.** The `accept` attribute filters the **picker dialog
 only** — a **drag-drop bypasses it**, so B3 and B4 must be *dropped*, not picked. Selections

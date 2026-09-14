@@ -15,12 +15,15 @@
  * tokenised /upload/[token] page; the dashboard door alone stays bank-only, because its
  * route reads no `cardFiles`. See that file and lib/bank-statements/store.ts).
  *
- * Deliberately a THIN presentational component: it owns none of the selection state
- * (that lives in the parent's `useSelectedFiles` instance, passed in as `selected`) so
+ * Deliberately a THIN presentational component: it owns none of the selection state, so
  * the parent's single onSubmit can validate and combine both zones without reaching
- * into this component's internals.
+ * into this component's internals. The `selected` prop is a `FileZone`, which is either
+ * a hook-backed selection or one account's slice of the multi-account form's array
+ * (lib/uploads/selection.ts). This component cannot tell the two apart, which is what
+ * lets it render once per account without knowing accounts exist.
  */
 
+import { useId } from "react";
 import { FieldError } from "@/components/ui/field";
 import { FormControl, FormItem, FormLabel } from "@/components/ui/form";
 import { FileDropzone } from "@/components/upload/FileDropzone";
@@ -30,16 +33,15 @@ import {
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
 } from "@/config/uploads";
-import type { SelectedFilesState } from "@/lib/uploads/use-selected-files";
+import type { FileZone } from "@/lib/uploads/selection";
 
 const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
 
-export function CardStatementZone({
-  selected,
-}: {
-  selected: SelectedFilesState;
-}) {
+export function CardStatementZone({ selected }: { selected: FileZone }) {
   const files = selected.files;
+  // Per instance, not a literal: this zone renders once per account now, and three
+  // copies of one id would point every account's dropzone at the first account's hint.
+  const hintId = useId();
 
   return (
     <FormItem>
@@ -51,7 +53,7 @@ export function CardStatementZone({
         </span>
       </FormLabel>
       <p
-        id="card-statement-upload-hint"
+        id={hintId}
         className="text-muted-foreground -mt-1 text-xs leading-relaxed"
       >
         As well as your bank, or instead of it, if that’s where your work
@@ -63,7 +65,7 @@ export function CardStatementZone({
           accept={ACCEPT}
           prompt="Add your credit card statements"
           disabled={selected.atLimit}
-          aria-describedby="card-statement-upload-hint"
+          aria-describedby={hintId}
           onFiles={selected.add}
         />
       </FormControl>

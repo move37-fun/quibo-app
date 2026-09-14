@@ -4,8 +4,9 @@
  * Pure: no network, no secrets, no SDK import — so it is cheap to test exhaustively
  * and the size rule below cannot drift from the code that enforces it.
  *
- * WHY THERE IS A CEILING AT ALL. A batch can hold 12 files of 15MB each (90MB
- * aggregate, config/uploads.ts), while the Messages API caps a request at 32MB — and
+ * WHY THERE IS A CEILING AT ALL. A batch can hold 13 files of 15MB each (still 90MB
+ * aggregate, config/uploads.ts, which is the real bound and does not move with the file
+ * count), while the Messages API caps a request at 32MB — and
  * base64 inflates a payload by roughly a third, so a 15MB PDF crosses the wire as
  * ~20MB. A whole batch therefore cannot be one request, which is why the route sends
  * one document per request and chains the results afterwards.

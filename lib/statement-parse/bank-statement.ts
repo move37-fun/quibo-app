@@ -364,7 +364,8 @@ export function reconcileBankStatement(
  * Prove a batch of statements forms one continuous, gap-free run.
  *
  * A batch is up to a full tax year of monthly statements for one account
- * (`MAX_BANK_STATEMENT_FILES` is 12 for exactly that reason), which creates an
+ * (`MAX_BANK_STATEMENT_FILES` is 13 for exactly that reason: the year touches April
+ * twice), which creates an
  * invariant no single statement can show: each statement's closing balance must
  * be the next one's opening balance, and their periods must join up.
  *
