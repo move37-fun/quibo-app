@@ -269,6 +269,23 @@ export interface CisDocumentStore {
   findLeadForUnexpiredToken(token: string): Promise<string | null>;
 
   /**
+   * The inverse of `findLeadForUnexpiredToken`: the live upload token for a lead,
+   * or null when there is not one.
+   *
+   * Honours `revoked_at` and `token_expires_at` and DELIBERATELY IGNORES
+   * `submitted_at`, exactly as its sibling does and for the same reason: the CIS
+   * submission being single-use must not close the repeatable bank-statement door,
+   * and a subbie who already submitted is precisely the person trying to get back
+   * in.
+   *
+   * ⚠️ THE RETURN VALUE IS A CREDENTIAL. Callers must not put it in a response
+   * body, a log line, or storage. Its only sanctioned egress is a redirect
+   * `Location` header. Returns null for unknown, expired, revoked or unreadable,
+   * which the caller cannot tell apart on purpose.
+   */
+  findActiveTokenForLead(leadId: string): Promise<string | null>;
+
+  /**
    * Revoke every live upload link for a lead. Idempotent: revoking twice is not an
    * error, and already-revoked rows keep their original `revoked_at`.
    *
@@ -376,6 +393,19 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
     const entry = this.tokens.get(token);
     if (!entry || entry.revoked) return null;
     return entry.leadId;
+  }
+
+  /**
+   * The inverse scan: find the live token minted for a lead. `used` is not
+   * consulted, matching `findLeadForUnexpiredToken` — a spent CIS submission
+   * must not hide the (still-repeatable) bank-statement door on the same link.
+   */
+  async findActiveTokenForLead(leadId: string): Promise<string | null> {
+    if (!leadId || leadId.trim().length === 0) return null;
+    for (const [token, entry] of this.tokens) {
+      if (entry.leadId === leadId && !entry.revoked) return token;
+    }
+    return null;
   }
 
   async revokeUploadLink(
@@ -612,6 +642,35 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
     return String(data.lead_id);
+  }
+
+  /**
+   * The inverse lookup: the most recently minted live token for a lead. Mirrors
+   * `findLeadForUnexpiredToken`'s failure posture (message-only logging, null for
+   * every "can't answer" case) and deliberately does not consult `submitted_at` —
+   * see the interface docblock.
+   */
+  async findActiveTokenForLead(leadId: string): Promise<string | null> {
+    if (!leadId) return null;
+
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("upload_token, token_expires_at, revoked_at")
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Message only, never the row and never the token.
+      console.error("[cis] active token lookup failed", error.message);
+      return null;
+    }
+    if (!data?.upload_token) return null;
+    // `submitted_at` is deliberately not consulted; `revoked_at` is.
+    if (data.revoked_at) return null;
+    if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
+    return String(data.upload_token);
   }
 
   async revokeUploadLink(
