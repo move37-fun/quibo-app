@@ -231,7 +231,8 @@ export function ReturnReadyView({
       {/* Same subtle-link/block shape as the "Back" control everywhere else in
           components/file-help/ (see PrepareReturnForm.tsx). A subbie who spots a mistake in their
           UTR/NI/address has no other route back to the form — a reload lands them on the
-          declaration gate instead (`clampStep` never restores `prepare_return`). */}
+          declaration gate instead (`PreparedReturnFlow` keeps `confirmed` and `pane` as local
+          component state, never restored from a URL or session, so a reload starts it over). */}
       <Button variant="subtle-link" onClick={onBack} className="w-full mt-6">
         Back
       </Button>
