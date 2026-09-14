@@ -130,6 +130,15 @@ describe("loadCaseArtefacts", () => {
 
     expect(artifacts?.answerCount).toBe(4);
     expect(artifacts?.declarationCount).toBe(1);
+
+    // ⚠️ PIN WHICH TABLE EACH READ HIT, not just the values. The stub answers
+    // in queue order regardless of table, so transposing the last two
+    // `counted(...)` calls in the module would swap these two counts and pass
+    // every value assertion above: a subbie with four answers and no
+    // declaration would report `declarationCount: 4`, which lights the Form
+    // station as done and captions the rail "your return is ready to print".
+    expect(calls[3].table).toBe("live_question_answers");
+    expect(calls[4].table).toBe("return_declarations");
   });
 
   it("returns null when the answers count fails", async () => {
@@ -137,6 +146,15 @@ describe("loadCaseArtefacts", () => {
     // waiting for your documents" at someone who uploaded last week, and the
     // two new queries must fail the same way the original three do.
     queueCountError("answers");
+
+    expect(await loadCaseArtefacts("lead-1")).toBe(null);
+  });
+
+  // The fifth read, exercised for the same reason and separately: a declaration
+  // count silently zeroed by a failed read is what decides whether the Form
+  // station reads as done.
+  it("returns null when the declarations count fails", async () => {
+    queueCountError("declarations");
 
     expect(await loadCaseArtefacts("lead-1")).toBe(null);
   });

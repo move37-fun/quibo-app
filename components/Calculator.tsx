@@ -577,29 +577,32 @@ export function Calculator({
           because the reassurance only works if the shape is visible before they
           commit.
 
-          It draws nothing on the `vat` and `region` gates: those are dead ends, not
-          stops on the line, and a rail promising more would contradict the screen.
+          `positionFromStep` returns null on the `vat` and `region` gates, so
+          PRE-CAPTURE the rail draws nothing there: those are dead ends, not stops
+          on the line, and a rail promising more would contradict the screen. Once a
+          lead exists the artefacts still place them, so the rail DOES draw on those
+          screens for a returning subbie, showing where their case stands rather
+          than where this gate is.
 
           Summary before detail: `ParseProgressList` renders below this on the two
-          upload steps, matching /upload/[token]'s order. */}
-      <div className="mb-6">
-        <JourneyRailClient
-          leadId={leadId ?? null}
-          step={step}
-          // The form station is absent, not greyed, when it cannot be reached: the
-          // same conditions that gate the declaration and prepare_return blocks
-          // further down this file (paperPostEnabled, a real estimate, and expenses
-          // that were not defaulted — `estimate` must be checked explicitly, since
-          // `estimate?.expensesWereDefaulted` alone reads a missing estimate as
-          // "not defaulted" and would offer the form before anything exists to
-          // prepare it from).
-          formReachable={
-            (paperPostEnabled ?? false) &&
-            !!estimate &&
-            !estimate.expensesWereDefaulted
-          }
-        />
-      </div>
+          upload steps, matching /upload/[token]'s order.
+
+          The rail owns its own bottom margin, because it is the only thing that
+          knows whether it drew anything at all. */}
+      <JourneyRailClient
+        leadId={leadId ?? null}
+        step={step}
+        // The rail describes the SIX-STATION JOURNEY, not this file's own filing
+        // branch, and those are different things: the declaration and
+        // prepare_return blocks below are gated on SELF_REPORTED_FILING_OPEN,
+        // which is false, so no conjunct copied from them belongs here. The
+        // subbie still reaches a prepared return, through the token and dashboard
+        // route instead. Narrowing this to the calculator's dark branch drew FIVE
+        // stations here and SIX on /upload/[token] moments later, growing the map
+        // a stop mid-journey on a feature whose whole purpose is showing how close
+        // you are.
+        formReachable={paperPostEnabled ?? false}
+      />
 
       {step === "input" && (
         <InputStep

@@ -111,5 +111,13 @@ export function JourneyRailClient({
   const stations = journeyStationsFrom(knowledge, position, { formReachable });
   if (!stations) return null;
 
-  return <JourneyRail stations={stations} />;
+  // The spacing lives HERE rather than on the caller's wrapper: this component
+  // returns null on the two gates and on an unreadable fetch, and a wrapper the
+  // parent renders unconditionally left 1.5rem of dead space at the top of the
+  // calculator card in exactly those cases.
+  return (
+    <div className="mb-6">
+      <JourneyRail stations={stations} />
+    </div>
+  );
 }
