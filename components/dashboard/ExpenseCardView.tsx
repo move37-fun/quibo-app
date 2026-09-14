@@ -173,10 +173,9 @@ interface AnswerDraftPair {
  * money field's current value out of it rather than off `card.fields` — see
  * that branch's ⚠️ for the blur-then-click race the persisted read lost to.
  *
- * `null` covers three genuinely different cases, all safe in the same
+ * `null` covers two genuinely different cases, both safe in the same
  * direction (leave the question outstanding rather than invent a claim):
- * a field with no `questionId` of its own; the empty placeholder on
- * `vehicle_arrangement`; and "not sure" on any of
+ * a field with no `questionId` of its own; and "not sure" on any of
  * the confirm-style fields — `priorAnswersForGroup`'s own read-back table
  * (lib/expense-form/build.ts) only ever reconstructs none/some/all from a
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
@@ -221,6 +220,9 @@ function choiceAnswerDraft(
   }
 
   if (field.questionId === null) return null;
+  // No choice list offers an empty value any more (see CHOICE_OPTIONS), so the
+  // `""` half is now only Base UI handing back a cleared selection — kept
+  // because clearing must stay a no-op, not because a blank option exists.
   if (rawValue === "" || rawValue === "not_sure") return null;
 
   if (field.id === "vehicle_kind") {
@@ -446,14 +448,14 @@ function ChoiceControl({
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
-  // Some option lists (vehicleArrangement, vehicleKind) already lead with
-  // their own blank placeholder ("Choose, or leave for checking") — those,
-  // and any list carrying 4+ real options, read as a vertical list rather
-  // than a segmented track: four segments of "All for work" / "Some for
-  // work" / "None for work" / "Not sure" don't fit a 400px-wide track, and
-  // the labels are Rich's regulated copy, not ours to shorten.
-  const hasOwnPlaceholder = options[0]?.value === "";
-  const asVerticalList = hasOwnPlaceholder || options.length >= 4;
+  // A list of 4+ reads as a vertical list rather than a segmented track: four
+  // segments of "All for work" / "Some for work" / "None for work" / "Not
+  // sure" don't fit a 400px-wide track, and the labels are Rich's regulated
+  // copy, not ours to shorten. This used to also force the vertical list for
+  // any list leading with a blank placeholder; no list carries one any more
+  // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
+  // track, which is what every other binary choice on this page reads as.
+  const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
@@ -485,7 +487,7 @@ function ChoiceControl({
         onValueChange={handleSelect}
       >
         {options.map((o) => {
-          const optionId = `${id}-${o.value === "" ? "blank" : o.value}`;
+          const optionId = `${id}-${o.value}`;
           return (
             <div key={o.value} className="flex items-center gap-2">
               <RadioGroupItem id={optionId} value={o.value} />
