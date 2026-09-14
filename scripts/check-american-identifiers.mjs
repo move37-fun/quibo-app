@@ -100,7 +100,22 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const ROOTS = ["app", "components", "config", "lib", "emails", "scripts"];
+// hmrc-sandbox-test/ is deliberately EXCLUDED: it is a standalone project the
+// app never imports (CLAUDE.md's HMRC MTD ITSA section), so it is out of
+// scope for this repo's naming rule the same way it is out of scope for
+// everything else that governs app code.
+const ROOTS = [
+  "app",
+  "components",
+  "config",
+  "lib",
+  "emails",
+  "scripts",
+  "test",
+  "e2e",
+  "hooks",
+  "worker",
+];
 const EXTRA = ["middleware.ts"];
 const EXTS = [".ts", ".tsx", ".mts", ".mjs"];
 

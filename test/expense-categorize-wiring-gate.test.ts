@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "../config/expense-categories";
 
 /**
- * Repo-hygiene guard binding the categorise library's WIRING to the taxonomy's
+ * Repo-hygiene guard binding the categorize library's WIRING to the taxonomy's
  * sign-off — not domain logic, which is why it lives in test/ alongside
- * subprocessors-gate.test.ts rather than in lib/expense-categorise/.
+ * subprocessors-gate.test.ts rather than in lib/expense-categorize/.
  *
  * The library IS wired now (the transport, the admin categorise route and both
  * customer dashboard pages import it), and this gate is satisfied by that being
@@ -19,14 +19,14 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "../config/expense-categories";
  * derived from the taxonomy may reach a customer surface or a return — but
  * unlike `RATES_SIGNED_OFF`, which `avgExpensePctFor` enforces inside the
  * accessor itself (config/trade-rates.ts), NOTHING IN THE LIBRARY READS THIS
- * FLAG. It cannot: `categoriseGroups` and `expenseCategoryById` are exercised by
+ * FLAG. It cannot: `categorizeGroups` and `expenseCategoryById` are exercised by
  * the library's own tests pre-sign-off, so a runtime throw would break the very
  * tests that validate the thing. The flag's protection therefore has to be
  * mechanical from the OUTSIDE, and this file is that mechanism.
  *
  * The failure it prevents is silent and green, which is what makes it a
  * mechanism rather than a rule. A future PR wires a transport and a UI to
- * `categoriseGroups`; the subprocessors tripwire next door fires only on the
+ * `categorizeGroups`; the subprocessors tripwire next door fires only on the
  * Anthropic-naming aspect, so the author flips that entry to `active` and the
  * whole suite passes — with the taxonomy UNSIGNED and `NEVER_ALLOWABLE` EMPTY.
  * At that point an AI-proposed category with no never-allowable backstop is
@@ -47,7 +47,7 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
  * The library's own directory. Files inside it import each other freely — the
  * gate is about the library escaping into the app, not about its internals.
  */
-const libraryDir = `${join(repoRoot, "lib", "expense-categorise")}${sep}`;
+const libraryDir = `${join(repoRoot, "lib", "expense-categorize")}${sep}`;
 
 /**
  * Every real source root, i.e. everywhere a wiring could plausibly be written.
@@ -95,7 +95,7 @@ function sourceFiles(): string[] {
 }
 
 /**
- * Does this source text import the categorise library?
+ * Does this source text import the categorize library?
  *
  * Matches the module specifier of a static import, an `export … from`, a dynamic
  * `import(…)`, or a `require(…)` whose path names the library's directory.
@@ -103,16 +103,16 @@ function sourceFiles(): string[] {
  * Keyed on the DIRECTORY NAME rather than a `@/`-prefixed literal on purpose.
  * The repo convention is `@/` across directories, but the single most likely
  * shape of a first accidental wiring is a relative import from a neighbour
- * inside `lib/` (`./expense-categorise/categorise`), which a `@/`-only pattern
+ * inside `lib/` (`./expense-categorize/categorize`), which a `@/`-only pattern
  * would sail straight past. Requiring the import keyword and the quotes keeps a
  * passing mention in a doc comment from tripping it.
  *
- * Note the near-miss this must NOT match: `@/config/expense-categorieS` (the
- * taxonomy) is a different word from `expense-categoriSe` (the library), and
+ * Note the near-miss this must NOT match: `@/config/expense-categories` (the
+ * taxonomy) is a different word from `expense-categorize` (the library), and
  * every file in the library imports the former.
  */
 const IMPORTS_LIBRARY =
-  /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'][^"']*expense-categorise(?:\/[^"']*)?["']/;
+  /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'][^"']*expense-categorize(?:\/[^"']*)?["']/;
 
 /** Repo-relative paths of non-test files outside the library that import it. */
 function importersOutsideTheLibrary(): string[] {
@@ -121,10 +121,10 @@ function importersOutsideTheLibrary(): string[] {
     .map((file) => file.slice(repoRoot.length));
 }
 
-describe("the expense-categorise wiring gate", () => {
+describe("the expense-categorize wiring gate", () => {
   it("scans a non-trivial number of source files", () => {
     // Meta-guard, same discipline as the non-empty checks in
-    // subprocessors-gate.test.ts and CATEGORISE_LEAK_MARKERS. If a root is
+    // subprocessors-gate.test.ts and CATEGORIZE_LEAK_MARKERS. If a root is
     // renamed, or the /\.tsx?$/ filter over-matches, sourceFiles() could
     // silently go empty — then .filter() below returns [] no matter what is in
     // the tree, and the tripwire passes vacuously forever while protecting
@@ -139,17 +139,17 @@ describe("the expense-categorise wiring gate", () => {
     // in IMPORTS_LIBRARY would leave a tripwire that never fires — again with a
     // green test as its only symptom.
     for (const wiring of [
-      'import { categoriseGroups } from "@/lib/expense-categorise/categorise";',
-      'import type { Proposal } from "../../lib/expense-categorise/types";',
-      'export { groupCandidates } from "./expense-categorise/merchant";',
-      'const mod = await import("@/lib/expense-categorise/categorise");',
-      'const mod = require("@/lib/expense-categorise");',
+      'import { categorizeGroups } from "@/lib/expense-categorize/categorize";',
+      'import type { Proposal } from "../../lib/expense-categorize/types";',
+      'export { groupCandidates } from "./expense-categorize/merchant";',
+      'const mod = await import("@/lib/expense-categorize/categorize");',
+      'const mod = require("@/lib/expense-categorize");',
     ]) {
       expect(IMPORTS_LIBRARY.test(wiring)).toBe(true);
     }
 
     // And must not fire on the taxonomy config, which the library itself and any
-    // future UI legitimately import — one letter apart from the library's name.
+    // future UI legitimately import — a different word from the library's name.
     expect(
       IMPORTS_LIBRARY.test(
         'import { EXPENSE_CATEGORIES } from "@/config/expense-categories";',
@@ -157,7 +157,7 @@ describe("the expense-categorise wiring gate", () => {
     ).toBe(false);
     // Nor on prose that merely names the directory.
     expect(
-      IMPORTS_LIBRARY.test(" * See lib/expense-categorise/categorise.ts."),
+      IMPORTS_LIBRARY.test(" * See lib/expense-categorize/categorize.ts."),
     ).toBe(false);
   });
 
