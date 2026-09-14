@@ -173,10 +173,9 @@ interface AnswerDraftPair {
  * money field's current value out of it rather than off `card.fields` — see
  * that branch's ⚠️ for the blur-then-click race the persisted read lost to.
  *
- * `null` covers three genuinely different cases, all safe in the same
+ * `null` covers two genuinely different cases, both safe in the same
  * direction (leave the question outstanding rather than invent a claim):
- * a field with no `questionId` of its own; the empty placeholder on
- * `vehicle_arrangement`; and "not sure" on any of
+ * a field with no `questionId` of its own; and "not sure" on any of
  * the confirm-style fields — `priorAnswersForGroup`'s own read-back table
  * (lib/expense-form/build.ts) only ever reconstructs none/some/all from a
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
@@ -221,6 +220,9 @@ function choiceAnswerDraft(
   }
 
   if (field.questionId === null) return null;
+  // No choice list offers an empty value any more (see CHOICE_OPTIONS), so the
+  // `""` half is now only Base UI handing back a cleared selection — kept
+  // because clearing must stay a no-op, not because a blank option exists.
   if (rawValue === "" || rawValue === "not_sure") return null;
 
   if (field.id === "vehicle_kind") {
