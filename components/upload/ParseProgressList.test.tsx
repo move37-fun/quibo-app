@@ -702,6 +702,32 @@ describe("auto-advance", () => {
     expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
   });
 
+  /**
+   * The opt-out the two document pages pass. Its sibling above ("announces the
+   * handover once categorisation is done") is the control: same body, same
+   * token, and the only difference is the prop — so a default that stopped
+   * advancing would fail there rather than pass here vacuously.
+   *
+   * The link onward must SURVIVE the opt-out: the point is to offer the
+   * questions page rather than throw the subbie at it.
+   */
+  it("performs no navigation when auto-advance is switched off", async () => {
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList token="tok" autoAdvance={false} />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/sorted into categories/i)).toBeDefined(),
+    );
+    // Settled first: the hand-off is a SECOND effect reacting to the state the
+    // first render committed, so asserting its absence the instant the
+    // categorise line appears would pass whether or not the prop was honoured.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /check what we found/i }),
+    ).toBeDefined();
+  });
+
   it("does not announce a handover without a token, since there is nowhere to go", async () => {
     // The calculator's ending passes a leadId and never a token; DoneStep owns
     // that route, via the resume form.

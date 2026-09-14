@@ -7,6 +7,7 @@ import {
   furthestPosition,
   type JourneyArtifacts,
   type JourneyKnowledge,
+  type JourneyNavSource,
   journeyStationsFrom,
   positionFromArtifacts,
   positionFromStep,
@@ -59,10 +60,16 @@ export function JourneyRailClient({
   const [knowledge, setKnowledge] = useState<JourneyKnowledge>({
     kind: "no_lead",
   });
+  // Whether there is a tokenised journey to go back to. `undefined` means no,
+  // which is also what a failed read degrades to: a rail that states where the
+  // case is but offers no link is the behaviour this component had before, and
+  // is strictly better than a link that 303s to the landing page.
+  const [nav, setNav] = useState<JourneyNavSource | undefined>(undefined);
 
   useEffect(() => {
     if (!leadId) {
       setKnowledge({ kind: "no_lead" });
+      setNav(undefined);
       return;
     }
 
@@ -80,19 +87,33 @@ export function JourneyRailClient({
           body: JSON.stringify({ leadId }),
         });
         if (!response.ok) {
-          if (!cancelled) setKnowledge({ kind: "unreadable" });
+          if (!cancelled) {
+            setKnowledge({ kind: "unreadable" });
+            setNav(undefined);
+          }
           return;
         }
-        const body = (await response.json()) as { presence?: Presence | null };
+        const body = (await response.json()) as {
+          presence?: Presence | null;
+          hasToken?: boolean;
+        };
         if (cancelled) return;
         setKnowledge(
           body?.presence
             ? { kind: "known", artifacts: artifactsFrom(body.presence) }
             : { kind: "unreadable" },
         );
+        // The route answers a boolean, never the token itself: this component
+        // must never hold, store or pass the credential along.
+        setNav(
+          body?.hasToken === true ? { kind: "resume", leadId } : undefined,
+        );
       } catch {
         // Nothing to log from a customer's browser.
-        if (!cancelled) setKnowledge({ kind: "unreadable" });
+        if (!cancelled) {
+          setKnowledge({ kind: "unreadable" });
+          setNav(undefined);
+        }
       }
     })();
 
@@ -108,7 +129,10 @@ export function JourneyRailClient({
       : null,
   );
 
-  const stations = journeyStationsFrom(knowledge, position, { formReachable });
+  const stations = journeyStationsFrom(knowledge, position, {
+    formReachable,
+    nav,
+  });
   if (!stations) return null;
 
   // The spacing lives HERE rather than on the caller's wrapper: this component

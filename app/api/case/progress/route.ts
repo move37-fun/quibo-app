@@ -37,11 +37,18 @@
  * read, and that comes back as `presence: null` so the client draws nothing.
  * Collapsing it to false values would render "we're waiting for your documents" at
  * someone who uploaded last week.
+ *
+ * `hasToken` (added for the rail's "resume this journey" link) answers a
+ * DIFFERENT question from `presence`: not what artefacts exist, but whether
+ * there is a live upload token this browser is entitled to resume. See the
+ * inline comment at its call site for the security property it must hold.
  */
 
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/admin/audit-fields";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { resolveResumeTarget } from "@/lib/upload/resume-target";
 
 // Per-lead live state — must never be cached.
 export const dynamic = "force-dynamic";
@@ -63,6 +70,26 @@ export async function POST(request: Request) {
 
   const artifacts = await loadCaseArtefacts(body.leadId);
 
+  // WHETHER THERE IS A JOURNEY TO GO BACK TO, so the rail can offer a way there
+  // rather than naming a station nobody can reach (the defect reported on 14
+  // Sep 2026: "the progress bar says I am still in the Questions phase, with no
+  // option to click it").
+  //
+  // ⛔ A BOOLEAN, NEVER THE TOKEN. Same contract as
+  // /api/upload/resume-target: the browser receives the credential only as the
+  // Location header of /upload/resume.
+  //
+  // This is STRICTLY NARROWER than what the route already answers. `presence`
+  // above is returned for any well-formed lead uuid with no session check at
+  // all, whereas `resolveResumeTarget` demands the `qb_sid` cookie stamped on
+  // that lead at capture, so the new field discloses nothing the route did not
+  // already.
+  const jar = await cookies();
+  const resumeToken = await resolveResumeTarget({
+    leadId: body.leadId,
+    sessionId: jar.get("qb_sid")?.value ?? null,
+  });
+
   return NextResponse.json({
     ok: true,
     presence: artifacts
@@ -74,5 +101,6 @@ export async function POST(request: Request) {
           hasDeclaration: artifacts.declarationCount > 0,
         }
       : null,
+    hasToken: !!resumeToken,
   });
 }

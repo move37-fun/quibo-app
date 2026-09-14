@@ -44,6 +44,43 @@ export type JourneyStationState =
   | "upcoming"
   | "passed_without_sending";
 
+/**
+ * The `to` vocabulary of app/upload/resume/route.ts.
+ *
+ * ⚠️ KEEP THE TWO IN STEP. That route builds its destination from an allow-list
+ * of exactly these literals, so a value added here without being added there
+ * silently redirects to the upload page instead of failing.
+ */
+export type JourneyResumeTarget = "page" | "bank" | "questions";
+
+/**
+ * How a station is opened, when it can be opened at all.
+ *
+ * TWO SHAPES, BECAUSE THE TOKEN IS A CREDENTIAL. On a tokenised page the token
+ * is already in the URL, so a station is a plain path and an anchor costs
+ * nothing. On the calculator the token is deliberately absent from
+ * sessionStorage, from component state and from every URL, so a station can
+ * only describe a POST to /upload/resume, which resolves it server-side and
+ * answers 303 with it in the Location header.
+ *
+ * ⛔ BOTH SHAPES ARE PLAIN DATA, AND THAT IS LOAD-BEARING. JourneyRail is
+ * rendered by Server Components; a handler here would throw at render as the
+ * masked React error #441, which neither tsc nor the jsdom suite can see.
+ */
+export type JourneyStationNav =
+  | { kind: "href"; href: string }
+  | { kind: "resume"; to: JourneyResumeTarget; leadId: string };
+
+/**
+ * Where the rail is being drawn, and therefore what it may link to.
+ *
+ * `here` is the station whose own page is being drawn, so the rail does not
+ * offer a link to the page the reader is already on.
+ */
+export type JourneyNavSource =
+  | { kind: "token"; token: string; here: JourneyStation }
+  | { kind: "resume"; leadId: string };
+
 /** What we actually hold for this lead. Counts, never contents. */
 export interface JourneyArtifacts {
   /** Either arrival marker: `submitted_at` or `statements_received_at`. */
@@ -89,6 +126,13 @@ export interface JourneyRailModel {
    * single card that their return was ready to print.
    */
   artifactPresent: boolean;
+  /**
+   * How to open this station, when it has a page and the reader may go there.
+   *
+   * Absent on most stations and on every surface that passes no nav source, so
+   * a rail stays a read-only indicator unless a caller opts in.
+   */
+  nav?: JourneyStationNav;
 }
 
 export interface JourneyStationCopy {
@@ -220,6 +264,66 @@ function hasArtifact(
 }
 
 /**
+ * The three stations with a page of their own, and how to reach each.
+ *
+ * `estimate`, `ai_review` and `form` are absent DELIBERATELY, and each for its
+ * own reason: the estimate is where the subbie already is, `ai_review` is a
+ * wait with nothing to open, and the form lives behind the dashboard and
+ * payment. A station missing from this map is never linked.
+ */
+const STATION_PAGES: Partial<
+  Record<
+    JourneyStation,
+    { to: JourneyResumeTarget; path: (token: string) => string }
+  >
+> = {
+  cis_documents: {
+    to: "page",
+    path: (token) => `/upload/${encodeURIComponent(token)}`,
+  },
+  bank_documents: {
+    to: "bank",
+    path: (token) => `/upload/${encodeURIComponent(token)}/bank`,
+  },
+  questions: {
+    to: "questions",
+    path: (token) => `/upload/${encodeURIComponent(token)}/questions`,
+  },
+};
+
+/**
+ * How to open one station, or undefined when it must not be offered.
+ *
+ * ⚠️ THE `questions` GUARD IS NOT COSMETIC. /upload/[token]/questions 404s
+ * while EXPENSE_TAXONOMY_SIGNED_OFF is false, and again while nothing has been
+ * derived to ask, so linking it from a rail whose position has not reached it
+ * sends a subbie into a 404 from the one surface that is meant to reassure
+ * them. Withhold the link instead: a station with no link still shows its
+ * label and its state.
+ */
+function navFor(
+  station: JourneyStation,
+  position: JourneyStation,
+  source: JourneyNavSource | undefined,
+): JourneyStationNav | undefined {
+  if (!source) return undefined;
+  const page = STATION_PAGES[station];
+  if (!page) return undefined;
+  if (
+    station === "questions" &&
+    JOURNEY_STATIONS.indexOf(position) < JOURNEY_STATIONS.indexOf("questions")
+  ) {
+    return undefined;
+  }
+  if (source.kind === "resume") {
+    return { kind: "resume", to: page.to, leadId: source.leadId };
+  }
+  // No self-link: this is the page being drawn.
+  if (source.here === station) return undefined;
+  return { kind: "href", href: page.path(source.token) };
+}
+
+/**
  * The stations a rail should draw, or null when it must not draw at all.
  *
  * MONOTONE BY CONSTRUCTION: every artefact only ever accumulates, so a subbie
@@ -228,7 +332,7 @@ function hasArtifact(
 export function journeyStationsFrom(
   knowledge: JourneyKnowledge,
   position: JourneyStation | null,
-  options: { formReachable: boolean },
+  options: { formReachable: boolean; nav?: JourneyNavSource },
 ): JourneyRailModel[] | null {
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
@@ -257,6 +361,9 @@ export function journeyStationsFrom(
     // reads it off the current entry to decide whether the sentence it is about
     // to show is true.
     artifactPresent: hasArtifact(station, knowledge),
+    // `position` is non-null past the guard above, so the questions gate has a
+    // real position to compare against.
+    nav: navFor(station, position, options.nav),
   }));
 }
 

@@ -31,6 +31,8 @@ const post = (fields: Record<string, string>) => {
 };
 
 describe("POST /upload/resume", () => {
+  const LEAD_ID = "lead-1";
+
   beforeEach(() => {
     // Without this, toHaveBeenCalledWith below would match against the CUMULATIVE call
     // history rather than this test's own call, and a wrongly-sourced sessionId in an
@@ -108,5 +110,41 @@ describe("POST /upload/resume", () => {
       leadId: "lead-1",
       sessionId: null,
     });
+  });
+
+  it("sends to=bank to the bank statements page", async () => {
+    resolveResumeTarget.mockResolvedValue("tok-1");
+    const body = new FormData();
+    body.set("leadId", LEAD_ID);
+    body.set("to", "bank");
+    const response = await POST(
+      new Request("https://quibo.co.uk/upload/resume", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("/upload/tok-1/bank");
+  });
+
+  // An ALLOW-LIST, not a pass-through. A client-supplied destination would be an
+  // open redirect, so anything unrecognised must land on the default page rather
+  // than anywhere it asked for.
+  it("falls back to the upload page for an unrecognised destination", async () => {
+    resolveResumeTarget.mockResolvedValue("tok-1");
+    const body = new FormData();
+    body.set("leadId", LEAD_ID);
+    body.set("to", "https://evil.example/steal");
+    const response = await POST(
+      new Request("https://quibo.co.uk/upload/resume", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.status).toBe(303);
+    const location = response.headers.get("location") ?? "";
+    expect(location).toContain("/upload/tok-1");
+    expect(location).not.toContain("evil.example");
+    expect(location).not.toContain("/bank");
   });
 });

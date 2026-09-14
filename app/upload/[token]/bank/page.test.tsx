@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  status: "valid" as "valid" | "expired" | "used" | "not_found",
+  leadId: "lead-1" as string | null,
+  artefacts: {
+    cisDocumentsReceived: false,
+    statementBatchCount: 0,
+    parsedStatementCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  } as {
+    cisDocumentsReceived: boolean;
+    statementBatchCount: number;
+    parsedStatementCount: number;
+    answerCount: number;
+    declarationCount: number;
+  } | null,
+}));
+
+const notFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
+
+vi.mock("next/navigation", () => ({ notFound }));
+
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    resolveToken: async () => ({ status: state.status }),
+    findLeadForUnexpiredToken: async () => state.leadId,
+  }),
+}));
+
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
+}));
+
+vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
+vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
+  StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
+    <div data-testid="bank-form" data-kind={ownership.kind} />
+  ),
+}));
+vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
+  CisStatementUploadForm: () => <div data-testid="cis-form" />,
+}));
+
+import BankUploadPage from "./page";
+
+async function renderPage() {
+  const ui = await BankUploadPage({
+    params: Promise.resolve({ token: "tok-1" }),
+  });
+  return render(ui);
+}
+
+/**
+ * `ParseProgressList` is rendered for real here, NOT mocked, because the defect
+ * this file now guards lives in its hand-off effect rather than on this page.
+ * It polls /api/upload/parse-status on mount; an unstubbed fetch would reach the
+ * network, so every test gets a stub and the parse-completed test below gets a
+ * body.
+ */
+const fetchMock = vi.fn();
+
+/** A batch that is fully read and categorised: the common returning state. */
+const parsedAndCategorised = {
+  progress: {
+    files: [{ name: "march.pdf", state: "read" }],
+    read: 1,
+    total: 1,
+    spendLines: 12,
+    merchants: 4,
+    categorised: "done",
+    restarted: false,
+  },
+};
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  // Default: nothing to report, so the list renders nothing and the older tests
+  // below see exactly the page they saw before it was mounted here.
+  fetchMock.mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", fetchMock);
+  state.leadId = "lead-1";
+  state.artefacts = {
+    cisDocumentsReceived: false,
+    statementBatchCount: 0,
+    parsedStatementCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  };
+  state.status = "valid";
+  notFound.mockClear();
+});
+
+afterEach(cleanup);
+
+describe("/upload/[token]/bank", () => {
+  it("offers the bank statement form on a valid token", async () => {
+    await renderPage();
+    expect(screen.getByTestId("bank-form")).toBeTruthy();
+    expect(screen.getByTestId("bank-form").getAttribute("data-kind")).toBe(
+      "token",
+    );
+  });
+
+  // The station split is the whole point: this page is the bank stop, and the
+  // CIS form belongs to the one before it.
+  it("offers no CIS form", async () => {
+    await renderPage();
+    expect(screen.queryByTestId("cis-form")).toBeNull();
+  });
+
+  // ⚠️ THE ONE THAT MATTERS MOST. Single use belongs to the CIS submission, not
+  // the link. Most people reaching this page have already spent the CIS half,
+  // and gating on `valid` would shut the door on exactly them.
+  it("still offers the form once the CIS half has been used", async () => {
+    state.status = "used";
+    await renderPage();
+    expect(screen.getByTestId("bank-form")).toBeTruthy();
+  });
+
+  /**
+   * ⛔ THE COVERAGE HOLE THAT LET THE BOUNCE THROUGH NINE REVIEWS: no test ever
+   * exercised a document page against a COMPLETED parse, which is the common
+   * production state for anyone returning on their link.
+   *
+   * `ParseProgressList` auto-advances to /questions the moment categorisation
+   * reads `done`, so with the default this page loaded and immediately sent the
+   * subbie away: the rail's "Bank documents" link was a visible no-op and the
+   * form below — credit-card drop zone included — could never be reached.
+   *
+   * jsdom cannot observe `window.location.assign`, so the assertion is on the
+   * component's own rendered half of that event ("Taking you to your
+   * questions"), which it sets in lockstep with the navigation request. The
+   * "Sorted into categories" assertion is what stops this passing vacuously: it
+   * proves the done state really reached the component.
+   */
+  it("keeps the bank form reachable once the parse has finished", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => parsedAndCategorised,
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+    );
+    // ⚠️ THE SETTLE IS NOT OPTIONAL. The hand-off is a SECOND effect, reacting
+    // to the state the first render committed, so asserting its absence the
+    // instant "Sorted into categories" appears passes whether or not the page
+    // opted out — this test was written that way and passed against the bug.
+    // The sibling "no token, nowhere to go" case in ParseProgressList.test.tsx
+    // settles the same way, for the same reason.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
+    expect(screen.getByTestId("bank-form")).toBeTruthy();
+  });
+
+  it("offers nothing once the link has expired", async () => {
+    state.status = "expired";
+    const { container } = await renderPage();
+    expect(screen.queryByTestId("bank-form")).toBeNull();
+    expect(screen.getByText(/has expired/i)).toBeTruthy();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeNull();
+  });
+
+  it("404s an unknown token rather than revealing anything", async () => {
+    state.status = "not_found";
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(notFound).toHaveBeenCalled();
+  });
+
+  it("shows the rail, and marks this page's own station current", async () => {
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail).toBeTruthy();
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "Bank documents",
+    );
+  });
+
+  // The station for the page you are on is not a link; the one before it is.
+  it("links back to the CIS station and not to itself", async () => {
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.querySelector('a[href="/upload/tok-1"]')).toBeTruthy();
+    expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeNull();
+  });
+
+  it("renders NO rail when the counts cannot be read", async () => {
+    state.artefacts = null;
+    const { container } = await renderPage();
+    expect(container.querySelector('[data-slot="journey-rail"]')).toBeNull();
+  });
+
+  // No account behind this surface, so no figure and no promised turnaround.
+  it("states no figure and no turnaround", async () => {
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.textContent).not.toContain("£");
+    expect(rail?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
+  });
+});
