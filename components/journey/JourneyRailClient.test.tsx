@@ -74,6 +74,10 @@ describe("JourneyRailClient", () => {
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(container.firstChild).toBe(null);
+    // A second `waitFor`, matching the sibling test above: the rejection has to
+    // propagate through the `catch` block and `setKnowledge` before this can be
+    // asserted, and that happens on a separate microtask chain from the first
+    // `waitFor` resolving on `fetchMock` having been called.
+    await waitFor(() => expect(container.firstChild).toBe(null));
   });
 });
