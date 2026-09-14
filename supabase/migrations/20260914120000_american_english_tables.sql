@@ -4,13 +4,17 @@
 -- short window the PREVIOUS Worker is still selecting from the old names. The two views
 -- below keep those queries working until the contract migration drops them.
 --
--- Postgres does not rename indexes, constraints or triggers when a table is renamed, so
--- each is renamed explicitly. The append-only triggers still fire for DML routed through
--- the views, because an auto-updatable view rewrites to the base table.
+-- Postgres does not rename indexes, constraints, triggers or sequences when a table is
+-- renamed, so each is renamed explicitly. The append-only triggers still fire for DML
+-- routed through the views, because an auto-updatable view rewrites to the base table.
 --
 -- `return_authorisations.authorised_at` is NOT renamed here, on purpose: a `select *` view
 -- stays auto-updatable and side-steps the generated `seq` column. The column moves in the
--- contract migration.
+-- contract migration, but its backing identity sequence is renamed below now: Postgres
+-- tracks an identity column's sequence by internal dependency, not by name, so leaving it
+-- under the old name would be cosmetic rather than functional (inserts through the view
+-- would still generate correct, monotonic values) -- but `\d`, `pg_dump` and the contract
+-- author would all trip over the stale name, so it is renamed here rather than deferred.
 --
 -- SECURITY INVOKER, DELIBERATELY. A bare `create view` in Postgres 17.6 defaults to
 -- security_invoker = false, so it runs as its OWNER, not the caller. Supabase's default
@@ -45,6 +49,10 @@ alter function public.tg_categorise_proposals_append_only()
   rename to tg_categorize_proposals_append_only;
 alter function public.tg_return_authorisations_append_only()
   rename to tg_return_authorizations_append_only;
+
+-- The implicit sequence behind return_authorisations.seq (generated always as identity).
+-- categorise_proposals has no identity column and so no sequence to rename.
+alter sequence public.return_authorisations_seq_seq rename to return_authorizations_seq_seq;
 
 create view public.categorise_proposals with (security_invoker = on) as
   select * from public.categorize_proposals;
