@@ -158,10 +158,13 @@ In `CLAUDE.md`, replace the first Naming bullet and BOTH its sub-bullets with:
     historical rows physically cannot be rewritten; renaming the vocabulary would force
     every reader to accept both spellings for ever. We do not own the past. New actions are
     American.
-  - ⛔ **`npm run check:american-identifiers` enforces this** and is its own CI step, for
-    the same reason `check:no-em-dash` is: CI runs typecheck/test/build but no lint step.
-    It reads declarations, import paths and filenames only, so British prose passes.
 ```
+
+⚠️ **Do NOT add a bullet claiming `check:american-identifiers` enforces this.** The script
+does not exist until Task 2 and is not a CI step until Task 8, and PR1 ships alone, so such
+a bullet would put a false enforcement claim on `develop` for as long as the refactor takes.
+CLAUDE.md must be true at every commit. Task 8 adds that bullet in the same commit that
+makes it true.
 
 Note the deleted sub-bullet: the "Known legacy, don't fix it piecemeal" entry naming
 `normalizeDisplayName`, `normalizeAvatarUrl` and `normalizeE164` is **removed**. Those three
@@ -932,10 +935,22 @@ nothing.
 Run: `npm run check:american-identifiers`
 Expected: exit 0, `check:american-identifiers: clean (N files).`
 
+- [ ] **Step 2a: NOW record the enforcement in `CLAUDE.md`**
+
+Task 1 deliberately left this out, because until this commit the claim was false. Add it as
+a third sub-bullet under the Naming section's spelling bullet, in THIS commit, so the
+statement and the CI step land together:
+
+```markdown
+  - ⛔ **`npm run check:american-identifiers` enforces this** and is its own CI step, for
+    the same reason `check:no-em-dash` is: CI runs typecheck/test/build but no lint step.
+    It reads declarations, import paths and filenames only, so British prose passes.
+```
+
 - [ ] **Step 3: Commit**
 
 ```bash
-/usr/bin/git -C <worktree> add .github/workflows/ci.yml
+/usr/bin/git -C <worktree> add .github/workflows/ci.yml CLAUDE.md
 /usr/bin/git -C <worktree> commit -m "ci: enforce American identifiers"
 ```
 
