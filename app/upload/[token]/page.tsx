@@ -22,8 +22,11 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Upload your CIS documents | Quibo",
+  // CIS statements only. The identity questions (UTR, NI number) left this page
+  // on 10 Sep 2026 and the bank statements left it on 14 Sep 2026, so the old
+  // wording described a page that no longer exists.
   description:
-    "Securely send Quibo your UTR, National Insurance number and CIS statements.",
+    "Securely send Quibo your CIS statements on your own private link.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
@@ -154,10 +157,17 @@ export default async function UploadPage({
 
           It renders nothing at all until it has something true to say — including
           when no batch has been uploaded yet — so it needs no second state check.
+
+          ⛔ `autoAdvance={false}` IS LOAD-BEARING, NOT A PREFERENCE.
+          Categorisation reads `done` for the whole of the common returning
+          state, so the default would navigate to /questions on mount: the rail's
+          own "CIS documents" link would bounce straight back out, and so would
+          the "Next: send your bank statements" button below. A plain boolean,
+          never a callback: this is a Server Component.
         */}
         {result.status !== "expired" && (
           <div className="mb-10">
-            <ParseProgressList token={token} />
+            <ParseProgressList token={token} autoAdvance={false} />
           </div>
         )}
 

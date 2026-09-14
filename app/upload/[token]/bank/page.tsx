@@ -134,8 +134,14 @@ export default async function BankUploadPage({
             person watching this. It renders nothing until it has something true
             to say, so it needs no second state check. */}
         {result.status !== "expired" && (
+          // ⛔ `autoAdvance={false}` IS LOAD-BEARING, NOT A PREFERENCE.
+          // Categorisation reads `done` for the whole of the common returning
+          // state, so the default would navigate to /questions on mount: the
+          // rail's own "Bank documents" link would bounce straight back out and
+          // the form below — credit-card zone included — would be unreachable.
+          // A plain boolean, never a callback: this is a Server Component.
           <div className="mb-10">
-            <ParseProgressList token={token} />
+            <ParseProgressList token={token} autoAdvance={false} />
           </div>
         )}
 

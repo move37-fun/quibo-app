@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -59,7 +59,34 @@ async function renderPage() {
   return render(ui);
 }
 
+/**
+ * `ParseProgressList` is rendered for real here, NOT mocked, because the defect
+ * this file now guards lives in its hand-off effect rather than on this page.
+ * It polls /api/upload/parse-status on mount; an unstubbed fetch would reach the
+ * network, so every test gets a stub and the parse-completed test below gets a
+ * body.
+ */
+const fetchMock = vi.fn();
+
+/** A batch that is fully read and categorised: the common returning state. */
+const parsedAndCategorised = {
+  progress: {
+    files: [{ name: "march.pdf", state: "read" }],
+    read: 1,
+    total: 1,
+    spendLines: 12,
+    merchants: 4,
+    categorised: "done",
+    restarted: false,
+  },
+};
+
 beforeEach(() => {
+  fetchMock.mockReset();
+  // Default: nothing to report, so the list renders nothing and the older tests
+  // below see exactly the page they saw before it was mounted here.
+  fetchMock.mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", fetchMock);
   state.leadId = "lead-1";
   state.artefacts = {
     cisDocumentsReceived: false,
@@ -96,6 +123,44 @@ describe("/upload/[token]/bank", () => {
   it("still offers the form once the CIS half has been used", async () => {
     state.status = "used";
     await renderPage();
+    expect(screen.getByTestId("bank-form")).toBeTruthy();
+  });
+
+  /**
+   * ⛔ THE COVERAGE HOLE THAT LET THE BOUNCE THROUGH NINE REVIEWS: no test ever
+   * exercised a document page against a COMPLETED parse, which is the common
+   * production state for anyone returning on their link.
+   *
+   * `ParseProgressList` auto-advances to /questions the moment categorisation
+   * reads `done`, so with the default this page loaded and immediately sent the
+   * subbie away: the rail's "Bank documents" link was a visible no-op and the
+   * form below — credit-card drop zone included — could never be reached.
+   *
+   * jsdom cannot observe `window.location.assign`, so the assertion is on the
+   * component's own rendered half of that event ("Taking you to your
+   * questions"), which it sets in lockstep with the navigation request. The
+   * "Sorted into categories" assertion is what stops this passing vacuously: it
+   * proves the done state really reached the component.
+   */
+  it("keeps the bank form reachable once the parse has finished", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => parsedAndCategorised,
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+    );
+    // ⚠️ THE SETTLE IS NOT OPTIONAL. The hand-off is a SECOND effect, reacting
+    // to the state the first render committed, so asserting its absence the
+    // instant "Sorted into categories" appears passes whether or not the page
+    // opted out — this test was written that way and passed against the bug.
+    // The sibling "no token, nowhere to go" case in ParseProgressList.test.tsx
+    // settles the same way, for the same reason.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
     expect(screen.getByTestId("bank-form")).toBeTruthy();
   });
 
