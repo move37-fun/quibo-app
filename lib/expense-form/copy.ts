@@ -159,6 +159,13 @@ export const FORM_COPY = {
   // and our found total short of it; what we can say is what this box accepts.
   workAmountOutOfRange:
     "We only found {max} of spending here, so we can't use a figure above that. If you spent more, it may be on a statement you haven't sent us yet.",
+  // ⚠️ A SECOND AMOUNT MESSAGE, because one cannot cover both faults. The box
+  // rejects an unreadable figure (a stray character, too many decimals, a
+  // minus sign) by the same route as one above the total, and telling someone
+  // who has simply mistyped that their spending may be on a statement they
+  // have not sent asserts something untrue and sends them looking for a
+  // document. This one says nothing about the total, so it carries no `{max}`.
+  workAmountUnreadable: "Enter an amount in pounds, like 250 or 250.50.",
   workShareOutOfRange: "Enter a percentage between 0 and 100.",
 } as const;
 

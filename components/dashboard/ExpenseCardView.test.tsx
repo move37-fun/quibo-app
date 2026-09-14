@@ -1739,6 +1739,47 @@ describe("an entry the linked boxes cannot use", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  /**
+   * ⚠️ A MISTYPED FIGURE IS NOT A MISSING STATEMENT, and one message cannot
+   * serve both. Both faults reach the same rejection, so the first cut of this
+   * fix told anyone who fat-fingered a decimal point that their spending "may
+   * be on a statement you haven't sent us yet" — untrue, and it sends them
+   * hunting a document they already gave us. Caught in review on this branch.
+   */
+  it("blames the typing, not a missing statement, when the amount is unreadable", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "12.345");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("250.50");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£456.00");
+  });
+
+  it("blames the typing on the money-backed card too", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "abc");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£10,200.00");
+  });
+
+  // The two faults must keep their own sentences: over the total still points
+  // at the statement we have not been sent.
+  it("still names the missing statement when the figure is merely too big", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "4000");
+    expect(message()).toContain("£456.00");
+    expect(message()).toContain("statement");
+  });
+
   // Correcting the figure has to clear the state too, or the card stays red
   // over a number it has already accepted.
   it("drops the warning once a usable figure is typed", async () => {

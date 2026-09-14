@@ -651,9 +651,10 @@ function MoneyControl({
       ? shareTextFromPence(value.pence, total)
       : "",
   );
-  // Which linked box, if either, currently holds a figure we cannot use. See
-  // `LinkedShareError` for why an unusable entry is not treated as a cleared one.
-  const [invalid, setInvalid] = useState<LinkedBox | null>(null);
+  // Which linked box, if either, currently holds a figure we cannot use, and
+  // why. See `LinkedShareError` for why an unusable entry is not treated as a
+  // cleared one, and `LinkedBoxProblem` for why the two amount faults differ.
+  const [invalid, setInvalid] = useState<LinkedBoxProblem | null>(null);
   // Narrowed once so the handlers below can close over a non-null total rather
   // than re-proving it inside every callback.
   const linkedTotal = total !== undefined && total > 0 ? total : null;
@@ -705,7 +706,7 @@ function MoneyControl({
       inputMode="decimal"
       placeholder="£"
       value={text}
-      aria-invalid={invalid === "amount" ? true : undefined}
+      aria-invalid={isAmountProblem(invalid) ? true : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
@@ -727,12 +728,17 @@ function MoneyControl({
           onChange(null);
           return;
         }
-        const share =
-          pence === null ? null : workUseFromPence(pence, linkedTotal);
-        if (pence === null || share === null) {
-          // Unusable, which withdraws nothing: the share box and the draft
-          // both stand, and the message says why this figure was not taken.
-          setInvalid("amount");
+        // Unusable withdraws nothing: the share box and the draft both stand,
+        // and the message says why this figure was not taken. Which message
+        // depends on WHICH fault, so the two are kept apart here rather than
+        // collapsed into one "could not use that".
+        if (pence === null) {
+          setInvalid("amount_unreadable");
+          return;
+        }
+        const share = workUseFromPence(pence, linkedTotal);
+        if (share === null) {
+          setInvalid("amount_over_total");
           return;
         }
         setInvalid(null);
@@ -760,7 +766,7 @@ function MoneyControl({
             min={0}
             max={100}
             value={shareText}
-            aria-invalid={invalid === "share" ? true : undefined}
+            aria-invalid={invalid === "share_out_of_range" ? true : undefined}
             onChange={(e) => {
               const next = e.target.value;
               setShareText(next);
@@ -772,7 +778,7 @@ function MoneyControl({
               }
               const share = asWorkUsePercent(Number(next));
               if (share === null) {
-                setInvalid("share");
+                setInvalid("share_out_of_range");
                 return;
               }
               setInvalid(null);
@@ -819,8 +825,26 @@ function LinkedShareRow({
 const LINKED_SHARE_LABEL = "Percentage of these payments that was for work";
 const LINKED_AMOUNT_LABEL = "Amount of these payments that was for work";
 
-/** Which of a linked pair is being talked about. */
-type LinkedBox = "amount" | "share";
+/**
+ * Why a linked box is currently holding something we cannot use.
+ *
+ * ⚠️ THE TWO AMOUNT FAULTS ARE SEPARATE MEMBERS ON PURPOSE. Both reach the
+ * same rejection (`parseAmountToPence` returning null, and a parsed figure
+ * above the group total, are indistinguishable once you only keep "unusable"),
+ * but they need opposite sentences: one points at a statement we have not been
+ * sent, the other at a typo. Folding them back together tells a subbie who
+ * mistyped a decimal point that their spending may be missing from our
+ * records, which is untrue and sends them looking for a document.
+ */
+type LinkedBoxProblem =
+  | "amount_over_total"
+  | "amount_unreadable"
+  | "share_out_of_range";
+
+/** Whether the problem belongs to the amount box rather than the share box. */
+function isAmountProblem(problem: LinkedBoxProblem | null): boolean {
+  return problem === "amount_over_total" || problem === "amount_unreadable";
+}
 
 /**
  * The message for whichever linked box currently holds a figure we cannot use.
@@ -843,15 +867,17 @@ function LinkedShareError({
   invalid,
   total,
 }: {
-  invalid: LinkedBox | null;
+  invalid: LinkedBoxProblem | null;
   total: number;
 }) {
   if (invalid === null) return null;
   return (
     <FieldError>
-      {invalid === "amount"
+      {invalid === "amount_over_total"
         ? FORM_COPY.workAmountOutOfRange.replace("{max}", formatPence(total))
-        : FORM_COPY.workShareOutOfRange}
+        : invalid === "amount_unreadable"
+          ? FORM_COPY.workAmountUnreadable
+          : FORM_COPY.workShareOutOfRange}
     </FieldError>
   );
 }
@@ -895,7 +921,7 @@ function WorkUsePercentControl({
   );
   // Which linked box, if either, currently holds a figure we cannot use. See
   // `LinkedShareError`.
-  const [invalid, setInvalid] = useState<LinkedBox | null>(null);
+  const [invalid, setInvalid] = useState<LinkedBoxProblem | null>(null);
   const linkedTotal = total !== undefined && total > 0 ? total : null;
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
   // A vehicle card with no named vehicle yet has a null questionId here (the
@@ -928,7 +954,7 @@ function WorkUsePercentControl({
       max={100}
       disabled={disabled}
       value={text}
-      aria-invalid={invalid === "share" ? true : undefined}
+      aria-invalid={invalid === "share_out_of_range" ? true : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
@@ -943,7 +969,7 @@ function WorkUsePercentControl({
         if (parsed === null) {
           // Out of 0..100, which withdraws nothing: the amount box and the
           // draft both stand.
-          setInvalid("share");
+          setInvalid("share_out_of_range");
           return;
         }
         setInvalid(null);
@@ -994,7 +1020,7 @@ function WorkUsePercentControl({
             placeholder="£"
             disabled={disabled}
             value={amountText}
-            aria-invalid={invalid === "amount" ? true : undefined}
+            aria-invalid={isAmountProblem(invalid) ? true : undefined}
             onChange={(e) => {
               const next = e.target.value;
               setAmountText(next);
@@ -1005,14 +1031,18 @@ function WorkUsePercentControl({
                 onChange(null);
                 return;
               }
+              // Unusable withdraws nothing: the percentage box, the "% private"
+              // remainder and the draft all stand. The two faults are kept
+              // apart so the message matches the one that actually happened.
               const pence = parseAmountToPence(next);
+              if (pence === null) {
+                setInvalid("amount_unreadable");
+                return;
+              }
               // The amount is not stored; it is turned into the share that IS.
-              const share =
-                pence === null ? null : workUseFromPence(pence, linkedTotal);
+              const share = workUseFromPence(pence, linkedTotal);
               if (share === null) {
-                // Unusable, which withdraws nothing: the percentage box, the
-                // "% private" remainder and the draft all stand.
-                setInvalid("amount");
+                setInvalid("amount_over_total");
                 return;
               }
               setInvalid(null);

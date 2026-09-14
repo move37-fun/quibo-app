@@ -85,11 +85,24 @@ describe("form copy", () => {
   it("does not tell the subbie their own figure is incorrect", () => {
     for (const text of [
       FORM_COPY.workAmountOutOfRange,
+      FORM_COPY.workAmountUnreadable,
       FORM_COPY.workShareOutOfRange,
     ]) {
       expect(text.toLowerCase()).not.toContain("wrong");
       expect(text.toLowerCase()).not.toContain("invalid");
       expect(text.toLowerCase()).not.toContain("too much");
     }
+  });
+
+  // ⚠️ THE TWO AMOUNT MESSAGES ANSWER DIFFERENT FAULTS AND MUST NOT MERGE.
+  // A mistyped figure is not evidence of a missing statement, so the
+  // unreadable message may not reach for the found total or send anyone
+  // hunting a document. Collapsing the two back into one puts an untrue
+  // sentence in front of a subbie who simply fat-fingered a decimal point.
+  it("keeps the mistyped-amount message free of the missing-statement claim", () => {
+    const text = FORM_COPY.workAmountUnreadable.toLowerCase();
+    expect(text).not.toContain("{max}");
+    expect(text).not.toContain("statement");
+    expect(text).not.toContain("found");
   });
 });
