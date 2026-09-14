@@ -73,8 +73,7 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   British "everywhere we author prose or names", which generated a standing task to rename
   three correct `normalize*` helpers backwards. Code spelling is American in every repo and
   a local rule cannot override it, so a British identifier is the bug and the American one
-  is never "inconsistent with our style". **Do instead:** leave `normalize*` alone; if you
-  find a British identifier, `npm run check:american-identifiers` should already be failing.
+  is never "inconsistent with our style". **Do instead:** leave `normalize*` alone.
 
 ## Project Overview
 
@@ -361,9 +360,6 @@ OpenNext bundles the app into a Cloudflare Worker ([open-next.config.ts](open-ne
     historical rows physically cannot be rewritten; renaming the vocabulary would force
     every reader to accept both spellings for ever. We do not own the past. New actions are
     American.
-  - ⛔ **`npm run check:american-identifiers` enforces this** and is its own CI step, for
-    the same reason `check:no-em-dash` is: CI runs typecheck/test/build but no lint step.
-    It reads declarations, import paths and filenames only, so British prose passes.
 - ⛔ **No em dashes (`—`) in copy. Enforced, not advisory:** `npm run check:no-em-dash` ([scripts/check-no-em-dash.mjs](scripts/check-no-em-dash.mjs)) fails the build, and it is its own **CI step** because CI runs typecheck/test/build but **no lint step**, so putting it in `npm run lint` would have gated nothing. Replace each with what the sentence needs (colon, comma, semicolon, parentheses, or a full stop); never blanket-swap for a hyphen. Scope is deliberately narrow: strings and JSX prose under `app/ components/ config/ emails/ lib/`, **outside comments**, **excluding test files** — comments and `describe()` titles keep theirs, and the ~5,000 in comments were left alone on purpose.
   - ⚠️ **The en dash (`–`) is untouched and is the right mark in two places:** a date or number range (`6 April 2025 – 5 April 2026`) and an empty-cell placeholder in admin tables, which is what the old `"—"` became. Don't "finish the job" by removing those.
   - ⚠️ **A label we don't own keeps its dash**, as a hyphen: HMRC prints one in SA103S box 38 and in 5Q/6Q ("…after 5 April 2025? - you must put 'X' in one box"), and the box guide asks a subbie to match our label against the form on the desk, so repunctuating it makes it stop matching. `config/hmrc-boxes.test.ts` pins the verbatim wording and will catch it.
