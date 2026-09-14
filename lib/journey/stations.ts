@@ -75,13 +75,37 @@ export interface JourneyRailModel {
   station: JourneyStation;
   label: string;
   state: JourneyStationState;
+  /**
+   * Whether THIS station's own artefact is present, resolved for every station
+   * including the current one.
+   *
+   * ⚠️ THE CURRENT STATION IS THE POINT. A position can run ahead of the
+   * artefacts in two reachable ways — the `done` step maps to `ai_review`
+   * whatever was skipped, and `positionFromArtifacts` returns the station AFTER
+   * the furthest artefact, so one answered question lands on `form` — and the
+   * caption must describe what we actually hold rather than where the subbie
+   * has got to. Without this the rail told a subbie who skipped every upload
+   * that their documents were "safe with us", and told one who answered a
+   * single card that their return was ready to print.
+   */
+  artifactPresent: boolean;
 }
 
 export interface JourneyStationCopy {
   /** The circle's label. Always rendered. */
   label: string;
-  /** What is true while this station is the current one. */
+  /** What is true while this station is current AND its artefact is present. */
   caption: string;
+  /**
+   * What to say while this station is current but its artefact has NOT arrived.
+   *
+   * `null` means the ordinary caption is already true in that state, which is
+   * the case for every station whose caption is an INSTRUCTION ("send us your
+   * CIS statements") rather than a CLAIM about something we hold. Required
+   * rather than optional so the Record below still makes a missing station a
+   * compile error.
+   */
+  pendingCaption: string | null;
   /**
    * Whether the subbie is waiting on US at this station. Only these get the
    * turnaround appended, because "we usually come back to you in a few working
@@ -96,8 +120,14 @@ export interface JourneyStationCopy {
  * A Record keyed on the union, so adding a station without writing its copy is a
  * compile error rather than a blank circle on a customer's screen.
  *
- * `ai_review` carries the wording the retired `CaseProgress` panel showed, so
- * the reassurance Aaron asked for on 3 July 2026 survives the panel's removal.
+ * `ai_review` carries the wording the retired `CaseProgress` panel showed for
+ * its "checking" stage, so the reassurance Aaron asked for on 3 July 2026
+ * survives the panel's removal.
+ *
+ * ⚠️ TWO CAPTIONS PER STATION, NOT ONE. See `pendingCaption` below: a station is
+ * current from the POSITION, which can run ahead of what we hold, so any caption
+ * that CLAIMS something needs a second sentence for when the claim is not yet
+ * true.
  */
 export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
   {
@@ -105,41 +135,67 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
       label: "Estimate",
       caption:
         "Answer one question and we'll show you what your refund could be worth.",
+      // No pending wording, deliberately: this caption is an INSTRUCTION, so it
+      // is already true with nothing in hand. Same for the three below.
+      pendingCaption: null,
       awaitsUs: false,
     },
     cis_documents: {
       label: "CIS documents",
       caption:
         "Send us your CIS statements for the tax year. You can come back to this link at any time: nothing is lost if you stop halfway.",
+      pendingCaption: null,
       awaitsUs: false,
     },
     bank_documents: {
       label: "Bank documents",
       caption:
         "Send us your bank statements. You can come back to this link at any time: nothing is lost if you stop halfway.",
+      pendingCaption: null,
       awaitsUs: false,
     },
     ai_review: {
       label: "AI review",
+      // The wording the retired panel used for its "checking" stage. It says
+      // what WE are doing, so it is also honest above a page still asking the
+      // subbie questions, which the old "you don't need to do anything else for
+      // now" was not.
       caption:
-        "They're safe with us and in the queue to be checked. You don't need to do anything else for now. We'll be in touch.",
+        "We're working out which payments count towards your refund. If anything needs a decision only you can make, we'll come and ask you.",
+      // ⚠️ CLAIMS NOTHING IS HELD. This renders both when a subbie skipped every
+      // upload step (the `done` step maps here regardless) and when documents
+      // have arrived but nothing is parsed yet, so it must be true of both.
+      pendingCaption:
+        "We'll start checking as soon as your statements are with us.",
       awaitsUs: true,
     },
     questions: {
       label: "Questions",
       caption:
         "There are a few things only you can tell us. Answer them and we'll finish working out your figure.",
+      pendingCaption: null,
       awaitsUs: false,
     },
     form: {
       label: "Form",
       caption: "Your return is ready to check, print, sign and post.",
+      // ⚠️ ONE answered question already puts the position here, since
+      // `positionFromArtifacts` returns the station AFTER the furthest artefact.
+      // Saying a return was ready then would be the loosest claim this codebase
+      // makes, and it would sit directly above the questions still being asked.
+      pendingCaption:
+        "We'll have your return ready to print once everything's answered.",
       awaitsUs: false,
     },
   };
 
-/** Whether this station's own artefact is present. */
-function artifactPresent(
+/**
+ * Whether this station's own artefact is present.
+ *
+ * Named `hasArtifact` rather than `artifactPresent` only so it cannot shadow
+ * `JourneyRailModel.artifactPresent`, the field it populates.
+ */
+function hasArtifact(
   station: JourneyStation,
   knowledge: JourneyKnowledge,
 ): boolean {
@@ -193,10 +249,14 @@ export function journeyStationsFrom(
       i === current
         ? "current"
         : i < current
-          ? artifactPresent(station, knowledge)
+          ? hasArtifact(station, knowledge)
             ? "done"
             : "passed_without_sending"
           : "upcoming",
+    // Resolved for EVERY station, the current one included — `journeyCaption`
+    // reads it off the current entry to decide whether the sentence it is about
+    // to show is true.
+    artifactPresent: hasArtifact(station, knowledge),
   }));
 }
 
@@ -214,7 +274,7 @@ export function positionFromArtifacts(
   // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (artifactPresent(station, knowledge)) {
+    if (hasArtifact(station, knowledge)) {
       furthest = i;
     }
   });
@@ -264,19 +324,31 @@ export function furthestPosition(
 }
 
 /**
- * The caption, with the turnaround appended only where one has been agreed AND
- * the station is one we are working on.
+ * The caption for the CURRENT station, chosen from that station's resolved
+ * truth rather than from its position.
+ *
+ * ⚠️ TAKES THE WHOLE MODEL, NOT THE STATION ID, and that is the fix rather than
+ * an ergonomic flourish. A position can run ahead of the artefacts, so a
+ * caption keyed on position alone asserted things the artefacts contradicted:
+ * "they're safe with us" to a subbie who skipped every upload, and "your return
+ * is ready to print" off a single answered card.
  *
  * Two separate sentences rather than an interpolated one: a null timeframe must
  * leave grammatical copy behind, not a dangling "we'll be back to you in .".
  * `CASE_RESPONSE_TIME` is null until Aaron sets it, and the UI renders his
  * phrase verbatim.
+ *
+ * ⚠️ THE TURNAROUND IS GATED ON THE ARTEFACT TOO. "We usually come back to you
+ * in a few working days" under a station where nothing has arrived is the same
+ * class of untruth as the caption it would follow.
  */
 export function journeyCaption(
-  station: JourneyStation,
+  entry: JourneyRailModel,
   responseTime: string | null,
 ): string {
-  const { caption, awaitsUs } = JOURNEY_STATION_COPY[station];
+  const { caption, pendingCaption, awaitsUs } =
+    JOURNEY_STATION_COPY[entry.station];
+  if (!entry.artifactPresent) return pendingCaption ?? caption;
   if (!responseTime || !awaitsUs) return caption;
   return `${caption} We usually come back to you ${responseTime}.`;
 }

@@ -52,6 +52,7 @@ import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener"
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
+import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -68,6 +69,7 @@ import type {
 } from "@/lib/journey/stations";
 import {
   JOURNEY_STATION_COPY,
+  journeyCaption,
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
@@ -110,9 +112,28 @@ const PAGE_SHELL =
  * on the pre-account upload link; the body is now the `ai_review` station's own
  * caption from the journey rail (`lib/journey/stations.ts`), which superseded
  * `CASE_STAGE_COPY` on 2026-09-14, so this state still grows no copy of its own.
+ *
+ * ⚠️ THROUGH `journeyCaption`, NOT off `JOURNEY_STATION_COPY` DIRECTLY. Reading
+ * the record here would silently diverge from the rail the moment
+ * `CASE_RESPONSE_TIME` is set: the rail would gain Aaron's turnaround sentence
+ * and this card would not, on the same screen.
+ *
+ * The model is built rather than cast, and `artifactPresent: true` is the honest
+ * value on this branch: `loadCaseProposals` only ever returns
+ * `awaiting_processing` when a batch actually EXISTS (a lead with no upload gets
+ * `none`), so the statements really are with us and the caption's claim holds.
+ * Only `station` and `artifactPresent` are read; `state` is what it says.
  */
 function CheckingNotice() {
-  const { caption } = JOURNEY_STATION_COPY.ai_review;
+  const caption = journeyCaption(
+    {
+      station: "ai_review",
+      label: JOURNEY_STATION_COPY.ai_review.label,
+      state: "current",
+      artifactPresent: true,
+    },
+    CASE_RESPONSE_TIME,
+  );
   return (
     <Card>
       <CardHeader>

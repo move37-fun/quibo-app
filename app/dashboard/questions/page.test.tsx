@@ -378,6 +378,17 @@ describe("/dashboard/questions", () => {
     expect(
       screen.getByText(/we.re going through your statements/i),
     ).toBeTruthy();
+    // ⚠️ THE BODY, PINNED. This card renders directly ABOVE the outstanding
+    // questions asserted a few lines up, so it must describe what WE are doing
+    // and never tell the customer there is nothing for them to do. It briefly
+    // carried the old "you don't need to do anything else for now" wording,
+    // which contradicted the questions underneath it (fixed 14 Sep 2026).
+    expect(
+      screen.getByText(/which payments count towards your refund/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/don.t need to do anything else for now/i),
+    ).toBeNull();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();

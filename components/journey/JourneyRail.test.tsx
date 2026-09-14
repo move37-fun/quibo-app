@@ -8,17 +8,42 @@ import { JourneyRail } from "./JourneyRail";
 // never registers: without this the previous render leaks into `screen`.
 afterEach(cleanup);
 
+// A subbie who skipped CIS, sent bank statements, and whose statements have
+// been parsed. `artifactPresent` tracks that story station by station — it is
+// what decides which of the current station's two captions is shown, so a
+// fixture that set it uniformly would test nothing.
 const RAIL: JourneyRailModel[] = [
-  { station: "estimate", label: "Estimate", state: "done" },
+  {
+    station: "estimate",
+    label: "Estimate",
+    state: "done",
+    artifactPresent: true,
+  },
   {
     station: "cis_documents",
     label: "CIS documents",
     state: "passed_without_sending",
+    artifactPresent: false,
   },
-  { station: "bank_documents", label: "Bank documents", state: "done" },
-  { station: "ai_review", label: "AI review", state: "current" },
-  { station: "questions", label: "Questions", state: "upcoming" },
-  { station: "form", label: "Form", state: "upcoming" },
+  {
+    station: "bank_documents",
+    label: "Bank documents",
+    state: "done",
+    artifactPresent: true,
+  },
+  {
+    station: "ai_review",
+    label: "AI review",
+    state: "current",
+    artifactPresent: true,
+  },
+  {
+    station: "questions",
+    label: "Questions",
+    state: "upcoming",
+    artifactPresent: false,
+  },
+  { station: "form", label: "Form", state: "upcoming", artifactPresent: false },
 ];
 
 describe("JourneyRail", () => {
@@ -39,7 +64,28 @@ describe("JourneyRail", () => {
 
   it("shows the caption for the current station", () => {
     render(<JourneyRail stations={RAIL} />);
-    expect(screen.getByText(/in the queue to be checked/i)).toBeTruthy();
+    expect(
+      screen.getByText(/which payments count towards your refund/i),
+    ).toBeTruthy();
+  });
+
+  // THE WIRING THE CRITICAL FIX TURNS ON: the component must hand the whole
+  // model to `journeyCaption`, not just `current.station`. Passing the station
+  // id alone brings back the caption above, which claims work we have not
+  // started on documents we do not hold.
+  it("shows the pending caption when the current station's artefact has not arrived", () => {
+    const pending = RAIL.map((entry) =>
+      entry.station === "ai_review"
+        ? { ...entry, artifactPresent: false }
+        : entry,
+    );
+    render(<JourneyRail stations={pending} />);
+    expect(
+      screen.getByText(/as soon as your statements are with us/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/which payments count towards your refund/i),
+    ).toBe(null);
   });
 
   // The four states must be distinguishable without colour: shape and

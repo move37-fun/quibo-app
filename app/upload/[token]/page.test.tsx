@@ -185,7 +185,16 @@ describe("/upload/[token] — the journey rail", () => {
     expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
     // Both documents are in; the current station is the next unstarted one —
     // `ai_review`, waiting on us rather than on the subbie.
-    expect(screen.getByText(/in the queue to be checked/i)).toBeTruthy();
+    //
+    // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
+    // why. `parsedStatementCount` is 0, so ai_review's own artefact is ABSENT:
+    // nothing has been read yet. This test used to assert the old "in the queue
+    // to be checked" wording, which claimed a queue position we had not yet
+    // given anything, and it passed because the caption was chosen from the
+    // POSITION rather than from the artefact (fixed 14 Sep 2026).
+    expect(
+      screen.getByText(/as soon as your statements are with us/i),
+    ).toBeTruthy();
   });
 
   it("moves the rail on to Questions once a statement has been parsed", async () => {

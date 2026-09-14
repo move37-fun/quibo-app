@@ -70,7 +70,10 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
 
       {current && (
         <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-          {journeyCaption(current.station, CASE_RESPONSE_TIME)}
+          {/* The WHOLE model, not `current.station`: the caption is chosen from
+              whether this station's artefact has actually arrived, and the
+              position alone cannot answer that. */}
+          {journeyCaption(current, CASE_RESPONSE_TIME)}
         </p>
       )}
     </section>
