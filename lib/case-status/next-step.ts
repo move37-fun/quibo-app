@@ -17,8 +17,8 @@
  * Both are the same bug: the next step was a property of how you ARRIVED rather
  * than of the case. Deriving it from artefacts means a reload, a bookmark and a
  * fresh sign-in all land on the same place — the same reasoning as
- * `caseStageFrom` in ./progress.ts, and as the admin funnel counting artefacts
- * instead of `leads.status`.
+ * `positionFromArtifacts` in lib/journey/stations.ts, and as the admin funnel
+ * counting artefacts instead of `leads.status`.
  *
  * PURE. No network, no clock, no session — the page resolves the facts and this
  * decides what they mean.

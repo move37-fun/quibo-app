@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -643,5 +644,74 @@ describe("ParseProgressList — the link onward", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       vi.useRealTimers();
     });
+  });
+});
+
+describe("auto-advance", () => {
+  it("announces the handover once categorisation is done", async () => {
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList token="tok" />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/taking you to your questions/i)).toBeDefined(),
+    );
+  });
+
+  it("stops polling once it has advanced, so it cannot fire twice", async () => {
+    vi.useFakeTimers();
+    // The default file list still reads "waiting" (progress()'s default), so
+    // `outstanding()` alone would keep wanting to poll even though categorising
+    // is done. That is deliberate: it isolates the advanced-guard this test
+    // pins, rather than the natural stop a fully-read batch already gets.
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+
+    render(<ParseProgressList token="tok" />);
+
+    // Well past POLL_MS (4s) twice over, in 1s chunks each flushed through its
+    // own `act`. The chunking matters, not just the total: the guard is set by
+    // a React effect reacting to the first tick's state update, and that effect
+    // only commits when its `act` call resolves — advancing the whole 10s in
+    // one `act` would let the SECOND poll's `setTimeout` fire (at t=4000) before
+    // that flush ever happens, since fake timers do not drive React's own
+    // scheduler. A chunk shorter than POLL_MS guarantees at least one flush
+    // lands before the next scheduled tick, exactly as a real 4s wait would.
+    for (let elapsed = 0; elapsed < 10_000; elapsed += 1_000) {
+      // Sequential and awaited on purpose: each chunk's flush must land before
+      // the next chunk advances the clock further.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+    }
+
+    expect(screen.getByText(/taking you to your questions/i)).toBeDefined();
+    // A live poll would have fired again at t=4000 and t=8000, adding calls and
+    // re-triggering the navigation effect on each one.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it("does not announce a handover while work is still running", async () => {
+    answer(progress({ categorised: "pending" }));
+    render(<ParseProgressList token="tok" />);
+
+    // progress()'s default `read` is 0, so "N of M statements read" never
+    // renders here; wait on the fetch instead, the way the sibling
+    // "categorise line" tests above wait for a pending/unknown stage.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
+  });
+
+  it("does not announce a handover without a token, since there is nowhere to go", async () => {
+    // The calculator's ending passes a leadId and never a token; DoneStep owns
+    // that route, via the resume form.
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList leadId="lead-1234" />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/statements read/i)).toBeDefined(),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
   });
 });

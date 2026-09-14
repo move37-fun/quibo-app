@@ -430,8 +430,11 @@ describe("Calculator resume", () => {
             JSON.stringify(
               url === "/api/upload/parse-status"
                 ? parseStatus
-                : // The coarse panel's own route. Answered so this test exercises the
-                  // list rather than a screen where every fetch failed.
+                : // Any other URL — including the journey rail's own
+                  // /api/case/progress fetch — gets a generic ok reply so nothing
+                  // here throws. It carries no `presence` field, so the rail reads
+                  // it as unreadable and draws nothing; that's fine, this test is
+                  // about the per-file list, not the rail.
                   { ok: true, stage: "documents_received" },
             ),
             { status: 200, headers: { "content-type": "application/json" } },

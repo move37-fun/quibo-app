@@ -25,7 +25,7 @@ const MAX_POLLS = 150;
 /**
  * What each state says. A Record over the union, so adding a `CustomerFileState`
  * without writing its copy is a compile error rather than a blank row on a
- * customer's screen — the same guard CASE_STAGE_COPY uses.
+ * customer's screen — the same guard JOURNEY_STATION_COPY uses.
  *
  * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
  * A parse that failed fails identically on a second run — a password-protected PDF
@@ -126,6 +126,15 @@ export function ParseProgressList(props: ParseProgressCredential) {
    */
   const restartRef = useRef<(() => void) | null>(null);
 
+  /**
+   * Sent forward exactly once. The poll keeps returning "done", so without this
+   * ref every subsequent tick would re-trigger the navigation below. `handingOver`
+   * is the rendered half of the same fact: it is what the tests can see, since
+   * jsdom will not let them observe the navigation itself (see the effect below).
+   */
+  const advanced = useRef(false);
+  const [handingOver, setHandingOver] = useState(false);
+
   // Destructured to PRIMITIVES before the effect, never passed as the props object:
   // a `{ token }` literal would be a new reference on every render and would
   // restart the poll loop continuously.
@@ -138,6 +147,10 @@ export function ParseProgressList(props: ParseProgressCredential) {
     let polls = 0;
 
     const tick = async () => {
+      // Once the auto-advance effect below has requested navigation, further
+      // polling only wastes requests and, on a slow navigation, keeps
+      // re-rendering a screen the subbie is already leaving.
+      if (advanced.current) return;
       polls += 1;
       try {
         const response = await fetch("/api/upload/parse-status", {
@@ -195,6 +208,21 @@ export function ParseProgressList(props: ParseProgressCredential) {
     // unnecessary dependency. The credentials are the only things that may restart
     // this loop.
   }, [token, leadId]);
+
+  useEffect(() => {
+    if (advanced.current) return;
+    // The calculator's ending passes a leadId and no token; DoneStep owns that
+    // route, via the resume form. There is nowhere to send a bare lead id: the
+    // destination proves ownership by the token, and a lead id is not that proof.
+    if (!token) return;
+    if (progress?.categorised !== "done") return;
+    advanced.current = true;
+    setHandingOver(true);
+    // A DOCUMENT navigation, for the same reason the CTA below is an <a> and not
+    // a <Link>: this URL is the credential, and a soft navigation would carry a
+    // resident Meta Pixel onto it (see the CTA's own comment further down).
+    window.location.assign(`/upload/${encodeURIComponent(token)}/questions`);
+  }, [progress?.categorised, token]);
 
   if (!progress) return null;
 
@@ -355,6 +383,18 @@ export function ParseProgressList(props: ParseProgressCredential) {
               {progress.merchants > 0
                 ? `Sorted into categories: ${progress.merchants} places ready for you to check`
                 : "Sorted into categories: ready for you to check"}
+            </p>
+          )}
+
+          {/* THE AUTO-ADVANCE HANDOVER. A subbie who waited said "if it just
+          automatically sends you to that page once they have been analysed
+          that would prevent people thinking 'what am I meant to do now'" — this
+          is that. jsdom cannot observe the `window.location.assign` call above,
+          so this line is the observable half of the same event: it renders in
+          lockstep with the navigation request, sent only once via `advanced`. */}
+          {handingOver && (
+            <p className="mt-4 text-sm font-medium" role="status">
+              Ready. Taking you to your questions.
             </p>
           )}
 

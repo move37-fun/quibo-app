@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1606,5 +1612,728 @@ describe("the linked amount and percentage boxes", () => {
 
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
     expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+});
+
+/**
+ * ⚠️ "I CLEARED THE BOX" AND "THAT FIGURE IS UNUSABLE" ARE DIFFERENT THINGS,
+ * and the linked boxes shipped treating them alike: any value we could not use
+ * blanked the SIBLING box too, silently, on every keystroke past the limit.
+ *
+ * It bites on a plausible entry, not a corner case. Our found total is only as
+ * complete as the statements a subbie has sent, so someone who remembers a £500
+ * phone bill against our £456 watched both boxes empty themselves with nothing
+ * said. Four entry points had it, not the one the review found.
+ */
+describe("an entry the linked boxes cannot use", () => {
+  const message = () => screen.queryByRole("alert")?.textContent ?? "";
+
+  async function someForWork() {
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+  }
+
+  it("keeps the share box when the amount exceeds the group total", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
+    );
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £2,550 of the specimen's £10,200 is a clean 25%.
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    // One more digit takes it to £25,500, past everything we found.
+    await userEvent.type(amount, "0");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£10,200.00");
+
+    // And it is not storable either: blurring an unusable figure saves nothing.
+    await userEvent.tab();
+    expect(onSavePair).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount box when the share exceeds 100%", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(share, "25");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+
+    await userEvent.type(share, "0");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+    expect(share.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("0 and 100");
+  });
+
+  // The case the PR #544 review actually found.
+  it("keeps the percentage when the amount exceeds the group total", async () => {
+    const onSave = vi.fn();
+    render(<Harness card={phoneCard()} onSave={onSave} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const percent = () =>
+      screen.getByLabelText(
+        "What percentage was for work?",
+      ) as HTMLInputElement;
+
+    // £400 of the specimen phone group's £456.00 is 87.72%.
+    await userEvent.type(amount, "400");
+    expect(percent().value).toBe("87.72");
+
+    // £4,000 is nearly ten times what we found.
+    await userEvent.type(amount, "0");
+    expect(percent().value).toBe("87.72");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£456.00");
+
+    await userEvent.tab();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount when the percentage exceeds 100%", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(percent, "80");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+
+    await userEvent.type(percent, "0");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  // ⚠️ THE HALF THAT MUST NOT CHANGE. Emptying a box withdraws the entry, so
+  // its sibling SHOULD follow it to empty. Only an unusable value is spared.
+  it("still clears the sibling when a box is emptied", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    await userEvent.clear(amount);
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /**
+   * ⚠️ A MISTYPED FIGURE IS NOT A MISSING STATEMENT, and one message cannot
+   * serve both. Both faults reach the same rejection, so the first cut of this
+   * fix told anyone who fat-fingered a decimal point that their spending "may
+   * be on a statement you haven't sent us yet" — untrue, and it sends them
+   * hunting a document they already gave us. Caught in review on this branch.
+   */
+  it("blames the typing, not a missing statement, when the amount is unreadable", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "12.345");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("250.50");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£456.00");
+  });
+
+  it("blames the typing on the money-backed card too", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "abc");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£10,200.00");
+  });
+
+  // The two faults must keep their own sentences: over the total still points
+  // at the statement we have not been sent.
+  it("still names the missing statement when the figure is merely too big", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "4000");
+    expect(message()).toContain("£456.00");
+    expect(message()).toContain("statement");
+  });
+
+  // Correcting the figure has to clear the state too, or the card stays red
+  // over a number it has already accepted.
+  it("drops the warning once a usable figure is typed", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "4000");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "400");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("87.72");
+  });
+});
+
+const ACCOUNTANCY_FEE_BOX = "Business accounts part of the fee";
+
+/**
+ * ⚠️ REPLACES_THE_VALUE: `userEvent.type(box, "{selectall}500")` APPENDS here,
+ * it does not replace. These boxes are Base UI `Input` primitives, and under
+ * jsdom `{selectall}` leaves no usable selection for the following keystrokes
+ * to overwrite, so a box holding "700" ends up holding "700500" and the test
+ * asserts against a figure nobody typed. Measured, not assumed.
+ *
+ * `fireEvent.change` is the single change event a real select-all-and-type (or
+ * a paste) produces, so it is what these tests use wherever a box must go from
+ * one complete figure straight to another. `userEvent.clear` is not always an
+ * option: clearing WITHDRAWS the entry, which by design takes both boxes and
+ * both faults with it, erasing the very state under test.
+ */
+
+/**
+ * ⚠️ THE BOX WITH NO SIBLING, and the one `MoneyControl` path #551 left alone.
+ * `business_fee_minor` carries a `maxMinor` but no `linkedShareTotalPence`, so
+ * it takes the UNLINKED branch: before this fix that branch set no problem at
+ * all, so an over-total fee updated the draft, then `commit` returned silently
+ * on `!valid`. The box looked filled in and accepted while nothing was saved.
+ *
+ * ⚠️ IT MUST NOT GAIN THE SHARE PAIR while being fixed. "The business accounts
+ * part of the fee" is not a share of a merchant group, and a test above pins
+ * that this card has no percentage box. Validating the entry is the whole
+ * change; linking it would be a different card.
+ */
+describe("an accountancy fee the box cannot use", () => {
+  const message = () => screen.queryByRole("alert")?.textContent ?? "";
+
+  async function feeBox(onSavePair: (c: AnswerDraft, a: AnswerDraft) => void) {
+    render(
+      <Harness
+        card={accountancyCard()}
+        onSave={noop}
+        onSavePair={onSavePair}
+      />,
+    );
+    const service = screen.getByLabelText("What did the accountant do?");
+    await userEvent.click(within(service).getByRole("radio", { name: "Both" }));
+    return (await screen.findByLabelText(
+      ACCOUNTANCY_FEE_BOX,
+    )) as HTMLInputElement;
+  }
+
+  it("says so when the fee is above the statement total, instead of refusing in silence", async () => {
+    const onSavePair = vi.fn();
+    const fee = await feeBox(onSavePair);
+
+    // £700 of a £600.00 fee: more than every statement we hold for them.
+    await userEvent.type(fee, "700");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£600.00");
+    expect(message()).toContain("statement");
+
+    // The silence was never the storing half: blurring still saves nothing.
+    await userEvent.tab();
+    expect(onSavePair).not.toHaveBeenCalled();
+  });
+
+  // The same two-sentence split the linked boxes got: a mistyped decimal point
+  // must not be reported as spending we have not been sent.
+  it("blames the typing, not a missing statement, when the fee is unreadable", async () => {
+    const fee = await feeBox(noop);
+
+    await userEvent.type(fee, "12.345");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("250.50");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£600.00");
+  });
+
+  it("drops the warning and saves once the fee is usable", async () => {
+    const onSavePair = vi.fn();
+    const fee = await feeBox(onSavePair);
+
+    await userEvent.type(fee, "700");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+
+    // `fireEvent`, not `userEvent`: see `REPLACES_THE_VALUE` below.
+    fireEvent.change(fee, { target: { value: "500" } });
+    expect(fee.value).toBe("500");
+    expect(fee.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await userEvent.tab();
+    expect(onSavePair).toHaveBeenCalledTimes(1);
+    const [, amount] = onSavePair.mock.calls[0] as [AnswerDraft, AnswerDraft];
+    expect(amount).toEqual({
+      questionId: "group_work_amount:abc-accountants",
+      kind: "group_work_amount",
+      merchantKey: "abc-accountants",
+      workPence: 50_000,
+    });
+  });
+
+  // The message has to be REACHABLE, not merely present. `aria-invalid` alone
+  // tells a screen reader that something is wrong without saying what.
+  it("points the box at its own message", async () => {
+    const fee = await feeBox(noop);
+
+    await userEvent.type(fee, "700");
+    const describedBy = fee.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
+      "£600.00",
+    );
+  });
+});
+
+/**
+ * ⚠️ ONE PROBLEM SLOT CANNOT SERVE TWO BOXES. Both inputs used to write the
+ * same `invalid`, so flagging the amount and then mistyping the share
+ * OVERWROTE the amount's fault: its `aria-invalid` cleared while it still held
+ * the rejected figure, and the only message left on screen was the share's. A
+ * subbie tabbing back got no cue that the amount still needed fixing, and
+ * `commit` kept refusing without saying why.
+ *
+ * Nothing wrong was ever stored (commit blocks on either slot), so this is
+ * about what the subbie is TOLD, not about what reaches a return.
+ */
+describe("two linked boxes flagged at once", () => {
+  const messages = () =>
+    screen.queryAllByRole("alert").map((el) => el.textContent ?? "");
+
+  it("keeps both faults on screen on the money-backed card", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    // £25,500 against the specimen's £10,200.
+    await userEvent.type(amount, "25500");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // Now break the share too, WITHOUT clearing it: "25" becomes "250".
+    await userEvent.type(share, "0");
+    expect(share.getAttribute("aria-invalid")).toBe("true");
+
+    // The regression: this used to be false, with only the share's message up.
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(messages()).toHaveLength(2);
+    expect(messages().join(" ")).toContain("£10,200.00");
+    expect(messages().join(" ")).toContain("0 and 100");
+  });
+
+  /**
+   * ⚠️ THE ORDER HERE IS FORCED, and the reason is the rule below: a USABLE
+   * entry rewrites its sibling, so it must clear the sibling's fault too.
+   * Flagging the percentage first and then typing an UNREADABLE amount is the
+   * only way to hold both at once, because an unreadable figure is the one
+   * kind that rewrites nothing. Every digit of a too-big amount is usable on
+   * the way up (£4, £40, £400 are all fine against £456), so typing one would
+   * clear the percentage's fault before reaching the fault of its own.
+   */
+  it("keeps both faults on screen on the percentage-backed card", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(percent, "150");
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+
+    await userEvent.type(amount, "abc");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // The regression: this used to be false, with only the amount's message up.
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+    expect(messages()).toHaveLength(2);
+    expect(messages().join(" ")).toContain("0 and 100");
+    expect(messages().join(" ")).toContain("250.50");
+  });
+
+  /**
+   * ⚠️ THE HALF THAT MUST NOT OVERCORRECT. Two slots must not mean two
+   * SEPARATE lifetimes: a usable entry in one box RE-DERIVES the other, so the
+   * sibling's old fault is gone with the figure that caused it. Clearing only
+   * its own slot would leave the amount box red over a figure it no longer
+   * holds.
+   */
+  it("clears both once a usable share re-derives the amount", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "25500");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // `fireEvent` per REPLACES_THE_VALUE. Typing it digit by digit would not
+    // reach the case either: "25" can only become a DIFFERENT usable share by
+    // passing through an unusable "250", or through a backspace to "2" that
+    // re-derives and clears the amount's fault early.
+    fireEvent.change(share, { target: { value: "40" } });
+    expect(share.getAttribute("aria-invalid")).not.toBe("true");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(amount.value).toBe("4080.00");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Each box points at ITS OWN message, so tabbing back to the amount reads
+  // the amount's fault rather than whichever one was written last.
+  it("points each box at its own message", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "25500");
+    await userEvent.type(share, "0");
+
+    const amountMessage = document.getElementById(
+      amount.getAttribute("aria-describedby") ?? "",
+    );
+    const shareMessage = document.getElementById(
+      share.getAttribute("aria-describedby") ?? "",
+    );
+    expect(amountMessage?.textContent).toContain("£10,200.00");
+    expect(shareMessage?.textContent).toContain("0 and 100");
+  });
+});
+
+/**
+ * A phone card at an arbitrary total, with a work share already stored, so a
+ * test can GROW the group the way a newly parsed statement does.
+ * `privateUsePercent` is what the table holds; Rich asks work use.
+ */
+function phoneCardAtTotal(
+  totalPence: number,
+  workUsePercent: number,
+): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "phone",
+          exampleDescription: "Vodafone",
+          lines: [],
+          totalPence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "phone_and_internet",
+          confidence: "high",
+          reason: "Phone bill.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "phone"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "phone_and_internet",
+      },
+      {
+        questionId: questionId("apportionment", "phone"),
+        kind: "apportionment",
+        privateUsePercent: 100 - workUsePercent,
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "phone");
+  if (!card) throw new Error("fixture missing the phone card");
+  return card;
+}
+
+/** The materials card at an arbitrary total, with pence already stored. */
+function toolsCardAtTotal(totalPence: number, workPence: number): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "Screwfix",
+          lines: [],
+          totalPence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "screwfix"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+      {
+        questionId: questionId("group_work_amount", "screwfix"),
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence,
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
+/**
+ * ⚠️ THE DERIVED BOX GOES STALE WHEN THE GROUP GROWS. Both texts are seeded
+ * once with `useState` and `FieldRow` keys on the stable `field.id`, so a card
+ * left open while another statement lands keeps showing a figure derived from
+ * the OLD total. On the percentage-backed card that is the harmful direction:
+ * the stored answer is the share, so the amount on screen is not what the
+ * answer claims any more, and it is a MONEY figure.
+ *
+ * ⚠️ KEYING THE ROW ON THE TOTAL IS NOT THE FIX. That remounts the control and
+ * destroys in-progress typing on every `router.refresh()`. Only the DERIVED
+ * box is rewritten here, so the box holding the stored figure keeps whatever
+ * the subbie is part-way through typing.
+ */
+describe("a group total that grows while the card is open", () => {
+  it("re-derives the amount box on a percentage-backed card", () => {
+    const card = phoneCardAtTotal(45_600, 70);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // 70% of £456.00.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "319.20",
+    );
+
+    const grown = phoneCardAtTotal(90_000, 70);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+    // The SAME stored 70%, of the £900.00 we now hold.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "630.00",
+    );
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("70");
+  });
+
+  it("re-derives the share box on a money-backed card", () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // £50 of £200.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+    // The SAME stored £50, now a smaller slice of £400.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "12.5",
+    );
+    // ⚠️ UNTOUCHED, and not reformatted to "50.00" either: this box holds the
+    // figure that is STORED, so the resync must not rewrite it at all.
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("50");
+  });
+
+  /**
+   * A total that grows but still does not reach the figure typed leaves that
+   * figure unusable — and an unusable figure withdraws nothing, so the share
+   * box must keep its last good value rather than being blanked by a refresh
+   * the subbie never asked for.
+   */
+  it("leaves the share box alone when the new total still cannot express the amount", async () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £900 against £200 (`fireEvent` per REPLACES_THE_VALUE).
+    fireEvent.change(amount, { target: { value: "900" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    // The share box kept the 25% the last usable amount implied.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    // £400 now, but £900 is still beyond it.
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  /**
+   * ⚠️ THE GUARANTEE THE REMOUNT FIX WOULD HAVE BROKEN. A refresh lands while
+   * the subbie is mid-figure: the box they are typing in must survive it.
+   */
+  it("leaves a half-typed entry in the stored box alone", async () => {
+    const card = phoneCardAtTotal(45_600, 70);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+    // Clearing first is safe here: no fault is in play, and jsdom gives a
+    // number input no selection for `{selectall}` to use.
+    await userEvent.clear(percent);
+    await userEvent.type(percent, "55");
+
+    const grown = phoneCardAtTotal(90_000, 70);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect(percent.value).toBe("55");
+    // And the derived box follows the figure actually on screen, not the
+    // stored one: 55% of the new £900.00.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "495.00",
+    );
+  });
+
+  /**
+   * A figure rejected against the OLD total can be perfectly good against the
+   * new one, so the fault must not outlive the bound that produced it.
+   */
+  it("clears an over-total fault the new total makes good", async () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £300 against the £200 we had found (`fireEvent` per REPLACES_THE_VALUE).
+    fireEvent.change(amount, { target: { value: "300" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "75",
+    );
   });
 });

@@ -45,14 +45,22 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import type { JourneyKnowledge } from "@/lib/journey/stations";
+import {
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -116,6 +124,21 @@ export default async function TokenQuestionsPage({
   // them indistinguishable here.
   if (!leadId) notFound();
 
+  // The rail's own read, independent of everything below: a failed answers/
+  // proposals read must not also blank out where the subbie stands.
+  const artifacts = await loadCaseArtefacts(leadId);
+  // `leadId` is guaranteed non-null here (the notFound() above already refused
+  // a missing one), so knowledge is always `known` or `unreadable`, never
+  // `no_lead`.
+  const knowledge: JourneyKnowledge = artifacts
+    ? { kind: "known", artifacts }
+    : { kind: "unreadable" };
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      })
+    : null;
+
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
   // the year is never shown on screen, so guessing would stamp the wrong year
   // onto every answer and onto `expense_method_locks.first_tax_year` — the sole
@@ -168,6 +191,14 @@ export default async function TokenQuestionsPage({
       <Navbar />
 
       <section className={PAGE_SHELL}>
+        {/* Above the heading: this is the answer to "where is my case?", and it
+            takes priority over what the heading itself says. Absent entirely
+            when the stations could not be established. */}
+        {stations && (
+          <div className="mb-2">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
         <h1 className="text-3xl font-bold sm:text-4xl">Check what we found</h1>
 
         {/* WHICH DOCUMENTS ARE THESE? A count and a date settle in a glance

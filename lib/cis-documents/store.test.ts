@@ -190,6 +190,54 @@ describe("MemoryCisDocumentStore.revokeUploadLink", () => {
   });
 });
 
+describe("findActiveTokenForLead", () => {
+  it("returns the token minted for the lead", async () => {
+    const store = new MemoryCisDocumentStore();
+    const minted = await store.createUploadLink("lead-1");
+    expect(minted.ok).toBe(true);
+    expect(await store.findActiveTokenForLead("lead-1")).toBe(minted.token);
+  });
+
+  it("still returns a token whose CIS submission was already spent", async () => {
+    // The person asking to get back in is usually the person who already
+    // submitted. Treating a spent token as absent would hide the journey from
+    // exactly the people who need it, matching findLeadForUnexpiredToken.
+    //
+    // Spent via the real submitCisDocuments API (not a cast around SubmitInput):
+    // an invalid identity payload would fail validation and return before
+    // `entry.used` is ever set, so it would spend nothing and this test would
+    // pass for the wrong reason.
+    const store = new MemoryCisDocumentStore();
+    const minted = await store.createUploadLink("lead-2");
+    expect(minted.ok).toBe(true);
+    const token = minted.token as string;
+    const submitResult = await store.submitCisDocuments({
+      token,
+      ...identity,
+      files: [pdf()],
+    });
+    expect(submitResult.ok).toBe(true);
+    expect(await store.findActiveTokenForLead("lead-2")).toBe(token);
+  });
+
+  it("returns null once the link is revoked", async () => {
+    const store = new MemoryCisDocumentStore();
+    await store.createUploadLink("lead-3");
+    await store.revokeUploadLink("lead-3");
+    expect(await store.findActiveTokenForLead("lead-3")).toBeNull();
+  });
+
+  it("returns null for a lead that has no link", async () => {
+    const store = new MemoryCisDocumentStore();
+    expect(await store.findActiveTokenForLead("lead-4")).toBeNull();
+  });
+
+  it("returns null for an empty lead id", async () => {
+    const store = new MemoryCisDocumentStore();
+    expect(await store.findActiveTokenForLead("")).toBeNull();
+  });
+});
+
 /**
  * cis_documents carried NO file metadata at all until 1 Sep 2026 — files were
  * enumerated by listing the bucket, so there was no size, no MIME and no record

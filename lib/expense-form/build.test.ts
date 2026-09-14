@@ -14,7 +14,7 @@ import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
-import { buildExpenseForm, hasChoiceField } from "./build";
+import { buildExpenseForm, canPostGroupWorkAmount } from "./build";
 import { CARD_TITLES } from "./copy";
 import { visibleCardFields } from "./fields";
 import { presentationCategoryFor } from "./presentation-category";
@@ -503,6 +503,81 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "screwfix");
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(false);
+  });
+
+  // ⚠️ THE STATE A REAL TESTER GOT STUCK IN (11 Sep 2026). `buildQuestions`
+  // early-returns as soon as a rostered vehicle has no `motor_method` answer
+  // ("nothing motor-related can be asked until every vehicle has a method"),
+  // which suppresses EVERY other question — including this group's own
+  // confirmation. The card is still built, so `cardStatusFor`'s fall-through
+  // badges it `needs_answer` with an EMPTY outstanding set, and the old
+  // `.some()` over that empty set returned false: the card was counted in
+  // "N questions still to answer, they're in the list above" while carrying no
+  // control that could clear it AND no sentence saying where the question had
+  // gone. An empty outstanding set on a `needs_answer` card is the strongest
+  // case for the pointer, not the weakest.
+  it("says so when the card's own question is withheld by the motor-method gate", () => {
+    const vehicleId = "11111111-2222-3333-4444-555555555555";
+    const form = buildExpenseForm({
+      proposals: [proposal("screwfix", "materials", 50_000)],
+      answers: [
+        {
+          questionId: questionId("vehicle_roster"),
+          kind: "vehicle_roster",
+          vehicles: [{ id: vehicleId, kind: "van", label: "Van" }],
+        },
+      ],
+      knownVehicles: [{ id: vehicleId, kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "screwfix");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.askedBelow).toBe(true);
+  });
+
+  // ⚠️ THE STRUCTURAL HALF OF THE SAME STUCK CASE. A phone card used to carry
+  // ONE field, the work-use percentage, writing `apportionment:<key>` — while
+  // the question actually holding it open is the group's CONFIRMATION, which
+  // every other presentation asks through `confirmQuestionIdFor` and this one
+  // did not ask at all. So the card could never clear itself: the subbie typed
+  // a percentage, it saved (correctly, and repeatedly), and the badge never
+  // moved. Recorded as 16 identical stored apportionments for one real tester.
+  it("gives a phone card the confirmation control that gates it", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "vodafone");
+    expect(card?.fields.map((f) => f.questionId)).toContain(
+      "confirm_batch:vodafone",
+    );
+    // Nothing about this card is asked below any more.
+    expect(card?.askedBelow).toBe(false);
+  });
+
+  it("clears a phone card once its own two controls are answered", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 40,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "vodafone");
+    expect(card?.status).toBe("ready_for_draft");
+    // 60% of £456, the work share the subbie actually declared.
+    expect(card?.claimablePence).toBe(27_360);
   });
 
   it("marks a claimable card with no exclusion reason", () => {
@@ -1720,18 +1795,24 @@ describe("no apportioned category can post a group_work_amount (Task 20 invarian
    * reduction ENTIRELY whenever a `group_work_amount` answer exists for a
    * group — the two reductions must never stack — and Task 20's "All for
    * work" correction posts exactly that answer whenever `isChoiceAllValue`
-   * fires, which it can only do for a presentation `hasChoiceField` says has
-   * an ALL/SOME/NONE choice field at all. So a category needing customer
-   * apportionment whose presentation ever gained a
-   * `CHOICE_FIELD_BY_PRESENTATION` entry would let selecting ALL silently
-   * convert an apportioned claim into a full-total one — reconciling
-   * perfectly, erroring nowhere. Today's two apportioned categories
-   * (`motor_and_fuel`, `phone_and_internet`) map to `"vehicle"`/`"phone"`,
-   * neither of which has an entry; this test fails the moment that stops
-   * being true, rather than relying on the fact being remembered across
-   * `build.ts`, `presentation-category.ts` and `config/expense-categories.ts`.
+   * fires, and which it can then only WRITE for a presentation whose spec
+   * names an amount field — `canPostGroupWorkAmount`. So a category needing
+   * customer apportionment whose presentation could post one would let
+   * selecting ALL silently convert an apportioned claim into a full-total
+   * one — reconciling perfectly, erroring nowhere.
+   *
+   * ⚠️ THIS ASSERTED THE BROADER "has no choice-field entry at all" until
+   * 11 Sep 2026, when `phone` gained an entry so a phone card could carry the
+   * CONFIRMATION that gates it — without one the card could never clear
+   * itself, and a real tester was stranded on it. That entry is
+   * `amountFieldId: null` and the phone card has no money field, so the ALL
+   * branch (`choiceAnswerDraft`, ExpenseCardView.tsx) finds nothing to write
+   * and falls through to a confirm-only save. The narrower assertion is the
+   * one `claimFrom` actually turns on, and it still fails the moment anyone
+   * gives `phone` or `vehicle` a money field — which is the change that would
+   * genuinely reintroduce the over-claim.
    */
-  it("maps every needsCustomerApportionment category to a presentation with no choice field", () => {
+  it("never lets a needsCustomerApportionment category post a group_work_amount", () => {
     const genericGroup: MerchantGroup = {
       merchantKey: "generic",
       exampleDescription: "GENERIC MERCHANT",
@@ -1750,7 +1831,7 @@ describe("no apportioned category can post a group_work_amount (Task 20 invarian
     ]);
     for (const category of apportioned) {
       const presentation = presentationCategoryFor(category.id, genericGroup);
-      expect(hasChoiceField(presentation)).toBe(false);
+      expect(canPostGroupWorkAmount(presentation)).toBe(false);
     }
   });
 });

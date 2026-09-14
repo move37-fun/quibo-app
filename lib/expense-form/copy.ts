@@ -146,6 +146,27 @@ export const FORM_COPY = {
   // know, this value is fully known here, statically, so there is nothing to
   // defer), so the two strings cannot drift apart.
   accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+  // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
+  // figure we could not use blanked BOTH linked boxes on every keystroke past
+  // the limit and said nothing, so a subbie who remembers a bigger real spend
+  // than our statements captured watched the screen empty itself. The maximum
+  // is substituted at the call site, like `denyListWarning`'s `{matched}` and
+  // for the same reason: it is a per-card runtime figure this file cannot
+  // know, and a function value here would drop the string out of
+  // copy.test.ts's scan over Object.values(FORM_COPY).
+  //
+  // Neither says the entry was WRONG. The subbie's number may well be right
+  // and our found total short of it; what we can say is what this box accepts.
+  workAmountOutOfRange:
+    "We only found {max} of spending here, so we can't use a figure above that. If you spent more, it may be on a statement you haven't sent us yet.",
+  // ⚠️ A SECOND AMOUNT MESSAGE, because one cannot cover both faults. The box
+  // rejects an unreadable figure (a stray character, too many decimals, a
+  // minus sign) by the same route as one above the total, and telling someone
+  // who has simply mistyped that their spending may be on a statement they
+  // have not sent asserts something untrue and sends them looking for a
+  // document. This one says nothing about the total, so it carries no `{max}`.
+  workAmountUnreadable: "Enter an amount in pounds, like 250 or 250.50.",
+  workShareOutOfRange: "Enter a percentage between 0 and 100.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */
@@ -210,25 +231,49 @@ export const CHOICE_OPTIONS = {
     { value: "not_sure", label: "Not sure yet" },
   ],
   /**
-   * ⚠️ The empty-valued placeholder is FIRST and is not an answer — Rich:
-   * "never preselected as a fact". Hire purchase leads the real options
-   * deliberately, for this audience.
+   * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
+   * preselected as a fact") — it is now held by the CONTROL rather than by a
+   * blank option. `ChoiceControl` passes `value={null}` until the customer
+   * picks, which is Base UI's real "nothing chosen yet" state, so no option
+   * renders selected.
+   *
+   * These two lists used to lead with an empty-valued "Choose, or leave for
+   * checking" row, which was mandatory while these controls were native
+   * `<select>`s (a select must display something) and became misleading once
+   * they moved to radios: it rendered as a fifth radio that saved nothing
+   * (`choiceAnswerDraft` returns null for ""), so a customer who picked it was
+   * told "leave for checking" while the card went on badging "Needs your
+   * answer" and counting itself in "{n} things to check". ⛔ Do not add one
+   * back. "Another arrangement / not sure" is the real answer for a customer
+   * who does not know: unlike the blank row it SAVES, as `not_sure`, and routes
+   * to the owner-option follow-up that can still resolve the allowance.
+   *
+   * Hire purchase leads the real options deliberately, for this audience.
    */
   vehicleArrangement: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "hp_or_finance", label: "Buying it with finance / hire purchase" },
     { value: "bought_outright", label: "I bought it outright" },
     { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
   vehicleKind: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "van", label: "A van" },
     { value: "car", label: "A car" },
   ],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
+  /**
+   * The phone card's confirmation. Two states only, plus "not sure": the work
+   * SHARE is asked by the percentage field beside it, so there is no "some"
+   * here to duplicate it — unlike tools or clothing, where "some" is what
+   * reveals a work-amount box.
+   */
+  phoneBusinessUse: [
+    { value: "yes", label: "Yes, I use this for work" },
+    { value: "no", label: "No, this is personal" },
     { value: "not_sure", label: "Not sure yet" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;

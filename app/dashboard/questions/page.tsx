@@ -49,8 +49,10 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
+import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -59,11 +61,18 @@ import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
-// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
-// upload link ("We're going through your statements") — reused here rather
-// than writing new copy, per Task 13.
-import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import type {
+  JourneyKnowledge,
+  JourneyRailModel,
+} from "@/lib/journey/stations";
+import {
+  JOURNEY_STATION_COPY,
+  journeyCaption,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
@@ -99,19 +108,39 @@ const PAGE_SHELL =
  * `awaiting_processing` — shown ALONGSIDE the question runner, never instead of
  * it (see the long comment at its call site for why the runner keeps rendering).
  *
- * Reuses `CASE_STAGE_COPY.checking` verbatim, the same wording CaseProgress
- * already shows on the pre-account upload link, so this state never grows copy
- * of its own and the two surfaces cannot drift.
+ * The title is the same wording the retired `CaseProgress` panel used to show
+ * on the pre-account upload link; the body is now the `ai_review` station's own
+ * caption from the journey rail (`lib/journey/stations.ts`), which superseded
+ * `CASE_STAGE_COPY` on 2026-09-14, so this state still grows no copy of its own.
+ *
+ * ⚠️ THROUGH `journeyCaption`, NOT off `JOURNEY_STATION_COPY` DIRECTLY. Reading
+ * the record here would silently diverge from the rail the moment
+ * `CASE_RESPONSE_TIME` is set: the rail would gain Aaron's turnaround sentence
+ * and this card would not, on the same screen.
+ *
+ * The model is built rather than cast, and `artifactPresent: true` is the honest
+ * value on this branch: `loadCaseProposals` only ever returns
+ * `awaiting_processing` when a batch actually EXISTS (a lead with no upload gets
+ * `none`), so the statements really are with us and the caption's claim holds.
+ * Only `station` and `artifactPresent` are read; `state` is what it says.
  */
 function CheckingNotice() {
-  const { title, body } = CASE_STAGE_COPY.checking;
+  const caption = journeyCaption(
+    {
+      station: "ai_review",
+      label: JOURNEY_STATION_COPY.ai_review.label,
+      state: "current",
+      artifactPresent: true,
+    },
+    CASE_RESPONSE_TIME,
+  );
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle>We're going through your statements</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
-        <p>{body}</p>
+        <p>{caption}</p>
       </CardContent>
     </Card>
   );
@@ -122,10 +151,31 @@ function CheckingNotice() {
  * proposals, or the answer scopes. One component rather than two copies of the
  * same JSX, since both refusals say the same true thing: something failed on
  * our side, and nothing already answered has been lost.
+ *
+ * ⚠️ TAKES `stations`, AND RENDERS THE RAIL WHEN THEY EXIST (fix round 1, Task 6).
+ * The read that failed here is proposals/answer-scopes — a different data
+ * source from the journey artefacts `stations` is built from. `loadCaseArtefacts`
+ * has its own, separate unreadable case (handled upstream, before this
+ * component is ever reached), so on this branch we typically DO know where the
+ * subbie stands even though we could not load their expense questions. `/upload/[token]/questions`
+ * already renders the rail unconditionally above its own, identically-derived
+ * failure branch (`lib/expense-form/review-surface.ts` is the shared
+ * derivation); withholding it here was a drift between two screens documented
+ * as running the same logic, and it withheld something true on the one screen
+ * where a subbie has just been told something went wrong.
  */
-function LoadFailureNotice() {
+function LoadFailureNotice({
+  stations,
+}: {
+  stations: JourneyRailModel[] | null;
+}) {
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      {stations && (
+        <div className="mb-6">
+          <JourneyRail stations={stations} />
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>We can&apos;t load your questions right now</CardTitle>
@@ -176,6 +226,21 @@ export default async function QuestionsPage({
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
 
+  // The rail's own read, independent of the answers/proposals reads below: a
+  // failed scope or proposals read must not also blank out where the subbie
+  // stands. `selectedCase` is guaranteed here (the redirect above already sent
+  // away a session with no matched case), so knowledge is always `known` or
+  // `unreadable`, never `no_lead`.
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  const knowledge: JourneyKnowledge = artifacts
+    ? { kind: "known", artifacts }
+    : { kind: "unreadable" };
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      })
+    : null;
+
   // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
   // rule follows the vehicle across tax years, so both are keyed on profile.id
   // while the answers are keyed on this lead.
@@ -214,14 +279,15 @@ export default async function QuestionsPage({
   // still current and hand the customer a figure that may cover spend they
   // have never seen. The retry card is the same one a failed proposals read
   // shows, for the same reason.
-  if (answerScopes === null) return <LoadFailureNotice />;
+  if (answerScopes === null) return <LoadFailureNotice stations={stations} />;
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
   // become the per-merchant questions. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);
-  if (loaded.kind === "unavailable") return <LoadFailureNotice />;
+  if (loaded.kind === "unavailable")
+    return <LoadFailureNotice stations={stations} />;
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -351,6 +417,7 @@ export default async function QuestionsPage({
     if (awaitingProcessing) {
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
@@ -430,6 +497,7 @@ export default async function QuestionsPage({
 
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
@@ -475,6 +543,7 @@ export default async function QuestionsPage({
 
     return (
       <main className={PAGE_SHELL}>
+        {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
         <Card>
           <CardHeader>
@@ -510,6 +579,7 @@ export default async function QuestionsPage({
 
   return (
     <main className={PAGE_SHELL}>
+      {stations && <JourneyRail stations={stations} />}
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       {/*
         ABOVE the cards while statements are still being processed: the questions

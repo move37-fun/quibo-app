@@ -28,7 +28,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -173,10 +178,9 @@ interface AnswerDraftPair {
  * money field's current value out of it rather than off `card.fields` — see
  * that branch's ⚠️ for the blur-then-click race the persisted read lost to.
  *
- * `null` covers three genuinely different cases, all safe in the same
+ * `null` covers two genuinely different cases, both safe in the same
  * direction (leave the question outstanding rather than invent a claim):
- * a field with no `questionId` of its own; the empty placeholder on
- * `vehicle_arrangement`; and "not sure" on any of
+ * a field with no `questionId` of its own; and "not sure" on any of
  * the confirm-style fields — `priorAnswersForGroup`'s own read-back table
  * (lib/expense-form/build.ts) only ever reconstructs none/some/all from a
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
@@ -221,6 +225,9 @@ function choiceAnswerDraft(
   }
 
   if (field.questionId === null) return null;
+  // No choice list offers an empty value any more (see CHOICE_OPTIONS), so the
+  // `""` half is now only Base UI handing back a cleared selection — kept
+  // because clearing must stay a no-op, not because a blank option exists.
   if (rawValue === "" || rawValue === "not_sure") return null;
 
   if (field.id === "vehicle_kind") {
@@ -326,10 +333,14 @@ function choiceAnswerDraft(
   // `phone`) — `claimFrom` (apply.ts) disables apportionment entirely once a
   // `group_work_amount` answer exists, so posting one here for an apportioned
   // group would silently convert its apportioned claim into a full-total one.
-  // Guarded today by `isChoiceAllValue`/`hasChoiceField` (build.ts) returning
-  // false for those two presentations — see `hasChoiceField`'s own doc before
-  // adding a `CHOICE_FIELD_BY_PRESENTATION` entry for either, and
-  // build.test.ts's invariant test, which fails the moment that changes.
+  // Guarded by the `amountField` lookup immediately below: `phone` DOES carry
+  // a `CHOICE_FIELD_BY_PRESENTATION` entry now (11 Sep 2026, so a phone card
+  // can ask the confirmation that gates it), but its spec is
+  // `amountFieldId: null` and its card has no money field, so this branch
+  // finds nothing to write and falls through to a confirm-only save. See
+  // `canPostGroupWorkAmount`'s own doc (build.ts) before giving `phone` or
+  // `vehicle` a money field, and build.test.ts's invariant test, which fails
+  // the moment that changes.
   if (isChoiceAllValue(card.presentationCategory, rawValue)) {
     const amountField = card.fields.find((f) => f.control === "money");
     if (
@@ -442,14 +453,14 @@ function ChoiceControl({
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
-  // Some option lists (vehicleArrangement, vehicleKind) already lead with
-  // their own blank placeholder ("Choose, or leave for checking") — those,
-  // and any list carrying 4+ real options, read as a vertical list rather
-  // than a segmented track: four segments of "All for work" / "Some for
-  // work" / "None for work" / "Not sure" don't fit a 400px-wide track, and
-  // the labels are Rich's regulated copy, not ours to shorten.
-  const hasOwnPlaceholder = options[0]?.value === "";
-  const asVerticalList = hasOwnPlaceholder || options.length >= 4;
+  // A list of 4+ reads as a vertical list rather than a segmented track: four
+  // segments of "All for work" / "Some for work" / "None for work" / "Not
+  // sure" don't fit a 400px-wide track, and the labels are Rich's regulated
+  // copy, not ours to shorten. This used to also force the vertical list for
+  // any list leading with a blank placeholder; no list carries one any more
+  // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
+  // track, which is what every other binary choice on this page reads as.
+  const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
@@ -481,7 +492,7 @@ function ChoiceControl({
         onValueChange={handleSelect}
       >
         {options.map((o) => {
-          const optionId = `${id}-${o.value === "" ? "blank" : o.value}`;
+          const optionId = `${id}-${o.value}`;
           return (
             <div key={o.value} className="flex items-center gap-2">
               <RadioGroupItem id={optionId} value={o.value} />
@@ -640,7 +651,56 @@ function MoneyControl({
       ? shareTextFromPence(value.pence, total)
       : "",
   );
+  // ⚠️ ONE SLOT PER BOX, NEVER ONE BETWEEN THEM. Both inputs used to write a
+  // single `invalid`, so flagging the amount and then mistyping the share
+  // OVERWROTE the amount's fault: its `aria-invalid` cleared while it still
+  // held the rejected figure, and the only message left was the share's. See
+  // `LinkedShareError` for why an unusable entry is not treated as a cleared
+  // one, and `LinkedBoxProblem` for why the two amount faults differ.
+  const [amountProblem, setAmountProblem] = useState<AmountProblem | null>(
+    null,
+  );
+  const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
+  // Narrowed once so the handlers below can close over a non-null total rather
+  // than re-proving it inside every callback.
+  const linkedTotal = total !== undefined && total > 0 ? total : null;
   const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
+  // The ceiling this box is judged against, whichever path it is on: the
+  // linked group total, or `maxMinor` alone on the unlinked accountancy box.
+  const overBound = (pence: number) =>
+    linkedTotal !== null
+      ? pence > linkedTotal
+      : field.maxMinor !== undefined && pence > field.maxMinor;
+
+  // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL. Both texts are seeded once, so a
+  // card left open while another statement lands kept showing a share worked
+  // out against the OLD total. Adjusting state during render (React's
+  // documented "props changed" idiom) rather than keying `FieldRow` on the
+  // total, because a remount would destroy in-progress typing on every
+  // `router.refresh()`. Only the DERIVED box is rewritten: the amount is what
+  // gets stored here, so whatever the subbie is part-way through typing
+  // survives.
+  const [totalSeen, setTotalSeen] = useState(total);
+  if (total !== totalSeen) {
+    setTotalSeen(total);
+    if (linkedTotal !== null && parsedPence !== null) {
+      const share = shareTextFromPence(parsedPence, linkedTotal);
+      // An amount still above the NEW total has no share to express it as, and
+      // `shareTextFromPence` says so with "". Blanking the box on that would
+      // withdraw an entry over a refresh the subbie did not ask for, which is
+      // the one thing an unusable figure must never do.
+      if (share !== "") setShareText(share);
+    }
+    // A figure rejected against the old total can be perfectly good against
+    // the new one, so the fault must not outlive the bound that produced it.
+    if (
+      amountProblem === "amount_over_total" &&
+      parsedPence !== null &&
+      !overBound(parsedPence)
+    ) {
+      setAmountProblem(null);
+    }
+  }
   // Bounded above by the group total, mirroring the server's own check
   // (answerScope in app/api/dashboard/answers/route.ts) — a work part cannot
   // exceed what was actually spent.
@@ -653,6 +713,14 @@ function MoneyControl({
   // goes in. Extracted so the share box cannot drift into saving something of
   // its own — there is one answer here, and this is the only writer.
   const commit = () => {
+    // ⚠️ AN UNRESOLVED BOX BLOCKS THE SAVE, and the alternative is worse than
+    // it looks. Leaving an out-of-range entry alone (rather than blanking its
+    // sibling) means the sibling still holds the last good figure, so
+    // committing here would store THAT while the box the subbie is looking at
+    // shows the number they actually typed. On a tax figure, refusing and
+    // leaving the message up is the safer half of the trade: they fix the
+    // entry, blur again, and it saves.
+    if (amountProblem !== null || shareProblem !== null) return;
     if (!valid || field.questionId === null || parsedPence === null) return;
     const amount: AnswerDraft = {
       questionId: field.questionId,
@@ -674,57 +742,159 @@ function MoneyControl({
     onSave(amount);
   };
 
+  // Each box points at ITS OWN message, so a screen reader tabbing back to the
+  // amount reads the amount's fault rather than whichever was written last.
+  // `aria-invalid` alone says something is wrong without saying what.
+  const amountErrorId = `${id}-amount-error`;
+  const shareErrorId = `${id}-share-error`;
+
   const amountInput = (
     <Input
       id={id}
       inputMode="decimal"
       placeholder="£"
       value={text}
+      aria-invalid={amountProblem !== null ? true : undefined}
+      aria-describedby={amountProblem !== null ? amountErrorId : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
         const pence = next.trim() === "" ? null : parseAmountToPence(next);
-        if (total !== undefined) {
-          setShareText(pence === null ? "" : shareTextFromPence(pence, total));
+        // ⚠️ THE UNLINKED PATH: the accountancy fee box, which has no sibling.
+        // It used to set no problem at all, so an entry above `maxMinor`
+        // updated the draft and then `commit` returned silently on `!valid` —
+        // the box looked filled in and accepted while nothing was saved. It
+        // still cannot STORE a wrong figure; what was missing was saying so.
+        if (linkedTotal === null) {
+          if (next.trim() === "") {
+            setAmountProblem(null);
+            onChange(null);
+            return;
+          }
+          // Unusable withdraws nothing here either, so the last good draft
+          // stands rather than being silently blanked mid-correction.
+          if (pence === null || pence < 0) {
+            setAmountProblem("amount_unreadable");
+            return;
+          }
+          if (overBound(pence)) {
+            setAmountProblem("amount_over_total");
+            return;
+          }
+          setAmountProblem(null);
+          onChange({ kind: "money", pence });
+          return;
         }
-        onChange(
-          pence !== null && pence >= 0 ? { kind: "money", pence } : null,
-        );
+        if (next.trim() === "") {
+          // Withdrawn, so the share goes with it — and with the share goes any
+          // fault it was holding, which is now about a box that reads empty.
+          setShareText("");
+          setAmountProblem(null);
+          setShareProblem(null);
+          onChange(null);
+          return;
+        }
+        // Unusable withdraws nothing: the share box and the draft both stand,
+        // and the message says why this figure was not taken. Which message
+        // depends on WHICH fault, so the two are kept apart here rather than
+        // collapsed into one "could not use that". The SHARE's fault is left
+        // alone, because this entry has not rewritten that box.
+        if (pence === null) {
+          setAmountProblem("amount_unreadable");
+          return;
+        }
+        const share = workUseFromPence(pence, linkedTotal);
+        if (share === null) {
+          setAmountProblem("amount_over_total");
+          return;
+        }
+        // Usable, so the share box is REWRITTEN from it — which is why this
+        // clears the share's fault too: that fault was about a figure the box
+        // no longer holds.
+        setAmountProblem(null);
+        setShareProblem(null);
+        setShareText(String(share));
+        onChange({ kind: "money", pence });
       }}
       onBlur={commit}
     />
   );
 
   // A group total of zero has no share to express an amount as, so the second
-  // box is withheld rather than rendered as a permanently dead 0%.
-  if (total === undefined || total <= 0) return amountInput;
+  // box is withheld rather than rendered as a permanently dead 0%. The fee can
+  // still be out of range on this path, so the message comes with it — that
+  // silence was the whole fault.
+  if (linkedTotal === null) {
+    return (
+      <div className="space-y-1">
+        {amountInput}
+        <LinkedShareError
+          id={amountErrorId}
+          problem={amountProblem}
+          total={field.maxMinor ?? 0}
+        />
+      </div>
+    );
+  }
 
   return (
-    <LinkedShareRow
-      primary={amountInput}
-      secondary={
-        <Input
-          id={`${id}-share`}
-          aria-label={LINKED_SHARE_LABEL}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          max={100}
-          value={shareText}
-          onChange={(e) => {
-            const next = e.target.value;
-            setShareText(next);
-            const share =
-              next.trim() === "" ? null : asWorkUsePercent(Number(next));
-            // The share is not stored; it is turned into the amount that IS.
-            const pence = share === null ? null : applyWorkUse(total, share);
-            setText(pence === null ? "" : amountTextFromPence(pence));
-            onChange(pence === null ? null : { kind: "money", pence });
-          }}
-          onBlur={commit}
-        />
-      }
-    />
+    <div className="space-y-1">
+      <LinkedShareRow
+        primary={amountInput}
+        secondary={
+          <Input
+            id={`${id}-share`}
+            aria-label={LINKED_SHARE_LABEL}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={100}
+            value={shareText}
+            aria-invalid={shareProblem !== null ? true : undefined}
+            aria-describedby={shareProblem !== null ? shareErrorId : undefined}
+            onChange={(e) => {
+              const next = e.target.value;
+              setShareText(next);
+              if (next.trim() === "") {
+                // Withdrawn, so the amount goes with it, and both faults go
+                // with the figures that caused them.
+                setText("");
+                setAmountProblem(null);
+                setShareProblem(null);
+                onChange(null);
+                return;
+              }
+              const share = asWorkUsePercent(Number(next));
+              if (share === null) {
+                // Out of range rewrites nothing, so the AMOUNT's fault stands:
+                // that box still holds whatever it was flagged for.
+                setShareProblem("share_out_of_range");
+                return;
+              }
+              // Usable, so the amount box is rewritten from it and its fault
+              // clears with the figure it was about.
+              setShareProblem(null);
+              setAmountProblem(null);
+              // The share is not stored; it is turned into the amount that IS.
+              const pence = applyWorkUse(linkedTotal, share);
+              setText(amountTextFromPence(pence));
+              onChange({ kind: "money", pence });
+            }}
+            onBlur={commit}
+          />
+        }
+      />
+      <LinkedShareError
+        id={amountErrorId}
+        problem={amountProblem}
+        total={linkedTotal}
+      />
+      <LinkedShareError
+        id={shareErrorId}
+        problem={shareProblem}
+        total={linkedTotal}
+      />
+    </div>
   );
 }
 
@@ -756,6 +926,60 @@ function LinkedShareRow({
  */
 const LINKED_SHARE_LABEL = "Percentage of these payments that was for work";
 const LINKED_AMOUNT_LABEL = "Amount of these payments that was for work";
+
+/**
+ * Why a linked box is currently holding something we cannot use.
+ *
+ * ⚠️ THE TWO AMOUNT FAULTS ARE SEPARATE MEMBERS ON PURPOSE. Both reach the
+ * same rejection (`parseAmountToPence` returning null, and a parsed figure
+ * above the group total, are indistinguishable once you only keep "unusable"),
+ * but they need opposite sentences: one points at a statement we have not been
+ * sent, the other at a typo. Folding them back together tells a subbie who
+ * mistyped a decimal point that their spending may be missing from our
+ * records, which is untrue and sends them looking for a document.
+ */
+type AmountProblem = "amount_over_total" | "amount_unreadable";
+type ShareProblem = "share_out_of_range";
+type LinkedBoxProblem = AmountProblem | ShareProblem;
+
+/**
+ * The message for whichever linked box currently holds a figure we cannot use.
+ *
+ * ⚠️ THE DISTINCTION THIS EXISTS TO DRAW: clearing a box WITHDRAWS the entry,
+ * so its sibling should clear too, while typing a figure out of range withdraws
+ * nothing. Both controls used to treat the two alike, so a single keystroke
+ * past the limit blanked BOTH boxes (and the "% private" remainder) with no
+ * explanation, and kept doing it on every further character. Nothing was ever
+ * saved, so the damage was purely that the screen emptied itself and said
+ * nothing about why.
+ *
+ * It is reachable on an ordinary entry, not a silly one: the total we found is
+ * only as complete as the statements a subbie has sent us, so a remembered
+ * £500 phone bill against our £456 is a plausible thing to type. That is also
+ * why the copy does not call their figure wrong (copy.test.ts pins that) and
+ * points at the missing statement instead.
+ */
+function LinkedShareError({
+  id,
+  problem,
+  total,
+}: {
+  /** Wired to the owning box's `aria-describedby`, so the message is reachable. */
+  id: string;
+  problem: LinkedBoxProblem | null;
+  total: number;
+}) {
+  if (problem === null) return null;
+  return (
+    <FieldError id={id}>
+      {problem === "amount_over_total"
+        ? FORM_COPY.workAmountOutOfRange.replace("{max}", formatPence(total))
+        : problem === "amount_unreadable"
+          ? FORM_COPY.workAmountUnreadable
+          : FORM_COPY.workShareOutOfRange}
+    </FieldError>
+  );
+}
 
 /** A derived amount, as input text. Two decimals, because it is money. */
 function amountTextFromPence(pence: number): string {
@@ -794,7 +1018,34 @@ function WorkUsePercentControl({
       ? amountTextFromPence(applyWorkUse(total, value.percent))
       : "",
   );
+  // One slot per box, never one between them — see `MoneyControl`'s own note
+  // and `LinkedShareError`.
+  const [amountProblem, setAmountProblem] = useState<AmountProblem | null>(
+    null,
+  );
+  const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
+  const linkedTotal = total !== undefined && total > 0 ? total : null;
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
+  const amountErrorId = `${id}-amount-error`;
+  const shareErrorId = `${id}-share-error`;
+
+  // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL, and on THIS card it is the money
+  // one — the harmful direction. The stored answer is the SHARE, so a card
+  // left open while another statement lands showed an amount that is no longer
+  // what the answer claims. Re-derived from the share currently ON SCREEN, so
+  // the two boxes always agree, and only the derived box is written: whatever
+  // the subbie is part-way through typing in the percentage survives.
+  // See `MoneyControl` for why this is not a remount key.
+  const [totalSeen, setTotalSeen] = useState(total);
+  if (total !== totalSeen) {
+    setTotalSeen(total);
+    if (linkedTotal !== null && percent !== null) {
+      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      // The amount box was just rewritten with a figure derived from a share
+      // in range, so any fault it held is about a figure it no longer shows.
+      setAmountProblem(null);
+    }
+  }
   // A vehicle card with no named vehicle yet has a null questionId here (the
   // field is display-only until the subbie names it — fields.ts's own rule).
   const disabled = field.questionId === null;
@@ -805,9 +1056,13 @@ function WorkUsePercentControl({
   // £7,860 group stores 25.45% and settles at £2,000.37 — showing the £2,000
   // they typed would be showing a figure no part of the return will ever use.
   const commit = () => {
+    // Same rule as `MoneyControl`'s own commit: an unresolved box blocks the
+    // save, so an out-of-range amount cannot quietly store the percentage that
+    // preceded it (nor snap the box back to it, hiding that it was rejected).
+    if (amountProblem !== null || shareProblem !== null) return;
     if (disabled || percent === null || field.questionId === null) return;
-    if (total !== undefined && total > 0) {
-      setAmountText(amountTextFromPence(applyWorkUse(total, percent)));
+    if (linkedTotal !== null) {
+      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
     }
     onSave(workUsePercentAnswerDraft(field.questionId, percent));
   };
@@ -821,23 +1076,35 @@ function WorkUsePercentControl({
       max={100}
       disabled={disabled}
       value={text}
+      aria-invalid={shareProblem !== null ? true : undefined}
+      aria-describedby={shareProblem !== null ? shareErrorId : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
-        const parsed =
-          next.trim() === "" ? null : asWorkUsePercent(Number(next));
-        if (total !== undefined && total > 0) {
-          setAmountText(
-            parsed === null
-              ? ""
-              : amountTextFromPence(applyWorkUse(total, parsed)),
-          );
+        if (next.trim() === "") {
+          // Withdrawn, so the amount goes with it, and both faults go with the
+          // figures that caused them.
+          if (linkedTotal !== null) setAmountText("");
+          setShareProblem(null);
+          setAmountProblem(null);
+          onChange(null);
+          return;
         }
-        onChange(
-          parsed !== null
-            ? { kind: "work_use_percent", percent: parsed }
-            : null,
-        );
+        const parsed = asWorkUsePercent(Number(next));
+        if (parsed === null) {
+          // Out of 0..100, which withdraws nothing and rewrites nothing: the
+          // amount box, the draft AND the amount's own fault all stand.
+          setShareProblem("share_out_of_range");
+          return;
+        }
+        // Usable, so the amount box is rewritten from it and its fault clears
+        // with the figure it was about.
+        setShareProblem(null);
+        setAmountProblem(null);
+        if (linkedTotal !== null) {
+          setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, parsed)));
+        }
+        onChange({ kind: "work_use_percent", percent: parsed });
       }}
       onBlur={commit}
       className="max-w-24"
@@ -854,12 +1121,18 @@ function WorkUsePercentControl({
     ) : null;
 
   // A group total of zero has no amount to express a share as, so the second
-  // box is withheld rather than rendered as a permanently dead £0.00.
-  if (total === undefined || total <= 0) {
+  // box is withheld rather than rendered as a permanently dead £0.00. The
+  // percentage can still be out of range here, so the message comes too: the
+  // two boxes share one handler, and suppressing it would be extra code to
+  // make this path worse.
+  if (linkedTotal === null) {
     return (
-      <div className="flex items-center gap-2">
-        {percentInput}
-        {privateRemainder}
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          {percentInput}
+          {privateRemainder}
+        </div>
+        <LinkedShareError id={shareErrorId} problem={shareProblem} total={0} />
       </div>
     );
   }
@@ -875,20 +1148,43 @@ function WorkUsePercentControl({
             placeholder="£"
             disabled={disabled}
             value={amountText}
+            aria-invalid={amountProblem !== null ? true : undefined}
+            aria-describedby={
+              amountProblem !== null ? amountErrorId : undefined
+            }
             onChange={(e) => {
               const next = e.target.value;
               setAmountText(next);
-              const pence =
-                next.trim() === "" ? null : parseAmountToPence(next);
+              if (next.trim() === "") {
+                // Withdrawn, so the share goes with it, and both faults go
+                // with the figures that caused them.
+                setText("");
+                setAmountProblem(null);
+                setShareProblem(null);
+                onChange(null);
+                return;
+              }
+              // Unusable withdraws nothing and rewrites nothing: the
+              // percentage box, the "% private" remainder, the draft AND the
+              // percentage's own fault all stand. The two amount faults are
+              // kept apart so the message matches the one that happened.
+              const pence = parseAmountToPence(next);
+              if (pence === null) {
+                setAmountProblem("amount_unreadable");
+                return;
+              }
               // The amount is not stored; it is turned into the share that IS.
-              const share =
-                pence === null ? null : workUseFromPence(pence, total);
-              setText(share === null ? "" : String(share));
-              onChange(
-                share === null
-                  ? null
-                  : { kind: "work_use_percent", percent: share },
-              );
+              const share = workUseFromPence(pence, linkedTotal);
+              if (share === null) {
+                setAmountProblem("amount_over_total");
+                return;
+              }
+              // Usable, so the percentage box is rewritten from it and its
+              // fault clears with the figure it was about.
+              setAmountProblem(null);
+              setShareProblem(null);
+              setText(String(share));
+              onChange({ kind: "work_use_percent", percent: share });
             }}
             onBlur={commit}
           />
@@ -896,6 +1192,16 @@ function WorkUsePercentControl({
         secondary={percentInput}
       />
       {privateRemainder}
+      <LinkedShareError
+        id={amountErrorId}
+        problem={amountProblem}
+        total={linkedTotal}
+      />
+      <LinkedShareError
+        id={shareErrorId}
+        problem={shareProblem}
+        total={linkedTotal}
+      />
     </div>
   );
 }
@@ -1297,7 +1603,9 @@ function pendingConfirmDraft(
  * `ExpenseFormPage`'s resolution 2), so it gets `FORM_COPY.optional` rather
  * than a claim/hold sentence. Every other card falls back to "all" once
  * `ready_for_draft` with no local choice field of its own — which now means
- * the PHONE and VEHICLE cards only, since they carry no choice field at all.
+ * the VEHICLE card only. The PHONE card left that set on 11 Sep 2026, when it
+ * gained the confirmation control that gates it, so it now carries a real
+ * choice answer and reads it back through `primaryChoiceValue` like any other.
  *
  * ⚠️ It used to cover a third case — a `confirm_batch`-confirmed group whose
  * card read its answer back under `confirm_group` and so rendered an empty

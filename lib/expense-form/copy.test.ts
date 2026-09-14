@@ -44,12 +44,19 @@ describe("form copy", () => {
     );
   });
 
-  it("puts hire purchase first and does not preselect an arrangement", () => {
+  it("puts hire purchase first and offers no blank option to preselect", () => {
     // Rich: "with HP first for this audience but never preselected as a fact".
-    const [placeholder, first] = CHOICE_OPTIONS.vehicleArrangement;
-    expect(placeholder.value).toBe("");
-    expect(placeholder.label).toBe("Choose, or leave for checking");
-    expect(first.value).toBe("hp_or_finance");
+    // The "never preselected" half is now held by `ChoiceControl` passing
+    // `value={null}` until the customer picks, NOT by a blank first option —
+    // an empty-valued option saves nothing (`choiceAnswerDraft`) while telling
+    // the customer it is an answer, so no choice list may carry one.
+    expect(CHOICE_OPTIONS.vehicleArrangement[0].value).toBe("hp_or_finance");
+    for (const [name, options] of Object.entries(CHOICE_OPTIONS)) {
+      expect(
+        options.filter((o) => o.value === ""),
+        `${name} must not offer a blank option`,
+      ).toEqual([]);
+    }
   });
 
   it("formats pence as pounds", () => {
@@ -62,5 +69,40 @@ describe("form copy", () => {
   // render the warning with no phrase in it.
   it("keeps the {matched} placeholder the deny-list card substitutes into", () => {
     expect(FORM_COPY.denyListWarning).toContain("{matched}");
+  });
+
+  // Same contract as `{matched}` above: the card substitutes the group's own
+  // total in. A copy edit that dropped it would tell the subbie their figure is
+  // too big without saying what the limit is.
+  it("keeps the {max} placeholder the work-amount message substitutes into", () => {
+    expect(FORM_COPY.workAmountOutOfRange).toContain("{max}");
+  });
+
+  // ⚠️ NEITHER MESSAGE MAY CALL THE SUBBIE'S FIGURE WRONG. Our found total is
+  // only as complete as the statements they have sent, so a number above it is
+  // very often correct and simply unevidenced here. Saying otherwise would
+  // assert something we cannot know.
+  it("does not tell the subbie their own figure is incorrect", () => {
+    for (const text of [
+      FORM_COPY.workAmountOutOfRange,
+      FORM_COPY.workAmountUnreadable,
+      FORM_COPY.workShareOutOfRange,
+    ]) {
+      expect(text.toLowerCase()).not.toContain("wrong");
+      expect(text.toLowerCase()).not.toContain("invalid");
+      expect(text.toLowerCase()).not.toContain("too much");
+    }
+  });
+
+  // ⚠️ THE TWO AMOUNT MESSAGES ANSWER DIFFERENT FAULTS AND MUST NOT MERGE.
+  // A mistyped figure is not evidence of a missing statement, so the
+  // unreadable message may not reach for the found total or send anyone
+  // hunting a document. Collapsing the two back into one puts an untrue
+  // sentence in front of a subbie who simply fat-fingered a decimal point.
+  it("keeps the mistyped-amount message free of the missing-statement claim", () => {
+    const text = FORM_COPY.workAmountUnreadable.toLowerCase();
+    expect(text).not.toContain("{max}");
+    expect(text).not.toContain("statement");
+    expect(text).not.toContain("found");
   });
 });

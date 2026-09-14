@@ -325,8 +325,31 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
         "Cost of safety clothing or uniform only",
       );
 
+    // ⚠️ TWO FIELDS, AND THE CONFIRMATION IS THE ONE THAT CLEARS THE CARD.
+    // This case returned the percentage alone, which writes
+    // `apportionment:<key>` — but the question holding a phone card open is the
+    // group's CONFIRMATION (`confirm_batch:`/`confirm_group:`), which nothing
+    // here asked. The card was therefore structurally unable to clear itself:
+    // the subbie typed a work share, it saved, and the "Needs your answer"
+    // badge never moved, with the real question only reachable through the
+    // runner below. See the build tests covering this.
+    //
+    // The percentage is NOT gated on the confirmation (`when: null`). Gating it
+    // would hide the field from `visibleCardFields`, which is what the save
+    // route judges answerability from, so an apportionment posted before the
+    // confirmation had landed would start 400ing. Both stay visible; a declined
+    // group simply never reaches a claim, which `applyAnswers` already handles.
     case "phone":
       return [
+        field(ctx, {
+          id: "phone_business_use",
+          questionId: confirmQuestionIdFor(ctx),
+          label: "Do you use this for work?",
+          control: "choice",
+          help: `${found} Phone and internet costs can be claimed for the work share.`,
+          when: null,
+          options: CHOICE_OPTIONS.phoneBusinessUse,
+        }),
         workUsePercent(
           ctx,
           "Choose the share used for work calls and data. We work out the personal share for you.",
