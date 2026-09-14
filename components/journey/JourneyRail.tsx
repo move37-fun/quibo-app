@@ -63,7 +63,12 @@ function StationLabel({
     <form action="/upload/resume" method="post">
       <input type="hidden" name="leadId" value={nav.leadId} />
       <input type="hidden" name="to" value={nav.to} />
-      <button type="submit" className={cn(interactive, "text-left")}>
+      <button
+        type="submit"
+        // Tailwind v4 Preflight drops the default button cursor, so restore it
+        // for parity with the sibling anchor.
+        className={cn(interactive, "text-left", "cursor-pointer")}
+      >
         {label}
       </button>
     </form>
