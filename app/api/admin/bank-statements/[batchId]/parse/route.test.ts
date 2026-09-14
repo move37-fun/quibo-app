@@ -44,7 +44,7 @@ vi.mock("@/config/ai-parse", () => ({
  * over a plain `const` hits its temporal dead zone the moment anything in the graph
  * calls the real `readEnv` at import time. Nothing here used to: every config module
  * that reads env at import was mocked in this file. lib/bank-statements/pipeline.ts
- * now also imports `@/config/expense-categorise` (for `runCategorize`), which this
+ * now also imports `@/config/expense-categorize` (for `runCategorize`), which this
  * file does NOT mock, so its real body runs and calls this mock. Same shape as
  * lib/bank-statements/pipeline.test.ts's env mock.
  */

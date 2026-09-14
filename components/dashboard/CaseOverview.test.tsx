@@ -111,7 +111,7 @@ describe("CaseOverview", () => {
     // (lib/live-questions/questions.ts). Gating this card on proposalCount > 0
     // instead used to hide such a question's only route in behind "nothing to
     // answer right now" for every case nobody has run categorise on — which is
-    // every case while EXPENSE_CATEGORISE_ENABLED defaults off.
+    // every case while EXPENSE_CATEGORIZE_ENABLED defaults off.
     render(
       <CaseOverview
         leadId="lead-7"

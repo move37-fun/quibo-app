@@ -209,7 +209,7 @@ describe("/dashboard", () => {
     // with ZERO proposals (lib/live-questions/questions.ts) — before the fix,
     // CaseOverview hid the CTA whenever proposalCount === 0, so a real
     // customer with an uncategorised (or clean) statement — every customer,
-    // while EXPENSE_CATEGORISE_ENABLED defaults off — was told there was
+    // while EXPENSE_CATEGORIZE_ENABLED defaults off — was told there was
     // nothing to answer while these questions sat unreachable.
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({

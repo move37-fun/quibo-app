@@ -32,8 +32,8 @@ vi.mock("@/config/ai-parse", () => ({
   },
 }));
 
-vi.mock("@/config/expense-categorise", () => ({
-  get EXPENSE_CATEGORISE_ENABLED() {
+vi.mock("@/config/expense-categorize", () => ({
+  get EXPENSE_CATEGORIZE_ENABLED() {
     return state.categoriseEnabled;
   },
 }));
@@ -1006,7 +1006,7 @@ describe("runCategorize", () => {
 
   /* ── step 2: the two gates ── */
 
-  it("refuses `disabled` while EXPENSE_CATEGORISE_ENABLED is off, reading nothing", async () => {
+  it("refuses `disabled` while EXPENSE_CATEGORIZE_ENABLED is off, reading nothing", async () => {
     // The gate lives HERE, not only in the route, so a background caller inherits it
     // rather than having to remember it.
     state.categoriseEnabled = false;

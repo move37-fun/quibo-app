@@ -322,7 +322,7 @@
         // here because both were decided together, not because they are one switch.
         // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
         // since Aaron's 5 Aug 2026 sign-off.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Run the parse-and-categorise pipeline with NO operator click, so a subbie's
         // upload reaches their questions unattended. ON for production 2026-09-10; it
         // has run on staging since 9 Sep (#503). The two gates above only unlock the
@@ -587,7 +587,7 @@
         // POST /api/admin/bank-statements/[batchId]/categorise; also requires
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Automatic parse-and-categorise ON for staging — the operator click comes out
         // of the journey, so a customer's upload drives the pipeline itself. Enabled
         // 9 Sep 2026 so campaign 3's journey can be rehearsed genuinely unattended

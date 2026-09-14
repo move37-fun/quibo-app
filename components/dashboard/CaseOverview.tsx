@@ -66,7 +66,7 @@ export interface CaseOverviewProps {
  *    behind "nothing to answer right now",
  *    which was false for exactly the customers most likely to see it (every
  *    lead whose case has not been through the admin categorise route yet —
- *    every lead, while `EXPENSE_CATEGORISE_ENABLED` defaults off).
+ *    every lead, while `EXPENSE_CATEGORIZE_ENABLED` defaults off).
  * 2. `outstanding.length === 0 && proposalCount === 0` — nothing categorised
  *    AND the one unconditional question is already answered ("still
  *    reading").

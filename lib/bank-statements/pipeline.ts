@@ -22,7 +22,7 @@
 
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
@@ -806,7 +806,7 @@ export async function runCategorize(
   // because they share one meaning to a caller — "this does not run here" — and the
   // route maps it to the same bare 404 either way; which of the two is shut is an
   // operator question answered by the config, never by the response.
-  if (!EXPENSE_CATEGORISE_ENABLED) {
+  if (!EXPENSE_CATEGORIZE_ENABLED) {
     return { kind: "refused", code: "disabled", status: 404 };
   }
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) {

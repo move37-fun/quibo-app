@@ -32,8 +32,8 @@ vi.mock("@/lib/admin/api-guard", () => ({
       : { ok: false, response: new Response("forbidden", { status: 403 }) },
 }));
 
-vi.mock("@/config/expense-categorise", () => ({
-  get EXPENSE_CATEGORISE_ENABLED() {
+vi.mock("@/config/expense-categorize", () => ({
+  get EXPENSE_CATEGORIZE_ENABLED() {
     return state.categoriseEnabled;
   },
 }));
@@ -292,7 +292,7 @@ afterEach(() => {
 });
 
 describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
-  it("404s while EXPENSE_CATEGORISE_ENABLED is false, before reading anything", async () => {
+  it("404s while EXPENSE_CATEGORIZE_ENABLED is false, before reading anything", async () => {
     // The gate is the thing that makes "no bank data is transmitted" true
     // regardless of how the route is reached.
     state.categoriseEnabled = false;

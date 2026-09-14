@@ -35,7 +35,7 @@
  *  any proposals yet for THIS case — that pipeline is now wired
  *  (app/dashboard/page.tsx and app/dashboard/questions/page.tsx both read it
  *  via loadCaseProposals), but it is separately gated by
- *  EXPENSE_CATEGORISE_ENABLED (config/expense-categorise.ts) and by whether
+ *  EXPENSE_CATEGORIZE_ENABLED (config/expense-categorize.ts) and by whether
  *  anyone has actually run the admin categorise route against this case's
  *  batch — see .claude/rules/document-intake.md.
  * ============================================================================

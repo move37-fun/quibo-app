@@ -31,8 +31,8 @@ import { readEnv } from "@/lib/env";
 
 /**
  * Global gate for the admin categorise route. Set the non-secret var
- * EXPENSE_CATEGORISE_ENABLED="true" per environment in wrangler.jsonc.
+ * EXPENSE_CATEGORIZE_ENABLED="true" per environment in wrangler.jsonc.
  * Staging first; production is a later, separate decision.
  */
-export const EXPENSE_CATEGORISE_ENABLED =
-  readEnv("EXPENSE_CATEGORISE_ENABLED") === "true";
+export const EXPENSE_CATEGORIZE_ENABLED =
+  readEnv("EXPENSE_CATEGORIZE_ENABLED") === "true";

@@ -21,7 +21,7 @@
 
 import { type NextRequest, NextResponse } from "next/server";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { runCategorize } from "@/lib/bank-statements/pipeline";
 
@@ -70,7 +70,7 @@ export async function POST(
   // the refusal alone would 400 a malformed body while categorising is off,
   // confirming the endpoint is there. Both reads are of the same consts, so they
   // cannot disagree.
-  if (!EXPENSE_CATEGORISE_ENABLED) {
+  if (!EXPENSE_CATEGORIZE_ENABLED) {
     return new NextResponse("Not found", { status: 404 });
   }
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) {

@@ -16,7 +16,7 @@
  * also makes an override reversible by appending again, and leaves the model's original
  * proposal in place as evidence of what was changed and when.
  *
- * NO TRANSPORT GATE. This is deliberately NOT behind `EXPENSE_CATEGORISE_ENABLED`: that
+ * NO TRANSPORT GATE. This is deliberately NOT behind `EXPENSE_CATEGORIZE_ENABLED`: that
  * flag gates SENDING a customer's transaction narratives to a third-party model, and
  * this route sends nothing anywhere. It IS behind `EXPENSE_TAXONOMY_SIGNED_OFF`, for
  * the same reason the categorise route is — a proposal is expressed in Aaron's
