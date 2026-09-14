@@ -36,6 +36,13 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   literal is data, not a name: it may be a third-party status, a stored column value, or a
   spelling we deliberately tolerate. The guard ignores string literals for exactly this
   reason, so it will never push you to change one. A `sed` will.
+  - The case that proves it: `lib/admin/status.ts:79` is
+    `const CANCELLED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);`.
+    It holds **both** spellings on purpose: `"canceled"` is Stripe's own status string, and
+    `"cancelled"` is the second spelling we tolerate alongside it. The constant NAME
+    `CANCELLED` is ours and is renamed. **Neither string may be touched**, and a blind
+    `cancelled` to `canceled` replace collapses the Set to a duplicate member, silently
+    dropping a tolerated status with no error anywhere. Hand-edit this one.
 - ⛔ **String-literal VALUES stay as they are, British included. Names around them go
   American.** This is the line, and it is drawn where it is for one reason: **the guard
   cannot see inside strings, and must not learn to.** Its entire prose-safety rests on
@@ -53,13 +60,6 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   network boundary and needs the same expand/contract care as a route path.** A browser tab
   loaded before the deploy posts the old key to the new handler. Accept both spellings for
   one release and drop the old one in the contract release with the route shims.
-  - The case that proves it: `lib/admin/status.ts:79` is
-    `const CANCELLED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);`.
-    It holds **both** spellings on purpose: `"canceled"` is Stripe's own status string, and
-    `"cancelled"` is the second spelling we tolerate alongside it. The constant NAME
-    `CANCELLED` is ours and is renamed. **Neither string may be touched**, and a blind
-    `cancelled` to `canceled` replace collapses the Set to a duplicate member, silently
-    dropping a tolerated status with no error anywhere. Hand-edit this one.
 - **Never commit to `develop` or `main`.** A PreToolUse hook blocks it. Branch, then PR.
 - **Work in the worktree** at `.claude/worktrees/american-english-code`, branch
   `refactor/american-english-code`. Use `/usr/bin/git -C <abs path>`; the RTK hook otherwise
@@ -465,7 +465,7 @@ The list is long and order matters: replace longer names before their prefixes, 
 `CategoriseReviewTable` is rewritten before `CategoriseReview`. Run from the worktree root:
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc CLAUDE.md .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/CategoriseReviewTable/CategorizeReviewTable/g' \
@@ -527,7 +527,7 @@ This is macOS `sed`, hence `-i ''`.
 - [ ] **Step 3: Fix the import paths the file renames broke**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc CLAUDE.md .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's#lib/expense-categorise#lib/expense-categorize#g' \
@@ -679,7 +679,7 @@ non-secret var declared in `wrangler.jsonc`, so the deploy is atomic.
 - [ ] **Step 2: Rename the symbol, the env key and the importers**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc CLAUDE.md .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/EXPENSE_CATEGORISE_ENABLED/EXPENSE_CATEGORIZE_ENABLED/g' \
@@ -918,7 +918,7 @@ comment on view public.return_authorisations is
 - [ ] **Step 2: Switch the code to the new table names**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc CLAUDE.md .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/return_authorisations/return_authorizations/g' \
