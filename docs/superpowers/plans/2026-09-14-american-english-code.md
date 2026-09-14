@@ -418,7 +418,7 @@ The list is long and order matters: replace longer names before their prefixes, 
 `CategoriseReviewTable` is rewritten before `CategoriseReview`. Run from the worktree root:
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude' -e 'Categoris|Authoris|categoris|authoris|normalis|summaris|sanitis|Summaris|Sanitis' \
+rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'Categoris|Authoris|categoris|authoris|normalis|summaris|sanitis|Summaris|Sanitis' \
   | xargs sed -i '' \
     -e 's/CategoriseReviewTable/CategorizeReviewTable/g' \
     -e 's/CategoriseTransportResult/CategorizeTransportResult/g' \
@@ -479,22 +479,31 @@ This is macOS `sed`, hence `-i ''`.
 - [ ] **Step 3: Fix the import paths the file renames broke**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude' -e 'expense-categorise|categorise-review|categorise-groups|authorisation-store' \
+rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'expense-categorise|categorise-review|categorise-groups|authorisation-store' \
   | xargs sed -i '' \
-    -e 's#expense-categorise#expense-categorize#g' \
+    -e 's#lib/expense-categorise#lib/expense-categorize#g' \
     -e 's#categorise-review#categorize-review#g' \
     -e 's#categorise-groups#categorize-groups#g' \
-    -e 's#authorisation-store#authorization-store#g' \
-    -e 's#/categorise"#/categorize"#g'
+    -e 's#authorisation-store#authorization-store#g'
 ```
 
-Leave `@/config/expense-categorise` broken for now if it appears; Task 5 fixes it. If
-typecheck in Step 4 complains only about that path, continue to Task 5 and re-run.
+⚠️ Two things are deliberately absent from that list, and adding either breaks this task.
+
+**`config/expense-categorise` keeps its spelling here.** The pattern is `lib/expense-categorise`,
+qualified on purpose: an unqualified `expense-categorise` also rewrites the 10
+`@/config/expense-categorise` import specifiers, while `config/expense-categorise.ts` still
+exists under its old name because it moves in Task 5 with its environment variable. That
+would leave typecheck broken across two whole tasks.
+
+**URL strings belong to Task 6.** Do not add `s#/categorise"#/categorize"#g`. The admin
+route directory is still at `/categorise` until Task 6 moves it, so rewriting the fetch URL
+now points the admin client at a path that does not exist and fails its own URL assertion.
 
 - [ ] **Step 4: Run typecheck**
 
 Run: `npm run typecheck`
-Expected: PASS, except possibly `@/config/expense-categorise` (Task 5).
+Expected: PASS, cleanly. There is no acceptable residual error: Step 3 deliberately leaves
+`config/expense-categorise` alone, so nothing in this task can break that import.
 
 If it reports errors in unrelated files, check that the parent checkout is not behind
 `develop`'s `package.json`; a stale worktree install produces false typecheck errors. Run
@@ -600,7 +609,7 @@ non-secret var declared in `wrangler.jsonc`, so the deploy is atomic.
 - [ ] **Step 2: Rename the symbol, the env key and the importers**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude' -e 'EXPENSE_CATEGORISE_ENABLED|config/expense-categorise' \
+rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' -e 'EXPENSE_CATEGORISE_ENABLED|config/expense-categorise' \
   | xargs sed -i '' \
     -e 's/EXPENSE_CATEGORISE_ENABLED/EXPENSE_CATEGORIZE_ENABLED/g' \
     -e 's#config/expense-categorise#config/expense-categorize#g'
@@ -838,7 +847,7 @@ comment on view public.return_authorisations is
 - [ ] **Step 2: Switch the code to the new table names**
 
 ```bash
-rg -l --glob '!node_modules' --glob '!.claude' --glob '!supabase/migrations' \
+rg -l --glob '!node_modules' --glob '!.claude/worktrees/**' --glob '!docs/**' --glob '!.superpowers/**' --glob '!supabase/migrations' \
    -e 'return_authorisations|categorise_proposals' \
   | xargs sed -i '' \
     -e 's/return_authorisations/return_authorizations/g' \
