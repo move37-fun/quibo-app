@@ -291,7 +291,7 @@ subsets.
 | A3 | Continue | No VAT screen (grossed-up £42,000 < £90,000) and no region screen — the calculator no longer asks region, so `calc_region_gate` cannot fire here |
 | A4 | Capture the lead with a fresh alias | Lead saved; account provisioned; upload token minted. **No email sent and no session minted** at capture |
 | A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*. Stamps `statements_received_at` **only**; `submitted_at` stays NULL and the token is **not** spent — see below |
-| A5b | Read the token from Supabase (query below) and open `/upload/<token>` | **Two things on one page: the progress bar says "We've got your documents", AND the UTR/NI form is still below it.** See the checklist under *What to look at on that page* |
+| A5b | Read the token from Supabase (query below) and open `/upload/<token>` | **Two things on one page: the journey rail shows CIS documents already done, AND the UTR/NI form is still below it.** See the checklist under *What to look at on that page* |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
 | A7 | **Watch the done screen** — the per-file list reports the pipeline as it runs | Each file moves *Waiting to be read* → *Read and checked*, above a running *"N of 24 statements read"*; then *"Sorting the payments we found into categories…"*, then *"Sorted into categories — N places ready for you to check"*. **Nothing to click and no operator step**: it polls every 4s and resumes a stalled batch itself. If it looks stuck, press **Check again** — that re-dispatches a dropped hop, which is the observed failure (§9 finding 11), and is **not** a re-parse. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
@@ -338,14 +338,15 @@ Then open `https://staging.quibo.co.uk/upload/<upload_token>`.
 
 ### A5b — what to look at on that page
 
-Top to bottom. **In one line: it should say "We've got your documents" at the top and still show
-the UTR/NI form below.**
+Top to bottom. **In one line: the rail at the top should show CIS documents already behind them,
+and the UTR/NI form should still be below it.**
 
 | # | Look at | Pass | Fail |
 | --- | --- | --- | --- |
-| 1 | **The progress bar at the top** | *"We've got your documents"* — marker **Received**, the middle of three stages. *"We're going through your statements"* (**Checking**) is also a pass; it just means a parse has run | ❌ *"We're waiting for your documents"*. **This is the bug**: `caseStageFrom` must treat **either** marker as arrival, so this means something is reading `submitted_at` alone |
-| 2 | **The CIS form, below the bar** | The **identity fields** — UTR, National Insurance number, full name, date of birth, address, postcode, phone — plus a consent tick and a file drop zone | ❌ A panel titled *"Thanks — we've already got your documents"*. That is the `used` state, i.e. A5 wrongly stamped `submitted_at` and burnt the link.<br>❌ *"This link has expired"* is a **different** failure — wrong token, or revoked/expired |
+| 1 | **The journey rail at the top** | Six stations left to right: **Estimate · CIS documents · Bank documents · AI review · Questions · Form**. **Estimate** and **CIS documents** are solid bars (done); **Bank documents** is the current one, ringed and bold, captioned *"Send us your bank statements…"*; the rest are muted. (After A6 the current one moves on: with statements in but nothing parsed the caption reads *"We'll start checking as soon as your statements are with us."*) | ❌ **CIS documents** drawn as current, or as a **dashed** bar (skipped). **This is the bug**: `loadCaseArtefacts` must treat **either** marker as arrival, so this means something is reading `submitted_at` alone.<br>❌ **No rail at all** means the artefact counts could not be read — a failed read deliberately draws nothing rather than drawing zeros |
+| 2 | **The CIS form, below the rail** | The **identity fields** — UTR, National Insurance number, full name, date of birth, address, postcode, phone — plus a consent tick and a file drop zone | ❌ A panel titled *"Thanks — we've already got your documents"*. That is the `used` state, i.e. A5 wrongly stamped `submitted_at` and burnt the link.<br>❌ *"This link has expired"* is a **different** failure — wrong token, or revoked/expired |
 | 3 | **A bank-statement section below a divider** | Present | Absent (it renders for `valid` **and** `used`, so it is context, not pass/fail) |
+| 4 | **Anywhere on the rail** | No money. The rail names stations and says where the case stands | ❌ Any figure — an estimate, a refund range, a total. This page is reachable from a link with no account behind it, so the rail carries no figures at all |
 
 Those two together are the whole point: we **recorded the arrival** *and* **kept the identity door
 open**. Either one alone is a defect.
@@ -664,7 +665,7 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 7 | The "optional" expenses field silently removes the filing branch | **No — undecided** |
 | 8 | `needs_review` unreachable | **Yes — documented** |
 | 9 | Car allowance outside every second-check rule | **Yes — by construction** |
-| 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided** |
+| 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided.** ✅ Closed 14 Sep 2026 by the journey rail, which retired `CaseProgress` |
 | 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
 | 12 | The upload screens never say a subbie can sign in and come back | **DECIDED 9 Sep 2026 — Gabriel: surface it.** Not built |
 | 13 | The calculator prepares a real return from self-reported figures — no documents, no second check, no charge | **No — never raised** (found 10 Sep 2026) |
@@ -840,6 +841,19 @@ bar would promise precision we cannot evidence and a speed nobody has agreed.
 **So the fix is to mount the component that already exists, not to design a new one.** Raised by
 Gabriel while testing, 9 Sep 2026.
 
+✅ **CLOSED 14 Sep 2026, and not the way this paragraph proposed.** `CaseProgress` was **retired**
+rather than mounted: the six-station **journey rail** ([components/journey/JourneyRail.tsx](../components/journey/JourneyRail.tsx),
+model in [lib/journey/stations.ts](../lib/journey/stations.ts)) replaced it and renders on the
+calculator from the **first** screen, on `/upload/[token]`, on `/estimate/[token]`, on
+`/upload/[token]/questions` and on `/dashboard/questions`. Everything the paragraph above defends
+still holds: every station is backed by an artefact, it is monotone by construction, and no
+timeframe is promised while `CASE_RESPONSE_TIME` is null. The three stages became six stations
+(Estimate, CIS documents, Bank documents, AI review, Questions, Form) because the question a subbie
+was asking — *"how much further?"* — needs the whole line, not our own workflow. A skipped upload
+step draws as a **dashed** bar (`passed_without_sending`), never as done. **The copy this plan used
+to quote — *"We've got your documents"*, and the markers Waiting / Received / Checking — no longer
+exists anywhere in the repo.**
+
 ### Finding 11 — the pipeline stalled mid-batch, and nothing surfaced it to the tester
 
 Observed on the first real staging run, 9 Sep 2026, batch `d9649dea` (lead `a8d43a3a`):
@@ -916,9 +930,10 @@ worth little while the button that does it disappears on refresh. Fixing this on
 screen that *promises* a way back next to a control that is no longer there.
 
 **Cheapest honest version:** copy only, no new CTA, not wired to `account_prompt_*` — so it informs
-without changing the measured funnel. The two adjacent fixes (mount `CaseProgress` on the done
-screen per finding 10, and stop the sign-in button vanishing on reload) close most of the same gap
-and touch no decision at all.
+without changing the measured funnel. The two adjacent fixes (show the journey rail on the done
+screen per finding 10 — **done 14 Sep 2026**, though by replacing `CaseProgress` with the rail
+rather than by mounting it — and stop the sign-in button vanishing on reload) close most of the
+same gap and touch no decision at all.
 
 ### Finding 13 — the calculator prepares a real return from self-reported figures, free and unexamined
 
@@ -980,6 +995,11 @@ So after a refresh on the done screen the subbie sees their case progress — be
 `DoneCaseProgress` is keyed on `leadId`, which `resume.ts` persists — and **no** "Email me a
 sign-in link" button, because `onSendSignInLink` is withheld without `uploadToken`, which is
 in-memory only. The screen reads as working. The only route back is gone.
+
+⚠️ **Unchanged by the 14 Sep 2026 journey rail, despite the component name.** `DoneCaseProgress`
+was retired, but the rail that replaced it is keyed on the same persisted `leadId`, so the
+asymmetry this finding describes still holds exactly as written: **a refresh loses the button and
+keeps the progress.**
 
 **Close the tab and it is worse:** `sessionStorage` (`qb_calc_v2`) is per-tab and dies with it, so
 returning through browser history gives `?step=done` and nothing else — no figures, no `leadId`.
@@ -1052,12 +1072,25 @@ draws no sign-in button.
 | Situation | Route back | What they get |
 | --- | --- | --- |
 | **Same tab** | Automatic, from `sessionStorage` | Their step, figures, `leadId`, captured flag — **not** the upload token |
-| **Tab closed, web capture** | **Sign-in link → `/dashboard`** (done-screen button, or `/login`) | Case list, `CaseProgress`, bank-statement upload (**no card zone**), `/dashboard/questions`, `/dashboard/return` |
-| **Tab closed, WhatsApp / lead-form** | **`/upload/[token]`**, live 90 days | `CaseProgress` + the CIS identity form + repeatable bank upload |
-| **Just wants the figure again** | `/estimate/[token]` | The same token, resolved server-side |
+| **Tab closed, web capture** | **Sign-in link → `/dashboard`** (done-screen button, or `/login`) | Case list, bank-statement upload (**no card zone**), `/dashboard/questions` (**journey rail** at the top), `/dashboard/return` |
+| **Tab closed, WhatsApp / lead-form** | **`/upload/[token]`**, live 90 days | **Journey rail** + the CIS identity form + repeatable bank upload |
+| **Just wants the figure again** | `/estimate/[token]` | The same token, resolved server-side, with the **journey rail** above the figure |
 
-**The design intent is re-entry by artefact state, not by replaying calculator steps.**
-`CaseProgress` says where the case stands and the dashboard offers the next real action. That is
+⚠️ **What a tester should see on the rail, whichever route they came back by.** Six stations left to
+right — **Estimate · CIS documents · Bank documents · AI review · Questions · Form** — and the four
+states are distinguishable without colour: **done** is a solid bar, **current** is solid with a ring
+and a bolder label plus the only caption on screen, **upcoming** is muted, and a step they **skipped**
+is a **dashed** bar, never solid. The Form station is absent entirely, not greyed, where
+`PAPER_POST_FLOW_ENABLED` is off. **No figures anywhere on it.** The caption must match what we
+actually hold, not merely where they have got to: with nothing uploaded, AI review reads *"We'll start
+checking as soon as your statements are with us"*, and with questions part-answered, Form reads *"We'll
+have your return ready to print once everything's answered"*. ❌ *"in the queue to be checked"* or
+*"your return is ready to check, print, sign and post"* in either of those states is the defect.
+❌ **No rail at all** on a returning subbie means the artefact counts could not be read — deliberate,
+since drawing zeros would tell someone who uploaded last week that we are still waiting.
+
+**The design intent is re-entry by artefact state, not by replaying calculator steps.** The
+journey rail says where the case stands and the dashboard offers the next real action. That is
 also why `prepare_return` being unreachable by URL strands nobody: `/dashboard/return` is a
 documented **second entry point** to the same prepared return, because *"a subbie who uploaded
 documents did not necessarily come through the calculator at all"*.

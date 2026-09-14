@@ -124,10 +124,19 @@ of "we know nothing" and they must not be collapsed:
   set draws "we're waiting for your documents" at someone who uploaded last week.
 
 **3. An unreachable station is absent, not greyed.** `form` is omitted entirely
-when `PAPER_POST_FLOW_ENABLED` is off, or when expenses were defaulted
-(`expensesWereDefaulted` guards both `declaration` and `prepare_return`, so the
-default calculator path has no filing branch at all). A permanently grey circle
-for a station nobody can reach reads as a broken product.
+when `PAPER_POST_FLOW_ENABLED` is off. A permanently grey circle for a station
+nobody can reach reads as a broken product.
+
+⚠️ **Corrected 14 Sep 2026: `expensesWereDefaulted` is NOT a second gate on the
+Form station, and making it one was a defect.** It does guard the calculator's own
+`declaration` and `prepare_return` blocks — but so does `SELF_REPORTED_FILING_OPEN`,
+which is `false`, so that whole branch is dark for everyone and no conjunct copied
+from it belongs on the rail. The rail describes the **six-station journey**, not the
+calculator's closed filing branch, and the subbie does reach a prepared return by
+the token and dashboard route. With the extra conjunct in place the default
+calculator path drew **five** stations and `/upload/[token]`, one redirect later,
+drew **six**: the map grew a stop mid-journey, on a feature whose whole purpose is
+showing how close you are. `PAPER_POST_FLOW_ENABLED` is the only gate.
 
 ## Architecture
 
@@ -295,12 +304,23 @@ nobody can read the stages of is decoration*.
 
 **Pure tests carry the weight** (`lib/journey/stations.test.ts`):
 
-- Monotonicity across every artefact combination.
+- Monotonicity holds **by construction**, so there is no test for it and there
+  should not be one: every artefact the rail reads only ever accumulates (a
+  submission is claimed once; batches, parsed rows, answers and declarations are
+  all append-only), and `furthestPosition` takes the later of the two feeders.
+  A test over "every artefact combination" would be asserting a property of the
+  arithmetic rather than of any behaviour a change could break.
 - A skipped CIS step renders `passed_without_sending`, never `done`.
-- `form` is absent under both gates (`PAPER_POST_FLOW_ENABLED` off;
-  `expensesWereDefaulted`).
+- `form` is absent when `PAPER_POST_FLOW_ENABLED` is off. That is the **only**
+  gate; see the correction under honesty rule 3.
 - `null` artefacts produce no rail.
 - Every station has copy (enforced by the `Record`, pinned by a test anyway).
+- **The caption a real subbie reads on a real path**, station and sentence
+  together, as a persona table. Added 14 Sep 2026: nothing previously asserted
+  the sentence itself, and two false ones had reached customer-facing screens
+  (a skipped-uploads subbie told their documents were "safe with us", and a
+  single answered card captioned "your return is ready to check, print, sign and
+  post").
 
 **Component tests:** the four states render distinguishably, `aria-current` lands
 on the current station, labels are always present.
