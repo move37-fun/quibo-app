@@ -54,6 +54,12 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
   extension, which is deterministic, respects `.gitignore`, and cannot wander into
   `docs/`, `.superpowers/`, `supabase/migrations/` or a nested worktree because none of them
   are in the pathspec list. Do not reintroduce `rg` into a command in this plan.
+- ⚠️ **The code lives in more places than the obvious six.** Besides `app/ components/ config/
+  lib/ emails/ scripts/`, this repo has top-level `test/` (49 files), `e2e/` (3), `hooks/` (2)
+  and `worker/` (3). The first pathspec list and the guard's own `ROOTS` both omitted all four,
+  so a rename could break something in `test/` while the guard reported clean. The pathspecs
+  now include them and the guard's `ROOTS` must match. `hmrc-sandbox-test/` stays excluded: it
+  is a standalone project that the app does not import, and CLAUDE.md says not to touch it.
 - **Run `npm ci` in the worktree before any typecheck, test or build.** It is not installed
   there. Node is already correct at 24.15.0, matching `.nvmrc`; if `node -v` ever disagrees,
   stop, because a failed install leaves a stale `node_modules` and the checks then pass
@@ -442,7 +448,7 @@ The list is long and order matters: replace longer names before their prefixes, 
 `CategoriseReviewTable` is rewritten before `CategoriseReview`. Run from the worktree root:
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/CategoriseReviewTable/CategorizeReviewTable/g' \
@@ -504,7 +510,7 @@ This is macOS `sed`, hence `-i ''`.
 - [ ] **Step 3: Fix the import paths the file renames broke**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's#lib/expense-categorise#lib/expense-categorize#g' \
@@ -656,7 +662,7 @@ non-secret var declared in `wrangler.jsonc`, so the deploy is atomic.
 - [ ] **Step 2: Rename the symbol, the env key and the importers**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/EXPENSE_CATEGORISE_ENABLED/EXPENSE_CATEGORIZE_ENABLED/g' \
@@ -895,7 +901,7 @@ comment on view public.return_authorisations is
 - [ ] **Step 2: Switch the code to the new table names**
 
 ```bash
-/usr/bin/git ls-files -- app components config lib emails scripts middleware.ts wrangler.jsonc .claude/rules \
+/usr/bin/git ls-files -- app components config lib emails scripts test e2e hooks worker middleware.ts wrangler.jsonc .claude/rules \
   | grep -E '\.(ts|tsx|mts|mjs|jsonc|md|sql)$' \
   | xargs sed -i '' \
     -e 's/return_authorisations/return_authorizations/g' \
