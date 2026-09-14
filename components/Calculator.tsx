@@ -98,6 +98,15 @@ export function Calculator({
   // capture returns no id (see onCaptured) — the flow still moved past capture, and a
   // restore has to know that.
   const [captured, setCaptured] = useState(false);
+  // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
+  // NOT persisted, and deliberately distinct from `captured`: `captured` is set on
+  // EVERY capture outcome (including one that got a token and is about to navigate
+  // away), so gating the acknowledgement on it too would paint "we'll be in touch
+  // shortly with a link" for the frames before that navigation actually leaves —
+  // telling a subbie who IS getting a link the opposite of what is happening. This
+  // flips true only in the no-token fallback, which is the only case that stays on
+  // this screen.
+  const [showAcknowledgement, setShowAcknowledgement] = useState(false);
   // ⚠️ THE 90-DAY UPLOAD TOKEN IS NO LONGER HELD HERE AT ALL, and that is deliberate.
   //
   // It used to live in state to authenticate the sign-in-link request. Because it is
@@ -649,7 +658,7 @@ export function Calculator({
       {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" &&
-        (captured ? (
+        (showAcknowledgement ? (
           // Reached only via the fallback below (no token minted): the lead is
           // saved, the form must not reappear (a second submit would create a
           // second lead), and there is nowhere else left to send this subbie.
@@ -708,8 +717,11 @@ export function Calculator({
               // nothing to move to: the post-capture steps are gone, and the token page
               // is unreachable without the token this branch did not get. Staying on
               // "capture" and swapping the form for an acknowledgement is the honest
-              // ending, and `captured` (persisted, set above) makes it survive a
-              // reload, so a refresh cannot produce a second lead from the same form.
+              // ending. `captured` (persisted, set above) is what tells a restore the
+              // flow already moved past capture; the acknowledgement itself is painted
+              // by `showAcknowledgement`, set here rather than above so it stays false
+              // on the token branch that navigates away instead.
+              setShowAcknowledgement(true);
             }}
           />
         ))}

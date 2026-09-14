@@ -293,18 +293,23 @@ describe("Calculator resume", () => {
    */
   describe("after capture", () => {
     /**
-     * ⚠️ ASSERTED THROUGH BEHAVIOUR, NOT A MOCKED `location`. jsdom refuses to
-     * redefine `location` or `location.assign` (`vi.spyOn` throws "Cannot redefine
-     * property", and `vi.stubGlobal` does not take either), so the navigation itself
-     * cannot be observed here. What CAN be observed is that the redirect branch ran:
-     * the flow leaves capture and does NOT render the in-flow CIS step.
+     * `vi.stubGlobal("location", ...)` replaces the whole global rather than
+     * patching `location.replace` in place (`vi.spyOn` throws "Cannot redefine
+     * property" — jsdom refuses that), the same technique the "acknowledges in
+     * place" test below uses. Asserting only that the CIS step is absent is no
+     * longer enough on its own: EVERY capture outcome leaves it absent now (the
+     * no-token fallback stopped rendering it too), so deleting this whole redirect
+     * branch would still leave that assertion green. The direct assertion on
+     * `replace` is what actually proves the redirect ran.
      *
-     * That the navigation is a DOCUMENT one is guarded where it belongs — as source
-     * shape, in test/no-soft-nav-into-internal-routes.test.ts, which fails if any
-     * public file soft-navigates into a credential-bearing route. A mock here would
-     * have proven less and broken on the next jsdom upgrade.
+     * That the navigation is a DOCUMENT one (not router.push/<Link>) is guarded
+     * where it belongs — as source shape, in
+     * test/no-soft-nav-into-internal-routes.test.ts, which fails if any public
+     * file soft-navigates into a credential-bearing route.
      */
     it("leaves the in-flow journey when a token came back", async () => {
+      const replace = vi.fn();
+
       await captureWithoutToken({
         captureResponse: {
           ok: true,
@@ -312,11 +317,12 @@ describe("Calculator resume", () => {
           token: "tok_abc",
           account: true,
         },
+        // Stubbed here, not before the mount: see the note on `beforeSubmit`.
+        beforeSubmit: () =>
+          vi.stubGlobal("location", { ...window.location, replace }),
       });
 
-      // The redirect branch returns before the fallback runs, so the CIS step
-      // is absent — the subbie is on their way to /upload/tok_abc instead.
-      expect(screen.queryByText("Send us your CIS statements")).toBeNull();
+      expect(replace).toHaveBeenCalledWith("/upload/tok_abc");
     });
 
     it("acknowledges in place when capture returns a lead but no token", async () => {
@@ -325,9 +331,12 @@ describe("Calculator resume", () => {
       // moved to a step that is about to stop existing, and must not be shown the
       // form again: a second submit would create a second lead.
       const replace = vi.fn();
-      vi.stubGlobal("location", { ...window.location, replace });
 
-      await captureWithoutToken();
+      await captureWithoutToken({
+        // Stubbed here, not before the mount: see the note on `beforeSubmit`.
+        beforeSubmit: () =>
+          vi.stubGlobal("location", { ...window.location, replace }),
+      });
 
       // No jest-dom in this repo (see NextStepsPanel.test.tsx's note) — matched
       // with the truthy/null style the rest of this file already uses, not the
@@ -826,6 +835,16 @@ async function captureWithoutToken(
   over: {
     /** What POST /api/leads answers. */
     captureResponse?: Record<string, unknown>;
+    /**
+     * Run after the mount has settled — so the step-url hook has already read the
+     * real, unstubbed `window.location` to land on "capture" — and just before the
+     * submit click that fires `onCaptured`. A caller that stubs `location` (e.g. to
+     * spy on `replace`) must do it here, not before calling this helper: stubbing
+     * earlier hands the mount's restore effect a frozen PRE-navigation snapshot
+     * (`{...window.location}` copies values, not live getters), so it never sees
+     * `?step=capture` and the form never renders at all.
+     */
+    beforeSubmit?: () => void;
   } = {},
 ) {
   const captureResponse = over.captureResponse ?? {
@@ -860,6 +879,7 @@ async function captureWithoutToken(
   fireEvent.click(
     screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
   );
+  over.beforeSubmit?.();
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", { name: /send me my exact figure/i }),
@@ -1059,16 +1079,6 @@ describe("Calculator — account prompt events", () => {
  * upload tokens.
  */
 describe("Calculator — step ordering around the cis step", () => {
-  it("sends a captured lead to the CIS step, not straight to the bank upload", async () => {
-    // Rich's order: CIS statements (page 4) come before bank statements (page 5).
-    // A restore straight to "cis" (clampStep still binds it to the persisted
-    // leadId, same as "upload") — the same technique the it.each below already
-    // uses, since a live capture no longer lands here (see the note above).
-    seed(stored({ captured: true, leadId: "lead-1" }));
-    await mountAt(`/${trade.slug}?step=cis`);
-    expect(screen.getByText(/send us your CIS statements/i)).toBeTruthy();
-  });
-
   it("continues to the bank-statement step after a successful CIS upload, not only after skipping it", async () => {
     // The skip path (captureThenSkipToDone) already proves onSkip -> "upload". This
     // proves the OTHER exit — a real, successful submission's onDone -> "upload" —
