@@ -30,5 +30,8 @@ export async function POST(request: Request) {
     sessionId: jar.get("qb_sid")?.value ?? null,
   });
 
-  return NextResponse.json({ hasToken: token !== null }, { status: 200 });
+  // `!token` (not `token !== null`): an empty string is falsy but !== null, and the
+  // two routes must agree on what "no token" means, since the redirect route treats
+  // an empty string as unresolved too.
+  return NextResponse.json({ hasToken: !!token }, { status: 200 });
 }

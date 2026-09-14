@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // See app/api/upload/resume-target/route.test.ts for why this is vi.hoisted rather than
 // a plain top-level const: importing "./route" below loads the mocked module before a
@@ -8,8 +8,13 @@ const { resolveResumeTarget } = vi.hoisted(() => ({
   resolveResumeTarget: vi.fn(),
 }));
 vi.mock("@/lib/upload/resume-target", () => ({ resolveResumeTarget }));
+
+// Mutable per-test so one case can drop the qb_sid cookie without a second mock setup.
+const cookieJar = vi.hoisted(() => ({
+  get: (_name: string) => ({ value: "sid-1" }) as { value: string } | undefined,
+}));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => ({ value: "sid-1" }) }),
+  cookies: async () => ({ get: (name: string) => cookieJar.get(name) }),
 }));
 
 import { POST } from "./route";
@@ -26,6 +31,19 @@ const post = (fields: Record<string, string>) => {
 };
 
 describe("POST /upload/resume", () => {
+  beforeEach(() => {
+    // Without this, toHaveBeenCalledWith below would match against the CUMULATIVE call
+    // history rather than this test's own call, and a wrongly-sourced sessionId in an
+    // earlier test would make a later, correct-looking assertion pass regardless of
+    // what the route under test actually did this time.
+    resolveResumeTarget.mockClear();
+  });
+
+  afterEach(() => {
+    // Restore the default present-cookie behaviour after the "no cookie" test below.
+    cookieJar.get = () => ({ value: "sid-1" });
+  });
+
   it("redirects to the upload page with 303, not 307", async () => {
     resolveResumeTarget.mockResolvedValue("tok_abc");
     const res = await post({ leadId: "lead-1" });
@@ -64,5 +82,31 @@ describe("POST /upload/resume", () => {
     const res = await post({ leadId: "lead-1" });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://example.test/");
+  });
+
+  it("calls the resolver with the form's leadId and the qb_sid cookie value, never the client's own sessionId", async () => {
+    // The pair proof is the whole security model: sessionId must come from the cookie
+    // jar, never from anything the client sent in the form. A mock that only checks
+    // the redirect destination would pass even if the route read sessionId off the
+    // form body, which would let a forged form impersonate any session.
+    resolveResumeTarget.mockResolvedValue("tok_abc");
+    await post({ leadId: "lead-1", sessionId: "attacker-supplied" });
+    expect(resolveResumeTarget).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      sessionId: "sid-1",
+    });
+  });
+
+  it("forwards sessionId: null, not undefined, when the qb_sid cookie is absent", async () => {
+    // The resolver treats a missing session as no proof; "omitted" and "null" must
+    // not be allowed to drift apart, since an omitted field could later be given a
+    // default that isn't null.
+    cookieJar.get = () => undefined;
+    resolveResumeTarget.mockResolvedValue(null);
+    await post({ leadId: "lead-1" });
+    expect(resolveResumeTarget).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      sessionId: null,
+    });
   });
 });
