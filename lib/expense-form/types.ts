@@ -129,6 +129,24 @@ export interface CardField {
   /** percentage control: always 0..100. */
   min?: number;
   max?: number;
+  /**
+   * Render a second input beside this one taking the same answer the other way
+   * round — a percentage box next to an amount, or an amount box next to a
+   * percentage. The value is the group total the two are shares of.
+   *
+   * ⚠️ ONE FIELD WITH TWO WAYS IN, NEVER A SECOND FIELD. A `CardField` carries
+   * a `questionId` and the save route persists whatever visible field it finds,
+   * so a second field here would mint a second answer for one fact and the two
+   * could disagree — and on an apportioned card the second answer would be a
+   * `group_work_amount`, which `claimFrom` (lib/live-questions/apply.ts) reads
+   * as a reason to switch apportionment off entirely. Whichever box is typed,
+   * the value POSTED is this field's own kind; the other box only ever displays
+   * what that value implies (`workUseFromPence`/`applyWorkUse`, ./percent.ts).
+   *
+   * Undefined leaves the field with the single control it has today, which is
+   * every field except the work-share ones.
+   */
+  linkedShareTotalPence?: Pence;
   /** Prefilled prior answer, rendered as an editable summary. */
   answer: CardAnswerValue | null;
   /**
