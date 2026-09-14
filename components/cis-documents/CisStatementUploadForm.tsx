@@ -166,9 +166,10 @@ export function CisStatementUploadForm({
     // step, moving to it already tells the subbie the statements arrived, so the
     // separate "Statements received" screen is a click that says nothing new.
     //
-    // Where there is NO next step — the tokenised page, which shows the CIS and
-    // bank uploads together — that reasoning does not hold and the panel below
-    // is the only acknowledgement the subbie ever gets, so it still renders.
+    // Where there is NO next step — the tokenised page, whose way onward is the
+    // page's own continue control rather than a step change — that reasoning
+    // does not hold and the panel below is the only acknowledgement the subbie
+    // ever gets, so it still renders.
     if (onDone) {
       onDone();
       return;
@@ -295,8 +296,9 @@ export function CisStatementUploadForm({
             )}
           </Button>
           {/* Only where there IS somewhere to skip to. On the tokenised page
-              both uploads are on one screen, so a skip control would move
-              nothing — and rendering it inert is worse than not rendering it. */}
+              the way onward is the page's own continue control, not a skip
+              inside this form, so a skip control here would move nothing —
+              and rendering it inert is worse than not rendering it. */}
           {onSkip ? (
             <Button
               type="button"
