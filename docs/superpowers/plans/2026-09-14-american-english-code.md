@@ -1030,6 +1030,12 @@ The task `Rename the three normalize* identifiers to British spelling`
 
 - Drop `app/api/dashboard/authorise/route.ts` and the admin shim, and remove both from the
   guard's `ALLOW` list.
+- Drop the request-body fallback in `app/api/prepared-return/route.ts`
+  (`body.authorizedCase ?? body.authorisedCase`) and the test that covers it, named
+  "still reads the snapshot from the OLD authorisedCase body key". It exists for the same
+  deploy window as the route shims and must not outlive them: left in place it quietly
+  keeps a British key alive on a live wire contract, which is the sort of thing that is
+  still there in two years.
 - Write the contract migration: `drop view public.categorise_proposals;`,
   `drop view public.return_authorisations;`, then
   `alter table public.return_authorizations rename column authorised_at to authorized_at;`
