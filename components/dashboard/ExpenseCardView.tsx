@@ -651,14 +651,56 @@ function MoneyControl({
       ? shareTextFromPence(value.pence, total)
       : "",
   );
-  // Which linked box, if either, currently holds a figure we cannot use, and
-  // why. See `LinkedShareError` for why an unusable entry is not treated as a
-  // cleared one, and `LinkedBoxProblem` for why the two amount faults differ.
-  const [invalid, setInvalid] = useState<LinkedBoxProblem | null>(null);
+  // ⚠️ ONE SLOT PER BOX, NEVER ONE BETWEEN THEM. Both inputs used to write a
+  // single `invalid`, so flagging the amount and then mistyping the share
+  // OVERWROTE the amount's fault: its `aria-invalid` cleared while it still
+  // held the rejected figure, and the only message left was the share's. See
+  // `LinkedShareError` for why an unusable entry is not treated as a cleared
+  // one, and `LinkedBoxProblem` for why the two amount faults differ.
+  const [amountProblem, setAmountProblem] = useState<AmountProblem | null>(
+    null,
+  );
+  const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
   // Narrowed once so the handlers below can close over a non-null total rather
   // than re-proving it inside every callback.
   const linkedTotal = total !== undefined && total > 0 ? total : null;
   const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
+  // The ceiling this box is judged against, whichever path it is on: the
+  // linked group total, or `maxMinor` alone on the unlinked accountancy box.
+  const overBound = (pence: number) =>
+    linkedTotal !== null
+      ? pence > linkedTotal
+      : field.maxMinor !== undefined && pence > field.maxMinor;
+
+  // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL. Both texts are seeded once, so a
+  // card left open while another statement lands kept showing a share worked
+  // out against the OLD total. Adjusting state during render (React's
+  // documented "props changed" idiom) rather than keying `FieldRow` on the
+  // total, because a remount would destroy in-progress typing on every
+  // `router.refresh()`. Only the DERIVED box is rewritten: the amount is what
+  // gets stored here, so whatever the subbie is part-way through typing
+  // survives.
+  const [totalSeen, setTotalSeen] = useState(total);
+  if (total !== totalSeen) {
+    setTotalSeen(total);
+    if (linkedTotal !== null && parsedPence !== null) {
+      const share = shareTextFromPence(parsedPence, linkedTotal);
+      // An amount still above the NEW total has no share to express it as, and
+      // `shareTextFromPence` says so with "". Blanking the box on that would
+      // withdraw an entry over a refresh the subbie did not ask for, which is
+      // the one thing an unusable figure must never do.
+      if (share !== "") setShareText(share);
+    }
+    // A figure rejected against the old total can be perfectly good against
+    // the new one, so the fault must not outlive the bound that produced it.
+    if (
+      amountProblem === "amount_over_total" &&
+      parsedPence !== null &&
+      !overBound(parsedPence)
+    ) {
+      setAmountProblem(null);
+    }
+  }
   // Bounded above by the group total, mirroring the server's own check
   // (answerScope in app/api/dashboard/answers/route.ts) — a work part cannot
   // exceed what was actually spent.
@@ -678,7 +720,7 @@ function MoneyControl({
     // shows the number they actually typed. On a tax figure, refusing and
     // leaving the message up is the safer half of the trade: they fix the
     // entry, blur again, and it saves.
-    if (invalid !== null) return;
+    if (amountProblem !== null || shareProblem !== null) return;
     if (!valid || field.questionId === null || parsedPence === null) return;
     const amount: AnswerDraft = {
       questionId: field.questionId,
@@ -700,48 +742,77 @@ function MoneyControl({
     onSave(amount);
   };
 
+  // Each box points at ITS OWN message, so a screen reader tabbing back to the
+  // amount reads the amount's fault rather than whichever was written last.
+  // `aria-invalid` alone says something is wrong without saying what.
+  const amountErrorId = `${id}-amount-error`;
+  const shareErrorId = `${id}-share-error`;
+
   const amountInput = (
     <Input
       id={id}
       inputMode="decimal"
       placeholder="£"
       value={text}
-      aria-invalid={isAmountProblem(invalid) ? true : undefined}
+      aria-invalid={amountProblem !== null ? true : undefined}
+      aria-describedby={amountProblem !== null ? amountErrorId : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
         const pence = next.trim() === "" ? null : parseAmountToPence(next);
-        // ⚠️ THE UNLINKED PATH IS DELIBERATELY UNTOUCHED. The accountancy fee
-        // box takes this branch: it has no sibling to protect, and its draft
-        // today ignores `maxMinor`, so validating here would change what a
-        // card unrelated to this fix records.
+        // ⚠️ THE UNLINKED PATH: the accountancy fee box, which has no sibling.
+        // It used to set no problem at all, so an entry above `maxMinor`
+        // updated the draft and then `commit` returned silently on `!valid` —
+        // the box looked filled in and accepted while nothing was saved. It
+        // still cannot STORE a wrong figure; what was missing was saying so.
         if (linkedTotal === null) {
-          onChange(
-            pence !== null && pence >= 0 ? { kind: "money", pence } : null,
-          );
+          if (next.trim() === "") {
+            setAmountProblem(null);
+            onChange(null);
+            return;
+          }
+          // Unusable withdraws nothing here either, so the last good draft
+          // stands rather than being silently blanked mid-correction.
+          if (pence === null || pence < 0) {
+            setAmountProblem("amount_unreadable");
+            return;
+          }
+          if (overBound(pence)) {
+            setAmountProblem("amount_over_total");
+            return;
+          }
+          setAmountProblem(null);
+          onChange({ kind: "money", pence });
           return;
         }
         if (next.trim() === "") {
-          // Withdrawn, so the share goes with it.
+          // Withdrawn, so the share goes with it — and with the share goes any
+          // fault it was holding, which is now about a box that reads empty.
           setShareText("");
-          setInvalid(null);
+          setAmountProblem(null);
+          setShareProblem(null);
           onChange(null);
           return;
         }
         // Unusable withdraws nothing: the share box and the draft both stand,
         // and the message says why this figure was not taken. Which message
         // depends on WHICH fault, so the two are kept apart here rather than
-        // collapsed into one "could not use that".
+        // collapsed into one "could not use that". The SHARE's fault is left
+        // alone, because this entry has not rewritten that box.
         if (pence === null) {
-          setInvalid("amount_unreadable");
+          setAmountProblem("amount_unreadable");
           return;
         }
         const share = workUseFromPence(pence, linkedTotal);
         if (share === null) {
-          setInvalid("amount_over_total");
+          setAmountProblem("amount_over_total");
           return;
         }
-        setInvalid(null);
+        // Usable, so the share box is REWRITTEN from it — which is why this
+        // clears the share's fault too: that fault was about a figure the box
+        // no longer holds.
+        setAmountProblem(null);
+        setShareProblem(null);
         setShareText(String(share));
         onChange({ kind: "money", pence });
       }}
@@ -750,8 +821,21 @@ function MoneyControl({
   );
 
   // A group total of zero has no share to express an amount as, so the second
-  // box is withheld rather than rendered as a permanently dead 0%.
-  if (linkedTotal === null) return amountInput;
+  // box is withheld rather than rendered as a permanently dead 0%. The fee can
+  // still be out of range on this path, so the message comes with it — that
+  // silence was the whole fault.
+  if (linkedTotal === null) {
+    return (
+      <div className="space-y-1">
+        {amountInput}
+        <LinkedShareError
+          id={amountErrorId}
+          problem={amountProblem}
+          total={field.maxMinor ?? 0}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-1">
@@ -766,22 +850,31 @@ function MoneyControl({
             min={0}
             max={100}
             value={shareText}
-            aria-invalid={invalid === "share_out_of_range" ? true : undefined}
+            aria-invalid={shareProblem !== null ? true : undefined}
+            aria-describedby={shareProblem !== null ? shareErrorId : undefined}
             onChange={(e) => {
               const next = e.target.value;
               setShareText(next);
               if (next.trim() === "") {
+                // Withdrawn, so the amount goes with it, and both faults go
+                // with the figures that caused them.
                 setText("");
-                setInvalid(null);
+                setAmountProblem(null);
+                setShareProblem(null);
                 onChange(null);
                 return;
               }
               const share = asWorkUsePercent(Number(next));
               if (share === null) {
-                setInvalid("share_out_of_range");
+                // Out of range rewrites nothing, so the AMOUNT's fault stands:
+                // that box still holds whatever it was flagged for.
+                setShareProblem("share_out_of_range");
                 return;
               }
-              setInvalid(null);
+              // Usable, so the amount box is rewritten from it and its fault
+              // clears with the figure it was about.
+              setShareProblem(null);
+              setAmountProblem(null);
               // The share is not stored; it is turned into the amount that IS.
               const pence = applyWorkUse(linkedTotal, share);
               setText(amountTextFromPence(pence));
@@ -791,7 +884,16 @@ function MoneyControl({
           />
         }
       />
-      <LinkedShareError invalid={invalid} total={linkedTotal} />
+      <LinkedShareError
+        id={amountErrorId}
+        problem={amountProblem}
+        total={linkedTotal}
+      />
+      <LinkedShareError
+        id={shareErrorId}
+        problem={shareProblem}
+        total={linkedTotal}
+      />
     </div>
   );
 }
@@ -836,15 +938,9 @@ const LINKED_AMOUNT_LABEL = "Amount of these payments that was for work";
  * mistyped a decimal point that their spending may be missing from our
  * records, which is untrue and sends them looking for a document.
  */
-type LinkedBoxProblem =
-  | "amount_over_total"
-  | "amount_unreadable"
-  | "share_out_of_range";
-
-/** Whether the problem belongs to the amount box rather than the share box. */
-function isAmountProblem(problem: LinkedBoxProblem | null): boolean {
-  return problem === "amount_over_total" || problem === "amount_unreadable";
-}
+type AmountProblem = "amount_over_total" | "amount_unreadable";
+type ShareProblem = "share_out_of_range";
+type LinkedBoxProblem = AmountProblem | ShareProblem;
 
 /**
  * The message for whichever linked box currently holds a figure we cannot use.
@@ -864,18 +960,21 @@ function isAmountProblem(problem: LinkedBoxProblem | null): boolean {
  * points at the missing statement instead.
  */
 function LinkedShareError({
-  invalid,
+  id,
+  problem,
   total,
 }: {
-  invalid: LinkedBoxProblem | null;
+  /** Wired to the owning box's `aria-describedby`, so the message is reachable. */
+  id: string;
+  problem: LinkedBoxProblem | null;
   total: number;
 }) {
-  if (invalid === null) return null;
+  if (problem === null) return null;
   return (
-    <FieldError>
-      {invalid === "amount_over_total"
+    <FieldError id={id}>
+      {problem === "amount_over_total"
         ? FORM_COPY.workAmountOutOfRange.replace("{max}", formatPence(total))
-        : invalid === "amount_unreadable"
+        : problem === "amount_unreadable"
           ? FORM_COPY.workAmountUnreadable
           : FORM_COPY.workShareOutOfRange}
     </FieldError>
@@ -919,11 +1018,34 @@ function WorkUsePercentControl({
       ? amountTextFromPence(applyWorkUse(total, value.percent))
       : "",
   );
-  // Which linked box, if either, currently holds a figure we cannot use. See
-  // `LinkedShareError`.
-  const [invalid, setInvalid] = useState<LinkedBoxProblem | null>(null);
+  // One slot per box, never one between them — see `MoneyControl`'s own note
+  // and `LinkedShareError`.
+  const [amountProblem, setAmountProblem] = useState<AmountProblem | null>(
+    null,
+  );
+  const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
   const linkedTotal = total !== undefined && total > 0 ? total : null;
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
+  const amountErrorId = `${id}-amount-error`;
+  const shareErrorId = `${id}-share-error`;
+
+  // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL, and on THIS card it is the money
+  // one — the harmful direction. The stored answer is the SHARE, so a card
+  // left open while another statement lands showed an amount that is no longer
+  // what the answer claims. Re-derived from the share currently ON SCREEN, so
+  // the two boxes always agree, and only the derived box is written: whatever
+  // the subbie is part-way through typing in the percentage survives.
+  // See `MoneyControl` for why this is not a remount key.
+  const [totalSeen, setTotalSeen] = useState(total);
+  if (total !== totalSeen) {
+    setTotalSeen(total);
+    if (linkedTotal !== null && percent !== null) {
+      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      // The amount box was just rewritten with a figure derived from a share
+      // in range, so any fault it held is about a figure it no longer shows.
+      setAmountProblem(null);
+    }
+  }
   // A vehicle card with no named vehicle yet has a null questionId here (the
   // field is display-only until the subbie names it — fields.ts's own rule).
   const disabled = field.questionId === null;
@@ -937,7 +1059,7 @@ function WorkUsePercentControl({
     // Same rule as `MoneyControl`'s own commit: an unresolved box blocks the
     // save, so an out-of-range amount cannot quietly store the percentage that
     // preceded it (nor snap the box back to it, hiding that it was rejected).
-    if (invalid !== null) return;
+    if (amountProblem !== null || shareProblem !== null) return;
     if (disabled || percent === null || field.questionId === null) return;
     if (linkedTotal !== null) {
       setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
@@ -954,25 +1076,31 @@ function WorkUsePercentControl({
       max={100}
       disabled={disabled}
       value={text}
-      aria-invalid={invalid === "share_out_of_range" ? true : undefined}
+      aria-invalid={shareProblem !== null ? true : undefined}
+      aria-describedby={shareProblem !== null ? shareErrorId : undefined}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
         if (next.trim() === "") {
-          // Withdrawn, so the amount goes with it.
+          // Withdrawn, so the amount goes with it, and both faults go with the
+          // figures that caused them.
           if (linkedTotal !== null) setAmountText("");
-          setInvalid(null);
+          setShareProblem(null);
+          setAmountProblem(null);
           onChange(null);
           return;
         }
         const parsed = asWorkUsePercent(Number(next));
         if (parsed === null) {
-          // Out of 0..100, which withdraws nothing: the amount box and the
-          // draft both stand.
-          setInvalid("share_out_of_range");
+          // Out of 0..100, which withdraws nothing and rewrites nothing: the
+          // amount box, the draft AND the amount's own fault all stand.
+          setShareProblem("share_out_of_range");
           return;
         }
-        setInvalid(null);
+        // Usable, so the amount box is rewritten from it and its fault clears
+        // with the figure it was about.
+        setShareProblem(null);
+        setAmountProblem(null);
         if (linkedTotal !== null) {
           setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, parsed)));
         }
@@ -1004,7 +1132,7 @@ function WorkUsePercentControl({
           {percentInput}
           {privateRemainder}
         </div>
-        <LinkedShareError invalid={invalid} total={0} />
+        <LinkedShareError id={shareErrorId} problem={shareProblem} total={0} />
       </div>
     );
   }
@@ -1020,32 +1148,41 @@ function WorkUsePercentControl({
             placeholder="£"
             disabled={disabled}
             value={amountText}
-            aria-invalid={isAmountProblem(invalid) ? true : undefined}
+            aria-invalid={amountProblem !== null ? true : undefined}
+            aria-describedby={
+              amountProblem !== null ? amountErrorId : undefined
+            }
             onChange={(e) => {
               const next = e.target.value;
               setAmountText(next);
               if (next.trim() === "") {
-                // Withdrawn, so the share goes with it.
+                // Withdrawn, so the share goes with it, and both faults go
+                // with the figures that caused them.
                 setText("");
-                setInvalid(null);
+                setAmountProblem(null);
+                setShareProblem(null);
                 onChange(null);
                 return;
               }
-              // Unusable withdraws nothing: the percentage box, the "% private"
-              // remainder and the draft all stand. The two faults are kept
-              // apart so the message matches the one that actually happened.
+              // Unusable withdraws nothing and rewrites nothing: the
+              // percentage box, the "% private" remainder, the draft AND the
+              // percentage's own fault all stand. The two amount faults are
+              // kept apart so the message matches the one that happened.
               const pence = parseAmountToPence(next);
               if (pence === null) {
-                setInvalid("amount_unreadable");
+                setAmountProblem("amount_unreadable");
                 return;
               }
               // The amount is not stored; it is turned into the share that IS.
               const share = workUseFromPence(pence, linkedTotal);
               if (share === null) {
-                setInvalid("amount_over_total");
+                setAmountProblem("amount_over_total");
                 return;
               }
-              setInvalid(null);
+              // Usable, so the percentage box is rewritten from it and its
+              // fault clears with the figure it was about.
+              setAmountProblem(null);
+              setShareProblem(null);
               setText(String(share));
               onChange({ kind: "work_use_percent", percent: share });
             }}
@@ -1055,7 +1192,16 @@ function WorkUsePercentControl({
         secondary={percentInput}
       />
       {privateRemainder}
-      <LinkedShareError invalid={invalid} total={linkedTotal} />
+      <LinkedShareError
+        id={amountErrorId}
+        problem={amountProblem}
+        total={linkedTotal}
+      />
+      <LinkedShareError
+        id={shareErrorId}
+        problem={shareProblem}
+        total={linkedTotal}
+      />
     </div>
   );
 }
