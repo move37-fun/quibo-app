@@ -34,15 +34,46 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-/** Queue the three counts in the order loadCaseArtefacts reads them: cis, batches, parsed. */
+/**
+ * Queue the five counts in the order loadCaseArtefacts reads them: cis, batches,
+ * parsed, answers, declarations. The last two default to 0 so the pre-existing
+ * tests, which only ever cared about the first three, need no changes here.
+ */
 function queueCounts(
   cisCount: number,
   batchCount: number,
   parsedCount: number,
+  answerCount = 0,
+  declarationCount = 0,
 ) {
   queue.push({ data: null, error: null, count: cisCount });
   queue.push({ data: null, error: null, count: batchCount });
   queue.push({ data: null, error: null, count: parsedCount });
+  queue.push({ data: null, error: null, count: answerCount });
+  queue.push({ data: null, error: null, count: declarationCount });
+}
+
+const READ_ORDER = [
+  "cis",
+  "batches",
+  "parsed",
+  "answers",
+  "declarations",
+] as const;
+
+/**
+ * Queue all five counts as zero except `which`, which errors instead. Used to
+ * prove each of the five reads independently trips the "return null, not
+ * zeros" branch — not just the first one in read order.
+ */
+function queueCountError(which: (typeof READ_ORDER)[number]) {
+  for (const name of READ_ORDER) {
+    queue.push(
+      name === which
+        ? { data: null, error: { message: "boom" } }
+        : { data: null, error: null, count: 0 },
+    );
+  }
 }
 
 describe("loadCaseArtefacts", () => {
@@ -56,6 +87,8 @@ describe("loadCaseArtefacts", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 0,
       parsedStatementCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
     });
   });
 
@@ -77,6 +110,8 @@ describe("loadCaseArtefacts", () => {
       cisDocumentsReceived: false,
       statementBatchCount: 0,
       parsedStatementCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
     });
   });
 
@@ -86,5 +121,23 @@ describe("loadCaseArtefacts", () => {
     queue.push({ data: null, error: null, count: 0 });
     const result = await loadCaseArtefacts("lead-1");
     expect(result).toBe(null);
+  });
+
+  it("counts answers and declarations alongside the documents", async () => {
+    queueCounts(0, 0, 0, 4, 1);
+
+    const artifacts = await loadCaseArtefacts("lead-1");
+
+    expect(artifacts?.answerCount).toBe(4);
+    expect(artifacts?.declarationCount).toBe(1);
+  });
+
+  it("returns null when the answers count fails", async () => {
+    // NULL RATHER THAN ZEROS on any failure. A zeroed set renders as "we're
+    // waiting for your documents" at someone who uploaded last week, and the
+    // two new queries must fail the same way the original three do.
+    queueCountError("answers");
+
+    expect(await loadCaseArtefacts("lead-1")).toBe(null);
   });
 });

@@ -28,6 +28,8 @@ describe("POST /api/case/progress", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       parsedStatementCount: 4,
+      answerCount: 0,
+      declarationCount: 0,
     });
 
     const res = await post({ leadId: LEAD });
@@ -77,6 +79,8 @@ describe("POST /api/case/progress", () => {
       cisDocumentsReceived: false,
       statementBatchCount: 0,
       parsedStatementCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
     });
 
     const res = await post({ leadId: LEAD });
@@ -92,6 +96,8 @@ describe("POST /api/case/progress", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 3,
       parsedStatementCount: 12,
+      answerCount: 0,
+      declarationCount: 0,
     });
 
     const body = (await (await post({ leadId: LEAD })).json()) as object;
