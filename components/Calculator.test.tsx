@@ -305,7 +305,7 @@ describe("Calculator resume", () => {
      * have proven less and broken on the next jsdom upgrade.
      */
     it("leaves the in-flow journey when a token came back", async () => {
-      await captureThenCisStep({
+      await captureWithoutToken({
         captureResponse: {
           ok: true,
           id: "lead-1",
@@ -314,25 +314,33 @@ describe("Calculator resume", () => {
         },
       });
 
-      // The redirect branch returns before `setStep("cis")`, so the CIS step is
-      // absent — the subbie is on their way to /upload/tok_abc instead.
+      // The redirect branch returns before the fallback runs, so the CIS step
+      // is absent — the subbie is on their way to /upload/tok_abc instead.
       expect(screen.queryByText("Send us your CIS statements")).toBeNull();
     });
 
-    it("falls back to the in-flow CIS step when no token came back", async () => {
-      // A REAL STATE, not a hypothetical: provisionCapturedLead is best-effort and
-      // never throws, so a GoTrue outage returns a lead id and no token. Redirecting
-      // anyway would land a subbie on /upload/undefined having just handed over their
-      // name and phone.
-      await captureThenCisStep();
+    it("acknowledges in place when capture returns a lead but no token", async () => {
+      // provisionCapturedLead is best-effort and never throws, so a GoTrue outage
+      // saves the lead, mints no token and still answers 201. The subbie must not be
+      // moved to a step that is about to stop existing, and must not be shown the
+      // form again: a second submit would create a second lead.
+      const replace = vi.fn();
+      vi.stubGlobal("location", { ...window.location, replace });
 
-      expect(screen.getByText("Send us your CIS statements")).toBeDefined();
+      await captureWithoutToken();
+
+      // No jest-dom in this repo (see NextStepsPanel.test.tsx's note) — matched
+      // with the truthy/null style the rest of this file already uses, not the
+      // brief's literal `toBeInTheDocument()`.
+      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
     });
 
     it("still never stores the token", async () => {
       // Finding 14's rule survives the new use: the token goes straight into the
       // navigation and never enters component state or sessionStorage.
-      await captureThenCisStep({
+      await captureWithoutToken({
         captureResponse: {
           ok: true,
           id: "lead-1",
@@ -803,43 +811,27 @@ describe.skipIf(!SELF_REPORTED_FILING_OPEN)(
 );
 
 /**
- * Drive a REAL capture through to the CIS step, stopping there.
+ * Drive a REAL capture whose response has a lead id and deliberately NO token —
+ * `provisionCapturedLead` is best-effort and never throws, so this is a real
+ * outcome (a GoTrue outage, a mint failure), not a hypothetical.
  *
- * Split out of `captureThenSkipToDone` (below) so the same capture drive can be
- * reused by a test that wants to land on "cis" itself, without also performing the
- * two skip clicks that walk past both upload steps to "done".
- *
- * The restore-based `skipUploadToDone` in the describe below cannot be used for the
- * sign-in-link tests: it rehydrates from sessionStorage, and the upload token
- * deliberately does not live there (it is a credential — see the state comments in
- * Calculator.tsx). Only a genuine capture response carries the token and the
- * account flag, and without both the button is not rendered at all.
+ * Only through the submit click: since this task closed the fallback in place
+ * (see `CaptureAcknowledgement` in Calculator.tsx), the app no longer moves off
+ * "capture" from here, so there is nothing further downstream to drive. A caller
+ * that needs a lead sitting on "cis"/"upload"/"done" seeds that restored state
+ * directly instead — see `captureThenSkipToDone` below, which no longer calls
+ * this helper for exactly that reason.
  */
-async function captureThenCisStep(
+async function captureWithoutToken(
   over: {
-    /** What POST /api/leads answers — the token and account flag come from here. */
+    /** What POST /api/leads answers. */
     captureResponse?: Record<string, unknown>;
-    /** What POST /api/upload/sign-in-link answers. */
-    signInLink?: { status: number; body: Record<string, unknown> };
   } = {},
 ) {
-  // ⚠️ NO `token`, DELIBERATELY, AND THE OMISSION IS THE POINT.
-  //
-  // Since 10 Sep 2026 a capture that returns a token REDIRECTS to /upload/<token>
-  // instead of advancing to the in-flow "cis" step, so a fixture carrying one would
-  // never reach the steps every test below this helper is about. A capture with a lead
-  // id and NO token is a real state — `provisionCapturedLead` is best-effort and never
-  // throws — and it is exactly the fallback path these steps now serve.
-  //
-  // The redirect itself is covered in its own describe block ("after capture").
   const captureResponse = over.captureResponse ?? {
     ok: true,
     id: "lead-1",
     account: true,
-  };
-  const signInLink = over.signInLink ?? {
-    status: 200,
-    body: { ok: true, maskedEmail: "d••••@hotmail.co.uk" },
   };
   const json = (body: Record<string, unknown>, status: number) =>
     Promise.resolve(
@@ -850,8 +842,6 @@ async function captureThenCisStep(
     );
   const fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url === "/api/leads") return json(captureResponse, 201);
-    if (url === "/api/upload/sign-in-link")
-      return json(signInLink.body, signInLink.status);
     throw new Error(`unexpected request to ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -879,18 +869,52 @@ async function captureThenCisStep(
 }
 
 /**
- * Drive a REAL capture through to the done screen.
+ * Land a previously captured lead on "cis", then skip through both upload
+ * steps — the CIS one, then the bank-statement one — to "done".
  *
- * Awaits `captureThenCisStep` (the capture itself, landing on "cis") and then
- * performs the two "I'll do this later" clicks needed to walk past both upload
- * steps — the CIS one, then the bank-statement one — to "done". The CIS form's
- * skip button carries the same text as the bank form's, so the same query
- * resolves each in turn.
+ * Used to drive a real capture and ride the app's own (now-removed)
+ * no-token-fallback advance into "cis". That fallback now stays on "capture"
+ * (this task's change), so a live capture can no longer reach "cis"/"upload"/
+ * "done" at all. Those screens are still real and still directly restorable —
+ * `clampStep` still binds them to a persisted `leadId` — so this seeds that
+ * state instead, the same technique `skipUploadToDone` below already uses,
+ * extended with `accountReady` so the sign-in-link CTA (which needs it — see
+ * `signInCtaDrawn` in Calculator.tsx) can be exercised too. The CIS form's skip
+ * button carries the same text as the bank form's, so the same query resolves
+ * each in turn.
  */
 async function captureThenSkipToDone(
-  over: Parameters<typeof captureThenCisStep>[0] = {},
+  over: {
+    /** Whether provisioning reported a customer account. Defaults true. */
+    accountReady?: boolean;
+    /** What POST /api/upload/sign-in-link answers. */
+    signInLink?: { status: number; body: Record<string, unknown> };
+  } = {},
 ) {
-  const fetchMock = await captureThenCisStep(over);
+  const signInLink = over.signInLink ?? {
+    status: 200,
+    body: { ok: true, maskedEmail: "d••••@hotmail.co.uk" },
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/upload/sign-in-link")
+      return Promise.resolve(
+        new Response(JSON.stringify(signInLink.body), {
+          status: signInLink.status,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    throw new Error(`unexpected request to ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  seed(
+    stored({
+      captured: true,
+      leadId: "lead-1",
+      accountReady: over.accountReady ?? true,
+    }),
+  );
+  await mountAt(`/${trade.slug}?step=cis`, false, true);
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", { name: /i'll do this later/i }),
@@ -1013,16 +1037,7 @@ describe("Calculator — account prompt events", () => {
     // The case that would have distorted the metric hardest: a GoTrue outage
     // suppresses real clicks and, unfixed, would have inflated the denominator at
     // the same moment — the conversion rate reading worse for two reasons at once.
-    await captureThenSkipToDone({
-      captureResponse: {
-        ok: true,
-        id: "lead-1",
-        // No token: with one, capture now redirects to /upload/<token> and the done
-        // screen is never reached, which would make this assertion pass for the wrong
-        // reason. `account: false` is what these tests are actually about.
-        account: false,
-      },
-    });
+    await captureThenSkipToDone({ accountReady: false });
 
     expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
   });
@@ -1032,9 +1047,10 @@ describe("Calculator — account prompt events", () => {
  * The sign-in link itself — the one thing the done screen's button was missing.
  *
  * It used to report the click and POST nothing, so a subbie who asked for a link
- * got an event and no email. The token that authenticates the request reaches the
- * browser exactly once, in the capture response, which is why these tests drive a
- * real capture rather than restoring one.
+ * got an event and no email. Since this task closed the no-token capture
+ * fallback to the "capture" screen itself, a live capture can no longer reach
+ * "done" at all — these tests, like the step-ordering ones below, now seed the
+ * restored state `captureThenSkipToDone` builds rather than driving one.
  */
 /**
  * Where the "cis" step sits in the journey, and where BOTH of its exits lead —
@@ -1045,8 +1061,11 @@ describe("Calculator — account prompt events", () => {
 describe("Calculator — step ordering around the cis step", () => {
   it("sends a captured lead to the CIS step, not straight to the bank upload", async () => {
     // Rich's order: CIS statements (page 4) come before bank statements (page 5).
-    // Uses the capture half of captureThenSkipToDone and stops before the skips.
-    await captureThenCisStep();
+    // A restore straight to "cis" (clampStep still binds it to the persisted
+    // leadId, same as "upload") — the same technique the it.each below already
+    // uses, since a live capture no longer lands here (see the note above).
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=cis`);
     expect(screen.getByText(/send us your CIS statements/i)).toBeTruthy();
   });
 
@@ -1055,8 +1074,9 @@ describe("Calculator — step ordering around the cis step", () => {
     // proves the OTHER exit — a real, successful submission's onDone -> "upload" —
     // which nothing at the Calculator level exercised before: CisStatementUploadForm's
     // own test proves onDone fires, but not what step the Calculator moves to next.
-    const fetchMock = await captureThenCisStep();
-    fetchMock.mockImplementation((url: string) => {
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=cis`);
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
       const json = (body: Record<string, unknown>, status: number) =>
         Promise.resolve(
           new Response(JSON.stringify(body), {
@@ -1068,6 +1088,7 @@ describe("Calculator — step ordering around the cis step", () => {
         return json({ ok: true }, 201);
       throw new Error(`unexpected request to ${url}`);
     });
+    vi.stubGlobal("fetch", fetchMock);
 
     const input = fileInputIn(document.body);
     pick(input, [pdf("cis-april.pdf")]);
@@ -1145,16 +1166,7 @@ describe("Calculator — the done screen's sign-in link", () => {
     // must not tell the subbie their account is ready — and must not offer a link
     // to it, since signInWithOtp creates nothing and would send no mail while the
     // route still answers ok.
-    await captureThenSkipToDone({
-      captureResponse: {
-        ok: true,
-        id: "lead-1",
-        // No token: with one, capture now redirects to /upload/<token> and the done
-        // screen is never reached, which would make this assertion pass for the wrong
-        // reason. `account: false` is what these tests are actually about.
-        account: false,
-      },
-    });
+    await captureThenSkipToDone({ accountReady: false });
 
     expect(screen.queryByText(/your account is ready/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();

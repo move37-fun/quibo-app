@@ -648,66 +648,71 @@ export function Calculator({
 
       {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
-      {step === "capture" && (
-        <CaptureStep
-          trade={trade}
-          town={town}
-          refValue={ref}
-          taxYear={taxYear}
-          region={region}
-          // Capture-only capital items, remembered from the input step (undefined
-          // if not entered) — sent with the lead, never used in the estimate.
-          assetPurchases={assetPurchases}
-          assetDisposals={assetDisposals}
-          onBack={() => setStep("result")}
-          onCaptured={({ leadId: id, account, token }) => {
-            // `captured` is what a restore reads: the flow moved past capture even
-            // when no id came back.
-            setCaptured(true);
-            setLeadId(id || null);
-            // The capture also returns the upload token; it is deliberately NOT
-            // destructured or kept — see the note where its state used to live. The
-            // flag is what the done screen is allowed to promise, and unlike the token
-            // it IS persisted (a boolean, no credential), so the sign-in offer
-            // survives a reload.
-            setAccountReady(account);
-            // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
-            //
-            // `fbevents.js` has no uninstall API, so once it is resident it survives a
-            // SOFT navigation — and Meta's automatic collection would then transmit the
-            // URL of the page it was carried to. That URL IS the credential here. A
-            // document navigation discards the page and the pixel with it, which is the
-            // only reason the consent gate on /upload (finding 15) actually holds.
-            // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
-            // this mistake; Calculator.test.tsx guards this imperative one.
-            //
-            // The token is USED here and still never STORED: it goes straight into the
-            // navigation and never enters component state (finding 14's rule).
-            if (id && token) {
-              // REPLACE, NOT ASSIGN. assign pushed the token page on top of the
-              // calculator, so Back returned into the post-capture flow with the
-              // token gone (it is memory-only) and stranded the subbie on an ending
-              // with no route onward. Replacing the capture entry means Back leaves
-              // the flow to the estimate screen instead. Still a document
-              // navigation: fbevents.js has no uninstall API, and this URL IS the
-              // credential.
-              window.location.replace(`/upload/${token}`);
-              return;
-            }
-            // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
-            // best-effort and never throws, so a capture can return a lead id and no
-            // token (a GoTrue outage, a mint failure). Those subbies keep the in-flow
-            // path rather than landing on /upload/undefined having just handed over
-            // their details.
-            if (id) setStep("cis");
-            // The freshly received outcome, not the state set two lines above —
-            // that state is not visible until the next render. Both are falsy on
-            // this branch (no id ⇒ nothing was provisioned), which is exactly why
-            // no prompt may be recorded here.
-            else goToDone({ accountReady: account, leadId: id || null });
-          }}
-        />
-      )}
+      {step === "capture" &&
+        (captured ? (
+          // Reached only via the fallback below (no token minted): the lead is
+          // saved, the form must not reappear (a second submit would create a
+          // second lead), and there is nowhere else left to send this subbie.
+          <CaptureAcknowledgement />
+        ) : (
+          <CaptureStep
+            trade={trade}
+            town={town}
+            refValue={ref}
+            taxYear={taxYear}
+            region={region}
+            // Capture-only capital items, remembered from the input step (undefined
+            // if not entered) — sent with the lead, never used in the estimate.
+            assetPurchases={assetPurchases}
+            assetDisposals={assetDisposals}
+            onBack={() => setStep("result")}
+            onCaptured={({ leadId: id, account, token }) => {
+              // `captured` is what a restore reads: the flow moved past capture even
+              // when no id came back.
+              setCaptured(true);
+              setLeadId(id || null);
+              // The capture also returns the upload token; it is deliberately NOT
+              // destructured or kept — see the note where its state used to live. The
+              // flag is what the done screen is allowed to promise, and unlike the token
+              // it IS persisted (a boolean, no credential), so the sign-in offer
+              // survives a reload.
+              setAccountReady(account);
+              // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
+              //
+              // `fbevents.js` has no uninstall API, so once it is resident it survives a
+              // SOFT navigation — and Meta's automatic collection would then transmit the
+              // URL of the page it was carried to. That URL IS the credential here. A
+              // document navigation discards the page and the pixel with it, which is the
+              // only reason the consent gate on /upload (finding 15) actually holds.
+              // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
+              // this mistake; Calculator.test.tsx guards this imperative one.
+              //
+              // The token is USED here and still never STORED: it goes straight into the
+              // navigation and never enters component state (finding 14's rule).
+              if (id && token) {
+                // REPLACE, NOT ASSIGN. assign pushed the token page on top of the
+                // calculator, so Back returned into the post-capture flow with the
+                // token gone (it is memory-only) and stranded the subbie on an ending
+                // with no route onward. Replacing the capture entry means Back leaves
+                // the flow to the estimate screen instead. Still a document
+                // navigation: fbevents.js has no uninstall API, and this URL IS the
+                // credential.
+                window.location.replace(`/upload/${token}`);
+                return;
+              }
+              // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
+              // best-effort and never throws, so a capture can return a lead id and no
+              // token (a GoTrue outage, a mint failure).
+              //
+              // NO STEP CHANGE. The lead is saved, so there is nothing more to ask and
+              // nothing to move to: the post-capture steps are gone, and the token page
+              // is unreachable without the token this branch did not get. Staying on
+              // "capture" and swapping the form for an acknowledgement is the honest
+              // ending, and `captured` (persisted, set above) makes it survive a
+              // reload, so a refresh cannot produce a second lead from the same form.
+            }}
+          />
+        ))}
 
       {/* WHAT WE ALREADY HOLD, ABOVE BOTH UPLOAD FORMS.
           The forms keep their "received" acknowledgement in component state, so the
@@ -1052,6 +1057,19 @@ export function Calculator({
           onBack={() => setStep("file_help")}
         />
       )}
+    </Card>
+  );
+}
+
+/** The ending for a capture that saved a lead but could not mint an upload link. */
+function CaptureAcknowledgement() {
+  return (
+    <Card className="p-6">
+      <h2 className="text-xl font-semibold">We have got your details</h2>
+      <p className="mt-2 text-muted-foreground">
+        Thanks. We will be in touch shortly with a link to send us your
+        documents. There is nothing else you need to do right now.
+      </p>
     </Card>
   );
 }
