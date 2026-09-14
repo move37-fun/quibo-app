@@ -4,7 +4,7 @@
 
 **Goal:** Show a six-station progress rail across the whole customer journey, replacing the three-stage `CaseProgress` panel, so a subbie can always see where they are and how much is left.
 
-**Architecture:** One pure module (`lib/journey/stations.ts`) derives station states from artefacts we actually hold, never from the current URL. One presentational component (`JourneyRail`) renders them and is safe in both Server and Client Components. Two feeders supply it: server pages read artefacts directly, the calculator runs on step position alone until a `leadId` exists and then fetches. `CaseProgress` and `DoneCaseProgress` are deleted.
+**Architecture:** One pure module (`lib/journey/stations.ts`) derives station states from artifacts we actually hold, never from the current URL. One presentational component (`JourneyRail`) renders them and is safe in both Server and Client Components. Two feeders supply it: server pages read artifacts directly, the calculator runs on step position alone until a `leadId` exists and then fetches. `CaseProgress` and `DoneCaseProgress` are deleted.
 
 **Tech Stack:** Next.js 16 App Router, React 19, TypeScript strict, Tailwind v4 (CSS-first, no config file), shadcn/ui `base-nova` on Base UI, Vitest, Supabase (service-role reads only).
 
@@ -14,7 +14,11 @@
 
 Every task's requirements implicitly include this section.
 
-- **British English** in all prose, copy, comments, commit messages and our own identifiers: `organise`, `categorise`, `behaviour`, `colour`, `analyse`, `cancelled`. Never respell an external identifier.
+- **Spelling is split between prose and code. Get this right, it is not a preference.**
+  - **Prose is British English**, per this repo's `CLAUDE.md`: UI copy, docs, comments, commit messages, PR bodies. `organise`, `categorise`, `behaviour`, `colour`, `analyse`, `cancelled`.
+  - ⛔ **Code is American English, unconditionally.** Type, function, variable and component names, filenames, route paths, config keys, env vars, database tables and columns, JSON keys, CSS. A repo whose prose is British still writes `normalizeAmount`. So: `JourneyArtifacts`, `positionFromArtifacts`, `artifactPresent`, and a local variable is `artifacts`, never `artifacts`.
+  - **Never respell a name we do not own**, in either direction.
+  - ⛔ **Never respell EXISTING code in this PR.** A dialect correction to existing code is one scheduled pass over the whole repo, never piecemeal and never folded into a feature PR. `loadCaseArtefacts` and `CaseArtefacts` keep their current spelling here even though they sit beside the new American names. That inconsistency is deliberate and is logged for the scheduled pass.
 - **No em dashes in copy.** `npm run check:no-em-dash` fails the build and is its own CI step. Scope: strings and JSX prose under `app/ components/ config/ emails/ lib/`, outside comments, excluding test files. Replace with a colon, comma, semicolon, parentheses or full stop. Never blanket-swap for a hyphen.
 - **No figures on any token-reachable surface.** The rail says where the case is, never what it is worth. No counts cross the wire from `/api/case/progress`.
 - **Never derive a station from `leads.status`.** Artefact counts only.
@@ -79,7 +83,7 @@ Execute by task NUMBER, not by position in this document: **1, 2, 3, 4, 5, 6, 7*
 
 **Interfaces:**
 - Consumes: nothing. This task is dependency-free by design.
-- Produces: `JourneyStation`, `JOURNEY_STATIONS`, `JourneyStationState`, `JourneyKnowledge`, `JourneyArtefacts`, `JourneyRailModel`, `JOURNEY_STATION_COPY`, `journeyStationsFrom(knowledge, position, options)`, `positionFromArtefacts(artefacts)`, `positionFromStep(step)`, `furthestPosition(a, b)`, `journeyCaption(station, responseTime)`.
+- Produces: `JourneyStation`, `JOURNEY_STATIONS`, `JourneyStationState`, `JourneyKnowledge`, `JourneyArtifacts`, `JourneyRailModel`, `JOURNEY_STATION_COPY`, `journeyStationsFrom(knowledge, position, options)`, `positionFromArtifacts(artifacts)`, `positionFromStep(step)`, `furthestPosition(a, b)`, `journeyCaption(station, responseTime)`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -90,16 +94,16 @@ import { describe, expect, it } from "vitest";
 import {
   JOURNEY_STATION_COPY,
   JOURNEY_STATIONS,
-  type JourneyArtefacts,
+  type JourneyArtifacts,
   type JourneyKnowledge,
   journeyCaption,
   journeyStationsFrom,
   furthestPosition,
-  positionFromArtefacts,
+  positionFromArtifacts,
   positionFromStep,
 } from "./stations";
 
-function artefacts(over: Partial<JourneyArtefacts> = {}): JourneyArtefacts {
+function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
@@ -110,9 +114,9 @@ function artefacts(over: Partial<JourneyArtefacts> = {}): JourneyArtefacts {
   };
 }
 
-const known = (over: Partial<JourneyArtefacts> = {}): JourneyKnowledge => ({
+const known = (over: Partial<JourneyArtifacts> = {}): JourneyKnowledge => ({
   kind: "known",
-  artefacts: artefacts(over),
+  artifacts: artifacts(over),
 });
 
 const OPEN = { formReachable: true };
@@ -181,23 +185,23 @@ describe("journeyStationsFrom", () => {
   });
 });
 
-describe("positionFromArtefacts", () => {
+describe("positionFromArtifacts", () => {
   it("starts at the estimate when nothing has arrived", () => {
-    expect(positionFromArtefacts(artefacts())).toBe("cis_documents");
+    expect(positionFromArtifacts(artifacts())).toBe("cis_documents");
   });
 
   it("advances past the documents once both have arrived", () => {
     expect(
-      positionFromArtefacts(
-        artefacts({ cisDocumentsReceived: true, statementBatchCount: 1 }),
+      positionFromArtifacts(
+        artifacts({ cisDocumentsReceived: true, statementBatchCount: 1 }),
       ),
     ).toBe("ai_review");
   });
 
   it("reaches the form once a declaration is recorded", () => {
     expect(
-      positionFromArtefacts(
-        artefacts({
+      positionFromArtifacts(
+        artifacts({
           cisDocumentsReceived: true,
           statementBatchCount: 1,
           parsedStatementCount: 2,
@@ -332,7 +336,7 @@ export type JourneyStationState =
   | "passed_without_sending";
 
 /** What we actually hold for this lead. Counts, never contents. */
-export interface JourneyArtefacts {
+export interface JourneyArtifacts {
   /** Either arrival marker: `submitted_at` or `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
@@ -355,7 +359,7 @@ export interface JourneyArtefacts {
 export type JourneyKnowledge =
   | { kind: "no_lead" }
   | { kind: "unreadable" }
-  | { kind: "known"; artefacts: JourneyArtefacts };
+  | { kind: "known"; artifacts: JourneyArtifacts };
 
 /** One station, resolved for rendering. */
 export interface JourneyRailModel {
@@ -425,14 +429,14 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> = 
 };
 
 /** Whether this station's own artefact is present. */
-function artefactPresent(
+function artifactPresent(
   station: JourneyStation,
   knowledge: JourneyKnowledge,
 ): boolean {
   // The estimate's artefact IS the lead row, so it is present exactly when we
   // hold counts at all.
   if (knowledge.kind !== "known") return false;
-  const a = knowledge.artefacts;
+  const a = knowledge.artifacts;
   switch (station) {
     case "estimate":
       return true;
@@ -479,7 +483,7 @@ export function journeyStationsFrom(
       i === current
         ? "current"
         : i < current
-          ? artefactPresent(station, knowledge)
+          ? artifactPresent(station, knowledge)
             ? "done"
             : "passed_without_sending"
           : "upcoming",
@@ -487,20 +491,20 @@ export function journeyStationsFrom(
 }
 
 /**
- * Where the artefacts say they are: the station AFTER the furthest one with an
+ * Where the artifacts say they are: the station AFTER the furthest one with an
  * artefact, clamped to the last. This is the direct generalisation of
  * `caseStageFrom`.
  */
-export function positionFromArtefacts(
-  artefacts: JourneyArtefacts,
+export function positionFromArtifacts(
+  artifacts: JourneyArtifacts,
 ): JourneyStation {
-  const knowledge: JourneyKnowledge = { kind: "known", artefacts };
+  const knowledge: JourneyKnowledge = { kind: "known", artifacts };
   // `estimate` counts here. Its artefact is the lead row, which exists whenever
-  // we hold artefacts at all, so an empty set still puts the position at
+  // we hold artifacts at all, so an empty set still puts the position at
   // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (artefactPresent(station, knowledge)) {
+    if (artifactPresent(station, knowledge)) {
       furthest = i;
     }
   });
@@ -585,7 +589,7 @@ Expected: exit 0.
 
 ```bash
 /usr/bin/git add lib/journey/stations.ts lib/journey/stations.test.ts
-/usr/bin/git commit -m "feat(journey): derive six journey stations from artefacts"
+/usr/bin/git commit -m "feat(journey): derive six journey stations from artifacts"
 ```
 
 ---
@@ -597,10 +601,10 @@ Expected: exit 0.
 - Test: `lib/case-status/store.test.ts`
 
 **Interfaces:**
-- Consumes: `JourneyArtefacts` from Task 1.
-- Produces: `loadCaseArtefacts(leadId): Promise<JourneyArtefacts | null>`, now carrying `answerCount` and `declarationCount`.
+- Consumes: `JourneyArtifacts` from Task 1.
+- Produces: `loadCaseArtefacts(leadId): Promise<JourneyArtifacts | null>`, now carrying `answerCount` and `declarationCount`.
 
-The existing function returns `CaseArtefacts` with three fields. It gains two, and its return type becomes `JourneyArtefacts` so there is one artefact shape in the codebase rather than two.
+The existing function returns `CaseArtefacts` with three fields. It gains two, and its return type becomes `JourneyArtifacts` so there is one artefact shape in the codebase rather than two.
 
 - [ ] **Step 1: Read the existing test and implementation**
 
@@ -617,10 +621,10 @@ Widen the mock helper to five counts, then add to `lib/case-status/store.test.ts
 it("counts answers and declarations alongside the documents", async () => {
   queueCounts({ answers: 4, declarations: 1 });
 
-  const artefacts = await loadCaseArtefacts("lead-1");
+  const artifacts = await loadCaseArtefacts("lead-1");
 
-  expect(artefacts?.answerCount).toBe(4);
-  expect(artefacts?.declarationCount).toBe(1);
+  expect(artifacts?.answerCount).toBe(4);
+  expect(artifacts?.declarationCount).toBe(1);
 });
 
 it("returns null when the answers count fails", async () => {
@@ -645,11 +649,11 @@ Expected: FAIL, `answerCount` is undefined.
 In `lib/case-status/store.ts`, change the import and the return type, and add two queries to the `Promise.all`:
 
 ```ts
-import type { JourneyArtefacts } from "@/lib/journey/stations";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 
 export async function loadCaseArtefacts(
   leadId: string,
-): Promise<JourneyArtefacts | null> {
+): Promise<JourneyArtifacts | null> {
   const client = getServiceSupabase();
   if (!client) return null;
 
@@ -713,7 +717,7 @@ Expected: PASS.
 
 ```bash
 /usr/bin/git add lib/case-status/store.ts lib/case-status/store.test.ts
-/usr/bin/git commit -m "feat(journey): count answers and declarations with the other artefacts"
+/usr/bin/git commit -m "feat(journey): count answers and declarations with the other artifacts"
 ```
 
 ---
@@ -910,10 +914,10 @@ Expected: exit 0.
 - Test: `components/journey/JourneyRailClient.test.tsx`
 
 **Interfaces:**
-- Consumes: `loadCaseArtefacts` (Task 2), `journeyStationsFrom`, `positionFromArtefacts`, `furthestPosition`, `positionFromStep` (Task 1), `JourneyRail` (Task 3).
-- Produces: `POST /api/case/progress` returning `{ ok: true, artefacts: JourneyArtefacts | null }`; `JourneyRailClient({ leadId, step, formReachable })`.
+- Consumes: `loadCaseArtefacts` (Task 2), `journeyStationsFrom`, `positionFromArtifacts`, `furthestPosition`, `positionFromStep` (Task 1), `JourneyRail` (Task 3).
+- Produces: `POST /api/case/progress` returning `{ ok: true, artifacts: JourneyArtifacts | null }`; `JourneyRailClient({ leadId, step, formReachable })`.
 
-The route returns artefacts rather than resolved stations, because the client also holds a step position the server does not know, and `furthestPosition` has to combine them. Counts are the artefact shape, so this is the one place to be careful: `statementBatchCount` and the rest are counts.
+The route returns artifacts rather than resolved stations, because the client also holds a step position the server does not know, and `furthestPosition` has to combine them. Counts are the artefact shape, so this is the one place to be careful: `statementBatchCount` and the rest are counts.
 
 **Decision, and it must not be skipped:** the route returns BOOLEANS, not counts, so no count crosses the wire. The existing route's rule is that the stage alone crosses and the counts stay server-side. Preserve it.
 
@@ -1035,7 +1039,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const artefacts = await loadCaseArtefacts(body.leadId);
+  const artifacts = await loadCaseArtefacts(body.leadId);
 
   // PRESENCE, NOT COUNTS. The rail only ever asks "is there one?", and the
   // counts behind it stay server-side: this route answers a surface reachable
@@ -1047,13 +1051,13 @@ export async function POST(request: Request) {
   // documents" at someone who uploaded last week.
   return NextResponse.json({
     ok: true,
-    presence: artefacts
+    presence: artifacts
       ? {
-          cisDocumentsReceived: artefacts.cisDocumentsReceived,
-          hasStatementBatch: artefacts.statementBatchCount > 0,
-          hasParsedStatement: artefacts.parsedStatementCount > 0,
-          hasAnswer: artefacts.answerCount > 0,
-          hasDeclaration: artefacts.declarationCount > 0,
+          cisDocumentsReceived: artifacts.cisDocumentsReceived,
+          hasStatementBatch: artifacts.statementBatchCount > 0,
+          hasParsedStatement: artifacts.parsedStatementCount > 0,
+          hasAnswer: artifacts.answerCount > 0,
+          hasDeclaration: artifacts.declarationCount > 0,
         }
       : null,
   });
@@ -1071,11 +1075,11 @@ import { useEffect, useState } from "react";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import type { Step } from "@/lib/calculator/steps";
 import {
-  type JourneyArtefacts,
+  type JourneyArtifacts,
   type JourneyKnowledge,
   furthestPosition,
   journeyStationsFrom,
-  positionFromArtefacts,
+  positionFromArtifacts,
   positionFromStep,
 } from "@/lib/journey/stations";
 
@@ -1089,7 +1093,7 @@ interface Presence {
 }
 
 /** Widen presence back into the artefact shape the pure module reads. */
-function artefactsFrom(presence: Presence): JourneyArtefacts {
+function artifactsFrom(presence: Presence): JourneyArtifacts {
   return {
     cisDocumentsReceived: presence.cisDocumentsReceived,
     statementBatchCount: presence.hasStatementBatch ? 1 : 0,
@@ -1105,7 +1109,7 @@ function artefactsFrom(presence: Presence): JourneyArtefacts {
  * TWO FEEDERS, ONE RAIL. Pre-capture there is no lead, so the rail runs on the
  * step alone: that is the calculator's first screen, and it is where the whole
  * "it is only six stops" reassurance has to land. Once a `leadId` exists the
- * artefacts are fetched, and `furthestPosition` takes the later of the two, so
+ * artifacts are fetched, and `furthestPosition` takes the later of the two, so
  * revisiting an earlier step never walks the rail backwards.
  *
  * ONE FETCH, ON MOUNT, NEVER POLLED, and it re-runs only when the lead id
@@ -1154,7 +1158,7 @@ export function JourneyRailClient({
         if (cancelled) return;
         setKnowledge(
           body?.presence
-            ? { kind: "known", artefacts: artefactsFrom(body.presence) }
+            ? { kind: "known", artifacts: artifactsFrom(body.presence) }
             : { kind: "unreadable" },
         );
       } catch {
@@ -1171,7 +1175,7 @@ export function JourneyRailClient({
   const position = furthestPosition(
     positionFromStep(step),
     knowledge.kind === "known"
-      ? positionFromArtefacts(knowledge.artefacts)
+      ? positionFromArtifacts(knowledge.artifacts)
       : null,
   );
 
@@ -1216,7 +1220,7 @@ Expected: PASS.
 - Delete: `components/upload/CaseProgress.tsx`
 
 **Interfaces:**
-- Consumes: `JourneyRail` (Task 3), `journeyStationsFrom` / `positionFromArtefacts` (Task 1), `loadCaseArtefacts` (Task 2).
+- Consumes: `JourneyRail` (Task 3), `journeyStationsFrom` / `positionFromArtifacts` (Task 1), `loadCaseArtefacts` (Task 2).
 - Produces: nothing new.
 
 - [ ] **Step 1: Find every test that absorbed the old copy**
@@ -1233,7 +1237,7 @@ In `app/upload/[token]/page.tsx`, swap the import and the render. The page alrea
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import {
   journeyStationsFrom,
-  positionFromArtefacts,
+  positionFromArtifacts,
 } from "@/lib/journey/stations";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -1242,18 +1246,18 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 Replace the `stage` derivation:
 
 ```tsx
-const artefacts = progressLeadId
+const artifacts = progressLeadId
   ? await loadCaseArtefacts(progressLeadId)
   : null;
 // `unreadable` when a lead exists but the counts failed, so the rail draws
 // nothing rather than claiming we are still waiting for documents.
 const knowledge = progressLeadId
-  ? artefacts
-    ? ({ kind: "known", artefacts } as const)
+  ? artifacts
+    ? ({ kind: "known", artifacts } as const)
     : ({ kind: "unreadable" } as const)
   : ({ kind: "no_lead" } as const);
-const stations = artefacts
-  ? journeyStationsFrom(knowledge, positionFromArtefacts(artefacts), {
+const stations = artifacts
+  ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
       formReachable: PAPER_POST_FLOW_ENABLED,
     })
   : null;
@@ -1487,6 +1491,6 @@ Body: what it replaces, the four decisions and who made them, and the three hone
 
 **One deliberate refinement against the spec.** The spec said the route would "return the six station states". It returns artefact PRESENCE instead, because the client holds a step position the server cannot know and `furthestPosition` has to combine the two. Presence preserves the route's existing no-counts rule, which resolved states would also have done, so nothing is weakened: the rule was "no counts", and booleans are not counts.
 
-**Type consistency.** `JourneyArtefacts` is the single artefact shape, produced by `loadCaseArtefacts` in Task 2 and consumed in Tasks 1 and 4. `CaseArtefacts` is deleted rather than left as a second shape. `journeyStationsFrom`, `positionFromArtefacts`, `positionFromStep`, `furthestPosition` and `journeyCaption` keep the same names and signatures in every task that references them.
+**Type consistency.** `JourneyArtifacts` is the single artefact shape, produced by `loadCaseArtefacts` in Task 2 and consumed in Tasks 1 and 4. `CaseArtefacts` is deleted rather than left as a second shape. `journeyStationsFrom`, `positionFromArtifacts`, `positionFromStep`, `furthestPosition` and `journeyCaption` keep the same names and signatures in every task that references them.
 
 **Known risk to flag at review, not to solve here.** Today is campaign 3's launch Monday. This changes the first screen of the funnel that is about to carry paid traffic. Step 3 of Task 7 is the check that matters most, and holding the merge until after the campaign is switched on is a reasonable call for Gabriel to make.
