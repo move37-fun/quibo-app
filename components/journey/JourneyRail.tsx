@@ -39,15 +39,17 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
             aria-current={entry.state === "current" ? "step" : undefined}
             className="flex flex-1 flex-col gap-1.5"
           >
-            {/* The bar is the marker. `data-state` carries the distinction so
-                the four states differ by more than colour: solid for done,
-                dashed for a station passed without sending anything. */}
+            {/* The bar is the marker. The four states differ by shape and
+                typography, not colour alone: done is solid, current is solid
+                with a ring and bolder label, upcoming is muted, and passed
+                without sending has a dashed border. */}
             <span
               aria-hidden
               className={cn(
                 "h-1.5 rounded-full border border-transparent",
                 entry.state === "done" && "bg-primary",
-                entry.state === "current" && "bg-primary/60",
+                entry.state === "current" &&
+                  "bg-primary ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
                 entry.state === "upcoming" && "bg-border",
                 entry.state === "passed_without_sending" &&
                   "border-dashed border-primary/50 bg-transparent",
@@ -55,7 +57,9 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
             />
             <span
               className={cn(
-                "text-[11px] font-medium leading-tight sm:text-xs",
+                "text-[11px] leading-tight sm:text-xs",
+                entry.state === "current" && "font-semibold",
+                entry.state !== "current" && "font-medium",
                 entry.state === "upcoming"
                   ? "text-muted-foreground"
                   : "text-foreground",
