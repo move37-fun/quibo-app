@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/case/progress", () => {
-  it("returns the stage the artefacts put the case in", async () => {
+  it("returns presence for each station's artefact", async () => {
     mockLoad.mockResolvedValue({
       cisDocumentsReceived: true,
       statementBatchCount: 1,
@@ -35,18 +35,27 @@ describe("POST /api/case/progress", () => {
     const res = await post({ leadId: LEAD });
 
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, stage: "checking" });
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      presence: {
+        cisDocumentsReceived: true,
+        hasStatementBatch: true,
+        hasParsedStatement: true,
+        hasAnswer: false,
+        hasDeclaration: false,
+      },
+    });
   });
 
-  it("returns stage null when the counts cannot be established", async () => {
-    // NOT "awaiting_documents". A zeroed set would tell a subbie who uploaded last
-    // week that we are still waiting for their documents.
+  it("returns presence null when the counts cannot be established", async () => {
+    // NOT all-false. A zeroed set would tell a subbie who uploaded last week
+    // that we are still waiting for their documents.
     mockLoad.mockResolvedValue(null);
 
     const res = await post({ leadId: LEAD });
 
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, stage: null });
+    await expect(res.json()).resolves.toEqual({ ok: true, presence: null });
   });
 
   it("refuses a body that is not a lead uuid", async () => {
@@ -87,11 +96,17 @@ describe("POST /api/case/progress", () => {
 
     await expect(res.json()).resolves.toEqual({
       ok: true,
-      stage: "awaiting_documents",
+      presence: {
+        cisDocumentsReceived: false,
+        hasStatementBatch: false,
+        hasParsedStatement: false,
+        hasAnswer: false,
+        hasDeclaration: false,
+      },
     });
   });
 
-  it("never returns a count, a file or anything but the stage", async () => {
+  it("never returns a count, a file or anything but presence", async () => {
     mockLoad.mockResolvedValue({
       cisDocumentsReceived: true,
       statementBatchCount: 3,
@@ -100,8 +115,14 @@ describe("POST /api/case/progress", () => {
       declarationCount: 0,
     });
 
-    const body = (await (await post({ leadId: LEAD })).json()) as object;
+    const body = (await (await post({ leadId: LEAD })).json()) as {
+      presence: object;
+    };
 
-    expect(Object.keys(body).sort()).toEqual(["ok", "stage"]);
+    expect(Object.keys(body).sort()).toEqual(["ok", "presence"]);
+    // The presence object itself must carry only booleans, never a number.
+    expect(
+      Object.values(body.presence).every((v) => typeof v === "boolean"),
+    ).toBe(true);
   });
 });

@@ -1,10 +1,16 @@
 /**
- * POST /api/case/progress — which of the three coarse stages a case is in.
+ * POST /api/case/progress — which journey stations a case has reached, as
+ * PRESENCE, never counts.
  *
  * WHY IT EXISTS. The calculator's done screen showed no case progress at all,
  * despite `CaseProgress` existing and already being mounted on `/upload/[token]`
  * and `/dashboard/questions`. A subbie who had just uploaded twenty-four
  * statements was told only that we would "come back with your number".
+ *
+ * SUPERSEDES the three-value `stage` this route used to return: the six-station
+ * `JourneyRail` (lib/journey/stations.ts) needs to know which artefacts exist,
+ * not a single coarse bucket, so the client can combine that with a step
+ * position the server does not know via `furthestPosition`.
  *
  * ---------------------------------------------------------------------------
  * IT IS KEYED ON A LEAD ID FROM THE BODY, AND THAT IS DELIBERATE.
@@ -16,26 +22,25 @@
  *
  * It is not a new trust boundary: /api/bank-statements/submit already reads
  * `leadId` from its body and BINDS A BATCH OF BANK STATEMENTS to it. This route
- * only reads a stage.
+ * only reads presence.
  *
  * NO ENUMERATION, BY CONSTRUCTION rather than by a guard. An unknown lead id
- * counts zero artefacts, and zero artefacts is `awaiting_documents` — byte for byte
- * what a real, brand-new lead returns. Nothing about a specific id's existence is
- * observable in the response.
+ * counts zero artefacts, and zero artefacts is every presence flag `false` — byte
+ * for byte what a real, brand-new lead returns. Nothing about a specific id's
+ * existence is observable in the response.
  *
- * NO FIGURES, AND NO COUNTS. The stage alone crosses the wire: `CaseProgress`'s own
- * rule is that a surface reachable without an account says where the case is and
- * never what it is worth. The counts behind the stage stay server-side.
+ * NO FIGURES, AND NO COUNTS. Presence alone crosses the wire: the rail's own rule
+ * is that a surface reachable without an account says where the case is and never
+ * what it is worth. The counts behind the presence stay server-side.
  *
  * NULL IS NOT A DEFAULT. `loadCaseArtefacts` returns null when the counts cannot be
- * read, and that comes back as `stage: null` so the client draws nothing. Collapsing
- * it to zeros would render "we're waiting for your documents" at someone who
- * uploaded last week.
+ * read, and that comes back as `presence: null` so the client draws nothing.
+ * Collapsing it to false values would render "we're waiting for your documents" at
+ * someone who uploaded last week.
  */
 
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/admin/audit-fields";
-import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 
 // Per-lead live state — must never be cached.
@@ -56,10 +61,18 @@ export async function POST(request: Request) {
     );
   }
 
-  const artefacts = await loadCaseArtefacts(body.leadId);
+  const artifacts = await loadCaseArtefacts(body.leadId);
 
   return NextResponse.json({
     ok: true,
-    stage: artefacts ? caseStageFrom(artefacts) : null,
+    presence: artifacts
+      ? {
+          cisDocumentsReceived: artifacts.cisDocumentsReceived,
+          hasStatementBatch: artifacts.statementBatchCount > 0,
+          hasParsedStatement: artifacts.parsedStatementCount > 0,
+          hasAnswer: artifacts.answerCount > 0,
+          hasDeclaration: artifacts.declarationCount > 0,
+        }
+      : null,
   });
 }
