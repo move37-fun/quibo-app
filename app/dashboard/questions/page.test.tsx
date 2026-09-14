@@ -323,7 +323,8 @@ describe("/dashboard/questions", () => {
     expect(runnerAsked.textContent).toContain("cis_materials_declared");
     expect(runnerAsked.textContent).toContain("disposal_proceeds");
     expect(runnerAsked.textContent).toContain("vehicle_roster");
-    // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
+    // Title is the retired CaseProgress panel's wording, hardcoded; the body is
+    // now the journey rail's own `ai_review` station caption (Task 6, 2026-09-14).
     expect(
       screen.getByText(/we.re going through your statements/i),
     ).toBeTruthy();

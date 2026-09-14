@@ -25,7 +25,7 @@ const MAX_POLLS = 150;
 /**
  * What each state says. A Record over the union, so adding a `CustomerFileState`
  * without writing its copy is a compile error rather than a blank row on a
- * customer's screen — the same guard CASE_STAGE_COPY uses.
+ * customer's screen — the same guard JOURNEY_STATION_COPY uses.
  *
  * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
  * A parse that failed fails identically on a second run — a password-protected PDF

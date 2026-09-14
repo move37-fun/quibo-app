@@ -2,11 +2,19 @@ import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EstimatePanel } from "@/components/estimate/EstimatePanel";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
+import type { JourneyKnowledge } from "@/lib/journey/stations";
+import {
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 
 /**
  * The subbie's own estimate, reached from the link in their WhatsApp message.
@@ -94,6 +102,22 @@ export default async function EstimatePage({
   // we invited by WhatsApp.
   const declared = leadId ? await loadDeclaredMonthlyPay(leadId) : null;
 
+  // The rail's own read, independent of the declared-pay read above: a lead with
+  // no declared pay yet can still have a case worth showing progress on.
+  const artifacts = leadId ? await loadCaseArtefacts(leadId) : null;
+  // `unreadable` when a lead exists but the counts failed, so the rail draws
+  // nothing rather than claiming we are still waiting for documents.
+  const knowledge: JourneyKnowledge = leadId
+    ? artifacts
+      ? { kind: "known", artifacts }
+      : { kind: "unreadable" }
+    : { kind: "no_lead" };
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      })
+    : null;
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* Signature glow — anchored to the very top, behind the navbar. */}
@@ -116,6 +140,13 @@ export default async function EstimatePage({
       </section>
 
       <section className="mx-auto w-full max-w-xl px-5 py-6 sm:py-10">
+        {/* Above the panel: this is the answer to "where is my case?", absent
+            entirely when the stations could not be established. */}
+        {stations && (
+          <div className="mb-6">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
         {leadId ? (
           <div className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8">
             {/* Only the opaque token and the subbie's own figure cross to the client —

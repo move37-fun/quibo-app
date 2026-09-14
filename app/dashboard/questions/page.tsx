@@ -49,6 +49,7 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -59,11 +60,14 @@ import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
-// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
-// upload link ("We're going through your statements") — reused here rather
-// than writing new copy, per Task 13.
-import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import type { JourneyKnowledge } from "@/lib/journey/stations";
+import {
+  JOURNEY_STATION_COPY,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
@@ -99,19 +103,20 @@ const PAGE_SHELL =
  * `awaiting_processing` — shown ALONGSIDE the question runner, never instead of
  * it (see the long comment at its call site for why the runner keeps rendering).
  *
- * Reuses `CASE_STAGE_COPY.checking` verbatim, the same wording CaseProgress
- * already shows on the pre-account upload link, so this state never grows copy
- * of its own and the two surfaces cannot drift.
+ * The title is the same wording the retired `CaseProgress` panel used to show
+ * on the pre-account upload link; the body is now the `ai_review` station's own
+ * caption from the journey rail (`lib/journey/stations.ts`), which superseded
+ * `CASE_STAGE_COPY` on 2026-09-14, so this state still grows no copy of its own.
  */
 function CheckingNotice() {
-  const { title, body } = CASE_STAGE_COPY.checking;
+  const { caption } = JOURNEY_STATION_COPY.ai_review;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle>We're going through your statements</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
-        <p>{body}</p>
+        <p>{caption}</p>
       </CardContent>
     </Card>
   );
@@ -175,6 +180,21 @@ export default async function QuestionsPage({
   // overview, which owns picking one (AdoptionInterstitial / case picker).
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
+
+  // The rail's own read, independent of the answers/proposals reads below: a
+  // failed scope or proposals read must not also blank out where the subbie
+  // stands. `selectedCase` is guaranteed here (the redirect above already sent
+  // away a session with no matched case), so knowledge is always `known` or
+  // `unreadable`, never `no_lead`.
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  const knowledge: JourneyKnowledge = artifacts
+    ? { kind: "known", artifacts }
+    : { kind: "unreadable" };
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      })
+    : null;
 
   // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
   // rule follows the vehicle across tax years, so both are keyed on profile.id
@@ -351,6 +371,7 @@ export default async function QuestionsPage({
     if (awaitingProcessing) {
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
@@ -430,6 +451,7 @@ export default async function QuestionsPage({
 
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
@@ -475,6 +497,7 @@ export default async function QuestionsPage({
 
     return (
       <main className={PAGE_SHELL}>
+        {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
         <Card>
           <CardHeader>
@@ -510,6 +533,7 @@ export default async function QuestionsPage({
 
   return (
     <main className={PAGE_SHELL}>
+      {stations && <JourneyRail stations={stations} />}
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       {/*
         ABOVE the cards while statements are still being processed: the questions
