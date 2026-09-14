@@ -333,9 +333,8 @@ describe("Calculator resume", () => {
   // fixture through seed(stored({captured:true, ...})) + mountAt(`?step=<post-
   // capture step>`, ...). Every one of those steps now clamps to "result" on a
   // cold load — see the note above the two capture-restore tests — so none of
-  // them mount any more; ParseProgressList/DoneStep's own coverage is untouched
-  // by this change; only their reachability from a restored calculator URL is
-  // gone.
+  // them mount any more; ParseProgressList's own coverage is untouched by this
+  // change; only its reachability from a restored calculator URL is gone.
   it("fires no analytics when a restore is clamped away", async () => {
     await mountAt(`/${trade.slug}?step=result`);
     expect(events).toEqual([]);

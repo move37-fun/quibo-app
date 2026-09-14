@@ -56,11 +56,11 @@
  * `ok: true` for mail that never left. The calculator's CTA is gated on the
  * capture's reported `accountReady` for that reason.
  *
- * TWO CLIENTS NOW CALL THIS ON DEMAND, and a change to the request or response
- * contract has to satisfy both: components/upload/NextStepsPanel.tsx (the tokenised
- * upload page) and components/calculator/steps/DoneStep.tsx via
- * components/Calculator.tsx's `sendSignInLink` (the done screen, since 7 Sep 2026).
- * Their send-state machines mirror each other deliberately — see either file.
+ * ONE CLIENT CALLS THIS ON DEMAND: components/upload/NextStepsPanel.tsx (the
+ * tokenised upload page). The calculator used to reach it too, via a "done"
+ * step's own `sendSignInLink`, but that ending was removed once the calculator's
+ * flow stops at capture (Sep 2026) — a change to the request or response
+ * contract only has to satisfy NextStepsPanel now.
  *
  * A FOURTH PROPERTY, added when NextStepsPanel started calling this on demand:
  * GATED ON `CUSTOMER_DASHBOARD_ENABLED`.
@@ -69,7 +69,7 @@
  * which notFound()s on its own flag. With the dashboard dark this route would
  * still send a GENUINE email to a real address pointing at a destination that
  * does not exist — an active, unrecoverable promise, worse than not offering the
- * button at all. Both clients already hide their CTA on the same flag, but that
+ * button at all. NextStepsPanel already hides its CTA on the same flag, but that
  * is a courtesy only: this route is reachable by a direct POST regardless of
  * what any client renders, so the actual control has to be here. The refusal is
  * folded into the SAME branch and SAME `not_configured` response as the existing

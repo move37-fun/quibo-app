@@ -581,9 +581,9 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
 });
 
 describe("box 25 and box 28 hints stay true whether or not a capital allowance exists", () => {
-  // Box 28's hint is shown on BOTH the estimate-based HmrcBoxGuide (box 25
+  // Box 28's hint is shown on BOTH the estimate-based guide (box 25
   // always notApplicable) and the online handover (a real box 25 can be
-  // present) — see OnlineHandover.tsx's "row.hint" and HmrcBoxGuide.tsx's
+  // present) — see OnlineHandover.tsx's "row.hint" and the box map's own
   // "entry.hint". One row map, one hint, so it must hold on both surfaces.
   it("box 28's hint does not assert there are no capital allowances to apply", () => {
     const box28 = SA103S_BOX_MAP.find((b) => b.box === "28");

@@ -211,9 +211,8 @@ export function ParseProgressList(props: ParseProgressCredential) {
 
   useEffect(() => {
     if (advanced.current) return;
-    // The calculator's ending passes a leadId and no token; DoneStep owns that
-    // route, via the resume form. There is nowhere to send a bare lead id: the
-    // destination proves ownership by the token, and a lead id is not that proof.
+    // A bare lead id has nowhere to go: the destination proves ownership by the
+    // token, and a lead id is not that proof.
     if (!token) return;
     if (progress?.categorised !== "done") return;
     advanced.current = true;

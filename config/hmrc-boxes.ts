@@ -319,7 +319,7 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // THE HINT MUST NEVER INVITE THE SUBBIE TO SUPPLY THEIR OWN FIGURE, and this row is
     // the one place in the map where that is a live hazard. The hint is shared by every
     // surface: the online handover (where we DO supply a figure) and the estimate-based
-    // HmrcBoxGuide (where box 25 is always `notApplicable`, because the calculator has no
+    // guide (where box 25 is always `notApplicable`, because the calculator has no
     // vehicle question). An earlier wording ended "leave it blank if you have no vehicle
     // claim" — which reads, to a subbie who HAS one, as an invitation to write their own
     // number in. They would then copy OUR box 28, computed with `capitalAllowances: 0`,

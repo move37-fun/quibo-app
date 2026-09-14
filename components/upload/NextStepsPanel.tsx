@@ -67,14 +67,6 @@ import { formatGBP } from "@/lib/format";
 // (nullable — an unknown token or a lead with no email on file gets the same
 // non-distinguishing { ok: true, maskedEmail: null } shape, by design, so this
 // state has to render sensibly with nothing to show).
-//
-// ⚠️ A SECOND COPY EXISTS: `SignInLinkState` in
-// components/calculator/steps/DoneStep.tsx, which points back here. Same route, same
-// outcomes — so if you change this union, or the copy for any of these states, or the
-// `rate_limited`-before-`!ok` branch order in the fetch below (load-bearing: the cap
-// clears itself within the hour and a generic failure would send someone to support),
-// change it there too. Kept as two copies on purpose; extracting a shared module was
-// reviewed and declined.
 type SendState =
   | { kind: "idle" }
   | { kind: "sending" }
@@ -91,8 +83,7 @@ export function NextStepsPanel({
    * Whether the customer dashboard (and its sign-in surface) exists in this
    * environment. Evaluated SERVER-side in app/upload/[token]/page.tsx
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled through CisUploadForm, exactly
-   * like DoneStep's and LoginForm's own `accountsEnabled` — never read from
-   * client env.
+   * like LoginForm's own `accountsEnabled` — never read from client env.
    *
    * Absent/false ⇒ no button at all: pressing "See my refund" would send a real
    * email pointing at a route that 404s, which is worse than not offering it.
@@ -194,7 +185,7 @@ export function NextStepsPanel({
 
       {!accountsEnabled ? (
         // Dashboard dark: no button, no promise of a destination that doesn't
-        // exist. Mirrors DoneStep's own fallback for the same flag.
+        // exist.
         <p className="text-muted-foreground mt-6 text-sm">
           We&apos;ll be in touch to take you through the rest. Keep an eye on
           your email, and check your junk folder if you don&apos;t see it.

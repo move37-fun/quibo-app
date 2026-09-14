@@ -35,11 +35,11 @@ export type TrackEvent =
   // tax or personal figure, exactly like prepared_return_opened.
   //
   // ⚠️ IT REPLACED prepared_return_opened ON THAT SCREEN, so the two are a BEFORE/AFTER
-  // pair, not alternatives to sum. The self-reported filing branch closed on 10 Sep 2026
-  // (config/self-reported-filing.ts, finding 13), and `prepared_return_opened` cannot fire
-  // from the calculator at all while SELF_REPORTED_FILING_OPEN is false. So a funnel that
-  // adds them together double-counts nothing today but silently changes meaning at that
-  // date — split any file-help conversion series on it rather than spanning it.
+  // pair, not alternatives to sum. The self-reported filing branch closed for good on
+  // 10 Sep 2026 (finding 13): `prepared_return_opened` has no producer left in the
+  // calculator at all, not merely a flag turned off. So a funnel that adds them together
+  // double-counts nothing today but silently changes meaning at that date — split any
+  // file-help conversion series on it rather than spanning it.
   | "file_help_send_statements"
   // Fired when the subbie picks how to file a prepared return: "online" (box by box, into
   // their own HMRC account, deadline 31 January) or "post" (the printed SA100 + SA103S,
@@ -93,7 +93,7 @@ export type TrackEvent =
   // `account_prompt_shown` fires on the TRANSITION into the done screen, not on
   // rendering it, and only when the CTA is genuinely DRAWN — `signInCtaDrawn` in
   // components/Calculator.tsx, which is THREE conditions and must keep matching
-  // DoneStep's own gate exactly: accounts enabled here, provisioning actually
+  // the CTA's own gate exactly: accounts enabled here, provisioning actually
   // reported an account for this capture, and a live upload token is held (it
   // authenticates the send, and is never persisted). Two consequences a reader
   // counting these needs. A RESTORE into the done screen fires nothing — a refresh
@@ -118,7 +118,7 @@ export type TrackEvent =
   // unconditionally on every event, but that property isn't what this one needs
   // any more.
   //
-  // A FIRST PRESS ONLY. DoneStep reports the click while its send state is `idle`
+  // A FIRST PRESS ONLY. The CTA reports the click while its send state is `idle`
   // and not on the retry its own `rateLimited`/`error` copy invites, so a
   // rate-limited hour cannot push this numerator past the once-per-session `shown`
   // it is read against. Nothing else needed a guard: `sent` removes the button, and

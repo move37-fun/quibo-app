@@ -703,8 +703,8 @@ describe("auto-advance", () => {
   });
 
   it("does not announce a handover without a token, since there is nowhere to go", async () => {
-    // The calculator's ending passes a leadId and never a token; DoneStep owns
-    // that route, via the resume form.
+    // Exercises the leadId-only variant of the props union: a bare lead id has
+    // nowhere to go, since only a token proves ownership of the destination.
     answer(progress({ categorised: "done", read: 1, total: 1 }));
     render(<ParseProgressList leadId="lead-1234" />);
 

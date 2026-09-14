@@ -120,8 +120,8 @@ describe("NextStepsPanel", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    // Omitting accountsEnabled exercises the default (false) — matching
-    // DoneStep's own "absent/false ⇒ no account link at all" convention.
+    // Omitting accountsEnabled exercises the default (false) — this component's
+    // own "absent/false ⇒ no account link at all" convention.
     render(<NextStepsPanel token="tok_1" />);
 
     // No button: pressing it would send a genuine email pointing at a
