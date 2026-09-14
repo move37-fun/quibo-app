@@ -30,6 +30,12 @@ function stepUrl(step: Step): string {
   // subbie actually does something.
   if (step === "input") url.searchParams.delete(STEP_PARAM);
   else url.searchParams.set(STEP_PARAM, step);
+  // "pane" is no longer part of this hook's vocabulary (Stage 1 retired the
+  // step it accompanied, "prepare_return"), but an old bookmark or shared link
+  // can still carry one. Strip it unconditionally so it can't sit in the
+  // address bar forever — nothing reads it, but a URL this hook writes should
+  // not carry a stale parameter from a retired feature.
+  url.searchParams.delete("pane");
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

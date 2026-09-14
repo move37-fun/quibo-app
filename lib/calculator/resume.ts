@@ -328,7 +328,8 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // A "vat" token is only honest when the figures really were gated; otherwise
   // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
   // "vat" token in a context that DOES hold an estimate still floors to "input"
-  // rather than falling through to the paper-post tail.
+  // rather than reaching the final `return requested` below, which would hand
+  // the stale gate token straight back instead of flooring it.
   if (requested === "vat") return floor;
   if (ctx.outcome.kind !== "estimate") return floor;
 

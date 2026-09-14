@@ -81,10 +81,10 @@ const ESTIMATED = context({
 /**
  * The single source of "every context" — referenced by every property loop
  * below instead of each loop repeating its own copy of the fixture list. A
- * fixture added here and nowhere else still gets covered by both loops
- * (idempotence, reachable) because they all iterate this array; only
- * REACHABLE_STEPS needs a matching entry, and that lookup throws if one is
- * missing rather than silently under-covering.
+ * fixture added here and nowhere else still gets covered by all three loops
+ * (always-allows-input, idempotence, reachable) because they all iterate this
+ * array; only REACHABLE_STEPS needs a matching entry, and that lookup throws
+ * if one is missing rather than silently under-covering.
  */
 const ALL_CONTEXTS: Array<{ label: string; context: ResumeContext }> = [
   { label: "EMPTY", context: EMPTY },

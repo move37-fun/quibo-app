@@ -14,6 +14,11 @@ next-env.d.ts
 /blob-report/
 /playwright/.cache/
 
+# Vitest's json reporter (`--outputFile=.vitest/...`) writes here when a manual
+# run passes a relative path; untracked-and-ignored keeps it from tripping
+# `biome check .` and from being swept into a broad `git add`.
+/.vitest/
+
 # Cloudflare / OpenNext
 /.open-next/
 .wrangler/

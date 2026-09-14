@@ -450,9 +450,13 @@ export function Calculator({
 
       {step === "capture" &&
         (showAcknowledgement ? (
-          // Reached only via the fallback below (no token minted): the lead is
-          // saved, the form must not reappear (a second submit would create a
-          // second lead), and there is nowhere else left to send this subbie.
+          // Reached two ways, both guarding against a second lead from the same
+          // session: the tokenless-capture fallback below (no token minted, live
+          // in this mount) and the cold-reload restore effect above
+          // (`if (stored.captured) setShowAcknowledgement(true)`), which repaints
+          // this instead of the blank form after a refresh. Either way the lead
+          // is already saved, the form must not reappear, and there is nowhere
+          // else left to send this subbie.
           <CaptureAcknowledgement />
         ) : (
           <CaptureStep
