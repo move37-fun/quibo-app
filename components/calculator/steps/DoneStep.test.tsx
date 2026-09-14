@@ -1,19 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTradeById, type Trade } from "@/config/trades";
 import { DoneStep, type SignInLinkState } from "./DoneStep";
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers — without this the previous render leaks into `screen`.
 afterEach(cleanup);
-
-const maybeTrade = getTradeById("plumber");
-if (!maybeTrade) throw new Error("expected the plumber trade to exist");
-// Declared as Trade (not Trade | undefined) so the narrowing survives capture by
-// the render helper below — TS reverts to a const's DECLARED type across a function
-// boundary, not the flow-narrowed type at the point of the check.
-const trade: Trade = maybeTrade;
 
 /**
  * The hand-off from an anonymous estimate to an account.
@@ -29,7 +27,7 @@ describe("DoneStep", () => {
     // Defaulting to false matters: the dashboard behind the sign-in link is
     // dark while CUSTOMER_DASHBOARD_ENABLED is unset, so offering it here
     // would be a dead end.
-    render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
+    render(<DoneStep onFileHelp={vi.fn()} />);
     expect(
       screen.queryByRole("link", { name: /create an account/i }),
     ).toBeNull();
@@ -42,11 +40,7 @@ describe("DoneStep", () => {
   it("reassures the subbie their details are kept, in both states", () => {
     for (const accountsEnabled of [true, false]) {
       render(
-        <DoneStep
-          trade={trade}
-          onFileHelp={vi.fn()}
-          accountsEnabled={accountsEnabled}
-        />,
+        <DoneStep onFileHelp={vi.fn()} accountsEnabled={accountsEnabled} />,
       );
       expect(
         screen.getByText(/won.t need to fill any of that in again/i),
@@ -60,11 +54,7 @@ describe("DoneStep", () => {
     // is live in production and must not lose its entry point.
     for (const accountsEnabled of [true, false]) {
       render(
-        <DoneStep
-          trade={trade}
-          onFileHelp={vi.fn()}
-          accountsEnabled={accountsEnabled}
-        />,
+        <DoneStep onFileHelp={vi.fn()} accountsEnabled={accountsEnabled} />,
       );
       expect(screen.getByText(/help me file my return/i)).toBeTruthy();
       cleanup();
@@ -82,7 +72,6 @@ describe("DoneStep — the account now exists", () => {
     // the claim is now conditional on it — see "the account might NOT exist" below.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -109,7 +98,6 @@ describe("DoneStep — the account now exists", () => {
     // with no token renders no button (see "sending the sign-in link" below).
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -128,7 +116,6 @@ describe("DoneStep — the account now exists", () => {
     // closes" — so this remains false about the thing this screen ends.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -150,9 +137,7 @@ describe("DoneStep — the account now exists", () => {
  */
 describe("DoneStep — the account might NOT exist", () => {
   it("makes no account claim when provisioning did not report one", () => {
-    render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
-    );
+    render(<DoneStep onFileHelp={() => {}} accountsEnabled={true} />);
 
     expect(screen.queryByText(/your account is ready/i)).toBeNull();
     // The reassurance itself survives — it was true before accounts existed and
@@ -168,7 +153,6 @@ describe("DoneStep — the account might NOT exist", () => {
     // for mail that was never sent.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         onSendSignInLink={() => {}}
@@ -190,7 +174,6 @@ describe("DoneStep — sending the sign-in link", () => {
   ) {
     return render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -337,9 +320,7 @@ describe("DoneStep — sending the sign-in link", () => {
     }
 
     // And the account-not-ready render, whose fallback copy is a different string.
-    render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
-    );
+    render(<DoneStep onFileHelp={() => {}} accountsEnabled={true} />);
     expect(screen.queryByText(/signed in/i)).toBeNull();
     expect(screen.queryByText(/logged in/i)).toBeNull();
   });
@@ -368,7 +349,6 @@ describe("DoneStep — sending the sign-in link", () => {
     // those subbies sign in from /login instead.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -384,7 +364,6 @@ describe("DoneStep — sending the sign-in link", () => {
     // exist — the route refuses it server-side too.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountReady={true}
         onSendSignInLink={() => {}}
@@ -407,17 +386,13 @@ describe("DoneStep — sending the sign-in link", () => {
 describe("DoneStep — the case-progress slot", () => {
   it("renders whatever progress panel it is handed", () => {
     render(
-      <DoneStep
-        trade={trade}
-        onFileHelp={vi.fn()}
-        progress={<p>where your case is</p>}
-      />,
+      <DoneStep onFileHelp={vi.fn()} progress={<p>where your case is</p>} />,
     );
     expect(screen.getByText("where your case is")).toBeTruthy();
   });
 
   it("renders no progress region when handed none", () => {
-    render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
+    render(<DoneStep onFileHelp={vi.fn()} />);
     expect(screen.queryByTestId("done-progress")).toBeNull();
   });
 
@@ -427,7 +402,6 @@ describe("DoneStep — the case-progress slot", () => {
     // change the denominator of the gate's conversion rate.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         accountsEnabled
         accountReady
@@ -445,7 +419,6 @@ describe("DoneStep — the case-progress slot", () => {
     // file pins, re-checked with the new region on screen.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         accountsEnabled
         accountReady
@@ -455,5 +428,169 @@ describe("DoneStep — the case-progress slot", () => {
     );
     expect(screen.queryByText(/you.re signed in/i)).toBeNull();
     expect(screen.queryByText(/logged in/i)).toBeNull();
+  });
+});
+
+/**
+ * A real subbie hit the pre-Task-6 version of this screen after the browser back
+ * arrow dropped them out of the tokenised journey, and could not tell what to do:
+ * "im not sure what we are meant to do on this page", and of the only control he
+ * could see (the sign-in link, grey by design — see the module's Button variant),
+ * "i mean, not a yellow one". These tests pin the fix: a probe against the token
+ * (Task 5's `/api/upload/resume-target`) decides which of two endings renders, and
+ * the probe degrading to the sign-in fallback rather than to nothing.
+ */
+describe("DoneStep: the ending", () => {
+  const answerProbe = (hasToken: boolean) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ hasToken }) }),
+    );
+
+  it("offers a form back to the upload page when a token exists", async () => {
+    answerProbe(true);
+    render(<DoneStep onFileHelp={vi.fn()} leadId="lead-1" />);
+
+    const cta = await screen.findByRole("button", {
+      name: /pick up where you left off/i,
+    });
+    const form = cta.closest("form");
+    // A real form POST, so the browser performs a document navigation and the
+    // token stays out of JavaScript.
+    expect(form?.getAttribute("action")).toBe("/upload/resume");
+    expect(form?.getAttribute("method")?.toLowerCase()).toBe("post");
+  });
+
+  it("falls back to the sign-in link when no token exists", async () => {
+    answerProbe(false);
+    render(
+      <DoneStep
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /pick up where you left off/i }),
+      ).toBeNull(),
+    );
+    // The real accessible name is "Email me a sign-in link" — hyphenated, not
+    // "sign in" — see the module's onSendSignInLink button.
+    expect(screen.getByRole("button", { name: /sign-in link/i })).toBeDefined();
+  });
+
+  it("falls back to the sign-in link when the probe fails", async () => {
+    // Degrade to a working ending, never to no ending: an empty ending is the
+    // defect being fixed here.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    render(
+      <DoneStep
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /sign-in link/i }),
+      ).toBeDefined(),
+    );
+  });
+
+  it("never renders the forbidden waiting copy", async () => {
+    answerProbe(true);
+    const { container } = render(
+      <DoneStep onFileHelp={vi.fn()} leadId="lead-1" />,
+    );
+
+    await screen.findByRole("button", { name: /pick up where you left off/i });
+    expect(container.textContent).not.toMatch(/keep this tab open/i);
+    expect(container.textContent).not.toContain("—");
+  });
+
+  it("shows neither ending while the probe is still in flight", () => {
+    // A never-resolving fetch keeps `hasToken` at its initial `null` — pinning
+    // that the loading state renders neither ending rather than flashing the
+    // wrong one first.
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+    render(
+      <DoneStep
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /pick up where you left off/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+
+  it("hides the sign-in link when a token exists, even though it would otherwise render", async () => {
+    // The account props here are exactly the three conditions that would draw
+    // the sign-in-link CTA on its own (see the module's onSendSignInLink
+    // button) — supplying them is what makes this test actually exercise the
+    // hasToken===false gate, rather than passing because the button was never
+    // eligible in the first place. Two CTAs answering "what do I do now" at
+    // once is precisely the confusing ending this task exists to remove.
+    answerProbe(true);
+    render(
+      <DoneStep
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await screen.findByRole("button", { name: /pick up where you left off/i });
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+
+  it("renders the new headline and lead paragraph", async () => {
+    // The copy was changed to make the screen true in every state: a subbie
+    // reading "we are reading your statements now" after skipping both upload
+    // steps would be mislead. This test pins the actual copy against regression.
+    answerProbe(false);
+    render(<DoneStep onFileHelp={vi.fn()} leadId="lead-1" />);
+
+    expect(
+      screen.getByRole("heading", { name: /Got it, we have your details/i }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /We will work out exactly what you are owed as a subcontractor/i,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("makes no claim about documents being processed when none were uploaded", async () => {
+    // The regression guard: an earlier draft wrongly claimed "we are reading
+    // your statements now", which is false when a subbie skipped both upload
+    // steps or when a capture returned no lead id. This test covers the zero-upload
+    // case explicitly.
+    render(<DoneStep onFileHelp={vi.fn()} />);
+
+    // Wait for the effect to resolve (leadId is absent, so it sets hasToken to false
+    // immediately, rendering the sign-in fallback)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByText(/reading.*statements/i)).toBeNull();
+    expect(screen.queryByText(/documents/i)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 });

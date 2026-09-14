@@ -229,11 +229,13 @@ describe("clampStep", () => {
     // rather than replacing "capture"; without this the browser Back button
     // could reopen a blank capture form and trigger a second lead submission
     // (a second `leads` row, `lead_captured` event, and Meta Pixel Lead
-    // conversion — app/api/leads/route.ts has no dedupe). A captured request
-    // for "capture" therefore clamps to whatever "cis" resolves to: "cis"
-    // when the lead id is held, "done" when it isn't.
-    it("clamps a post-capture 'capture' request to where the live flow went next", () => {
-      expect(clampStep("capture", CAPTURED)).toBe("cis");
+    // conversion — app/api/leads/route.ts has no dedupe). It resolves to the
+    // ENDING screen rather than to "cis": a back presser has already uploaded
+    // through the tokenised page, so dropping them into the upload flow again
+    // invites a duplicate submission of the same statements. "done" is the one
+    // screen that can offer them a route back.
+    it("clamps a post-capture 'capture' request to the ending screen", () => {
+      expect(clampStep("capture", CAPTURED)).toBe("done");
       expect(clampStep("capture", CAPTURED_NO_ID)).toBe("done");
     });
 
