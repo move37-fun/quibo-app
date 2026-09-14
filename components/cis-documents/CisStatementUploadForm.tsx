@@ -98,8 +98,9 @@ export function CisStatementUploadForm({
   /**
    * Skip path — the link stays live, so this is not a dead end. Optional for
    * the same RSC reason as `onDone`; where it is absent there is nothing to
-   * skip PAST (the tokenised page shows both uploads at once), so the control
-   * is not rendered at all rather than rendered inert.
+   * skip PAST (on the tokenised page the way onward is the page's own
+   * control, not a skip inside this form), so the control is not rendered at
+   * all rather than rendered inert.
    */
   onSkip?: () => void;
 }) {
@@ -184,13 +185,12 @@ export function CisStatementUploadForm({
         </span>
         <h2 className="mt-4 text-xl font-bold">Statements received</h2>
         {/* Copy is written for the ONE surface this panel still renders on: the
-            tokenised page, where the bank upload sits directly below rather
-            than on a later step. The old wording ("next we'll ask for the bank
-            statements") described the calculator flow, which now advances
-            instead of showing this. */}
+            tokenised CIS page. The bank upload used to sit directly below it
+            there; since 14 Sep 2026 it is the next page, reached by the control
+            beneath this panel. */}
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          They&apos;re with us securely. You can send your bank statements just
-          below whenever you&apos;re ready.
+          They&apos;re with us securely. Next we&apos;ll ask for your bank
+          statements.
         </p>
       </div>
     );
