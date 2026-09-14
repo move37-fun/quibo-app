@@ -261,8 +261,8 @@ export async function POST(request: Request) {
   if (
     typeof rawPersonal !== "object" ||
     rawPersonal === null ||
-    // Figures are required ONLY in calculator mode — the dashboard has none to
-    // send, which is the point.
+    // Figures are required ONLY in the anonymous mode — the dashboard has none
+    // to send, which is the point.
     (authorised === null &&
       (typeof rawFigures !== "object" || rawFigures === null))
   ) {
@@ -581,7 +581,7 @@ export async function POST(request: Request) {
     bankDetails = { bankName, accountHolder, sortCode, accountNumber };
   }
 
-  // Figures. In CALCULATOR mode they are client-supplied (the estimate is computed
+  // Figures. In ANONYMOUS mode they are client-supplied (the estimate is computed
   // client-side, like the box guide), so we don't recompute them here, but we DO
   // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
   // mode they come from the snapshot the customer signed off and the body is not read

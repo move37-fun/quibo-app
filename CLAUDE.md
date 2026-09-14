@@ -281,7 +281,7 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off — by
 
 ## Paper-post filing (SA100 + SA103S) — LIVE in production
 
-The one customer-facing surface producing a **real HMRC return**. `prepare_return` collects SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms — **11 pages** (cover + SA100 TR1–TR8 + SA103S SES1–2) for the subbie to check, **sign and post themselves**. Software-not-agent. The flow is **stateless**: tax-identity PII passes through and **nothing is persisted**.
+The one customer-facing surface producing a **real HMRC return**. `components/file-help/PrepareReturnForm.tsx` collects the SA100 details, mounted from `components/dashboard/PreparedReturnFlow.tsx` at the session-gated `/dashboard/return`; `POST /api/prepared-return?format=pdf` returns the filled **official** forms — **11 pages** (cover + SA100 TR1–TR8 + SA103S SES1–2) for the subbie to check, **sign and post themselves**. Software-not-agent. The flow is **stateless**: tax-identity PII passes through and **nothing is persisted**.
 
 `PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is default-closed but **`true` on BOTH staging and production** since Aaron's sign-off of 24 Jul 2026 — **live, not pending**. The SA103S coordinate overlay ships too; the optional SA110 pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so output stays 11 pages).
 
