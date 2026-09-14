@@ -275,9 +275,11 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 
-  it("answers progress null for a body that is not JSON", async () => {
-    // Malformed JSON resolves no token the same way an empty body does, so it
-    // takes the same non-enumerating path as every other missing-token case.
+  it("refuses a body that is not JSON", async () => {
+    // Unparseable JSON is a client error, not a credential claim: it cannot
+    // distinguish any lead from any other, so folding it into the
+    // non-enumerating 200 would only hide a client sending garbage on a route
+    // the browser polls every 4 seconds.
     const res = await POST(
       new Request("https://quibo.co.uk/api/upload/parse-status", {
         method: "POST",
@@ -285,8 +287,7 @@ describe("POST /api/upload/parse-status", () => {
       }),
     );
 
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, progress: null });
+    expect(res.status).toBe(400);
   });
 
   it("never reads a lead id from the request body", async () => {

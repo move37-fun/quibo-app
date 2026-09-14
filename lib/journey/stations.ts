@@ -309,7 +309,16 @@ export function positionFromStep(step: Step): JourneyStation | null {
   }
 }
 
-/** The later of two positions. Artefacts win, so the rail never goes backwards. */
+/**
+ * The later of two positions. Artefacts win, so the rail never goes backwards.
+ *
+ * ⛔ ORPHANED, NOT DEAD — DO NOT DELETE. `JourneyRailClient` was this function's
+ * only production consumer, combining a step position with an artefact position
+ * fetched from `/api/case/progress`; Task 7 deleted that fetch, so the rail now
+ * runs on `positionFromStep` alone and this function is reachable only from its
+ * own tests. No task in this stage owns a decision to remove or repurpose it —
+ * leave it as a flagged follow-up.
+ */
 export function furthestPosition(
   a: JourneyStation | null,
   b: JourneyStation | null,

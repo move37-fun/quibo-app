@@ -207,9 +207,11 @@ export function ParseProgressList(props: ParseProgressCredential) {
 
   useEffect(() => {
     if (advanced.current) return;
-    // Guards an empty token, which the type still technically allows even
-    // though no real caller can produce one: the destination proves ownership
-    // by the token itself, so nothing should navigate without one.
+    // Guards an empty token. TypeScript forecloses every OTHER way to reach
+    // this line without one now that `ParseProgressCredential` is token-only,
+    // so this is defensive against an empty string rather than a reachable
+    // no-token case: do not delete it as dead, and there is no test that can
+    // exercise it, because the type gives no way to construct one.
     if (!token) return;
     if (progress?.categorised !== "done") return;
     advanced.current = true;
@@ -413,7 +415,12 @@ export function ParseProgressList(props: ParseProgressCredential) {
           pixel onto the destination and send the credential to Meta, undoing the
           leak PR #526 closed. `/upload` is in CONSENT.CREDENTIAL_ROUTE_PREFIXES
           so the pixel is suppressed on both ends, and a document navigation keeps
-          it that way. */}
+          it that way.
+
+          ⚠️ `&& token` GUARDS AN EMPTY STRING, NOT A MISSING CREDENTIAL. The
+          type forecloses every other way to reach a falsy token here — keep it
+          rather than reading it as dead narrowing left over from the leadId
+          arm. */}
           {progress.categorised === "done" && token && (
             <a
               href={`/upload/${encodeURIComponent(token)}/questions`}

@@ -81,12 +81,23 @@ export async function POST(request: Request) {
     token?: unknown;
   } | null;
 
-  const token = isNonEmptyString(body?.token) ? body.token : null;
+  // UNPARSEABLE JSON IS A CLIENT ERROR, NOT A CREDENTIAL CLAIM — it cannot
+  // distinguish any lead from any other, so it stays a 400 rather than folding
+  // into the non-enumerating answer below.
+  if (body === null) {
+    return NextResponse.json(
+      { ok: false, error: "invalid JSON body" },
+      { status: 400 },
+    );
+  }
 
-  // A MISSING OR MALFORMED TOKEN ANSWERS EXACTLY LIKE AN UNKNOWN ONE. No 400,
-  // no distinct message: a lead id sent instead of a token (the shape Task 8
-  // removed) must be indistinguishable from any other refusal, or its
-  // rejection would itself be an enumeration channel.
+  const token = isNonEmptyString(body.token) ? body.token : null;
+
+  // A PARSED BODY WITH NO USABLE TOKEN ANSWERS EXACTLY LIKE AN UNKNOWN ONE. Non-
+  // enumeration constrains responses that vary with SERVER STATE: a missing
+  // token, an empty one, or a lead id sent instead (the shape Task 8 removed)
+  // must all answer identically whether or not they name a real case, because
+  // the caller already knows what they sent — so no 400, no distinct message.
   if (!token) return noProgress();
 
   // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so a
