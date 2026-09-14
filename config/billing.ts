@@ -44,7 +44,7 @@
  *      `isBillingEligible`, `feeToChargePence` and `resolveCohortForLead` as
  *      load-bearing money code, not configuration — they are the only things
  *      between a real card and a real charge, and the charge IS mounted in the
- *      live flow (app/api/dashboard/authorise).
+ *      live flow (app/api/dashboard/authorize).
  *   2. Going live was a DELIBERATE one-line flip of `BILLING_ENABLED` to `true`.
  *      **DONE, 13 Aug 2026** — spent, and no longer a safety net.
  *  ----------------------------------------------------------------------------

@@ -41,7 +41,7 @@
  *  task "Build capital allowances for the car-on-actuals case only".
  *
  *  The library itself is now WIRED: lib/expense-categorize/ is imported by the
- *  admin categorise route (POST /api/admin/bank-statements/[batchId]/categorise,
+ *  admin categorise route (POST /api/admin/bank-statements/[batchId]/categorize,
  *  behind EXPENSE_CATEGORIZE_ENABLED — config/expense-categorize.ts) and, via its
  *  stored proposals, by lib/live-questions/case-proposals.ts's loadCaseProposals,
  *  which both customer dashboard pages read. A category derived from this

@@ -18,7 +18,7 @@ import { formatPence } from "@/lib/statement-parse/money";
 import { AuthorizationSummary } from "./AuthorizationSummary";
 
 /**
- * What `POST /api/dashboard/authorise` reports about the fee.
+ * What `POST /api/dashboard/authorize` reports about the fee.
  *
  * `"none"` means there was no mandate to charge — the case for any environment with
  * billing off, or a lead whose cohort we have not priced (a NULL cohort, which 3 of
@@ -138,7 +138,7 @@ export function AuthorizationFlow({
   async function authorize(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
     setState("saving");
     try {
-      const res = await fetch("/api/dashboard/authorise", {
+      const res = await fetch("/api/dashboard/authorize", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ leadId, acknowledgedFlagCodes }),

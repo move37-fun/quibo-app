@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   auth: { signInWithOtp: vi.fn() },
 }));
 
-// Toggled per test with a getter (matches app/api/dashboard/authorise/route.test.ts's
+// Toggled per test with a getter (matches app/api/dashboard/authorize/route.test.ts's
 // own CUSTOMER_DASHBOARD_ENABLED mock) rather than through `h.env`, because the real
 // config/customer-dashboard.ts computes its export ONCE at module-import time — a later
 // `h.env` mutation in a test wouldn't be re-read.

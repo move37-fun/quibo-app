@@ -256,7 +256,7 @@ to come from the CIS side that is not yet wired." BOTH HALVES ARE FALSE**, and t
 half is false in the dangerous direction, so neither should be repeated:
 
 - **`lib/recompute/` IS mounted.** `app/dashboard/questions/page.tsx` renders
-  `AuthorizationFlow` once `buildQuestions` returns empty, and `POST /api/dashboard/authorise`
+  `AuthorizationFlow` once `buildQuestions` returns empty, and `POST /api/dashboard/authorize`
   recomputes server-side and snapshots the figures into `return_authorisations`.
 - **Turnover does NOT come from CIS statements, and must not.** Box 9 and box 38 are the
   customer's own `turnover_declared` answer, read by `recomputeInputFromAnswers` — the only

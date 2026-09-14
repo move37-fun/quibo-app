@@ -151,7 +151,21 @@ const BRITISH_RE = new RegExp(BRITISH.join("|"), "i");
 
 // Names we do not own. Substring match against the offending name.
 // Task 6 appends two temporary shim paths here once it lands.
-const ALLOW = ["organizeImports", "unoptimized", "authorization-code"];
+const ALLOW = [
+  "organizeImports",
+  "unoptimized",
+  "authorization-code",
+  // TEMPORARY, and the only British filenames that should exist under app/.
+  // Both are compatibility shims keeping the pre-rename URL answering for one
+  // release, so a browser tab loaded before the deploy does not 404 on the
+  // request that authorises a return and takes the filing fee. Their own tests
+  // live beside them. Remove these two entries together with the shims in the
+  // contract release: see docs/superpowers/plans/2026-09-14-american-english-code.md,
+  // Task 8. If either entry outlives its shim, the guard silently stops watching
+  // a path that is no longer exempt.
+  "app/api/dashboard/authorise/",
+  "[batchId]/categorise/",
+];
 
 // ---------------------------------------------------------------------
 // Single-pass scanner. See the header comment for why this replaced two

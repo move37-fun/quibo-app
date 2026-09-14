@@ -4,7 +4,7 @@
 `"isSpecimen": true` (or, in `customer-answers.json`, an explicit `context` line saying so). Do not
 strip those markers, and do not copy figures out of here into any customer-facing surface.
 
-⛔ **`POST /api/dashboard/authorise` does NOT refuse a specimen case — this file used to claim it
+⛔ **`POST /api/dashboard/authorize` does NOT refuse a specimen case — this file used to claim it
 did.** `buildExpenseForm` sets `isSpecimen` and **nothing reads it**; the guard was deliberately
 deferred because "there is no route by which a real case is marked specimen, so a guard would
 today be unreachable code" (the implementation plan's §16). That premise no longer holds: a tester

@@ -7,7 +7,7 @@
  * without rendering anything — it is pure orchestration over already-tested
  * pieces: the bank-statement store, the parsed-file and proposal summarisers,
  * and the merchant grouper. Mirrors the shape of the categorise route's own
- * step ordering (app/api/admin/bank-statements/[batchId]/categorise/route.ts),
+ * step ordering (app/api/admin/bank-statements/[batchId]/categorize/route.ts),
  * reused here for a customer READ instead of an admin WRITE.
  *
  * Four rules, in order of how much damage getting them wrong would do:

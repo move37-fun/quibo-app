@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Every dependency is mocked at the module level, mirroring
- * app/api/admin/bank-statements/[batchId]/categorise/route.test.ts — the
+ * app/api/admin/bank-statements/[batchId]/categorize/route.test.ts — the
  * pure summarisers (summarizeParsedFiles, candidateLinesForVerdict,
  * groupCandidates, summarizeProposals) already have their own unit tests, so
  * what's under test HERE is this module's OWN wiring: which store reads it

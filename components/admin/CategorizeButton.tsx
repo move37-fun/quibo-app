@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Drives POST /api/admin/bank-statements/[batchId]/categorise for one batch, from the
+ * Drives POST /api/admin/bank-statements/[batchId]/categorize for one batch, from the
  * Bank statements card on /admin/leads/[id]. Sits beside StatementParseRunner but is
  * much simpler: categorise groups money-out over the WHOLE batch in a single call (see
  * the route's own header for why — grouping per file would split one merchant across
@@ -129,7 +129,7 @@ export function CategorizeButton({
     setState({ kind: "running" });
     try {
       const res = await fetch(
-        `/api/admin/bank-statements/${batchId}/categorise`,
+        `/api/admin/bank-statements/${batchId}/categorize`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },

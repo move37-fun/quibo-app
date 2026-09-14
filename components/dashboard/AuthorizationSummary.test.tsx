@@ -225,7 +225,7 @@ describe("AuthorizationSummary", () => {
   it("shows the STORED fee, never a band re-derived from config", () => {
     // £12.34 is NEITHER £49 nor £99 — that is the whole point of the figure chosen.
     // The fee is resolved and persisted when the mandate is created, and
-    // `chargeFilingFee` bills that stored value; `app/api/dashboard/authorise` says
+    // `chargeFilingFee` bills that stored value; `app/api/dashboard/authorize` says
     // why in its own comment. Swap this for a fresh `feeToChargePence` or
     // `bandedFeePence` lookup and a claim that moved since the mandate was saved
     // quotes the customer a price they never authorised — so this test fails instead.

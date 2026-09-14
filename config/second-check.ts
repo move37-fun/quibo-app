@@ -107,7 +107,7 @@ export interface SecondCheckThresholds {
    * other way, which is why his answer reads as generous rather than careless.
    *
    * NOTHING ELSE CHANGES TO MAKE IT A "WARNING". His "accept it and move on or
-   * correct it" is already how every flag behaves: `POST /api/dashboard/authorise`
+   * correct it" is already how every flag behaves: `POST /api/dashboard/authorize`
    * 409s once and then accepts the code in `acknowledgedFlagCodes`. A flag has never
    * blocked a return, so no mechanism moved when this switched on.
    */

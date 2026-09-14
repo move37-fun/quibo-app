@@ -245,7 +245,7 @@ export default async function QuestionsPage({
   // ever seeing anything was missing. So `AuthorizationFlow` is withheld and
   // the same "checking" progress copy the pre-account upload link already uses
   // stands in its place, explaining why. The server-side guard in
-  // POST /api/dashboard/authorise refuses this state too — that is the backstop,
+  // POST /api/dashboard/authorize refuses this state too — that is the backstop,
   // not the only guard.
   const awaitingProcessing = loaded.kind === "awaiting_processing";
 

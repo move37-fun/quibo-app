@@ -13,7 +13,7 @@
  *    the customer sees). The all-answered branch never calls
  *    `buildExpenseForm`, so a filter living inside it was skipped in exactly
  *    the state the mechanism exists for.
- *  - `POST /api/dashboard/authorise` calls `applyAnswers` and SNAPSHOTS the
+ *  - `POST /api/dashboard/authorize` calls `applyAnswers` and SNAPSHOTS the
  *    result into `return_authorisations`. A stale answer reaching there is a
  *    wrong tax return, not a wrong screen.
  *

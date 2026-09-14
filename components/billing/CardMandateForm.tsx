@@ -19,7 +19,7 @@
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
  * paymentId, amountPence } → render Stripe Elements → present the mandate
  * authorisation text → stripe.confirmSetup to save the card. The later charge is
- * taken server-side at handover, in app/api/dashboard/authorise/route.ts, which
+ * taken server-side at handover, in app/api/dashboard/authorize/route.ts, which
  * finds this payment record from the lead rather than being handed its id.
  */
 

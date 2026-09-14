@@ -584,7 +584,7 @@
         // Expense categorisation ON for staging — the second, distinct disclosure
         // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
         // on purpose so enabling one never implies the other. Admin-triggered via
-        // POST /api/admin/bank-statements/[batchId]/categorise; also requires
+        // POST /api/admin/bank-statements/[batchId]/categorize; also requires
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
         "EXPENSE_CATEGORIZE_ENABLED": "true",

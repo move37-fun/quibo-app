@@ -8,7 +8,7 @@
  *  environment is dark by default and "on for staging" stays a separate
  *  decision from "on for production".
  *
- *  While false, POST /api/admin/bank-statements/[batchId]/categorise responds
+ *  While false, POST /api/admin/bank-statements/[batchId]/categorize responds
  *  404 — the endpoint effectively does not exist, so no customer transaction
  *  narrative can be transmitted to a third-party model however it is reached.
  *

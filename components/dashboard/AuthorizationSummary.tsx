@@ -164,7 +164,7 @@ export function AuthorizationSummary({
    * the SAME row `chargeFilingFee` bills. It must NEVER be re-derived here from
    * `feeToChargePence` or `bandedFeePence`: the fee is resolved and persisted when
    * the mandate is created, so a fresh lookup against a claim that has moved since
-   * would quote a price the customer never authorised. `app/api/dashboard/authorise`
+   * would quote a price the customer never authorised. `app/api/dashboard/authorize`
    * makes the same point about its own `feePence`, for the same reason.
    *
    * OPTIONAL, and absent means today's plain authorise button. That is the correct
@@ -474,7 +474,7 @@ export function AuthorizationSummary({
           // that looks aggressive — exactly the figure a customer should not be
           // able to commit to in one click. Absent rather than disabled, for the
           // same reason as the provisional branch above. POST
-          // /api/dashboard/authorise refuses independently, so this is the
+          // /api/dashboard/authorize refuses independently, so this is the
           // courtesy and the route is the boundary.
           <p data-slot="flagged-notice" className="text-sm">
             Please check the points above before you authorise this figure.

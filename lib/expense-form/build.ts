@@ -54,7 +54,7 @@ export interface BuildExpenseFormInput {
    * split used to live here, and that placement was the defect: the questions
    * page derives its own `buildQuestions`/`applyAnswers` calls (and its
    * all-answered branch never reaches this function at all), and
-   * `POST /api/dashboard/authorise` snapshots `applyAnswers` into
+   * `POST /api/dashboard/authorize` snapshots `applyAnswers` into
    * `return_authorisations`, so a filter that only ran here was skipped by
    * every surface that turns an answer into a figure. See that module's doc.
    */

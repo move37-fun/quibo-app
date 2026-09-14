@@ -96,7 +96,7 @@ describe("CategorizeButton", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(window.confirm).not.toHaveBeenCalled();
     const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toBe("/api/admin/bank-statements/b1/categorise");
+    expect(String(url)).toBe("/api/admin/bank-statements/b1/categorize");
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({});
   });
 

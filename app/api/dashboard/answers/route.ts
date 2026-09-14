@@ -1221,7 +1221,7 @@ export async function POST(request: Request) {
   // requires every caller to refuse: "we could not read what these answers
   // were about" must never be treated as "they have no scope", which would
   // apply every stored answer as still current and reopen the claim-widening
-  // defect. `POST /api/dashboard/authorise` already returns this same
+  // defect. `POST /api/dashboard/authorize` already returns this same
   // `answer_scopes_unavailable` 503.
   const answerScopes = await store.listAnswerScopes(leadId);
   if (answerScopes === null) {

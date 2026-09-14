@@ -293,7 +293,7 @@ describe("/dashboard/questions", () => {
   it("STILL ASKS the unconditional questions while uploaded statements are unprocessed, with the 'checking' copy alongside", async () => {
     // A figure computed here would omit every bank-derived expense — a lower
     // refund than the subbie is owed, invisibly — so the authorise control must
-    // not appear (the server-side refusal in POST /api/dashboard/authorise is
+    // not appear (the server-side refusal in POST /api/dashboard/authorize is
     // the backstop, not the only guard).
     //
     // But the QUESTIONS are a different matter, and this is the state every new
