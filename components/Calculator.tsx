@@ -77,15 +77,12 @@ export function Calculator({
   // inside `track()` (and only with consent), and the functional `qb_sid` is
   // minted at capture by CaptureStep. See lib/session.ts.
   //
-  // Set once the lead is captured. Nothing in the calculator reads it for
-  // behaviour any more — every screen that used to bind to it (CIS/bank-statement
-  // upload, the done screen) is gone, replaced by the tokenised /upload/[token]
-  // journey — so this only round-trips through resume storage until Task 5 drops
-  // the field from it.
-  const [leadId, setLeadId] = useState<string | null>(null);
-  // True once a lead has been captured. Distinct from leadId, which stays null when a
-  // capture returns no id (see onCaptured) — the flow still moved past capture, and a
-  // restore has to know that.
+  // True once a lead has been captured, whether or not the capture returned an id
+  // (see onCaptured) — the flow still moved past capture, and a restore has to know
+  // that. The lead id itself is no longer held anywhere in the calculator: it was
+  // the credential that let /api/case/progress and /api/upload/parse-status answer
+  // without a token, and every screen that read it (CIS/bank-statement upload, the
+  // done screen) is gone, replaced by the tokenised /upload/[token] journey.
   const [captured, setCaptured] = useState(false);
   // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
   // NOT persisted, and deliberately distinct from `captured`: `captured` is set on
@@ -101,14 +98,11 @@ export function Calculator({
   // reads it — the sign-in-link CTA this token used to authenticate was removed
   // with the rest of the post-capture UI, so there is no remaining reason to keep
   // it. `CaptureStep` still returns one; we simply do not store it.
+  //
+  // Whether provisioning created an auth account for this capture (reported by
+  // `onCaptured`) is, likewise, no longer held anywhere here: the sign-in CTA it
+  // used to gate is gone, and resume storage no longer carries it either.
 
-  // Whether provisioning actually created the auth account for this capture, as
-  // reported by the capture response. REPORTED, never assumed: provisionCapturedLead
-  // never throws, so a GoTrue outage saves the lead, creates no account and still
-  // returns 201. Nothing in the calculator reads it for behaviour any more (the done
-  // screen it used to gate a CTA on is gone); it only round-trips through resume
-  // storage until Task 5 drops it from there too.
-  const [accountReady, setAccountReady] = useState(false);
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
@@ -214,10 +208,6 @@ export function Calculator({
       // showAcknowledgement's own state comment guards against for the live,
       // token-bearing capture.
       if (stored.captured) setShowAcknowledgement(true);
-      if (stored.leadId) setLeadId(stored.leadId);
-      // Absent on any session stored before the sign-in CTA was made reload-proof;
-      // false is the pre-existing behaviour for those, so they lose nothing.
-      setAccountReady(stored.accountReady ?? false);
       // So "Edit my numbers" shows what they actually typed, not empty fields.
       form.reset(stored.figures);
     }
@@ -236,34 +226,21 @@ export function Calculator({
   }, []);
 
   // Mirror the resumable slice into sessionStorage. Only the SUBMITTED figures (never
-  // live keystrokes) and never any PII — the allow-list lives in resume.ts.
+  // live keystrokes) and never any PII — the allow-list lives in resume.ts. No lead
+  // handle is written here any more (v3): the calculator ends at capture, so nothing
+  // downstream of it runs in this browser and there is no id left to round-trip.
   useEffect(() => {
     if (!submitted) return;
     writeResumeState({
-      v: 2,
+      v: 3,
       slug: resumeSlug,
       figures: submitted,
       taxYear,
       region,
       showAdvanced,
       captured,
-      leadId: leadId ?? undefined,
-      // A boolean fact about the past, and NOT the token beside it — that stays in
-      // memory as a credential. Persisting this is what let the (now removed)
-      // sign-in CTA survive a reload; kept here only until Task 5's storage bump
-      // drops both this and `leadId` from the schema.
-      accountReady,
     });
-  }, [
-    resumeSlug,
-    submitted,
-    taxYear,
-    region,
-    showAdvanced,
-    captured,
-    leadId,
-    accountReady,
-  ]);
+  }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -470,17 +447,14 @@ export function Calculator({
             assetPurchases={assetPurchases}
             assetDisposals={assetDisposals}
             onBack={() => setStep("result")}
-            onCaptured={({ leadId: id, account, token }) => {
+            onCaptured={({ leadId: id, token }) => {
               // `captured` is what a restore reads: the flow moved past capture even
-              // when no id came back.
+              // when no id came back. The id itself is used only below, to decide
+              // which branch to take, and is never held in state or storage: it was
+              // the credential that let the token-free journey exist. `account` is
+              // no longer destructured at all (the sign-in CTA it used to gate is
+              // gone, and resume storage no longer round-trips it).
               setCaptured(true);
-              setLeadId(id || null);
-              // The capture also returns the upload token; it is deliberately NOT
-              // destructured or kept — see the note where its state used to live.
-              // `accountReady` itself is no longer read for behaviour (the sign-in
-              // CTA it used to gate is gone); it is set here only so it keeps
-              // round-tripping through resume storage until Task 5 drops it.
-              setAccountReady(account);
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
               // `fbevents.js` has no uninstall API, so once it is resident it survives a

@@ -42,8 +42,19 @@ import { parseMoney } from "@/lib/format";
  * subbie who had already seen the right one, with nothing anywhere reporting an
  * error. Both the key AND the `v` literal move, so a stale v1 payload is never
  * read: it is simply orphaned and dies with the tab (sessionStorage, not local).
+ *
+ * ⚠️ BUMPED v2 → v3 ON 2026-09-14. `leadId` and `accountReady` are gone: the
+ * calculator ends at capture, so nothing downstream of it runs in this browser,
+ * and the lead id was the handle that let /api/case/progress and
+ * /api/upload/parse-status answer without a token. `captured` stays, so a reload
+ * after a tokenless capture shows the acknowledgement rather than a blank form
+ * that would produce a second lead.
+ *
+ * Both the key AND the `v` literal move again, for the same reason as the v1 → v2
+ * bump above: a stale v2 payload is never read. It is simply orphaned and dies
+ * with the tab.
  */
-export const RESUME_STORAGE_KEY = "qb_calc_v2";
+export const RESUME_STORAGE_KEY = "qb_calc_v3";
 
 /**
  * The money fields exactly as the input form holds them — strings, because that's
@@ -63,7 +74,7 @@ const figuresSchema = z.strictObject({
 });
 
 const resumeStateSchema = z.strictObject({
-  v: z.literal(2),
+  v: z.literal(3),
   /** The trade (or trade/town) page that wrote this — see readResumeState. */
   slug: z.string(),
   figures: figuresSchema,
@@ -102,29 +113,14 @@ const resumeStateSchema = z.strictObject({
     })
     .optional(),
   showAdvanced: z.boolean(),
-  /** A lead was captured in this session. */
-  captured: z.boolean(),
-  /** Present only when the capture returned an id; needed to bind the upload step. */
-  leadId: z.string().optional(),
   /**
-   * Whether provisioning reported a customer account for THIS capture.
-   *
-   * Persisted so the done screen's "Email me a sign-in link" CTA survives a reload
-   * (finding 14). It used to live in memory alongside `uploadToken`, so a refresh
-   * withdrew the offer while `DoneCaseProgress` — keyed on the persisted `leadId` —
-   * kept rendering: the screen looked healthy with the only route back gone.
-   *
-   * ⚠️ NOT the token, which stays in memory deliberately. This is a boolean fact
-   * about the past, carrying no credential and no PII; the token is a credential and
-   * belongs nowhere near web storage. The CTA is keyed on this plus `leadId`, and the
-   * server resolves the token itself — see app/api/upload/sign-in-link/route.ts.
-   *
-   * OPTIONAL for the same reason as `region`: this is a strictObject that CLEARS
-   * storage on any parse failure, so a required key would wipe every session written
-   * before this shipped, mid-journey, on the deploy that shipped it. Absent reads as
-   * false, which is the pre-existing behaviour.
+   * A lead was captured in this session. Kept (not dropped alongside `leadId` and
+   * `accountReady` in the v3 bump) because it is what makes a reload after a
+   * tokenless capture show the acknowledgement rather than a blank form — and
+   * /api/leads still has no dedupe, so a blank form resubmitting would create a
+   * second lead.
    */
-  accountReady: z.boolean().optional(),
+  captured: z.boolean(),
 });
 
 export type ResumeFigures = z.infer<typeof figuresSchema>;

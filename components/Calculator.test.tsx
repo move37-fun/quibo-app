@@ -41,7 +41,7 @@ const events: TrackEvent[] = [];
 
 function stored(overrides: Partial<ResumeState> = {}): ResumeState {
   return {
-    v: 2,
+    v: 3,
     slug: trade.slug,
     figures: {
       monthlyPay: "3,000",
@@ -245,7 +245,7 @@ describe("Calculator resume", () => {
     // the acknowledgement instead of CaptureStep. Re-showing the form here would
     // let a second submit create a duplicate lead — the exact risk this reload
     // path exists to avoid.
-    seed(stored({ captured: true, leadId: "lead-1" }));
+    seed(stored({ captured: true }));
     await mountAt(`/${trade.slug}?step=capture`);
     expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
     expect(screen.queryByLabelText("Full name")).toBeNull();
