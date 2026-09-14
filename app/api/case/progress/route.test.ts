@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/case-status/store", () => ({ loadCaseArtefacts: vi.fn() }));
+// resumeToken is read by closure, not by value, so it must be declared before
+// this factory ever runs (see the `let resumeToken` below) — the same pattern
+// the file already uses for mockLoad's per-test return values.
+vi.mock("@/lib/upload/resume-target", () => ({
+  resolveResumeTarget: async () => resumeToken,
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => ({ value: "sid-1" }) }),
+}));
 
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { POST } from "./route";
@@ -8,6 +17,10 @@ import { POST } from "./route";
 const mockLoad = vi.mocked(loadCaseArtefacts);
 
 const LEAD = "11111111-1111-1111-1111-111111111111";
+
+// Whether resolveResumeTarget resolves a live token for the current test;
+// null (no token) unless a test opts in.
+let resumeToken: string | null = null;
 
 const post = (body: unknown) =>
   POST(
@@ -20,6 +33,7 @@ const post = (body: unknown) =>
 
 beforeEach(() => {
   mockLoad.mockReset();
+  resumeToken = null;
 });
 
 describe("POST /api/case/progress", () => {
@@ -44,6 +58,7 @@ describe("POST /api/case/progress", () => {
         hasAnswer: false,
         hasDeclaration: false,
       },
+      hasToken: false,
     });
   });
 
@@ -55,7 +70,41 @@ describe("POST /api/case/progress", () => {
     const res = await post({ leadId: LEAD });
 
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, presence: null });
+    // hasToken is independent of artefact presence, so it is still reported
+    // even when the counts themselves are unavailable.
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      presence: null,
+      hasToken: false,
+    });
+  });
+
+  it("reports that a live token exists without disclosing it", async () => {
+    resumeToken = "tok-secret";
+    const response = await POST(
+      new Request("https://quibo.co.uk/api/case/progress", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId: LEAD }),
+      }),
+    );
+    const body = await response.json();
+    expect(body.hasToken).toBe(true);
+    // BOOLEAN ONLY. The token is a credential and the browser may only ever
+    // receive it as the Location header of /upload/resume.
+    expect(JSON.stringify(body)).not.toContain("tok-secret");
+  });
+
+  it("reports no token when none resolves", async () => {
+    resumeToken = null;
+    const response = await POST(
+      new Request("https://quibo.co.uk/api/case/progress", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId: LEAD }),
+      }),
+    );
+    expect((await response.json()).hasToken).toBe(false);
   });
 
   it("refuses a body that is not a lead uuid", async () => {
@@ -103,6 +152,7 @@ describe("POST /api/case/progress", () => {
         hasAnswer: false,
         hasDeclaration: false,
       },
+      hasToken: false,
     });
   });
 
@@ -117,12 +167,15 @@ describe("POST /api/case/progress", () => {
 
     const body = (await (await post({ leadId: LEAD })).json()) as {
       presence: object;
+      hasToken: unknown;
     };
 
-    expect(Object.keys(body).sort()).toEqual(["ok", "presence"]);
+    expect(Object.keys(body).sort()).toEqual(["hasToken", "ok", "presence"]);
     // The presence object itself must carry only booleans, never a number.
     expect(
       Object.values(body.presence).every((v) => typeof v === "boolean"),
     ).toBe(true);
+    // hasToken is a legitimate boolean addition, not a leaked count or file.
+    expect(typeof body.hasToken).toBe("boolean");
   });
 });
