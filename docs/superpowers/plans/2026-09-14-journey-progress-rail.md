@@ -57,9 +57,17 @@ Every task's requirements implicitly include this section.
 
 | File | Note |
 | --- | --- |
-| `components/upload/CaseProgress.tsx` | Superseded by `JourneyRail` |
-| `components/calculator/DoneCaseProgress.tsx` | Superseded by `JourneyRailClient` |
-| `components/calculator/DoneCaseProgress.test.tsx` | With it |
+| `components/calculator/DoneCaseProgress.tsx` | Task 5. Superseded by `JourneyRailClient` |
+| `components/calculator/DoneCaseProgress.test.tsx` | Task 5, with it |
+| `components/upload/CaseProgress.tsx` | Task 6. Superseded by `JourneyRail` |
+| `lib/case-status/progress.ts` | Task 6, once nothing imports the stage model |
+| `lib/case-status/progress.test.ts` | Task 6, with it |
+
+---
+
+## Run order
+
+Execute by task NUMBER, not by position in this document: **1, 2, 3, 4, 5, 6, 7**. Tasks 5 and 6 were swapped after the pre-flight scan and Task 6 is printed above Task 5. The reason is in each task's note, and the dependency is real: deleting `CaseProgress` and the stage model (Task 6) is only safe once `DoneCaseProgress` is gone (Task 5).
 
 ---
 
@@ -487,9 +495,12 @@ export function positionFromArtefacts(
   artefacts: JourneyArtefacts,
 ): JourneyStation {
   const knowledge: JourneyKnowledge = { kind: "known", artefacts };
+  // `estimate` counts here. Its artefact is the lead row, which exists whenever
+  // we hold artefacts at all, so an empty set still puts the position at
+  // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (station !== "estimate" && artefactPresent(station, knowledge)) {
+    if (artefactPresent(station, knowledge)) {
       furthest = i;
     }
   });
@@ -596,22 +607,33 @@ The existing function returns `CaseArtefacts` with three fields. It gains two, a
 Run: `cat lib/case-status/store.test.ts`
 Run: `cat lib/case-status/store.ts`
 
-Note how the Supabase client is mocked, and reuse that pattern exactly rather than inventing a second one.
+⚠️ **The existing mock queues exactly THREE counts.** Its helper carries the comment "Queue the three counts in the order loadCaseArtefacts reads them: cis, batches, parsed", and all four existing tests depend on it. Going from three queries to five breaks every one of them unless the helper is widened first. Widen the helper to queue FIVE, in the read order: **cis, batches, parsed, answers, declarations**. Reuse that mock pattern exactly rather than inventing a second one, and update the helper's comment to say five.
 
 - [ ] **Step 2: Write the failing test**
 
-Add to `lib/case-status/store.test.ts`, inside the existing `describe`:
+Widen the mock helper to five counts, then add to `lib/case-status/store.test.ts`, inside the existing `describe`:
 
 ```ts
 it("counts answers and declarations alongside the documents", async () => {
-  // Follow the mock shape already established at the top of this file: five
-  // counted queries now resolve instead of three.
-  const artefacts = await loadCaseArtefacts(LEAD_ID);
+  queueCounts({ answers: 4, declarations: 1 });
 
-  expect(artefacts?.answerCount).toBe(0);
-  expect(artefacts?.declarationCount).toBe(0);
+  const artefacts = await loadCaseArtefacts("lead-1");
+
+  expect(artefacts?.answerCount).toBe(4);
+  expect(artefacts?.declarationCount).toBe(1);
+});
+
+it("returns null when the answers count fails", async () => {
+  // NULL RATHER THAN ZEROS on any failure. A zeroed set renders as "we're
+  // waiting for your documents" at someone who uploaded last week, and the two
+  // new queries must fail the same way the original three do.
+  queueCountError("answers");
+
+  expect(await loadCaseArtefacts("lead-1")).toBe(null);
 });
 ```
+
+Adapt `queueCounts` / `queueCountError` to whatever the existing helper is actually called. Keep the names the file already uses rather than introducing new ones.
 
 - [ ] **Step 3: Run the test to verify it fails**
 
@@ -1165,8 +1187,12 @@ export function JourneyRailClient({
 Run: `npx vitest run components/journey/JourneyRailClient.test.tsx`
 Expected: PASS.
 
-Run: `npx vitest run app/api/case`
-Expected: PASS, or no test file. If a route test exists and asserts `stage`, update it to assert `presence`.
+⚠️ **`app/api/case/progress/route.test.ts` EXISTS and asserts `stage`.** It must be rewritten, not skipped: every assertion reading `body.stage` becomes one reading `body.presence`, and the "counts could not be read" case asserts `presence: null` rather than `stage: null`. Keep its existing cases intact (the uuid guard returning 400, the lead id never appearing in the URL, null on an unreadable read); only the field under assertion changes.
+
+⛔ Do not "fix" a red route test by reverting the route. The spec replaced the three-value stage with station presence deliberately.
+
+Run: `npx vitest run app/api/case/progress/route.test.ts`
+Expected: PASS.
 
 - [ ] **Step 6: Commit**
 
@@ -1177,7 +1203,9 @@ Expected: PASS, or no test file. If a route test exists and asserts `stage`, upd
 
 ---
 
-### Task 5: Mount on the server pages, delete CaseProgress
+### Task 6: Mount on the server pages, delete CaseProgress and the stage model
+
+> **Runs AFTER Task 5.** `DoneCaseProgress` imports both `CaseProgress` and `lib/case-status/progress.ts`, and this task deletes both, so the calculator task must have removed `DoneCaseProgress` first. Reordered on 2026-09-14 after the pre-flight scan: the original order left a broken tree at a step whose stated expectation was `typecheck` exit 0.
 
 **Files:**
 - Modify: `app/upload/[token]/page.tsx`
@@ -1304,7 +1332,9 @@ Expected: both zero. **Read `numFailedTestSuites`, not the printed pass count.**
 
 ---
 
-### Task 6: Mount in the calculator, delete DoneCaseProgress
+### Task 5: Mount in the calculator, delete DoneCaseProgress
+
+> **Runs BEFORE Task 6**, which appears above it in this document. `DoneCaseProgress` is the last consumer of `CaseProgress` besides `/upload/[token]`, and removing it needs an edit to `Calculator.tsx` that only this task makes. Task 6 then deletes `CaseProgress` and the stage model with nothing left importing them.
 
 **Files:**
 - Modify: `components/Calculator.tsx`
