@@ -65,6 +65,14 @@ export function UploadStepGate({
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
+    // Back to "asking" for a NEW lead, so the answer can never be the previous
+    // lead's. Unreachable from the calculator today — the outer guard remounts
+    // this component on `null → string` — but without it a changed `leadId`
+    // would leave `hasToken` true, and the `[hasToken]` effect would not re-fire
+    // on an unchanged value: the new lead would get a hidden form that is
+    // rendered and never submitted, with no session door behind it. That is a
+    // strand, not a flash.
+    setHasToken(null);
     let cancelled = false;
     void (async () => {
       try {
