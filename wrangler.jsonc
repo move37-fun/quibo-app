@@ -273,7 +273,7 @@
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
         // WHAT THIS DOES AND DOESN'T DO. Both gates guard ADMIN-TRIGGERED routes
-        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorise) — nothing
+        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorize) — nothing
         // fires on its own, so enabling them transmits nothing until a staff member acts
         // on a specific batch. The disclosure itself was already made and published:
         // Anthropic is `status: "active"` in config/subprocessors.ts and rendered on

@@ -5,6 +5,7 @@ paths:
   - "config/disposal.ts"
   - "config/second-check.ts"
   - "app/api/dashboard/authorize/**"
+  - "app/api/dashboard/authorise/**" # temporary compat shim; removed in the contract release
 ---
 
 # Recompute, capital allowances, disposal and the auto second-check

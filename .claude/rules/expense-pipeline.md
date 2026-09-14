@@ -417,7 +417,7 @@ with the code they concern. Append a new one here when it belongs to this area.
   not, and that is correct: `questionId` is merchant-keyed
   ([lib/live-questions/types.ts](../../lib/live-questions/types.ts)) precisely so an
   answer survives a re-parse, and `buildQuestions` skips any question already answered.
-  So an admin re-running `POST .../categorise` with `force: true` can move a merchant
+  So an admin re-running `POST .../categorize` with `force: true` can move a merchant
   from `tools_and_equipment` to `motor_and_fuel`, and the customer who already answered
   that merchant is **never asked again**. While the answer recorded `category: null`
   ("no override"), `effectiveCategory` fell back to the *stored* proposal — so the claim
