@@ -231,6 +231,17 @@ export const CHOICE_OPTIONS = {
     { value: "no", label: "No" },
     { value: "not_sure", label: "Not sure yet" },
   ],
+  /**
+   * The phone card's confirmation. Two states only, plus "not sure": the work
+   * SHARE is asked by the percentage field beside it, so there is no "some"
+   * here to duplicate it — unlike tools or clothing, where "some" is what
+   * reveals a work-amount box.
+   */
+  phoneBusinessUse: [
+    { value: "yes", label: "Yes, I use this for work" },
+    { value: "no", label: "No, this is personal" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
 } satisfies Record<string, readonly ChoiceOption[]>;
 
 const GBP = new Intl.NumberFormat("en-GB", {

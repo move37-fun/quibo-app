@@ -131,6 +131,20 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
     some: "both",
     none: "personal_tax_return",
   },
+  // ⚠️ `some: null` LIKE ACCOMMODATION, and for a sharper reason: the phone
+  // card's partial state is the work-use PERCENTAGE, not a `group_work_amount`
+  // box, so there is no amount field for a "some" value to reveal and no
+  // amount ever recorded for this presentation. Giving it a `some` would make
+  // `priorAnswersForGroup` read an accepted-with-no-amount confirmation back
+  // as a partial one and `isChoiceSomeValue` start pairing saves that have no
+  // second half.
+  phone: {
+    fieldId: "phone_business_use",
+    amountFieldId: null,
+    all: "yes",
+    some: null,
+    none: "no",
+  },
   accommodation: {
     fieldId: "overnight_work",
     // No group_work_amount is ever recorded for accommodation — the card has
@@ -203,29 +217,36 @@ export function isChoiceAllValue(
 }
 
 /**
- * Whether this presentation carries a `CHOICE_FIELD_BY_PRESENTATION` entry at
- * all — i.e. whether it has an ALL/SOME/NONE choice field that could ever
- * post a `group_work_amount`.
+ * Whether this presentation could ever post a `group_work_amount` — i.e. it
+ * has a choice-field spec AND that spec names an amount field for the ALL
+ * correction to write into.
  *
  * ⚠️ THE INVARIANT THIS GUARDS (build.test.ts pins it): no
- * `needsCustomerApportionment` category's presentation may ever appear here.
- * `claimFrom` (lib/live-questions/apply.ts) disables the apportionment
+ * `needsCustomerApportionment` category's presentation may ever be able to do
+ * that. `claimFrom` (lib/live-questions/apply.ts) disables the apportionment
  * reduction ENTIRELY whenever a `group_work_amount` answer exists for a
  * group — by design, the two reductions must never stack — and Task 20's
- * correction posts exactly that answer on ALL. Today's two apportioned
- * categories (`motor_and_fuel`, `phone_and_internet`) map to `"vehicle"`/
- * `"phone"`, neither of which has an entry, so `isChoiceAllValue` can never
- * fire for them and this stays inert — but that safety is a cross-module
- * fact holding three files apart (this table, `presentation-category.ts`,
- * `config/expense-categories.ts`), not something either file states on its
- * own. Adding a spec entry for `phone` or `vehicle` — this predicate's own
- * doc explicitly invites extending the table — would silently turn every ALL
- * selection on an apportioned group into a full-total claim that reconciles
- * perfectly. If that invariant ever needs to break, `claimFrom` has to change
- * with it, not just this table.
+ * correction posts exactly that answer on ALL. So an apportioned group that
+ * could post one would have its apportioned claim silently converted into a
+ * full-total one, reconciling perfectly and erroring nowhere.
+ *
+ * ⚠️ THIS USED TO ASK THE BROADER QUESTION "does a spec entry exist at all?",
+ * under the name `hasChoiceField`, because at the time neither apportioned
+ * presentation had an entry and the two questions could not be told apart.
+ * They can now: `phone` gained an entry on 11 Sep 2026 so that a phone card
+ * carries the CONFIRMATION that gates it (without one the card was
+ * structurally unable to clear itself — see `fieldsFor`'s `case "phone"`),
+ * and that entry is deliberately `amountFieldId: null`. The narrower question
+ * is the one `claimFrom` actually turns on, so asking it directly protects
+ * the same claim while letting a card ask for a confirmation it must ask for.
+ * The guard still fires the moment anyone gives `phone` or `vehicle` a money
+ * field. If the invariant itself ever needs to break, `claimFrom` has to
+ * change with it, not just this table.
  */
-export function hasChoiceField(presentation: PresentationCategory): boolean {
-  return presentation in CHOICE_FIELD_BY_PRESENTATION;
+export function canPostGroupWorkAmount(
+  presentation: PresentationCategory,
+): boolean {
+  return CHOICE_FIELD_BY_PRESENTATION[presentation]?.amountFieldId != null;
 }
 
 /**
@@ -443,6 +464,21 @@ function askedBelowFrom(
   status: StatusResult,
   fields: readonly CardField[],
 ): boolean {
+  if (status.status !== "needs_answer") return false;
+
+  // ⚠️ AN EMPTY OUTSTANDING SET IS THE STRONGEST CASE FOR THE POINTER, NOT THE
+  // WEAKEST, and reading it as "nothing is asked below" is the bug a real
+  // tester hit (11 Sep 2026). A `needs_answer` card with no outstanding
+  // question reached that status through `cardStatusFor`'s fall-through, which
+  // fires when the card's own questions are WITHHELD rather than absent — today
+  // by `buildQuestions`' motor-method early return, which suppresses every
+  // other question until each rostered vehicle has a method. The questions are
+  // real and are asked below; this card simply cannot see them. Falling through
+  // to the `.some()` below returned false on the empty set, so the card was
+  // badged "Needs your answer", counted in "they're in the list above", and
+  // said nothing about where the question actually was.
+  if (status.outstandingQuestionIds.length === 0) return true;
+
   const answerableHere = new Set(
     fields.flatMap((f) => (f.questionId === null ? [] : [f.questionId])),
   );

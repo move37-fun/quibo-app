@@ -326,10 +326,14 @@ function choiceAnswerDraft(
   // `phone`) — `claimFrom` (apply.ts) disables apportionment entirely once a
   // `group_work_amount` answer exists, so posting one here for an apportioned
   // group would silently convert its apportioned claim into a full-total one.
-  // Guarded today by `isChoiceAllValue`/`hasChoiceField` (build.ts) returning
-  // false for those two presentations — see `hasChoiceField`'s own doc before
-  // adding a `CHOICE_FIELD_BY_PRESENTATION` entry for either, and
-  // build.test.ts's invariant test, which fails the moment that changes.
+  // Guarded by the `amountField` lookup immediately below: `phone` DOES carry
+  // a `CHOICE_FIELD_BY_PRESENTATION` entry now (11 Sep 2026, so a phone card
+  // can ask the confirmation that gates it), but its spec is
+  // `amountFieldId: null` and its card has no money field, so this branch
+  // finds nothing to write and falls through to a confirm-only save. See
+  // `canPostGroupWorkAmount`'s own doc (build.ts) before giving `phone` or
+  // `vehicle` a money field, and build.test.ts's invariant test, which fails
+  // the moment that changes.
   if (isChoiceAllValue(card.presentationCategory, rawValue)) {
     const amountField = card.fields.find((f) => f.control === "money");
     if (
@@ -1297,7 +1301,9 @@ function pendingConfirmDraft(
  * `ExpenseFormPage`'s resolution 2), so it gets `FORM_COPY.optional` rather
  * than a claim/hold sentence. Every other card falls back to "all" once
  * `ready_for_draft` with no local choice field of its own — which now means
- * the PHONE and VEHICLE cards only, since they carry no choice field at all.
+ * the VEHICLE card only. The PHONE card left that set on 11 Sep 2026, when it
+ * gained the confirmation control that gates it, so it now carries a real
+ * choice answer and reads it back through `primaryChoiceValue` like any other.
  *
  * ⚠️ It used to cover a third case — a `confirm_batch`-confirmed group whose
  * card read its answer back under `confirm_group` and so rendered an empty
