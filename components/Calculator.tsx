@@ -731,7 +731,6 @@ export function Calculator({
 
       {step === "done" && (
         <DoneStep
-          trade={trade}
           // ONLY WITH A LEAD TO ASK ABOUT. A capture that returned no id skips
           // straight to this screen (see onCaptured), and there is nothing to read a
           // stage from — so no panel at all, rather than one that says we are

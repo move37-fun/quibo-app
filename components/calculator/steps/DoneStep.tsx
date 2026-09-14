@@ -3,7 +3,6 @@
 import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { Trade } from "@/config/trades";
 
 /**
  * How far the on-demand sign-in link has got.
@@ -40,7 +39,6 @@ export type SignInLinkState =
  * where each row genuinely has a title, a figure, a description and an action.
  */
 function DoneStep({
-  trade,
   onFileHelp,
   onAccountPrompt,
   onSendSignInLink,
@@ -50,7 +48,6 @@ function DoneStep({
   progress,
   leadId,
 }: {
-  trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
   onFileHelp: () => void;
   /**

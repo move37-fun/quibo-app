@@ -7,19 +7,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTradeById, type Trade } from "@/config/trades";
 import { DoneStep, type SignInLinkState } from "./DoneStep";
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers — without this the previous render leaks into `screen`.
 afterEach(cleanup);
-
-const maybeTrade = getTradeById("plumber");
-if (!maybeTrade) throw new Error("expected the plumber trade to exist");
-// Declared as Trade (not Trade | undefined) so the narrowing survives capture by
-// the render helper below — TS reverts to a const's DECLARED type across a function
-// boundary, not the flow-narrowed type at the point of the check.
-const trade: Trade = maybeTrade;
 
 /**
  * The hand-off from an anonymous estimate to an account.
@@ -35,7 +27,7 @@ describe("DoneStep", () => {
     // Defaulting to false matters: the dashboard behind the sign-in link is
     // dark while CUSTOMER_DASHBOARD_ENABLED is unset, so offering it here
     // would be a dead end.
-    render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
+    render(<DoneStep onFileHelp={vi.fn()} />);
     expect(
       screen.queryByRole("link", { name: /create an account/i }),
     ).toBeNull();
@@ -48,11 +40,7 @@ describe("DoneStep", () => {
   it("reassures the subbie their details are kept, in both states", () => {
     for (const accountsEnabled of [true, false]) {
       render(
-        <DoneStep
-          trade={trade}
-          onFileHelp={vi.fn()}
-          accountsEnabled={accountsEnabled}
-        />,
+        <DoneStep onFileHelp={vi.fn()} accountsEnabled={accountsEnabled} />,
       );
       expect(
         screen.getByText(/won.t need to fill any of that in again/i),
@@ -66,11 +54,7 @@ describe("DoneStep", () => {
     // is live in production and must not lose its entry point.
     for (const accountsEnabled of [true, false]) {
       render(
-        <DoneStep
-          trade={trade}
-          onFileHelp={vi.fn()}
-          accountsEnabled={accountsEnabled}
-        />,
+        <DoneStep onFileHelp={vi.fn()} accountsEnabled={accountsEnabled} />,
       );
       expect(screen.getByText(/help me file my return/i)).toBeTruthy();
       cleanup();
@@ -88,7 +72,6 @@ describe("DoneStep — the account now exists", () => {
     // the claim is now conditional on it — see "the account might NOT exist" below.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -115,7 +98,6 @@ describe("DoneStep — the account now exists", () => {
     // with no token renders no button (see "sending the sign-in link" below).
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -134,7 +116,6 @@ describe("DoneStep — the account now exists", () => {
     // closes" — so this remains false about the thing this screen ends.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -156,9 +137,7 @@ describe("DoneStep — the account now exists", () => {
  */
 describe("DoneStep — the account might NOT exist", () => {
   it("makes no account claim when provisioning did not report one", () => {
-    render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
-    );
+    render(<DoneStep onFileHelp={() => {}} accountsEnabled={true} />);
 
     expect(screen.queryByText(/your account is ready/i)).toBeNull();
     // The reassurance itself survives — it was true before accounts existed and
@@ -174,7 +153,6 @@ describe("DoneStep — the account might NOT exist", () => {
     // for mail that was never sent.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         onSendSignInLink={() => {}}
@@ -196,7 +174,6 @@ describe("DoneStep — sending the sign-in link", () => {
   ) {
     return render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -343,9 +320,7 @@ describe("DoneStep — sending the sign-in link", () => {
     }
 
     // And the account-not-ready render, whose fallback copy is a different string.
-    render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
-    );
+    render(<DoneStep onFileHelp={() => {}} accountsEnabled={true} />);
     expect(screen.queryByText(/signed in/i)).toBeNull();
     expect(screen.queryByText(/logged in/i)).toBeNull();
   });
@@ -374,7 +349,6 @@ describe("DoneStep — sending the sign-in link", () => {
     // those subbies sign in from /login instead.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountsEnabled={true}
         accountReady={true}
@@ -390,7 +364,6 @@ describe("DoneStep — sending the sign-in link", () => {
     // exist — the route refuses it server-side too.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={() => {}}
         accountReady={true}
         onSendSignInLink={() => {}}
@@ -411,17 +384,13 @@ describe("DoneStep — sending the sign-in link", () => {
 describe("DoneStep — the case-progress slot", () => {
   it("renders whatever progress panel it is handed", () => {
     render(
-      <DoneStep
-        trade={trade}
-        onFileHelp={vi.fn()}
-        progress={<p>where your case is</p>}
-      />,
+      <DoneStep onFileHelp={vi.fn()} progress={<p>where your case is</p>} />,
     );
     expect(screen.getByText("where your case is")).toBeTruthy();
   });
 
   it("renders no progress region when handed none", () => {
-    render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
+    render(<DoneStep onFileHelp={vi.fn()} />);
     expect(screen.queryByTestId("done-progress")).toBeNull();
   });
 
@@ -431,7 +400,6 @@ describe("DoneStep — the case-progress slot", () => {
     // change the denominator of the gate's conversion rate.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         accountsEnabled
         accountReady
@@ -449,7 +417,6 @@ describe("DoneStep — the case-progress slot", () => {
     // file pins, re-checked with the new region on screen.
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         accountsEnabled
         accountReady
@@ -480,7 +447,7 @@ describe("DoneStep: the ending", () => {
 
   it("offers a form back to the upload page when a token exists", async () => {
     answerProbe(true);
-    render(<DoneStep trade={trade} onFileHelp={vi.fn()} leadId="lead-1" />);
+    render(<DoneStep onFileHelp={vi.fn()} leadId="lead-1" />);
 
     const cta = await screen.findByRole("button", {
       name: /pick up where you left off/i,
@@ -496,7 +463,6 @@ describe("DoneStep: the ending", () => {
     answerProbe(false);
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         leadId="lead-1"
         accountsEnabled={true}
@@ -521,7 +487,6 @@ describe("DoneStep: the ending", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         leadId="lead-1"
         accountsEnabled={true}
@@ -540,7 +505,7 @@ describe("DoneStep: the ending", () => {
   it("never renders the forbidden waiting copy", async () => {
     answerProbe(true);
     const { container } = render(
-      <DoneStep trade={trade} onFileHelp={vi.fn()} leadId="lead-1" />,
+      <DoneStep onFileHelp={vi.fn()} leadId="lead-1" />,
     );
 
     await screen.findByRole("button", { name: /pick up where you left off/i });
@@ -555,7 +520,6 @@ describe("DoneStep: the ending", () => {
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         leadId="lead-1"
         accountsEnabled={true}
@@ -580,7 +544,6 @@ describe("DoneStep: the ending", () => {
     answerProbe(true);
     render(
       <DoneStep
-        trade={trade}
         onFileHelp={vi.fn()}
         leadId="lead-1"
         accountsEnabled={true}

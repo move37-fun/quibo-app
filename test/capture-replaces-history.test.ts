@@ -20,10 +20,12 @@ describe("capture navigation", () => {
   );
 
   it("replaces the history entry when handing over to the token page", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal source text being matched, not a template literal
     expect(source).toContain("window.location.replace(`/upload/${token}`)");
   });
 
   it("never pushes the token page onto history", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal source text being matched, not a template literal
     expect(source).not.toContain("window.location.assign(`/upload/${token}`)");
   });
 });
