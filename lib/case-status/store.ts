@@ -7,8 +7,8 @@
  * disclose: the most it will ever say is "documents exist".
  */
 import "server-only";
-import { getServiceSupabase } from "@/lib/supabase/server";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
  * What we hold for this lead, or null when the counts cannot be established.

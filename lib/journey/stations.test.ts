@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  furthestPosition,
   JOURNEY_STATION_COPY,
   JOURNEY_STATIONS,
   type JourneyArtifacts,
   type JourneyKnowledge,
   journeyCaption,
   journeyStationsFrom,
-  furthestPosition,
   positionFromArtifacts,
   positionFromStep,
 } from "./stations";

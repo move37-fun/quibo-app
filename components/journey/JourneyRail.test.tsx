@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { JourneyRail } from "./JourneyRail";
 import type { JourneyRailModel } from "@/lib/journey/stations";
+import { JourneyRail } from "./JourneyRail";
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers: without this the previous render leaks into `screen`.
@@ -10,7 +10,11 @@ afterEach(cleanup);
 
 const RAIL: JourneyRailModel[] = [
   { station: "estimate", label: "Estimate", state: "done" },
-  { station: "cis_documents", label: "CIS documents", state: "passed_without_sending" },
+  {
+    station: "cis_documents",
+    label: "CIS documents",
+    state: "passed_without_sending",
+  },
   { station: "bank_documents", label: "Bank documents", state: "done" },
   { station: "ai_review", label: "AI review", state: "current" },
   { station: "questions", label: "Questions", state: "upcoming" },
@@ -45,7 +49,9 @@ describe("JourneyRail", () => {
     const skipped = container.querySelector(
       '[data-state="passed_without_sending"] span:first-child',
     );
-    const done = container.querySelector('[data-state="done"] span:first-child');
+    const done = container.querySelector(
+      '[data-state="done"] span:first-child',
+    );
     // The skipped bar is dashed, the done bar is solid.
     expect(skipped?.className).toContain("border-dashed");
     expect(done?.className).not.toContain("border-dashed");
@@ -59,7 +65,9 @@ describe("JourneyRail", () => {
     const currentLabel = container.querySelector(
       '[data-state="current"] span:last-child',
     );
-    const doneBar = container.querySelector('[data-state="done"] span:first-child');
+    const doneBar = container.querySelector(
+      '[data-state="done"] span:first-child',
+    );
     const doneLabel = container.querySelector(
       '[data-state="done"] span:last-child',
     );

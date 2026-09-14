@@ -62,7 +62,10 @@ import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
-import type { JourneyKnowledge, JourneyRailModel } from "@/lib/journey/stations";
+import type {
+  JourneyKnowledge,
+  JourneyRailModel,
+} from "@/lib/journey/stations";
 import {
   JOURNEY_STATION_COPY,
   journeyStationsFrom,

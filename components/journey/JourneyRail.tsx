@@ -1,8 +1,5 @@
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
-import {
-  type JourneyRailModel,
-  journeyCaption,
-} from "@/lib/journey/stations";
+import { type JourneyRailModel, journeyCaption } from "@/lib/journey/stations";
 import { cn } from "@/lib/utils";
 
 /**

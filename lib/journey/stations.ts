@@ -99,43 +99,44 @@ export interface JourneyStationCopy {
  * `ai_review` carries the wording the retired `CaseProgress` panel showed, so
  * the reassurance Aaron asked for on 3 July 2026 survives the panel's removal.
  */
-export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> = {
-  estimate: {
-    label: "Estimate",
-    caption:
-      "Answer one question and we'll show you what your refund could be worth.",
-    awaitsUs: false,
-  },
-  cis_documents: {
-    label: "CIS documents",
-    caption:
-      "Send us your CIS statements for the tax year. You can come back to this link at any time: nothing is lost if you stop halfway.",
-    awaitsUs: false,
-  },
-  bank_documents: {
-    label: "Bank documents",
-    caption:
-      "Send us your bank statements. You can come back to this link at any time: nothing is lost if you stop halfway.",
-    awaitsUs: false,
-  },
-  ai_review: {
-    label: "AI review",
-    caption:
-      "They're safe with us and in the queue to be checked. You don't need to do anything else for now. We'll be in touch.",
-    awaitsUs: true,
-  },
-  questions: {
-    label: "Questions",
-    caption:
-      "There are a few things only you can tell us. Answer them and we'll finish working out your figure.",
-    awaitsUs: false,
-  },
-  form: {
-    label: "Form",
-    caption: "Your return is ready to check, print, sign and post.",
-    awaitsUs: false,
-  },
-};
+export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
+  {
+    estimate: {
+      label: "Estimate",
+      caption:
+        "Answer one question and we'll show you what your refund could be worth.",
+      awaitsUs: false,
+    },
+    cis_documents: {
+      label: "CIS documents",
+      caption:
+        "Send us your CIS statements for the tax year. You can come back to this link at any time: nothing is lost if you stop halfway.",
+      awaitsUs: false,
+    },
+    bank_documents: {
+      label: "Bank documents",
+      caption:
+        "Send us your bank statements. You can come back to this link at any time: nothing is lost if you stop halfway.",
+      awaitsUs: false,
+    },
+    ai_review: {
+      label: "AI review",
+      caption:
+        "They're safe with us and in the queue to be checked. You don't need to do anything else for now. We'll be in touch.",
+      awaitsUs: true,
+    },
+    questions: {
+      label: "Questions",
+      caption:
+        "There are a few things only you can tell us. Answer them and we'll finish working out your figure.",
+      awaitsUs: false,
+    },
+    form: {
+      label: "Form",
+      caption: "Your return is ready to check, print, sign and post.",
+      awaitsUs: false,
+    },
+  };
 
 /** Whether this station's own artefact is present. */
 function artifactPresent(
