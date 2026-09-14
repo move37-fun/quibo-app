@@ -28,7 +28,7 @@ Staging's values live in `wrangler.jsonc` under `env.preview`. Expected today:
 | --- | --- | --- |
 | `PAPER_POST_FLOW_ENABLED` | `"true"` | Without it, `declaration` and `prepare_return` render nothing and `/dashboard/return` 404s |
 | `AI_PARSE_ENABLED` | `"true"` | Without it, every parse route returns **404 `Not found`** as plain text |
-| `EXPENSE_CATEGORISE_ENABLED` | `"true"` | Without it, the categorise route 404s |
+| `EXPENSE_CATEGORIZE_ENABLED` | `"true"` | Without it, the categorise route 404s |
 | `AUTO_PIPELINE_ENABLED` | `"true"` (staging only) | Parse + categorise run without an operator click |
 | `CUSTOMER_DASHBOARD_ENABLED` | `"true"` | `/dashboard`, `/dashboard/questions`, `/dashboard/return`, `/signup` |
 | `ADMIN_DASHBOARD_ENABLED` | `"true"` | The manual fallback routes in §5.4 |
@@ -481,7 +481,7 @@ never removed. Drive it from `/admin/leads/[id]`:
 
 1. **Parse** each file — `POST /api/admin/bank-statements/[batchId]/parse`, body `{"index": 0}`
 2. **Chain** — `POST /api/admin/bank-statements/[batchId]/chain` (read-only assessment)
-3. **Categorise** — `POST /api/admin/bank-statements/[batchId]/categorise`
+3. **Categorise** — `POST /api/admin/bank-statements/[batchId]/categorize`
 4. **Review** — `/admin/bank-statements/[batchId]`
 5. **CIS** — `POST /api/admin/cis-documents/[documentId]/parse`, body `{"index": 0}`
 

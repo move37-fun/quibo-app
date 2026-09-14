@@ -124,7 +124,20 @@ export interface ParseProgress {
   spendLines: number;
   /** Merchants those lines grouped into. A COUNT. */
   merchants: number;
-  /** How far the categorising has got. See `CategorizeState`. */
+  /**
+   * How far the categorising has got. See `CategorizeState`.
+   *
+   * ⚠️ LIVE WIRE CONTRACT, DELIBERATELY LEFT BRITISH. This key is serialised
+   * straight onto `GET /api/upload/parse-status` and read back by
+   * `components/upload/ParseProgressList.tsx`, so renaming it is a breaking
+   * change to a response body, not a local rename: a browser tab already open
+   * when the rename deploys would poll the new route, find no `categorised`,
+   * and sit on a progress list that never advances. Same treatment as the
+   * `authorisedCase` request-body key in `app/api/prepared-return/route.ts`,
+   * which keeps a read-side fallback for the same window. Rename in the
+   * contract release, on both sides at once. See
+   * docs/superpowers/plans/2026-09-14-american-english-code.md, Task 8.
+   */
   categorised: CategorizeState;
   /**
    * The CIS statements we hold, or null when none arrived and when we could not look.

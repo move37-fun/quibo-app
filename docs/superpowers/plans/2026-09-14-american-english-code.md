@@ -93,7 +93,7 @@ Postgres, Cloudflare Workers via OpenNext. Node 24.15.0 (`.nvmrc`).
 - `scripts/check-american-identifiers.mjs`: the guard. Reads declarations, import paths
   and filenames only, never comments or string literals, so British prose passes.
 - `supabase/migrations/20260914120000_american_english_tables.sql`: expand.
-- `supabase/migrations/<later>_american_english_tables_contract.sql`: contract, PR4.
+- `supabase/migrations/<later>_american_english_tables_contract.sql`: contract, PR5.
 - `app/api/dashboard/authorise/route.ts`: becomes a compatibility shim (PR2).
 - `app/api/admin/bank-statements/[batchId]/categorise/route.ts`: becomes a shim (PR2).
 
@@ -1039,10 +1039,24 @@ The task `Rename the three normalize* identifiers to British spelling`
   deploy window as the route shims and must not outlive them: left in place it quietly
   keeps a British key alive on a live wire contract, which is the sort of thing that is
   still there in two years.
+- Rename the `categorised` key on the `GET /api/upload/parse-status` response body
+  (`ParseProgress.categorised`, `lib/upload/parse-progress.ts`) to `categorized`, and the
+  reads of it in `components/upload/ParseProgressList.tsx` in the same release. It was left
+  British deliberately, for the same reason as the `authorisedCase` request key: it is a
+  response field a browser tab already open across the deploy would stop finding, and the
+  progress list would then never advance. Unlike the request key this one cannot take a
+  read-side fallback, because the server is the writer, so it must flip on both sides at
+  once.
 - Write the contract migration: `drop view public.categorise_proposals;`,
   `drop view public.return_authorisations;`, then
   `alter table public.return_authorizations rename column authorised_at to authorized_at;`
   and switch the code's `authorised_at` string to `authorized_at` in the same release.
+- Update the two append-only trigger messages, which are correctly untouched today because
+  they are string VALUES: `tg_return_authorizations_append_only` still raises
+  `'return_authorisations is append-only (attempted %)'` and
+  `tg_categorize_proposals_append_only` still raises `'categorise_proposals is append-only'`.
+  Each now names the compatibility VIEW rather than the table, so after the contract drops
+  those views the message points at something that does not exist.
 - Ship no earlier than one release after PR3, so no Worker revision still using the old
   names is live.
 

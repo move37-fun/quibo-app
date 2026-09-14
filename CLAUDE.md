@@ -362,7 +362,9 @@ OpenNext bundles the app into a Cloudflare Worker ([open-next.config.ts](open-ne
     American.
   - ⛔ **`npm run check:american-identifiers` enforces this** and is its own CI step, for
     the same reason `check:no-em-dash` is: CI runs typecheck/test/build but no lint step.
-    It reads declarations, import paths and filenames only, so British prose passes.
+    It reads declarations, import paths, Supabase table references and filenames only, so
+    British prose passes. The table check is the whole reason Task 7 existed: a table name
+    is code under this rule, so the guard is what stops `categorise_proposals` coming back.
 - ⛔ **No em dashes (`—`) in copy. Enforced, not advisory:** `npm run check:no-em-dash` ([scripts/check-no-em-dash.mjs](scripts/check-no-em-dash.mjs)) fails the build, and it is its own **CI step** because CI runs typecheck/test/build but **no lint step**, so putting it in `npm run lint` would have gated nothing. Replace each with what the sentence needs (colon, comma, semicolon, parentheses, or a full stop); never blanket-swap for a hyphen. Scope is deliberately narrow: strings and JSX prose under `app/ components/ config/ emails/ lib/`, **outside comments**, **excluding test files** — comments and `describe()` titles keep theirs, and the ~5,000 in comments were left alone on purpose.
   - ⚠️ **The en dash (`–`) is untouched and is the right mark in two places:** a date or number range (`6 April 2025 – 5 April 2026`) and an empty-cell placeholder in admin tables, which is what the old `"—"` became. Don't "finish the job" by removing those.
   - ⚠️ **A label we don't own keeps its dash**, as a hyphen: HMRC prints one in SA103S box 38 and in 5Q/6Q ("…after 5 April 2025? - you must put 'X' in one box"), and the box guide asks a subbie to match our label against the form on the desk, so repunctuating it makes it stop matching. `config/hmrc-boxes.test.ts` pins the verbatim wording and will catch it.

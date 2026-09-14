@@ -96,6 +96,30 @@
  * location (found via the first opening paren after the keyword, which a
  * generic constraint containing its own parenthesized function type could
  * fool). Neither has an occurrence in this repo as of this writing.
+ *
+ * TWO FURTHER LIMITS, both about WHERE it looks rather than what it parses,
+ * and both wide enough that a clean run must not be read as "the repo has
+ * no British names left":
+ *
+ *   1. THE SCANNED SURFACE IS THE TEN `ROOTS` BELOW PLUS `middleware.ts`,
+ *      AND NOTHING ELSE. Root-level config is therefore unscanned:
+ *      next.config.ts, open-next.config.ts, vitest.config.ts and
+ *      playwright.config.ts are all invisible to it, as are
+ *      supabase/migrations/** and .claude/**. A British name introduced in
+ *      any of those passes a clean run. hmrc-sandbox-test/ is excluded on
+ *      purpose (see the ROOTS comment); the rest are simply not covered.
+ *
+ *   2. A NAME CARRIED IN A STRING LITERAL IS INVISIBLE unless that string
+ *      is an import specifier or a Supabase `.from()` table call, which are
+ *      the only two string forms scanned. The live examples, each a real
+ *      name in this repo that this guard cannot see: env-var KEYS (read as
+ *      `readEnv("...")`), Supabase COLUMN names (which reach the client as
+ *      strings in select lists, filters and row shapes, never as
+ *      declarations), and `fetch()` route paths. This is what keeps the
+ *      deliberately-deferred `authorised_at` column honest: it is British,
+ *      it is still in the code, and a clean run says nothing about it. It
+ *      is also why the frozen audit vocabulary in lib/admin/audit.ts and
+ *      lib/admin/status.ts survives without needing an ALLOW entry.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -122,6 +146,12 @@ const EXTS = [".ts", ".tsx", ".mts", ".mjs"];
 // British forms that are wrong in a NAME. Chosen to avoid false positives:
 // "analysis" is correct in both, so only the verb "analyse" is listed, and
 // "enrolled"/"fulfilled" are correct in both, so neither stem appears.
+// ⚠️ NOT ALL OF THEM ARE SAFE, and the list should not be read as if they
+// were: these are substring matches, so "programme" also matches the
+// AMERICAN "programmer" and "programmed". A name like `programmedAt` or
+// `programmerId` would be reported as British and would be wrong. There is
+// no such name in the repo today, which is why the entry stays; if one is
+// ever introduced it needs an ALLOW entry, not a silent deletion from here.
 const BRITISH = [
   "normalis",
   "categoris",
@@ -152,6 +182,15 @@ const BRITISH_RE = new RegExp(BRITISH.join("|"), "i");
 // Names we do not own. Substring match against the offending name.
 // Task 6 appends two temporary shim paths here once it lands.
 const ALLOW = [
+  // ⚠️ THESE THREE EXEMPT NOTHING, and are kept as documentation rather than
+  // as mechanism. Each is already AMERICAN, so it can never match BRITISH_RE
+  // and can never reach this list; deleting them would change no result. They
+  // are here because CLAUDE.md's naming section names these exact three as
+  // external identifiers that must keep their source spelling, and a reader
+  // who finds them here learns that the rule was considered and declined
+  // rather than overlooked. Do not add a NEW entry of this kind: a live
+  // exemption and a note are different things, and mixing them makes the list
+  // impossible to audit. Everything below this block is a real exemption.
   "organizeImports",
   "unoptimized",
   "authorization-code",
