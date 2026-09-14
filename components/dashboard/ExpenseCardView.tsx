@@ -47,8 +47,10 @@ import {
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
+  applyWorkUse,
   asWorkUsePercent,
   type WorkUsePercent,
+  workUseFromPence,
 } from "@/lib/expense-form/percent";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import type {
@@ -628,6 +630,16 @@ function MoneyControl({
   const [text, setText] = useState(() =>
     value?.kind === "money" ? String(value.pence / 100) : "",
   );
+  // The linked share box (`linkedShareTotalPence`), which on THIS control is
+  // the derived one: pence is what gets stored, so the share is only ever a
+  // second way to reach it. Held as its own text so a half-typed "12." here
+  // survives too, and seeded from whatever amount is already on record.
+  const total = field.linkedShareTotalPence;
+  const [shareText, setShareText] = useState(() =>
+    value?.kind === "money" && total !== undefined
+      ? shareTextFromPence(value.pence, total)
+      : "",
+  );
   const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
   // Bounded above by the group total, mirroring the server's own check
   // (answerScope in app/api/dashboard/answers/route.ts) — a work part cannot
@@ -637,7 +649,32 @@ function MoneyControl({
     parsedPence >= 0 &&
     (field.maxMinor === undefined || parsedPence <= field.maxMinor);
 
-  return (
+  // Shared by both boxes: whichever one was last edited, the amount is what
+  // goes in. Extracted so the share box cannot drift into saving something of
+  // its own — there is one answer here, and this is the only writer.
+  const commit = () => {
+    if (!valid || field.questionId === null || parsedPence === null) return;
+    const amount: AnswerDraft = {
+      questionId: field.questionId,
+      kind: "group_work_amount",
+      merchantKey: keyFromQuestionId(field.questionId),
+      workPence: parsedPence,
+    };
+    // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
+    // saved nothing on selection, because stored alone it reads back as
+    // ALL — so this blur is the first point at which either half can go in,
+    // and both go in ONE request. Without a pending confirmation (the
+    // accountancy fee box, gated on "both", or an amount re-edited after
+    // the share is already stored) nothing has changed: one answer, one
+    // POST.
+    if (pendingConfirm !== null) {
+      onSavePair(pendingConfirm, amount);
+      return;
+    }
+    onSave(amount);
+  };
+
+  const amountInput = (
     <Input
       id={id}
       inputMode="decimal"
@@ -647,33 +684,88 @@ function MoneyControl({
         const next = e.target.value;
         setText(next);
         const pence = next.trim() === "" ? null : parseAmountToPence(next);
+        if (total !== undefined) {
+          setShareText(pence === null ? "" : shareTextFromPence(pence, total));
+        }
         onChange(
           pence !== null && pence >= 0 ? { kind: "money", pence } : null,
         );
       }}
-      onBlur={() => {
-        if (!valid || field.questionId === null || parsedPence === null) return;
-        const amount: AnswerDraft = {
-          questionId: field.questionId,
-          kind: "group_work_amount",
-          merchantKey: keyFromQuestionId(field.questionId),
-          workPence: parsedPence,
-        };
-        // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
-        // saved nothing on selection, because stored alone it reads back as
-        // ALL — so this blur is the first point at which either half can go in,
-        // and both go in ONE request. Without a pending confirmation (the
-        // accountancy fee box, gated on "both", or an amount re-edited after
-        // the share is already stored) nothing has changed: one answer, one
-        // POST.
-        if (pendingConfirm !== null) {
-          onSavePair(pendingConfirm, amount);
-          return;
-        }
-        onSave(amount);
-      }}
+      onBlur={commit}
     />
   );
+
+  // A group total of zero has no share to express an amount as, so the second
+  // box is withheld rather than rendered as a permanently dead 0%.
+  if (total === undefined || total <= 0) return amountInput;
+
+  return (
+    <LinkedShareRow
+      primary={amountInput}
+      secondary={
+        <Input
+          id={`${id}-share`}
+          aria-label={LINKED_SHARE_LABEL}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={100}
+          value={shareText}
+          onChange={(e) => {
+            const next = e.target.value;
+            setShareText(next);
+            const share =
+              next.trim() === "" ? null : asWorkUsePercent(Number(next));
+            // The share is not stored; it is turned into the amount that IS.
+            const pence = share === null ? null : applyWorkUse(total, share);
+            setText(pence === null ? "" : amountTextFromPence(pence));
+            onChange(pence === null ? null : { kind: "money", pence });
+          }}
+          onBlur={commit}
+        />
+      }
+    />
+  );
+}
+
+/** "£ [ ] or [ ] %" — the two ways into one answer, on one row. */
+function LinkedShareRow({
+  primary,
+  secondary,
+}: {
+  primary: ReactNode;
+  secondary: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-32 flex-1">{primary}</div>
+      <span className="text-sm text-muted-foreground">or</span>
+      <div className="flex items-center gap-1">
+        <div className="max-w-24">{secondary}</div>
+        <span className="text-sm text-muted-foreground">%</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The label the linked box carries for assistive tech and for
+ * `getByLabelText`. One constant for both controls: the box means the same
+ * thing on each, and the field's own `FieldLabel` already says which cost is
+ * being asked about.
+ */
+const LINKED_SHARE_LABEL = "Percentage of these payments that was for work";
+const LINKED_AMOUNT_LABEL = "Amount of these payments that was for work";
+
+/** A derived amount, as input text. Two decimals, because it is money. */
+function amountTextFromPence(pence: number): string {
+  return (pence / 100).toFixed(2);
+}
+
+/** A derived share, as input text. Empty when no share is defined. */
+function shareTextFromPence(pence: number, total: number): string {
+  const share = workUseFromPence(pence, total);
+  return share === null ? "" : String(share);
 }
 
 /** The one field this control is built for — the work-use share, "20% private" and all. */
@@ -693,45 +785,117 @@ function WorkUsePercentControl({
   const [text, setText] = useState(() =>
     value?.kind === "work_use_percent" ? String(value.percent) : "",
   );
+  // The linked amount box. Here it is the DERIVED one: this card's claim is a
+  // share of a total that grows as more statements land, so the share is what
+  // gets stored and the amount is only a second way to reach it.
+  const total = field.linkedShareTotalPence;
+  const [amountText, setAmountText] = useState(() =>
+    value?.kind === "work_use_percent" && total !== undefined
+      ? amountTextFromPence(applyWorkUse(total, value.percent))
+      : "",
+  );
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
   // A vehicle card with no named vehicle yet has a null questionId here (the
   // field is display-only until the subbie names it — fields.ts's own rule).
   const disabled = field.questionId === null;
 
-  return (
-    <div className="flex items-center gap-2">
-      <Input
-        id={id}
-        type="number"
-        inputMode="decimal"
-        min={0}
-        max={100}
-        disabled={disabled}
-        value={text}
-        onChange={(e) => {
-          const next = e.target.value;
-          setText(next);
-          const parsed =
-            next.trim() === "" ? null : asWorkUsePercent(Number(next));
-          onChange(
-            parsed !== null
-              ? { kind: "work_use_percent", percent: parsed }
-              : null,
+  // Shared by both boxes. The SNAP is the point: the amount box is re-derived
+  // from the share that is about to be stored, so what the subbie is left
+  // looking at is the figure this answer actually claims. Typing £2,000 of a
+  // £7,860 group stores 25.45% and settles at £2,000.37 — showing the £2,000
+  // they typed would be showing a figure no part of the return will ever use.
+  const commit = () => {
+    if (disabled || percent === null || field.questionId === null) return;
+    if (total !== undefined && total > 0) {
+      setAmountText(amountTextFromPence(applyWorkUse(total, percent)));
+    }
+    onSave(workUsePercentAnswerDraft(field.questionId, percent));
+  };
+
+  const percentInput = (
+    <Input
+      id={id}
+      type="number"
+      inputMode="decimal"
+      min={0}
+      max={100}
+      disabled={disabled}
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        const parsed =
+          next.trim() === "" ? null : asWorkUsePercent(Number(next));
+        if (total !== undefined && total > 0) {
+          setAmountText(
+            parsed === null
+              ? ""
+              : amountTextFromPence(applyWorkUse(total, parsed)),
           );
-        }}
-        onBlur={() => {
-          if (disabled || percent === null || field.questionId === null) return;
-          onSave(workUsePercentAnswerDraft(field.questionId, percent));
-        }}
-        className="max-w-24"
+        }
+        onChange(
+          parsed !== null
+            ? { kind: "work_use_percent", percent: parsed }
+            : null,
+        );
+      }}
+      onBlur={commit}
+      className="max-w-24"
+    />
+  );
+
+  // Display-only remainder — the value POSTED is the work share; the server
+  // converts (percent.ts).
+  const privateRemainder =
+    percent !== null ? (
+      <span className="text-sm text-muted-foreground">
+        {100 - percent}% private
+      </span>
+    ) : null;
+
+  // A group total of zero has no amount to express a share as, so the second
+  // box is withheld rather than rendered as a permanently dead £0.00.
+  if (total === undefined || total <= 0) {
+    return (
+      <div className="flex items-center gap-2">
+        {percentInput}
+        {privateRemainder}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <LinkedShareRow
+        primary={
+          <Input
+            id={`${id}-amount`}
+            aria-label={LINKED_AMOUNT_LABEL}
+            inputMode="decimal"
+            placeholder="£"
+            disabled={disabled}
+            value={amountText}
+            onChange={(e) => {
+              const next = e.target.value;
+              setAmountText(next);
+              const pence =
+                next.trim() === "" ? null : parseAmountToPence(next);
+              // The amount is not stored; it is turned into the share that IS.
+              const share =
+                pence === null ? null : workUseFromPence(pence, total);
+              setText(share === null ? "" : String(share));
+              onChange(
+                share === null
+                  ? null
+                  : { kind: "work_use_percent", percent: share },
+              );
+            }}
+            onBlur={commit}
+          />
+        }
+        secondary={percentInput}
       />
-      {/* Display-only remainder — the value POSTED is the work share above;
-          the server converts (percent.ts). */}
-      {percent !== null ? (
-        <span className="text-sm text-muted-foreground">
-          {100 - percent}% private
-        </span>
-      ) : null}
+      {privateRemainder}
     </div>
   );
 }

@@ -84,6 +84,33 @@ export interface CustomerFileView {
  */
 export type CategoriseState = "pending" | "running" | "done" | "unknown";
 
+/**
+ * The CIS statements we already hold, as the route reads them.
+ *
+ * `listCisFiles` returns a storage listing, so every entry carries a `path` — and a
+ * path plus a service-role signer IS a read of the document. The input type admits it
+ * so the route can hand the listing straight over, and the projection below drops it.
+ * The upload token never appears here at all: it is used to build the prefix and goes
+ * no further, exactly as `loadCaseDocuments` treats it one surface across.
+ */
+export interface CisArrivalInput {
+  files: readonly { name: string; path?: string }[];
+  /** Whichever arrival marker fired, or null when neither carried a time. */
+  receivedAt: string | null;
+}
+
+/**
+ * The CIS statements we hold, as their owner sees them.
+ *
+ * ⚠️ AN EMPTY `files` WITH A `receivedAt` IS A REAL AND WANTED STATE, not a bug: the
+ * row proves the subbie sent something even when the storage listing failed, and that
+ * is the more important fact. Silence would read as "we never got them".
+ */
+export interface CisArrivalView {
+  files: readonly { name: string }[];
+  receivedAt: string | null;
+}
+
 export interface ParseProgress {
   files: readonly CustomerFileView[];
   /** Files read and reconciled. */
@@ -99,6 +126,19 @@ export interface ParseProgress {
   merchants: number;
   /** How far the categorising has got. See `CategoriseState`. */
   categorised: CategoriseState;
+  /**
+   * The CIS statements we hold, or null when none arrived and when we could not look.
+   *
+   * ⚠️ NULL COVERS BOTH, DELIBERATELY, and that is not the null-is-never-zeros rule
+   * being broken: this field renders as no section at all, so neither case claims
+   * anything. A `{ files: [], receivedAt: null }` would be the broken shape, because
+   * it asserts an arrival with nothing behind it.
+   *
+   * ⚠️ CIS HAS NO PARSE PIPELINE, so there is no state to poll for here. Nothing in
+   * this field may be fed into `outstanding()` on the screen: a case with CIS and no
+   * bank statements would poll forever waiting for work that is never scheduled.
+   */
+  cis: CisArrivalView | null;
 }
 
 const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
@@ -128,6 +168,16 @@ export function buildParseProgress(
    * Defaults to null, the state that claims nothing.
    */
   proposalsExist: boolean | null = null,
+  /**
+   * The CIS statements already received, as the route read them, or null when none
+   * arrived and when the row could not be read.
+   *
+   * PASSED IN RATHER THAN READ, for the same reason as `statuses` and
+   * `proposalsExist`: this module stays pure and the boundary stays testable with no
+   * database. The projection below is the boundary doing its job, dropping the
+   * storage path the listing carries.
+   */
+  cis: CisArrivalInput | null = null,
 ): ParseProgress {
   const views = files.map((file, i) => ({
     name: file.name ?? `File ${i + 1}`,
@@ -176,5 +226,14 @@ export function buildParseProgress(
           : verdict.kind === "ready"
             ? "running"
             : "pending",
+    // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
+    // field later cannot carry it across this boundary by default — the same
+    // allow-list discipline `onlineHandoverFrom` uses on the filing side.
+    cis: cis
+      ? {
+          files: cis.files.map((file) => ({ name: file.name })),
+          receivedAt: cis.receivedAt,
+        }
+      : null,
   };
 }

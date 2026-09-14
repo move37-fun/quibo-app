@@ -110,7 +110,7 @@ export const MAX_CHAIN_DEPTH = 10;
  *
  * ⚠️ MUST count BOTH families, not just MAX_BANK_STATEMENT_FILES. A batch can now hold
  * bank AND credit-card statements together (page 5, "also/instead") — a batch that used
- * only the bank cap here would let a full 12+12 batch run out of steps at file 15 of 24,
+ * only the bank cap here would let a full 13+13 batch run out of steps partway through,
  * stopping the chain at `hop_ceiling` with the rest unparsed and the batch reading
  * `incomplete` with nothing on screen to explain why. This constant and
  * MAX_CARD_STATEMENT_FILES move together for exactly that reason.

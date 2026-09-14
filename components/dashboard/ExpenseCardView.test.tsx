@@ -1417,3 +1417,194 @@ function seededValues(card: ExpenseCard): ReadonlyMap<string, CardAnswerValue> {
     card.fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
   );
 }
+
+/**
+ * The phone card — the `workUsePercent` presentation, whose stored answer is a
+ * PERCENTAGE (`apportionment`, private use) rather than an amount. Built with
+ * no answers so the share starts genuinely blank. £456.00 in the specimen.
+ */
+function phoneCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "phone");
+  if (!card) throw new Error("fixture missing the phone card");
+  return card;
+}
+
+/** A materials card whose group total is zero, so no share is defined. */
+function zeroTotalToolsCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "empty-merchant",
+          exampleDescription: "Empty Merchant",
+          lines: [],
+          totalPence: 0,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "empty-merchant");
+  if (!card) throw new Error("fixture missing the zero-total card");
+  return card;
+}
+
+const SHARE_BOX = "Percentage of these payments that was for work";
+const AMOUNT_BOX = "Amount of these payments that was for work";
+
+/**
+ * Rich's money box and the work-use share are ONE answer with two ways in
+ * (James, 2026-09-11: "can we have this as a percentage or does it have to be
+ * exact"). Which of the two is STORED is decided by the card, never by which
+ * box was typed in — see `CardField.linkedShareTotalPence`. These tests pin
+ * that: the derived box always shows what the stored answer implies, and only
+ * the card's own answer kind is ever posted.
+ */
+describe("the linked amount and percentage boxes", () => {
+  it("fills the share box from an amount typed on a money-backed card", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    // £2,550 of the specimen materials group's £10,200.
+    await userEvent.type(
+      screen.getByLabelText("How much was for work?"),
+      "2550",
+    );
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+  });
+
+  it("fills the amount box from a share, and still posts only the amount", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    await userEvent.type(screen.getByLabelText(SHARE_BOX), "25");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+
+    await userEvent.tab();
+    // ⚠️ THE INVARIANT. A share typed here must NOT become a second answer:
+    // this card stores pence, and an `apportionment` alongside it would be a
+    // second reduction on one group.
+    expect(onSavePair).toHaveBeenCalledTimes(1);
+    const [confirm, amount] = onSavePair.mock.calls[0];
+    expect(confirm.kind).toMatch(/^confirm_/);
+    expect(amount).toEqual({
+      questionId: "group_work_amount:materials",
+      kind: "group_work_amount",
+      merchantKey: "materials",
+      workPence: 255000,
+    });
+  });
+
+  it("fills the share box from an amount typed on a percentage-backed card", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+
+    // £123.45 of the specimen phone group's £456.00 is 27.0723…%.
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "123.45");
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("27.07");
+  });
+
+  /**
+   * ⚠️ THE SNAP, AND WHY IT IS NOT A ROUNDING BUG. This card stores the
+   * SHARE, and the claim is computed back out of it — so 27.07% of £456.00
+   * claims £123.44, not the £123.45 typed. Leaving £123.45 on screen would
+   * show a figure no part of the return will ever use, which is the one thing
+   * this codebase refuses to do with a money box.
+   */
+  it("posts the share and settles the amount on what that share claims", async () => {
+    const onSave = vi.fn();
+    render(<Harness card={phoneCard()} onSave={onSave} onSavePair={noop} />);
+
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "123.45");
+    await userEvent.tab();
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    // The WORK share, posted through the draft kind the route converts — never
+    // a `group_work_amount`, which would switch this card's apportionment off.
+    expect(onSave.mock.calls[0][0]).toEqual({
+      questionId: "apportionment:phone",
+      kind: "apportionment_work_use",
+      merchantKey: "phone",
+      workUsePercent: 27.07,
+    });
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "123.44",
+    );
+  });
+
+  it("shows a returning subbie both boxes, seeded from the stored answer", () => {
+    const card = toolsCardWithPartialAmount();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // £50 of the £200 group, stored as pence, read back as its 25%.
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("50");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+  });
+
+  /**
+   * The accountancy card is DELIBERATELY out of scope: its money field
+   * (`business_fee_minor`) is built by hand rather than by `split()`, and
+   * "the business accounts part of the fee" is not a share of a merchant
+   * group the way the work-use questions are. Pinned so adding the flag there
+   * is a decision someone takes on purpose, not a drive-by.
+   */
+  it("leaves the accountancy fee box alone", async () => {
+    render(
+      <Harness
+        card={accountancyCardWithPartialAmount()}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+
+  // No share is defined against a zero total, so the second box is withheld
+  // rather than rendered as a permanently dead 0%.
+  it("offers no share box when the group total is zero", async () => {
+    render(
+      <Harness card={zeroTotalToolsCard()} onSave={noop} onSavePair={noop} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+});

@@ -182,9 +182,13 @@ describe("buildParseProgress", () => {
     // THE BOUNDARY, PINNED BY ITS WHOLE KEY SET. A new field here is a new fact
     // about a subbie leaving the server, so widening this shape must break a test
     // rather than pass quietly — `categorised` was added deliberately and this line
-    // is where that decision is recorded.
+    // is where that decision is recorded. `cis` was added the same way, on
+    // 2026-09-11: the names of the CIS statements we already hold, so the upload
+    // screens can say we have them instead of showing an empty form to somebody who
+    // has just sent twelve. Names and an arrival time only — no path, no token.
     expect(Object.keys(progress).sort()).toEqual([
       "categorised",
+      "cis",
       "files",
       "merchants",
       "read",
@@ -303,6 +307,74 @@ describe("buildParseProgress", () => {
       // Unknown rather than pending: no proposal state was supplied, and an empty
       // batch is not evidence that nothing has been categorised.
       categorised: "unknown",
+      // No arrival was supplied, so there is nothing to say about CIS statements.
+      cis: null,
+    });
+  });
+
+  describe("the CIS half", () => {
+    it("says nothing about CIS when no arrival is supplied", () => {
+      expect(
+        buildParseProgress(named("april.pdf"), [
+          { kind: "unparsed" },
+        ] as FileParseStatus[]).cis,
+      ).toBeNull();
+    });
+
+    it("carries the names and the arrival time of statements we hold", () => {
+      const progress = buildParseProgress([], [], null, {
+        files: [
+          { name: "cis-april.pdf", path: "lead/token/cis-april.pdf" },
+          { name: "cis-may.pdf", path: "lead/token/cis-may.pdf" },
+        ],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      });
+
+      expect(progress.cis).toEqual({
+        files: [{ name: "cis-april.pdf" }, { name: "cis-may.pdf" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      });
+    });
+
+    it("strips the storage path, which is a credential", () => {
+      // The same rule the parsed half follows: a path plus a service-role signer IS
+      // a read of the document. The boundary drops it rather than trusting callers.
+      const progress = buildParseProgress([], [], null, {
+        files: [
+          { name: "cis-april.pdf", path: "lead/tok_secret/cis-april.pdf" },
+        ],
+        receivedAt: null,
+      });
+
+      expect(JSON.stringify(progress)).not.toContain("tok_secret");
+      expect(JSON.stringify(progress)).not.toContain("path");
+    });
+
+    it("reports an arrival we could not list as received without names", () => {
+      // The row proves they sent something, which is the more important fact. An
+      // empty list plus a time still says "we have them"; silence would not.
+      const progress = buildParseProgress([], [], null, {
+        files: [],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      });
+
+      expect(progress.cis).toEqual({
+        files: [],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      });
+    });
+
+    it("leaves the parsed half untouched", () => {
+      const progress = buildParseProgress(
+        named("april.pdf"),
+        [APRIL_WITH_SPEND],
+        true,
+        { files: [{ name: "cis-april.pdf" }], receivedAt: null },
+      );
+
+      expect(progress.total).toBe(1);
+      expect(progress.read).toBe(1);
+      expect(progress.categorised).toBe("done");
     });
   });
 });

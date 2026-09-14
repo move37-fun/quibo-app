@@ -82,6 +82,23 @@ const STATE_COPY: Record<CustomerFileState, string> = {
  */
 export type ParseProgressCredential = { token: string } | { leadId: string };
 
+/**
+ * "Sent 10 September 2026", or nothing when the marker carried no usable time.
+ *
+ * The wording matches `CaseDocuments` on the signed-in dashboard deliberately: the
+ * two surfaces describe the same documents, and a subbie may well see both.
+ */
+function formatSentDate(value: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `Sent ${date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })}`;
+}
+
 /** Is there anything left for a later poll to discover? */
 function outstanding(p: WatchedProgress | null): boolean {
   if (!p) return false;
@@ -182,6 +199,23 @@ export function ParseProgressList(props: ParseProgressCredential) {
   if (!progress) return null;
 
   /**
+   * CIS statements have no parse pipeline, so this half is a plain receipt: names and
+   * a date, with no state and nothing to poll for.
+   *
+   * ⚠️ IT IS GATED SEPARATELY FROM THE BANK HALF ON PURPOSE. A subbie can have sent
+   * CIS statements and no bank statements at all, which is exactly the case that used
+   * to render nothing; and the bank half's own heading and AI disclosure are claims
+   * about reading, so showing them over an empty list would promise work that is not
+   * happening.
+   */
+  const cis = progress.cis;
+  const hasBank = progress.files.length > 0;
+
+  // Absent is strictly better than an empty card, the rule this component already
+  // follows on every failure.
+  if (!cis && !hasBank) return null;
+
+  /**
    * The list's row identity, named once here rather than reached for inside the JSX.
    *
    * THE POSITION IS THE IDENTITY, and that is a fact about the data rather than a
@@ -198,61 +232,107 @@ export function ParseProgressList(props: ParseProgressCredential) {
     key: `${i}-${file.name}`,
   }));
 
-  return (
-    <section
-      data-slot="parse-progress"
-      aria-label="Reading your statements"
-      className="border-border bg-card rounded-xl border p-5"
-    >
-      <h2 className="text-lg font-semibold">Reading your statements</h2>
+  const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
+  // Keyed outside the JSX, for the reason the bank rows are: position is the
+  // identity, because two statements in one submission can share a name.
+  const cisRows = (cis?.files ?? []).map((file, i) => ({
+    ...file,
+    key: `${i}-${file.name}`,
+  }));
 
-      {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
+  return (
+    <div className="space-y-6">
+      {cis && (
+        <section
+          data-slot="cis-received"
+          aria-label="CIS statements we have"
+          className="border-border bg-card rounded-xl border p-5"
+        >
+          {/* The same heading the signed-in dashboard uses, so the two surfaces
+              cannot describe the same documents differently. */}
+          <h2 className="text-lg font-semibold">CIS statements</h2>
+          {cis.files.length > 0 ? (
+            <>
+              {cisSent && (
+                <p className="text-muted-foreground mt-2 text-sm">{cisSent}</p>
+              )}
+              <ul className="mt-4 space-y-2">
+                {cisRows.map((file) => (
+                  <li
+                    key={file.key}
+                    className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
+                  >
+                    {file.name}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            // The row proved the arrival and the storage listing did not answer.
+            // Naming nothing is right; saying nothing would read as "we never got
+            // them", which is the failure this whole section exists to remove.
+            <p className="text-muted-foreground mt-2 text-sm">
+              We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
+            </p>
+          )}
+        </section>
+      )}
+
+      {hasBank && (
+        <section
+          data-slot="parse-progress"
+          aria-label="Reading your statements"
+          className="border-border bg-card rounded-xl border p-5"
+        >
+          <h2 className="text-lg font-semibold">Reading your statements</h2>
+
+          {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
           Categorisation emits a proposal and never a claim — only the questions step
           produces a confirmed one — so "you check them" is a property of the type
           system, not a reassurance. Do not soften it into a general statement about
           AI, and do not drop the second half. */}
-      <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-        Our AI reads every statement you send, finds the payments that count and
-        suggests a category for each one. You check them: nothing goes on your
-        return until you say so.
-      </p>
+          <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+            Our AI reads every statement you send, finds the payments that count
+            and suggests a category for each one. You check them: nothing goes
+            on your return until you say so.
+          </p>
 
-      {progress.read > 0 && (
-        <p className="mt-3 text-sm font-medium">
-          {progress.read} of {progress.total} statements read
-        </p>
-      )}
-      {/* Only once there is something to report. Grouping needs the whole batch, so
+          {progress.read > 0 && (
+            <p className="mt-3 text-sm font-medium">
+              {progress.read} of {progress.total} statements read
+            </p>
+          )}
+          {/* Only once there is something to report. Grouping needs the whole batch, so
           a zero here would read as "we found nothing" rather than "not yet". */}
-      {progress.merchants > 0 && (
-        <p className="text-muted-foreground mt-1 text-sm">
-          {progress.spendLines} payments found, grouped into{" "}
-          {progress.merchants} places you buy from
-        </p>
-      )}
+          {progress.merchants > 0 && (
+            <p className="text-muted-foreground mt-1 text-sm">
+              {progress.spendLines} payments found, grouped into{" "}
+              {progress.merchants} places you buy from
+            </p>
+          )}
 
-      <ul className="mt-4 space-y-2">
-        {rows.map((file) => (
-          <li
-            key={file.key}
-            className="border-border flex flex-col gap-0.5 border-b pb-2 last:border-b-0 last:pb-0"
-          >
-            <span className="text-sm font-medium">{file.name}</span>
-            <span
-              className={cn(
-                "text-xs",
-                file.state === "read" || file.state === "waiting"
-                  ? "text-muted-foreground"
-                  : "text-destructive",
-              )}
-            >
-              {STATE_COPY[file.state]}
-            </span>
-          </li>
-        ))}
-      </ul>
+          <ul className="mt-4 space-y-2">
+            {rows.map((file) => (
+              <li
+                key={file.key}
+                className="border-border flex flex-col gap-0.5 border-b pb-2 last:border-b-0 last:pb-0"
+              >
+                <span className="text-sm font-medium">{file.name}</span>
+                <span
+                  className={cn(
+                    "text-xs",
+                    file.state === "read" || file.state === "waiting"
+                      ? "text-muted-foreground"
+                      : "text-destructive",
+                  )}
+                >
+                  {STATE_COPY[file.state]}
+                </span>
+              </li>
+            ))}
+          </ul>
 
-      {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
+          {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
           "this statement has been categorised" is not a fact that exists; see
           CategoriseState in lib/upload/parse-progress.ts.
@@ -265,20 +345,20 @@ export function ParseProgressList(props: ParseProgressCredential) {
           Categorisation emits proposals and never claims; only the questions step
           confirms one. Do not upgrade this copy to say anything is agreed, applied,
           or on the return. */}
-      {progress.categorised === "running" && (
-        <p className="text-muted-foreground mt-4 text-sm" role="status">
-          Sorting the payments we found into categories…
-        </p>
-      )}
-      {progress.categorised === "done" && (
-        <p className="mt-4 text-sm font-medium" role="status">
-          {progress.merchants > 0
-            ? `Sorted into categories: ${progress.merchants} places ready for you to check`
-            : "Sorted into categories: ready for you to check"}
-        </p>
-      )}
+          {progress.categorised === "running" && (
+            <p className="text-muted-foreground mt-4 text-sm" role="status">
+              Sorting the payments we found into categories…
+            </p>
+          )}
+          {progress.categorised === "done" && (
+            <p className="mt-4 text-sm font-medium" role="status">
+              {progress.merchants > 0
+                ? `Sorted into categories: ${progress.merchants} places ready for you to check`
+                : "Sorted into categories: ready for you to check"}
+            </p>
+          )}
 
-      {/* THE ENDING — the answer to "nothing happened".
+          {/* THE ENDING — the answer to "nothing happened".
           Until this link existed, the line above was the last thing that ever
           happened to a subbie on this screen: they were told N places were
           ready to check and given nothing to check them with. Gabriel, 10 Sep
@@ -297,16 +377,16 @@ export function ParseProgressList(props: ParseProgressCredential) {
           leak PR #526 closed. `/upload` is in CONSENT.CREDENTIAL_ROUTE_PREFIXES
           so the pixel is suppressed on both ends, and a document navigation keeps
           it that way. */}
-      {progress.categorised === "done" && token && (
-        <a
-          href={`/upload/${encodeURIComponent(token)}/questions`}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
-        >
-          Check what we found
-        </a>
-      )}
+          {progress.categorised === "done" && token && (
+            <a
+              href={`/upload/${encodeURIComponent(token)}/questions`}
+              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+            >
+              Check what we found
+            </a>
+          )}
 
-      {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
+          {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
           A file that failed to parse fails identically on a second run, and
           re-sending it is a fresh disclosure of the subbie's bank statement to a
           third-party processor — so the two failure states above offer a re-upload
@@ -319,25 +399,28 @@ export function ParseProgressList(props: ParseProgressCredential) {
           outstanding — once everything is read and sorted there is nothing left for
           it to find, and a button that cannot change anything is a lie about
           control. */}
-      {outstanding(progress) && (
-        <button
-          type="button"
-          onClick={() => restartRef.current?.()}
-          disabled={checking}
-          className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
-        >
-          {checking ? "Checking…" : "Check again"}
-        </button>
-      )}
+          {outstanding(progress) && (
+            <button
+              type="button"
+              onClick={() => restartRef.current?.()}
+              disabled={checking}
+              className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
+            >
+              {checking ? "Checking…" : "Check again"}
+            </button>
+          )}
 
-      {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
+          {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
           from the resume's own outcome. A batch past the hop ceiling gets no line
           here, because nothing automatic is coming and ops has been alerted instead. */}
-      {progress.restarted && (
-        <p className="text-muted-foreground mt-4 text-sm" role="status">
-          This was taking longer than usual, so we’ve just picked it back up.
-        </p>
+          {progress.restarted && (
+            <p className="text-muted-foreground mt-4 text-sm" role="status">
+              This was taking longer than usual, so we’ve just picked it back
+              up.
+            </p>
+          )}
+        </section>
       )}
-    </section>
+    </div>
   );
 }
