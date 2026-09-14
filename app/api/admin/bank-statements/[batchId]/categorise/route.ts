@@ -10,4 +10,9 @@
  * DELETE in the contract release. See
  * docs/superpowers/plans/2026-09-14-american-english-code.md, Task 8.
  */
-export { dynamic, POST } from "../categorize/route";
+// Declared here rather than re-exported: Next.js rejects a re-exported `dynamic`
+// field outright ("it mustn't be reexported"), which typecheck and the unit tests
+// both pass over, so only `npm run build` catches it. The value must stay in step
+// with the route this shim fronts; the test beside this file asserts exactly that.
+export const dynamic = "force-dynamic";
+export { POST } from "../categorize/route";
