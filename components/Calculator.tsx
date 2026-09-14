@@ -643,7 +643,14 @@ export function Calculator({
             // The token is USED here and still never STORED: it goes straight into the
             // navigation and never enters component state (finding 14's rule).
             if (id && token) {
-              window.location.assign(`/upload/${token}`);
+              // REPLACE, NOT ASSIGN. assign pushed the token page on top of the
+              // calculator, so Back returned into the post-capture flow with the
+              // token gone (it is memory-only) and stranded the subbie on an ending
+              // with no route onward. Replacing the capture entry means Back leaves
+              // the flow to the estimate screen instead. Still a document
+              // navigation: fbevents.js has no uninstall API, and this URL IS the
+              // credential.
+              window.location.replace(`/upload/${token}`);
               return;
             }
             // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
