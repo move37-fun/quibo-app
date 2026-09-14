@@ -1455,6 +1455,17 @@ Expected: exit 0.
 Run: `npm run lint`
 Expected: exit 0.
 
+⚠️ **It will NOT be zero on first run, and that is a known gap in this plan rather than a surprise.** `npm run lint` appears only in this task, so Tasks 1 to 5 were implemented, reviewed and closed without Biome ever running against them. Six formatting errors accumulated in the files Tasks 1 to 3 created, all of them Biome disagreeing about how a long `Record` literal is indented. None is a logic defect.
+
+Run `npm run lint:fix` (Biome `check --write`), re-run `npm run lint` to confirm exit 0, then re-run `npm test` to confirm the formatting pass changed no behaviour, and commit the result on its own:
+
+```bash
+/usr/bin/git add -A
+/usr/bin/git commit -m "style: apply Biome formatting to the journey rail files"
+```
+
+⛔ Do not hand-edit formatting, and do not let `lint:fix` sweep files this branch never touched. Check the diff before committing: if it reformats code unrelated to this feature, stage only the journey files.
+
 Trust the exit codes, not RTK's summary lines: it has printed "No errors found" for a `tsc` run with two real errors. Use `rtk proxy <cmd>` if a result looks wrong.
 
 - [ ] **Step 3: Check the rail against the real screens**

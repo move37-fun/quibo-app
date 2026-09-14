@@ -62,7 +62,7 @@ import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
-import type { JourneyKnowledge } from "@/lib/journey/stations";
+import type { JourneyKnowledge, JourneyRailModel } from "@/lib/journey/stations";
 import {
   JOURNEY_STATION_COPY,
   journeyStationsFrom,
@@ -127,10 +127,31 @@ function CheckingNotice() {
  * proposals, or the answer scopes. One component rather than two copies of the
  * same JSX, since both refusals say the same true thing: something failed on
  * our side, and nothing already answered has been lost.
+ *
+ * ⚠️ TAKES `stations`, AND RENDERS THE RAIL WHEN THEY EXIST (fix round 1, Task 6).
+ * The read that failed here is proposals/answer-scopes — a different data
+ * source from the journey artefacts `stations` is built from. `loadCaseArtefacts`
+ * has its own, separate unreadable case (handled upstream, before this
+ * component is ever reached), so on this branch we typically DO know where the
+ * subbie stands even though we could not load their expense questions. `/upload/[token]/questions`
+ * already renders the rail unconditionally above its own, identically-derived
+ * failure branch (`lib/expense-form/review-surface.ts` is the shared
+ * derivation); withholding it here was a drift between two screens documented
+ * as running the same logic, and it withheld something true on the one screen
+ * where a subbie has just been told something went wrong.
  */
-function LoadFailureNotice() {
+function LoadFailureNotice({
+  stations,
+}: {
+  stations: JourneyRailModel[] | null;
+}) {
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      {stations && (
+        <div className="mb-6">
+          <JourneyRail stations={stations} />
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>We can&apos;t load your questions right now</CardTitle>
@@ -234,14 +255,15 @@ export default async function QuestionsPage({
   // still current and hand the customer a figure that may cover spend they
   // have never seen. The retry card is the same one a failed proposals read
   // shows, for the same reason.
-  if (answerScopes === null) return <LoadFailureNotice />;
+  if (answerScopes === null) return <LoadFailureNotice stations={stations} />;
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
   // become the per-merchant questions. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);
-  if (loaded.kind === "unavailable") return <LoadFailureNotice />;
+  if (loaded.kind === "unavailable")
+    return <LoadFailureNotice stations={stations} />;
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
