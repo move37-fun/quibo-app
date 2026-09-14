@@ -359,10 +359,14 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // duplicate `lead_captured` event, and a duplicate Meta Pixel Lead conversion —
   // corrupting ad-bid optimisation and reported CPA — and would overwrite the
   // stored leadId, orphaning the first lead from any later statement upload.
-  // "capture" resolves to wherever the live flow goes NEXT, which is the CIS step
-  // since onCaptured pushes it — that equivalence is the whole point of this arm.
+  // Always the ending screen, never "cis". Since 2026-09-10 a captured subbie is
+  // redirected to /upload/<token>, so a post-capture "capture" URL means they came
+  // BACK out of that journey. Sending them to "cis" restarted an upload they had
+  // already done there, against a lead whose token this surface cannot see, which
+  // is how a back press used to exile them permanently. "done" is the one screen
+  // that can offer a route back in.
   if (requested === "capture") {
-    return ctx.hasLeadId ? "cis" : "done";
+    return "done";
   }
   // The two upload steps each resolve to THEMSELVES. Deliberately not folded in with
   // "capture" above: sending a restored ?step=upload back to "cis" would bounce a
