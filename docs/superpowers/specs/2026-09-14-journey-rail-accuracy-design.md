@@ -209,8 +209,22 @@ real journey rather than beside it.
 
 ### 5. Copy
 
-- `/upload/[token]`: the h1 becomes "Send us your CIS statements", and the
-  standfirst drops its mention of bank statements.
+- `/upload/[token]`: the h1 **stays** "Send us your CIS documents", and only the
+  standfirst changes, dropping its mention of bank statements.
+
+  ⚠️ **Corrected 14 Sep 2026, during implementation.** This spec originally said
+  the h1 became "Send us your CIS statements". That is wrong and must not be
+  restored. The rail's own `cis_documents` caption begins with the exact sentence
+  "Send us your CIS statements", and the rail now renders directly above this
+  heading, so an h1 with that wording gives `screen.getByText` two matching nodes
+  and breaks the page's existing rail tests with "found multiple elements". The
+  shipped wording is also the better one on its own merits: it matches the
+  station label the reader can see immediately above it. The final review flagged
+  the code as deviating from the spec; the code was right and the spec was wrong.
+
+  The page's `description` metadata was corrected in the same pass. It still
+  promised a UTR and National Insurance form, which left this page on 10 Sep
+  2026, and CIS plus bank statements together, which this branch separated.
 - `/upload/[token]/bank`: its own h1, naming bank and card statements, since
   that form carries a second drop zone for credit-card statements.
 - `CisStatementUploadForm`'s received acknowledgement says the bank statements
