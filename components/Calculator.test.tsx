@@ -347,6 +347,60 @@ describe("Calculator resume", () => {
     });
   });
 
+  it.each([["cis"], ["upload"]] as const)(
+    "shows what we already hold on the %s step, not just an empty form",
+    async (step) => {
+      // JAMES, 11 SEP 2026: uploaded his documents, pressed the browser's back
+      // arrow, and landed on a screen with no sign they had arrived. The forms hold
+      // their "received" acknowledgement in component state, so a back navigation
+      // remounts them blank — and the only honest answer is one the server holds.
+      // Keyed on the PERSISTED `leadId`, so it survives the reload too.
+      const parseStatus = {
+        ok: true,
+        progress: {
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          spendLines: 0,
+          merchants: 0,
+          categorised: "pending",
+          cis: {
+            files: [{ name: "cis-april.pdf" }],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+          restarted: false,
+        },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation((url: string) =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify(
+                url === "/api/upload/parse-status"
+                  ? parseStatus
+                  : { ok: true, stage: "documents_received" },
+              ),
+              {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              },
+            ),
+          ),
+        ),
+      );
+
+      seed(stored({ captured: true, leadId: "lead-1", accountReady: true }));
+      await mountAt(`/${trade.slug}?step=${step}`, false, true);
+
+      // Both halves: the CIS statements this step used to be silent about, and the
+      // bank statements the done screen already showed.
+      expect(await screen.findByText("cis-april.pdf")).toBeDefined();
+      expect(screen.getByText("march.pdf")).toBeDefined();
+      vi.unstubAllGlobals();
+    },
+  );
+
   it("shows the per-file statement list on the done screen after a reload", async () => {
     // WHY THIS IS THE TEST THAT MATTERS. The list has existed since B2 shipped, but
     // only on /upload/[token] — the calculator's done screen showed the coarse

@@ -15,12 +15,14 @@ vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
+vi.mock("@/lib/upload/cis-arrival", () => ({ loadCisArrival: vi.fn() }));
 
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { POST } from "./route";
 
 const mockCis = vi.mocked(getCisDocumentStore);
@@ -28,6 +30,7 @@ const mockBank = vi.mocked(getBankStatementStore);
 const mockParsed = vi.mocked(getParsedStatementsForBatch);
 const mockResume = vi.mocked(resumeBatch);
 const mockProposals = vi.mocked(getProposalsForBatch);
+const mockCisArrival = vi.mocked(loadCisArrival);
 
 const TOKEN = "tok_abcdefghijklmnop";
 const LEAD = "66666666-6666-6666-6666-666666666666";
@@ -82,6 +85,9 @@ beforeEach(() => {
   mockParsed.mockResolvedValue([]);
   mockResume.mockResolvedValue({ kind: "idle", reason: "too_soon" });
   mockProposals.mockResolvedValue([]);
+  // No CIS statements by default, so every case above this addition keeps meaning
+  // exactly what it did: "nothing uploaded" stays nothing uploaded.
+  mockCisArrival.mockResolvedValue(null);
 });
 
 describe("POST /api/upload/parse-status", () => {
@@ -100,6 +106,8 @@ describe("POST /api/upload/parse-status", () => {
         // One file still unparsed, so grouping cannot be ready and categorising
         // cannot have started.
         categorised: "pending",
+        // No CIS statements in this fixture, so the screen draws no CIS section.
+        cis: null,
         restarted: false,
       },
     });
@@ -363,5 +371,92 @@ describe("POST /api/upload/parse-status", () => {
     expect(text).not.toContain(NEWEST);
     expect(text).not.toContain("closing_mismatch");
     expect(text).not.toContain("918342");
+  });
+
+  describe("the CIS half", () => {
+    const ARRIVED = {
+      files: [
+        { name: "cis-april.pdf", path: `${LEAD}/tok_secret/cis-april.pdf` },
+      ],
+      receivedAt: "2026-09-10T09:00:00.000Z",
+    };
+
+    it("reports CIS statements for a lead with no bank batch at all", async () => {
+      // The whole point: a subbie who has sent only their CIS statements used to get
+      // `progress: null` and a screen that said nothing.
+      bankStore({ ids: [] });
+      mockCisArrival.mockResolvedValue(ARRIVED);
+
+      const body = await (await post({ token: TOKEN })).json();
+
+      expect(body.progress.cis).toEqual({
+        files: [{ name: "cis-april.pdf" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      });
+      // Nothing invented about the half that genuinely has nothing in it.
+      expect(body.progress.files).toEqual([]);
+      expect(body.progress.restarted).toBe(false);
+    });
+
+    it("reports CIS beside the bank statements when both exist", async () => {
+      mockCisArrival.mockResolvedValue(ARRIVED);
+
+      const body = await (await post({ token: TOKEN })).json();
+
+      expect(body.progress.cis.files).toEqual([{ name: "cis-april.pdf" }]);
+      expect(body.progress.files).toHaveLength(1);
+    });
+
+    it("still reports CIS when the bank half cannot be read", async () => {
+      // Three separate failures of the bank half, each of which used to take the
+      // whole response down to null. The CIS arrival is not in doubt in any of them.
+      mockCisArrival.mockResolvedValue(ARRIVED);
+
+      bankStore({ ids: null });
+      const listFailed = await (await post({ token: TOKEN })).json();
+
+      bankStore({ batch: null });
+      const batchFailed = await (await post({ token: TOKEN })).json();
+
+      bankStore();
+      mockParsed.mockResolvedValue(null);
+      const parseFailed = await (await post({ token: TOKEN })).json();
+
+      for (const body of [listFailed, batchFailed, parseFailed]) {
+        expect(body.progress.cis.receivedAt).toBe("2026-09-10T09:00:00.000Z");
+        expect(body.progress.files).toEqual([]);
+      }
+    });
+
+    it("answers null when neither half has anything", async () => {
+      bankStore({ ids: [] });
+
+      await expect((await post({ token: TOKEN })).json()).resolves.toEqual({
+        ok: true,
+        progress: null,
+      });
+    });
+
+    it("never looks for CIS under a token it will not vouch for", async () => {
+      // The no-enumeration contract: an unknown token resolves no lead, so nothing
+      // about any lead's documents may be read on its behalf.
+      cisStore(null);
+
+      const body = await (await post({ token: TOKEN })).json();
+
+      expect(mockCisArrival).not.toHaveBeenCalled();
+      expect(body).toEqual({ ok: true, progress: null });
+    });
+
+    it("never returns the storage path or the upload token", async () => {
+      bankStore({ ids: [] });
+      mockCisArrival.mockResolvedValue(ARRIVED);
+
+      const text = await (await post({ token: TOKEN })).text();
+
+      expect(text).toContain("cis-april.pdf");
+      expect(text).not.toContain("tok_secret");
+      expect(text).not.toContain("path");
+    });
   });
 });

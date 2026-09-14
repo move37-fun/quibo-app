@@ -661,6 +661,25 @@ export function Calculator({
         />
       )}
 
+      {/* WHAT WE ALREADY HOLD, ABOVE BOTH UPLOAD FORMS.
+          The forms keep their "received" acknowledgement in component state, so the
+          browser's Back gesture remounts them blank: James, 11 Sep 2026, uploaded
+          his documents and came back to a screen with no sign they had arrived. The
+          answer has to come from the server, and this is the same rail the done
+          screen and /upload/[token] already show.
+
+          ⛔ `leadId`, NEVER A TOKEN. The token is a credential that resume.ts
+          deliberately keeps out of sessionStorage, so it does not survive a reload;
+          the lead id does, which is the whole reason the route accepts it.
+
+          It renders nothing until it has something true to say, so a subbie who has
+          uploaded nothing yet sees the form alone, exactly as before. */}
+      {(step === "cis" || step === "upload") && leadId && (
+        <div className="mb-8">
+          <ParseProgressList leadId={leadId} />
+        </div>
+      )}
+
       {step === "cis" && leadId && (
         <CisStatementUploadForm
           ownership={{

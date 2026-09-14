@@ -76,6 +76,7 @@ import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { buildParseProgress } from "@/lib/upload/parse-progress";
 
 // Per-token live state — must never be cached.
@@ -128,11 +129,42 @@ export async function POST(request: Request) {
   if (!leadId) return noProgress();
 
   const store = getBankStatementStore();
-  const batchIds = await store.listBatchIdsForLead(leadId);
+  // Read together: this endpoint is polled, so the CIS read rides alongside the batch
+  // list rather than adding a second round trip to every tick.
+  const [batchIds, cis] = await Promise.all([
+    store.listBatchIdsForLead(leadId),
+    loadCisArrival(leadId),
+  ]);
+
+  /**
+   * The answer when the bank half has nothing to say, or could not be read.
+   *
+   * ⚠️ IT IS NOT ALWAYS `noProgress()` ANY MORE, and that is the change this route
+   * carries. CIS statements arrive through their own doors and have no parse
+   * pipeline behind them, so a subbie can legitimately have sent documents and have
+   * no batch at all. Collapsing that to null is what showed somebody who had just
+   * uploaded twelve statements a screen that said nothing.
+   *
+   * The no-enumeration contract is untouched: an unknown, expired or revoked token
+   * resolves no lead, returns above this line, and never reaches a read.
+   */
+  const cisOnly = () =>
+    cis
+      ? NextResponse.json({
+          ok: true,
+          progress: {
+            ...buildParseProgress([], [], null, cis),
+            // Nothing was dispatched: there is no batch to resume, or it could not
+            // be read. Claiming otherwise would promise work that is not coming.
+            restarted: false,
+          },
+        })
+      : noProgress();
+
   // null is a failed read and [] is a lead with nothing uploaded. Both answer the
   // same way, which is what makes the response non-distinguishing.
   const batchId = batchIds?.[0];
-  if (!batchId) return noProgress();
+  if (!batchId) return cisOnly();
 
   // BEFORE the state is read, so `restarted` describes this request rather than the
   // one before it. It re-reads some of the same rows the projection below needs;
@@ -142,11 +174,13 @@ export async function POST(request: Request) {
   const resume = await resumeBatch(batchId);
 
   const batch = await store.getBatch(batchId);
-  if (!batch) return noProgress();
+  if (!batch) return cisOnly();
 
   const parsedRows = await getParsedStatementsForBatch(batchId);
-  // null is never the empty array — see the null-is-never-zeros note above.
-  if (parsedRows === null) return noProgress();
+  // null is never the empty array — see the null-is-never-zeros note above. The CIS
+  // half is unaffected by an unreadable bank batch, so it still answers: dropping it
+  // would let one table's failure hide a document we are holding.
+  if (parsedRows === null) return cisOnly();
 
   const statuses = summariseParsedFiles(
     // Index-aligned, keeping a pathless file as null rather than dropping it: the
@@ -171,7 +205,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     progress: {
-      ...buildParseProgress(batch.files, statuses, proposalsExist),
+      ...buildParseProgress(batch.files, statuses, proposalsExist, cis),
       // TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED. The screen says "we've picked
       // it back up", so anything weaker would be a claim we cannot back: a resume
       // blocked at the hop ceiling means nothing automatic is coming (ops has been
