@@ -5,13 +5,15 @@
  * (lib/calculator/resume.ts) and the URL hook both have to validate an untrusted
  * step token from the query string, which a type-only union cannot do.
  *
- * Stage 1 ends the token-free journey at "capture": everything that used to sit
- * past it (the CIS/bank-statement uploads, the done screen, file-help, the box
- * guide, the declaration gate and the paper-post form) now lives ONLY behind the
- * tokenised /upload/[token] link, which is why those steps are gone rather than
- * merely unreachable. Narrowing the union (instead of leaving them as dead
- * literals) is deliberate: the compiler flags every remaining reference as an
- * error instead of relying on a grep.
+ * Stage 1 ends the token-free journey at "capture", and what used to sit past it
+ * did not all move to the same place. The CIS/bank-statement uploads and the done
+ * screen moved behind the tokenised /upload/[token] link; the declaration gate and
+ * the paper-post form (PrepareReturnForm, ReturnReadyView) moved behind the
+ * session-gated /dashboard/return route instead, not the token; and the box guide
+ * (HmrcBoxGuide) was deleted outright, it did not move anywhere. Those steps are
+ * gone from the union rather than merely unreachable. Narrowing the union (instead
+ * of leaving them as dead literals) is deliberate: the compiler flags every
+ * remaining reference as an error instead of relying on a grep.
  */
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show

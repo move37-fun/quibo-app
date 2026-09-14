@@ -37,7 +37,7 @@
  *      HUMAN before the next batch is read; see docs/signup-gate-position.md.
  *   5. ⚠️ THAT SURVIVING SIGNAL HAS NO PRODUCER EITHER (14 Sep 2026). Stage 1 deleted
  *      `DoneStep`, the only thing that ever fired `account_prompt_shown` /
- *      `account_prompt_clicked` — the event names stay defined in
+ *      `account_prompt_clicked`, though the event names stay defined in
  *      lib/analytics/track.ts, unfired, for a later stage to reuse. Both counts below
  *      will print 0 until that screen is rebuilt; that is the gap working as intended,
  *      not a query bug.
@@ -369,7 +369,7 @@ async function main(): Promise<void> {
       "   SPANS the deploy blends both regimes, which is worse than either — and\n" +
       "   comparing this reading with a pre-7-Sep one measures the code change.\n" +
       "   The surviving intent signal is account_prompt_shown → account_prompt_clicked\n" +
-      "   in the funnel block above — but as of 14 Sep 2026 (Stage 1) it has NO\n" +
+      "   in the funnel block above, but as of 14 Sep 2026 (Stage 1) it has NO\n" +
       "   producer either: DoneStep, the only thing that fired it, is deleted, so\n" +
       "   both counts read 0 until a later stage rebuilds the equivalent screen.\n" +
       "   The rule NEEDS RE-DECIDING BY A HUMAN before the\n" +
