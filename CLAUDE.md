@@ -242,7 +242,7 @@ The return-declaration gate **is mounted** (calculator `"declaration"` step behi
 | --- | --- | --- | --- |
 | Statement parsing | `AI_PARSE_ENABLED` | off | **SET in both** |
 | Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **LIVE in both** (staging 9 Sep, production 10 Sep 2026), and the `PIPELINE_TOKEN` secret both environments also need is set in both — so production really does run unattended. ⚠️ **The flag alone is never evidence of that**: `kickOffStatementPipeline` returns early without the secret, so a flag-only environment stays silently manual. Prove it the way production was proven — POST `/api/internal/statement-pipeline/step` with the right bearer and a deliberately invalid body: **400** `batchId must be a uuid` means non-empty *and* correct *and* flag on (order is bearer 401 → flag 404 → body 400), **401** means empty or wrong, and nothing is scheduled or sent either way |
-| Categorisation | `EXPENSE_CATEGORISE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
+| Categorisation | `EXPENSE_CATEGORIZE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
 | Live questions | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | — | built, wired |
 | Recompute | — | — | built, pure |
 | Auto second-check | `SECOND_CHECK_SIGNED_OFF` | **`true`** | open — 30% of turnover, £5,000 single claim |
