@@ -146,6 +146,20 @@ export const FORM_COPY = {
   // know, this value is fully known here, statically, so there is nothing to
   // defer), so the two strings cannot drift apart.
   accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+  // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
+  // figure we could not use blanked BOTH linked boxes on every keystroke past
+  // the limit and said nothing, so a subbie who remembers a bigger real spend
+  // than our statements captured watched the screen empty itself. The maximum
+  // is substituted at the call site, like `denyListWarning`'s `{matched}` and
+  // for the same reason: it is a per-card runtime figure this file cannot
+  // know, and a function value here would drop the string out of
+  // copy.test.ts's scan over Object.values(FORM_COPY).
+  //
+  // Neither says the entry was WRONG. The subbie's number may well be right
+  // and our found total short of it; what we can say is what this box accepts.
+  workAmountOutOfRange:
+    "We only found {max} of spending here, so we can't use a figure above that. If you spent more, it may be on a statement you haven't sent us yet.",
+  workShareOutOfRange: "Enter a percentage between 0 and 100.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

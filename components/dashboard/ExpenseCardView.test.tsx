@@ -1608,3 +1608,156 @@ describe("the linked amount and percentage boxes", () => {
     expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
   });
 });
+
+/**
+ * ⚠️ "I CLEARED THE BOX" AND "THAT FIGURE IS UNUSABLE" ARE DIFFERENT THINGS,
+ * and the linked boxes shipped treating them alike: any value we could not use
+ * blanked the SIBLING box too, silently, on every keystroke past the limit.
+ *
+ * It bites on a plausible entry, not a corner case. Our found total is only as
+ * complete as the statements a subbie has sent, so someone who remembers a £500
+ * phone bill against our £456 watched both boxes empty themselves with nothing
+ * said. Four entry points had it, not the one the review found.
+ */
+describe("an entry the linked boxes cannot use", () => {
+  const message = () => screen.queryByRole("alert")?.textContent ?? "";
+
+  async function someForWork() {
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+  }
+
+  it("keeps the share box when the amount exceeds the group total", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
+    );
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £2,550 of the specimen's £10,200 is a clean 25%.
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    // One more digit takes it to £25,500, past everything we found.
+    await userEvent.type(amount, "0");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£10,200.00");
+
+    // And it is not storable either: blurring an unusable figure saves nothing.
+    await userEvent.tab();
+    expect(onSavePair).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount box when the share exceeds 100%", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(share, "25");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+
+    await userEvent.type(share, "0");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+    expect(share.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("0 and 100");
+  });
+
+  // The case the PR #544 review actually found.
+  it("keeps the percentage when the amount exceeds the group total", async () => {
+    const onSave = vi.fn();
+    render(<Harness card={phoneCard()} onSave={onSave} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const percent = () =>
+      screen.getByLabelText(
+        "What percentage was for work?",
+      ) as HTMLInputElement;
+
+    // £400 of the specimen phone group's £456.00 is 87.72%.
+    await userEvent.type(amount, "400");
+    expect(percent().value).toBe("87.72");
+
+    // £4,000 is nearly ten times what we found.
+    await userEvent.type(amount, "0");
+    expect(percent().value).toBe("87.72");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£456.00");
+
+    await userEvent.tab();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount when the percentage exceeds 100%", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(percent, "80");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+
+    await userEvent.type(percent, "0");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  // ⚠️ THE HALF THAT MUST NOT CHANGE. Emptying a box withdraws the entry, so
+  // its sibling SHOULD follow it to empty. Only an unusable value is spared.
+  it("still clears the sibling when a box is emptied", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    await userEvent.clear(amount);
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Correcting the figure has to clear the state too, or the card stays red
+  // over a number it has already accepted.
+  it("drops the warning once a usable figure is typed", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "4000");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "400");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("87.72");
+  });
+});

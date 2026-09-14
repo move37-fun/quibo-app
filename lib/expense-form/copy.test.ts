@@ -70,4 +70,26 @@ describe("form copy", () => {
   it("keeps the {matched} placeholder the deny-list card substitutes into", () => {
     expect(FORM_COPY.denyListWarning).toContain("{matched}");
   });
+
+  // Same contract as `{matched}` above: the card substitutes the group's own
+  // total in. A copy edit that dropped it would tell the subbie their figure is
+  // too big without saying what the limit is.
+  it("keeps the {max} placeholder the work-amount message substitutes into", () => {
+    expect(FORM_COPY.workAmountOutOfRange).toContain("{max}");
+  });
+
+  // ⚠️ NEITHER MESSAGE MAY CALL THE SUBBIE'S FIGURE WRONG. Our found total is
+  // only as complete as the statements they have sent, so a number above it is
+  // very often correct and simply unevidenced here. Saying otherwise would
+  // assert something we cannot know.
+  it("does not tell the subbie their own figure is incorrect", () => {
+    for (const text of [
+      FORM_COPY.workAmountOutOfRange,
+      FORM_COPY.workShareOutOfRange,
+    ]) {
+      expect(text.toLowerCase()).not.toContain("wrong");
+      expect(text.toLowerCase()).not.toContain("invalid");
+      expect(text.toLowerCase()).not.toContain("too much");
+    }
+  });
 });
