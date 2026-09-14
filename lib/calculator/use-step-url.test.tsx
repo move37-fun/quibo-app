@@ -193,10 +193,11 @@ describe("useStepUrl", () => {
       />,
     );
     await click("restore");
-    // file_help, not declaration: the self-reported filing branch is closed
-    // (SELF_REPORTED_FILING_OPEN), so clampStep floors both of its steps.
-    expect(step()).toBe("file_help");
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
+    // "result", not "declaration" or "file_help": everything past "capture" now
+    // lives behind the upload token, so clampStep floors every one of those
+    // steps to "result" regardless of `captured`/`hasLeadId`/`paperPostEnabled`.
+    expect(step()).toBe("result");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
   });
 
   it("strips a step parameter it cannot honour", async () => {
@@ -333,12 +334,12 @@ describe("useStepUrl", () => {
       />,
     );
     await click("restore");
-    // Floors past declaration to file_help now the branch is closed; the point of
-    // the test is unchanged — a cold load never mounts the PII form.
-    expect(step()).toBe("file_help");
+    // Floors all the way to "result" now every post-capture step does; the point
+    // of the test is unchanged — a cold load never mounts the PII form.
+    expect(step()).toBe("result");
     expect(pane()).toBe("none");
     // The pane must not survive either — it would be a pane of a step nobody is on.
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
   });
 
   it("drops the pane when the step changes", async () => {

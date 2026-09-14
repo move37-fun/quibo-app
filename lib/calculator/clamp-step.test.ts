@@ -4,9 +4,11 @@
  * Everything about a URL-restorable journey is safe or unsafe here. A step token
  * arrives from the query string, so it may be stale, shared, or hand-edited, and
  * the screens behind it are all guarded on state the token itself doesn't carry.
- * Two properties are asserted as properties, not examples: the clamp is
- * idempotent (so the URL correction can't oscillate) and it never returns
- * prepare_return (so a signed declaration can't become a client-side constant).
+ * Three properties are asserted as properties, not examples: the clamp is
+ * idempotent (so the URL correction can't oscillate); it never returns
+ * prepare_return (so a signed declaration can't become a client-side constant);
+ * and it never restores any step past capture — those now live behind the
+ * upload token, and a stored session plus a query parameter is not a credential.
  *
  * ALL_CONTEXTS is the single source of fixtures for every "every context" loop
  * below (labelled, not a bare array) — a context added here without matching
@@ -198,45 +200,40 @@ describe("clampStep", () => {
   });
 
   describe("after capture", () => {
-    it("restores the upload step when the lead id is held", () => {
-      // The regression this guards: folding "upload" in with "capture" would bounce a
-      // subbie who reloaded on the bank-statement step into re-skipping the CIS one.
-      expect(clampStep("upload", CAPTURED)).toBe("upload");
+    // Everything past capture now lives behind the upload token, so a stored
+    // session plus a query parameter can no longer rebuild any of it — whether
+    // or not a lead id is held, the security fact this task closes. Before this
+    // task "upload" and "cis" each resolved to themselves when `hasLeadId` was
+    // true; that door is shut regardless now.
+    it("clamps upload to result whether or not a lead id is held", () => {
+      expect(clampStep("upload", CAPTURED)).toBe("result");
+      expect(clampStep("upload", CAPTURED_NO_ID)).toBe("result");
     });
 
-    it("skips the upload step when the lead id is missing", () => {
-      // The upload has to bind to a lead; without an id the live flow went
-      // straight to done (see onCaptured).
-      expect(clampStep("upload", CAPTURED_NO_ID)).toBe("done");
+    it("clamps a cold-load ?step=cis the same way, whether or not a lead id is held", () => {
+      expect(clampStep("cis", CAPTURED)).toBe("result");
+      expect(clampStep("cis", CAPTURED_NO_ID)).toBe("result");
     });
 
-    it("clamps a cold-load ?step=cis exactly as ?step=upload", () => {
-      // Same reasoning as "upload": the step needs a lead behind it, and a shared or
-      // hand-edited URL has none.
-      expect(clampStep("cis", CAPTURED)).toBe("cis");
-      expect(clampStep("cis", CAPTURED_NO_ID)).toBe("done");
+    it("clamps every post-capture screen to result", () => {
+      expect(clampStep("done", CAPTURED)).toBe("result");
+      expect(clampStep("file_help", CAPTURED)).toBe("result");
+      expect(clampStep("box_guide", CAPTURED)).toBe("result");
     });
 
-    it("restores the post-capture screens", () => {
-      expect(clampStep("done", CAPTURED)).toBe("done");
-      expect(clampStep("file_help", CAPTURED)).toBe("file_help");
-      expect(clampStep("box_guide", CAPTURED)).toBe("box_guide");
-    });
-
-    // "capture" is NOT re-enterable once captured — see the comment on
-    // clampStep. History after a successful capture is
-    // [.../result, .../capture, .../cis], because onCaptured pushes "cis"
-    // rather than replacing "capture"; without this the browser Back button
-    // could reopen a blank capture form and trigger a second lead submission
-    // (a second `leads` row, `lead_captured` event, and Meta Pixel Lead
-    // conversion — app/api/leads/route.ts has no dedupe). It resolves to the
-    // ENDING screen rather than to "cis": a back presser has already uploaded
-    // through the tokenised page, so dropping them into the upload flow again
-    // invites a duplicate submission of the same statements. "done" is the one
-    // screen that can offer them a route back.
-    it("clamps a post-capture 'capture' request to the ending screen", () => {
-      expect(clampStep("capture", CAPTURED)).toBe("done");
-      expect(clampStep("capture", CAPTURED_NO_ID)).toBe("done");
+    // "capture" IS re-enterable once captured, and that is the behaviour change
+    // this task makes: it used to resolve to "done" (the acknowledgement lived
+    // only as a live-session fallback, and re-entering the form risked a
+    // duplicate lead). Now the form itself is unreachable post-capture for a
+    // DIFFERENT reason — Calculator.tsx paints CaptureAcknowledgement instead of
+    // CaptureStep whenever the session already captured — so clampStep can hand
+    // "capture" straight back and let the component's own `captured` state
+    // decide what renders. That split (clampStep says the step is legitimate;
+    // the component decides which screen it means) is deliberate: see the
+    // comment on clampStep.
+    it("clamps a post-capture 'capture' request to itself, not to the ending screen", () => {
+      expect(clampStep("capture", CAPTURED)).toBe("capture");
+      expect(clampStep("capture", CAPTURED_NO_ID)).toBe("capture");
     });
 
     // Explicit rows for the steps that, before this, were only bounded by the
@@ -257,36 +254,47 @@ describe("clampStep", () => {
     });
   });
 
-  describe("the paper-post gate", () => {
-    it("floors to file_help even in a fully paper-post context — the branch is closed", () => {
-      // SELF_REPORTED_FILING_OPEN is false, so the calculator no longer prepares a
-      // return from typed figures at all (finding 13). This context satisfies BOTH
-      // remaining conditions — flow enabled, real non-defaulted expenses — and still
-      // floors, which is the point: closing only the CTA would leave the bypass
-      // reachable as a hand-typed ?step=declaration.
-      expect(clampStep("prepare_return", PAPER_POST)).toBe("file_help");
-      expect(clampStep("declaration", PAPER_POST)).toBe("file_help");
-    });
-
-    it("falls back to file_help when the flow is disabled", () => {
-      expect(clampStep("prepare_return", CAPTURED)).toBe("file_help");
-      expect(clampStep("declaration", CAPTURED)).toBe("file_help");
-    });
-
-    it("falls back to file_help when the expenses were defaulted", () => {
-      // Aaron's rule: a trade-average default must never feed a filing return.
-      expect(clampStep("prepare_return", PAPER_POST_DEFAULTED)).toBe(
-        "file_help",
-      );
-      expect(clampStep("declaration", PAPER_POST_DEFAULTED)).toBe("file_help");
-    });
-
+  // The paper-post-specific floor logic this block used to test (SELF_REPORTED_
+  // FILING_OPEN, paperPostEnabled, expensesWereDefaulted, all deciding between
+  // "file_help" and "declaration") is GONE from clampStep, not merely re-valued:
+  // this task's replacement body floors every post-capture step to "result"
+  // unconditionally, so PAPER_POST and PAPER_POST_DEFAULTED no longer produce a
+  // different clamp outcome from CAPTURED at all. Re-asserting the old "file_help"
+  // values here would describe a decision clampStep no longer makes. What
+  // survives, because it's still a real invariant, is the never-prepare_return
+  // property below and the broader never-restores-past-capture property alongside
+  // it.
+  describe("closed steps", () => {
     describe("NEVER returns prepare_return, in any context", () => {
       const cases = ALL_CONTEXTS.flatMap(({ label, context }) =>
         CALC_STEPS.map((step) => ({ label, context, step })),
       );
       it.each(cases)("$label requesting $step", ({ context, step }) => {
         expect(clampStep(step, context)).not.toBe("prepare_return");
+      });
+    });
+
+    // The security fix this task exists for: everything past "capture" now lives
+    // behind the upload token, so a URL plus sessionStorage — neither of which is
+    // a credential — must never rebuild any of it, in any context, whatever that
+    // context holds (a lead id, paper-post enabled, real expenses).
+    describe("never restores any step past capture, in any context", () => {
+      const POST_CAPTURE = [
+        "cis",
+        "upload",
+        "done",
+        "file_help",
+        "box_guide",
+        "declaration",
+        "prepare_return",
+      ] as const satisfies readonly Step[];
+
+      it.each(POST_CAPTURE)("never restores %s from a URL", (requested) => {
+        for (const { context } of ALL_CONTEXTS) {
+          // Nothing after capture may be rebuilt from sessionStorage plus a query
+          // parameter: those screens live behind the upload token now.
+          expect(POST_CAPTURE).not.toContain(clampStep(requested, context));
+        }
       });
     });
   });
@@ -313,41 +321,19 @@ describe("clampStep", () => {
       EMPTY: ["input"],
       VAT_GATED: ["input", "vat"],
       REGION_GATED: ["input", "region"],
+      // Every "estimate" fixture now reaches the SAME set, whatever else it
+      // holds (a lead id, paper-post enabled, real expenses): those facts used
+      // to widen the reachable set with "cis"/"upload"/"done"/"file_help"/
+      // "box_guide"/"declaration"; this task's fix retires all of that. "capture"
+      // is included in every one of them — clampStep hands it straight back
+      // once an estimate exists, and it is the component's `captured` state,
+      // not clampStep, that decides whether that renders the form or the
+      // acknowledgement.
       ESTIMATED: ["input", "result", "capture"],
-      // "capture" is absent from every captured-context list below: once
-      // captured, clampStep never returns "capture" (see the post-capture rule
-      // above) — the live flow has no path back into the capture form either,
-      // only forward to upload/done. Listing it here would loosen this property
-      // to something clampStep no longer does.
-      CAPTURED_NO_ID: ["input", "result", "done", "file_help", "box_guide"],
-      CAPTURED: [
-        "input",
-        "result",
-        "cis",
-        "upload",
-        "done",
-        "file_help",
-        "box_guide",
-      ],
-      PAPER_POST: [
-        "input",
-        "result",
-        "cis",
-        "upload",
-        "done",
-        "file_help",
-        "box_guide",
-        "declaration",
-      ],
-      PAPER_POST_DEFAULTED: [
-        "input",
-        "result",
-        "cis",
-        "upload",
-        "done",
-        "file_help",
-        "box_guide",
-      ],
+      CAPTURED_NO_ID: ["input", "result", "capture"],
+      CAPTURED: ["input", "result", "capture"],
+      PAPER_POST: ["input", "result", "capture"],
+      PAPER_POST_DEFAULTED: ["input", "result", "capture"],
     };
 
     const cases = ALL_CONTEXTS.flatMap(({ label, context }) => {

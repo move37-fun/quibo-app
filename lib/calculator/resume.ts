@@ -17,7 +17,6 @@
  */
 
 import { z } from "zod";
-import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -338,66 +337,14 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // rather than falling through to the paper-post tail.
   if (requested === "vat") return floor;
   if (ctx.outcome.kind !== "estimate") return floor;
-  const { estimate } = ctx.outcome;
 
-  // From here an estimate exists, so "result" is the shallowest legitimate screen
-  // and the fallback for every deeper step whose preconditions aren't met.
-  if (requested === "result") return "result";
-
-  // Pre-capture, "capture" is exactly what's being asked for — honour it. This
-  // has to be checked before the `!ctx.captured` floor below, which would
-  // otherwise flatten every deeper step (including a legitimate "capture") to
-  // "result".
-  if (requested === "capture" && !ctx.captured) return "capture";
-  if (!ctx.captured) return "result";
-
-  // A POST-capture "capture" request is deliberately NOT re-entered as the capture
-  // form: onCaptured (Calculator.tsx) pushes "cis"/"done" rather than replacing the
-  // "capture" history entry, so the Back button can still land on a "capture" URL
-  // after a successful capture. Re-showing the blank form there would let a second
-  // submit create a duplicate `leads` row (app/api/leads/route.ts has no dedupe), a
-  // duplicate `lead_captured` event, and a duplicate Meta Pixel Lead conversion —
-  // corrupting ad-bid optimisation and reported CPA — and would overwrite the
-  // stored leadId, orphaning the first lead from any later statement upload.
-  // Always the ending screen, never "cis". Since 2026-09-10 a captured subbie is
-  // redirected to /upload/<token>, so a post-capture "capture" URL means they came
-  // BACK out of that journey. Sending them to "cis" restarted an upload they had
-  // already done there, against a lead whose token this surface cannot see, which
-  // is how a back press used to exile them permanently. "done" is the one screen
-  // that can offer a route back in.
-  if (requested === "capture") {
-    return "done";
-  }
-  // The two upload steps each resolve to THEMSELVES. Deliberately not folded in with
-  // "capture" above: sending a restored ?step=upload back to "cis" would bounce a
-  // subbie who reloaded on the bank-statement step into re-skipping the CIS one, and
-  // both steps need the same thing (a lead to bind the upload to) and nothing more.
-  if (requested === "cis" || requested === "upload") {
-    return ctx.hasLeadId ? requested : "done";
-  }
-  if (
-    requested === "done" ||
-    requested === "file_help" ||
-    requested === "box_guide"
-  ) {
-    return requested;
-  }
-
-  // "declaration" | "prepare_return" — and this NEVER returns prepare_return.
-  // PrepareReturnForm hard-codes all four declaration confirmations to true on the
-  // strength of having been reached through DeclarationGate, and
-  // /api/prepared-return can only re-validate what the client sends. Mounting that
-  // form from a URL would therefore assert a declaration the subbie never made, so
-  // a restore lands on the gate and asks again.
-  // SELF_REPORTED_FILING_OPEN is false, so this floors to "file_help" for everyone
-  // today — the calculator no longer prepares a return from typed figures at all
-  // (finding 13). Kept as a conjunct rather than deleting the arm: the other two
-  // conditions are still the right ones if the branch is ever re-opened, and the
-  // URL door has to close with the CTA or the bypass survives as a hand-typed
-  // ?step=declaration.
-  const paperPostReachable =
-    SELF_REPORTED_FILING_OPEN &&
-    ctx.paperPostEnabled &&
-    !estimate.expensesWereDefaulted;
-  return paperPostReachable ? "declaration" : "file_help";
+  // An estimate exists, so these two are legitimate. "capture" renders the
+  // acknowledgement rather than the form when the session already captured,
+  // which is the component's decision, not this one's.
+  if (requested === "result" || requested === "capture") return requested;
+  // Everything past capture now lives behind the upload token — the tokenised
+  // /upload/[token] page (CIS + bank statements, questions, filing) is the one
+  // route into any of it. A stored session plus a query parameter is not a
+  // credential, so those steps never restore.
+  return "result";
 }

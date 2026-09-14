@@ -274,6 +274,15 @@ export function Calculator({
       setRegion(stored.region ?? DEFAULT_TAX_REGION);
       setShowAdvanced(stored.showAdvanced);
       setCaptured(stored.captured);
+      // A restored "capture" now clamps to itself rather than "done" (see
+      // clampStep), so a captured session that reloads has to paint the
+      // acknowledgement, not the blank form — re-showing CaptureStep here would
+      // let a second submit create a duplicate lead. Distinct from onCaptured's
+      // own no-token fallback below: this only ever runs on a COLD reload, so it
+      // can't reintroduce the "flash before navigating away" that
+      // showAcknowledgement's own state comment guards against for the live,
+      // token-bearing capture.
+      if (stored.captured) setShowAcknowledgement(true);
       if (stored.leadId) setLeadId(stored.leadId);
       // Absent on any session stored before the sign-in CTA was made reload-proof;
       // false is the pre-existing behaviour for those, so they lose nothing.
