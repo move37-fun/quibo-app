@@ -759,6 +759,11 @@ export function Calculator({
               </div>
             ) : undefined
           }
+          // Task 6: lets DoneStep probe /api/upload/resume-target itself and
+          // draw the "pick up where you left off" form when the token this
+          // capture minted is still live — the real route back into the
+          // tokenised journey after a back-arrow drop-out.
+          leadId={leadId}
           accountsEnabled={accountsEnabled ?? false}
           // What provisioning reported for this capture — false after a reload,
           // which is honest: the response is gone and no account can be named.

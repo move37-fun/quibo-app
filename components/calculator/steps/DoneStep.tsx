@@ -1,9 +1,9 @@
 "use client";
 
 import { Check } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Trade, withArticle } from "@/config/trades";
+import type { Trade } from "@/config/trades";
 
 /**
  * How far the on-demand sign-in link has got.
@@ -48,6 +48,7 @@ function DoneStep({
   accountsEnabled = false,
   accountReady = false,
   progress,
+  leadId,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
@@ -106,36 +107,77 @@ function DoneStep({
    * test.
    */
   progress?: ReactNode;
+  /**
+   * Identifies the lead so this screen can probe `/api/upload/resume-target` for a
+   * still-live upload token and decide which ending to draw: a form back into the
+   * tokenised journey when one exists, the sign-in fallback when it does not.
+   *
+   * Absent (a capture that returned no id) skips the probe and renders the
+   * sign-in fallback directly, exactly as `progress` above already treats a
+   * missing id — there is nothing to ask the route about.
+   */
+  leadId?: string | null;
 }) {
+  // Which ending to draw. `null` while the probe is in flight: we render neither
+  // ending rather than flashing the wrong one first.
+  const [hasToken, setHasToken] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!leadId) {
+      // Nothing to ask the route about — same fallback as a probe that resolved
+      // to no token.
+      setHasToken(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/upload/resume-target", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ leadId }),
+        });
+        const body = (await response.json()) as { hasToken?: boolean };
+        if (!cancelled) setHasToken(body?.hasToken === true);
+      } catch {
+        // Degrade to the sign-in ending, never to no ending at all: this
+        // screen used to render nothing after the token was lost, which is
+        // the defect this probe exists to fix, so a failed read must still
+        // land somewhere useful.
+        if (!cancelled) setHasToken(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [leadId]);
+
   return (
     <div className="text-center">
       {/* Decorative — aria-hidden, since the heading below carries the message. */}
       <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full">
         <Check aria-hidden className="size-7" strokeWidth={3} />
       </div>
-      {/* "You're on the list" is mailing-list language and promises nothing, at
-          the single most fragile point in the journey — the last campaign lost 29
-          of 30 leads after the click, and this is the screen they were left on.
-          The replacement promises the one thing the subbie came for: his number.
+      {/* Task 6 (14 Sep 2026): a real subbie hit this screen after the back arrow
+          dropped him out of the tokenised journey and could not tell what to do
+          next. The old copy ("We'll come back with your number", "keep your CIS
+          statements handy") was written for the lead-capture moment and read as a
+          dead end once documents are actually being processed — this replaces it
+          with what is true of THIS screen: the pipeline is running, and the
+          subbie can leave and come back (never "keep this tab open", which would
+          be false: the pipeline is server-side). No percentage, no timeframe, no
+          promise of an email — those are separate, deliberately unbuilt.
 
-          APOSTROPHES ARE THE LITERAL ’ THROUGHOUT THIS FILE, not `&apos;`. These
-          two paragraphs used to escape theirs while every other line of copy below
-          them did not, so adjacent sentences rendered different glyphs. Literal is
-          the direction to standardise in, never the reverse: an entity in a JSX
-          text node that opens with a space after an expression and wraps onto a
-          second line makes Turbopack drop the leading space and weld two words
-          together in live copy, and Vitest cannot reproduce it (esbuild keeps the
-          space) — see .claude/rules/design-system.md and
-          test/jsx-entity-whitespace.test.ts. Neither node here had that shape, so
-          this is consistency rather than a bug fix; re-escaping would still be a
-          step towards the bug. */}
+          APOSTROPHES ARE THE LITERAL ’ THROUGHOUT THIS FILE, not `&apos;` — see
+          .claude/rules/design-system.md and test/jsx-entity-whitespace.test.ts.
+          This new copy has none, so it does not touch that trap either way. */}
       <h2 className="mt-4 text-2xl font-bold">
-        Got it. We’ll come back with your number
+        Got it, we are reading your statements now
       </h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        We’ll be in touch to confirm exactly what you’re owed as{" "}
-        {withArticle(trade.name)}. Keep your CIS statements handy. They speed
-        things up. If you don’t hear from us, check your spam folder.
+        Our AI is going through everything you sent and working out which
+        payments count towards your refund. You can wait here and watch it
+        happen, or come back to this page any time.
       </p>
 
       {/* PERSISTENCE, STATED — and only as far as it is TRUE of this capture.
@@ -183,6 +225,24 @@ function DoneStep({
         </div>
       )}
 
+      {/* THE PRIMARY WAY ONWARD, drawn as soon as the probe confirms a token still
+          exists. This is what the back-arrow trap this task fixes was missing
+          entirely: without it, a subbie who backed out of the tokenised journey
+          landed on this screen with no working control at all.
+
+          A REAL FORM POST, not a fetch and not a Link. `/upload/resume` answers
+          303 with the token in the `Location` header, so only a browser
+          DOCUMENT navigation can follow it without the token ever entering
+          JavaScript — the credential this whole tokenised design keeps out of
+          client-side reach. No `to` field: this ending sends a subbie back to
+          the upload page, which is the route's default when `to` is absent. */}
+      {hasToken === true && (
+        <form action="/upload/resume" method="post" className="mt-3">
+          <input type="hidden" name="leadId" value={leadId ?? ""} />
+          <Button type="submit">Pick up where you left off</Button>
+        </form>
+      )}
+
       {/*
         The hand-off from an anonymous estimate into the account that capture has
         just created. It used to point at /signup, which asked the subbie to retype
@@ -214,8 +274,16 @@ function DoneStep({
         BUT ONLY A FIRST PRESS REPORTS — see the `idle` guard on the handler.
 
         AND IT IS PRESSABLE AT MOST ONCE PER SENT LINK — see the branch below.
+
+        GATED ON `hasToken === false` TOO (Task 6): this is the ending's
+        FALLBACK path, drawn once the probe above has confirmed there is no
+        token to resume with. Without that gate a subbie whose token still
+        works would see this AND the resume form above at once — two CTAs
+        answering "what do I do now", which is the exact confusion this task
+        exists to remove.
       */}
-      {accountsEnabled &&
+      {hasToken === false &&
+        accountsEnabled &&
         accountReady &&
         onSendSignInLink &&
         // SENT REPLACES THE BUTTON, exactly as NextStepsPanel does it — and not for

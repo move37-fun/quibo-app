@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getTradeById, type Trade } from "@/config/trades";
 import { DoneStep, type SignInLinkState } from "./DoneStep";
@@ -453,5 +459,114 @@ describe("DoneStep — the case-progress slot", () => {
     );
     expect(screen.queryByText(/you.re signed in/i)).toBeNull();
     expect(screen.queryByText(/logged in/i)).toBeNull();
+  });
+});
+
+/**
+ * A real subbie hit the pre-Task-6 version of this screen after the browser back
+ * arrow dropped them out of the tokenised journey, and could not tell what to do:
+ * "im not sure what we are meant to do on this page", and of the only control he
+ * could see (the sign-in link, grey by design — see the module's Button variant),
+ * "i mean, not a yellow one". These tests pin the fix: a probe against the token
+ * (Task 5's `/api/upload/resume-target`) decides which of two endings renders, and
+ * the probe degrading to the sign-in fallback rather than to nothing.
+ */
+describe("DoneStep: the ending", () => {
+  const answerProbe = (hasToken: boolean) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ hasToken }) }),
+    );
+
+  it("offers a form back to the upload page when a token exists", async () => {
+    answerProbe(true);
+    render(<DoneStep trade={trade} onFileHelp={vi.fn()} leadId="lead-1" />);
+
+    const cta = await screen.findByRole("button", {
+      name: /pick up where you left off/i,
+    });
+    const form = cta.closest("form");
+    // A real form POST, so the browser performs a document navigation and the
+    // token stays out of JavaScript.
+    expect(form?.getAttribute("action")).toBe("/upload/resume");
+    expect(form?.getAttribute("method")?.toLowerCase()).toBe("post");
+  });
+
+  it("falls back to the sign-in link when no token exists", async () => {
+    answerProbe(false);
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /pick up where you left off/i }),
+      ).toBeNull(),
+    );
+    // The real accessible name is "Email me a sign-in link" — hyphenated, not
+    // "sign in" — see the module's onSendSignInLink button.
+    expect(screen.getByRole("button", { name: /sign-in link/i })).toBeDefined();
+  });
+
+  it("falls back to the sign-in link when the probe fails", async () => {
+    // Degrade to a working ending, never to no ending: an empty ending is the
+    // defect being fixed here.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /sign-in link/i }),
+      ).toBeDefined(),
+    );
+  });
+
+  it("never renders the forbidden waiting copy", async () => {
+    answerProbe(true);
+    const { container } = render(
+      <DoneStep trade={trade} onFileHelp={vi.fn()} leadId="lead-1" />,
+    );
+
+    await screen.findByRole("button", { name: /pick up where you left off/i });
+    expect(container.textContent).not.toMatch(/keep this tab open/i);
+    expect(container.textContent).not.toContain("—");
+  });
+
+  it("shows neither ending while the probe is still in flight", () => {
+    // A never-resolving fetch keeps `hasToken` at its initial `null` — pinning
+    // that the loading state renders neither ending rather than flashing the
+    // wrong one first.
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        leadId="lead-1"
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /pick up where you left off/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
   });
 });
