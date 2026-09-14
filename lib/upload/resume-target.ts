@@ -16,6 +16,9 @@
  * 2026-09-14 and accepted; see the spec. Do not widen it further: in particular
  * never accept a lead id alone.
  *
+ * The returned token is itself a credential: callers must never log it, never
+ * put it in a response body, and never store it.
+ *
  * EVERY FAILURE RETURNS null AND IS INDISTINGUISHABLE: bad shape, unknown lead,
  * lead with no session, mismatched session, unreadable row, no live token. A
  * caller must not be able to tell a real lead from a bogus one by watching which

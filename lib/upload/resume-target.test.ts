@@ -2,14 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findActiveTokenForLead = vi.fn();
 const maybeSingle = vi.fn();
+// Spy on every link in the chain, not just the terminal call: the filter
+// column ("id", not "session_id") IS the security gate, so a mock that
+// discards its arguments would pass even if the implementation queried the
+// wrong column. See the happy-path test below for the assertion that catches it.
+const eq = vi.fn(() => ({ maybeSingle }));
+const select = vi.fn(() => ({ eq }));
+const from = vi.fn(() => ({ select }));
 
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({ findActiveTokenForLead }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
-  getServiceSupabase: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }),
-  }),
+  getServiceSupabase: () => ({ from }),
 }));
 
 import { resolveResumeTarget } from "./resume-target";
@@ -20,6 +25,9 @@ describe("resolveResumeTarget", () => {
   beforeEach(() => {
     findActiveTokenForLead.mockReset();
     maybeSingle.mockReset();
+    eq.mockClear();
+    select.mockClear();
+    from.mockClear();
   });
 
   it("returns the token when the lead id and session id both match", async () => {
@@ -31,6 +39,12 @@ describe("resolveResumeTarget", () => {
     expect(
       await resolveResumeTarget({ leadId: LEAD, sessionId: "sid-1" }),
     ).toBe("tok_abc");
+    // The filter column is the security gate: assert the query is against
+    // leads.id, never leads.session_id, or a wrong-column mutation would
+    // pass unnoticed.
+    expect(from).toHaveBeenCalledWith("leads");
+    expect(select).toHaveBeenCalledWith("session_id");
+    expect(eq).toHaveBeenCalledWith("id", LEAD);
   });
 
   it("returns null when the session id does not match the lead", async () => {
