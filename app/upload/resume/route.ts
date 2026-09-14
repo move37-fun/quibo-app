@@ -23,7 +23,15 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
   const leadId = form?.get("leadId");
-  const to = form?.get("to") === "questions" ? "questions" : "page";
+  // AN ALLOW-LIST, NEVER THE RAW VALUE. The destination below is built from
+  // these three literals alone, so no client-supplied string can become an open
+  // redirect. `bank` joined them on 14 Sep 2026 when the tokenised upload page
+  // split into a CIS step and a bank step; it must stay in step with
+  // `JourneyResumeTarget` in lib/journey/stations.ts, which is what the rail
+  // sends.
+  const raw = form?.get("to");
+  const to =
+    raw === "questions" ? "questions" : raw === "bank" ? "bank" : "page";
 
   const jar = await cookies();
   const token = await resolveResumeTarget({
@@ -36,9 +44,12 @@ export async function POST(request: Request) {
     return NextResponse.redirect(new URL("/", request.url), { status: 303 });
   }
 
+  const base = `/upload/${encodeURIComponent(token)}`;
   const path =
     to === "questions"
-      ? `/upload/${encodeURIComponent(token)}/questions`
-      : `/upload/${encodeURIComponent(token)}`;
+      ? `${base}/questions`
+      : to === "bank"
+        ? `${base}/bank`
+        : base;
   return NextResponse.redirect(new URL(path, request.url), { status: 303 });
 }
