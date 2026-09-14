@@ -555,4 +555,40 @@ describe("DoneStep: the ending", () => {
     await screen.findByRole("button", { name: /pick up where you left off/i });
     expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
   });
+
+  it("renders the new headline and lead paragraph", async () => {
+    // The copy was changed to make the screen true in every state: a subbie
+    // reading "we are reading your statements now" after skipping both upload
+    // steps would be mislead. This test pins the actual copy against regression.
+    answerProbe(false);
+    render(<DoneStep onFileHelp={vi.fn()} leadId="lead-1" />);
+
+    expect(
+      screen.getByRole("heading", { name: /Got it, we have your details/i }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /We will work out exactly what you are owed as a subcontractor/i,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("makes no claim about documents being processed when none were uploaded", async () => {
+    // The regression guard: an earlier draft wrongly claimed "we are reading
+    // your statements now", which is false when a subbie skipped both upload
+    // steps or when a capture returned no lead id. This test covers the zero-upload
+    // case explicitly.
+    render(<DoneStep onFileHelp={vi.fn()} />);
+
+    // Wait for the effect to resolve (leadId is absent, so it sets hasToken to false
+    // immediately, rendering the sign-in fallback)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByText(/reading.*statements/i)).toBeNull();
+    expect(screen.queryByText(/documents/i)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 });

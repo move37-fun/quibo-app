@@ -457,9 +457,17 @@ export function Calculator({
   /**
    * Whether DoneStep will actually render the sign-in-link button for this offer.
    *
-   * The conditions have to match DoneStep's own gate exactly — that is what keeps
-   * `account_prompt_shown` counting offers that were actually made. If another is
-   * ever added there, it belongs here in the same commit.
+   * Four conditions gate the button in DoneStep: `accountsEnabled`, `accountReady`,
+   * `leadId`, and `hasToken === false`. The first three are mirrored here to keep
+   * `account_prompt_shown` counting offers that were actually made. The fourth,
+   * `hasToken`, is NOT mirrored — it is the result of an async probe
+   * (`POST /api/upload/resume-target`) which this container does not hold.
+   *
+   * No metric skew is reachable today: the only paths that fire `account_prompt_shown`
+   * are paths where `hasToken` is false by construction. The in-flow upload steps are
+   * only entered when no token was minted (the capture returned a session id), and the
+   * token-page flow renders the button only when the token exists and the probe
+   * returns it. In both cases, the button is drawn or not drawn consistently.
    *
    * ⚠️ THE THIRD CONDITION USED TO BE THE UPLOAD TOKEN, and swapping it for `leadId`
    * is the fix for finding 14, not a tidy-up. The token is in-memory only — never
