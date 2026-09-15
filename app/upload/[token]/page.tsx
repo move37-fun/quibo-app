@@ -11,6 +11,7 @@ import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -71,6 +72,12 @@ export default async function UploadPage({
     result.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  // Records that the step was opened, which no artefact can show. A subbie who
+  // opens this page and uploads nothing is otherwise indistinguishable from one
+  // who never clicked their link, and that gap is the drop-off signal itself.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
+
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;

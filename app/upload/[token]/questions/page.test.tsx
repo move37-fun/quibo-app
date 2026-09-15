@@ -56,6 +56,12 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ taxYearFor }),
 }));
 
+// The station-visit door: records that a lead opened this page, independent of
+// any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
 const listMethodLocks = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 const listVehicles = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 vi.mock("@/lib/live-questions/store", () => ({
@@ -127,6 +133,7 @@ vi.mock("@/components/upload/NextStepsPanel", () => ({
   NextStepsPanel: () => <div data-testid="next-steps" />,
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import TokenQuestionsPage from "./page";
 
 async function renderPage(token = "tok-good") {
@@ -147,6 +154,7 @@ beforeEach(() => {
   taxYearFor.mockReset().mockImplementation(async () => state.taxYear);
   listMethodLocks.mockClear();
   listVehicles.mockClear();
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 afterEach(cleanup);
@@ -269,5 +277,21 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     await renderPage();
 
     expect(screen.queryByTestId("next-steps")).toBeNull();
+  });
+
+  it("records a questions station visit for the resolved lead", async () => {
+    await renderPage();
+
+    expect(recordStationVisit).toHaveBeenCalledWith(
+      "lead-from-token",
+      "questions",
+    );
+  });
+
+  it("records nothing when the token resolves no lead", async () => {
+    state.leadId = null;
+
+    await expect(renderPage("tok-bogus")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 });

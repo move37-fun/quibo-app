@@ -31,6 +31,8 @@ import {
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import { getAllMessages } from "@/lib/whatsapp/conversations";
 import {
   contactOf,
@@ -103,6 +105,11 @@ export interface LeadDetail {
    * itself (consent_method, consent_at, consent_statement_version).
    */
   importBatch: Record<string, unknown> | null;
+  /**
+   * Journey counts for the progress card. `null` when the read failed, which the
+   * card must render as unknown rather than as "nothing done".
+   */
+  artifacts: JourneyArtifacts | null;
 }
 
 /**
@@ -317,6 +324,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     notes,
     auditRows,
     profiles,
+    artifacts,
   ] = await Promise.all([
     fetchWhere("bank_statement_uploads", "lead_id", id, {
       orderBy: "uploaded_at",
@@ -333,6 +341,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       select: "id, created_at, actor_id, actor_email, action, outcome",
     }),
     listProfiles(),
+    loadCaseArtefacts(id),
   ]);
 
   // Parse state per batch. One read per batch rather than a single lead-wide query: it
@@ -429,5 +438,6 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     auditTrail,
     waContact,
     waWindowOpen,
+    artifacts,
   };
 }

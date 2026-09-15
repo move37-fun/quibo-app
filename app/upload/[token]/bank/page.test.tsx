@@ -39,6 +39,12 @@ vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
 
+// The station-visit door: records that a lead opened this page, independent of
+// any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
 vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
@@ -50,6 +56,7 @@ vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
   CisStatementUploadForm: () => <div data-testid="cis-form" />,
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import BankUploadPage from "./page";
 
 async function renderPage() {
@@ -97,6 +104,7 @@ beforeEach(() => {
   };
   state.status = "valid";
   notFound.mockClear();
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 afterEach(cleanup);
@@ -208,5 +216,19 @@ describe("/upload/[token]/bank", () => {
     const rail = container.querySelector('[data-slot="journey-rail"]');
     expect(rail?.textContent).not.toContain("£");
     expect(rail?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
+  });
+
+  it("records a bank_documents station visit for the resolved lead", async () => {
+    await renderPage();
+
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "bank_documents");
+  });
+
+  it("records nothing when the token resolves no lead", async () => {
+    state.leadId = null;
+
+    await renderPage();
+
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 });

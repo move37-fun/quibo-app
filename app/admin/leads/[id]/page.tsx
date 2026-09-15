@@ -14,7 +14,6 @@ import {
   FileCheck2,
   FileText,
   Landmark,
-  type LucideIcon,
   MessageCircle,
   ScrollText,
   ShieldCheck,
@@ -23,18 +22,19 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { ParseRunner } from "@/components/admin/ParseRunner";
+import { SectionTitle } from "@/components/admin/SectionTitle";
 import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
@@ -44,8 +44,10 @@ import {
   categorizeDisabledReason,
   getLeadDetail,
 } from "@/lib/admin/lead-detail";
+import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
+import { leadJourneyFrom } from "@/lib/journey/lead-journey";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
@@ -107,27 +109,6 @@ function actionLabel(action: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Card title with a leading icon and an optional count suffix. */
-function SectionTitle({
-  icon: Icon,
-  children,
-  count,
-}: {
-  icon: LucideIcon;
-  children: ReactNode;
-  count?: number;
-}) {
-  return (
-    <CardTitle className="flex items-center gap-2 text-base">
-      <Icon className="size-4 text-muted-foreground" />
-      {children}
-      {count !== undefined ? (
-        <span className="text-muted-foreground">({count})</span>
-      ) : null}
-    </CardTitle>
-  );
-}
-
 export default async function LeadDetailPage({
   params,
 }: {
@@ -156,6 +137,7 @@ export default async function LeadDetailPage({
     waContact,
     waWindowOpen,
     importBatch,
+    artifacts,
   } = detail;
 
   // Resolve owner ids to display names once, server-side.
@@ -210,6 +192,15 @@ export default async function LeadDetailPage({
           owners={owners}
           notes={notes}
           noteMaxLength={MAX_NOTE_LENGTH}
+        />
+
+        {/* Journey — how far this lead got, including a step opened but not
+            completed, which no artefact-based card below can show. */}
+        <LeadJourneyCard
+          stations={leadJourneyFrom(
+            artifacts ? { kind: "known", artifacts } : { kind: "unreadable" },
+            visitedStationsFrom(events),
+          )}
         />
 
         {/* Contact & capture — full width, the primary summary. */}

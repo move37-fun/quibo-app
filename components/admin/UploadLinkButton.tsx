@@ -12,9 +12,12 @@
  * link lives in this component's state only, is never a server-rendered prop, and "Hide"
  * clears it on demand.
  *
- * Never opens the link. Loading /upload/<token> is harmless (it doesn't spend the token —
- * only a completed submission does), but it is the customer's page, and an admin landing on
- * a form asking for someone else's UTR is not a thing to invite.
+ * Never opens the link. Loading /upload/<token> doesn't spend the token — only a completed
+ * submission does — but it is no longer a free look: the page now records a `station_viewed`
+ * row for this lead, which surfaces in the admin journey counts (lib/admin/journey-counts.ts)
+ * as a staff-caused "reached" that never happened on the customer's side. It is also still the
+ * customer's page, and an admin landing on a form asking for someone else's UTR is not a thing
+ * to invite.
  *
  * `liveLinks` is the honest bit. Nothing dedupes unspent tokens, so every mint leaves
  * another live capability to upload this subbie's tax identity — for 90 days as of the TTL

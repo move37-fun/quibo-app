@@ -14,6 +14,10 @@ export type TrackEvent =
   | "calc_done"
   | "lead_captured"
   | "page_view"
+  // Fired SERVER-SIDE by lib/events/station-visit.ts, NOT by track(), when a
+  // journey page is served to a known lead. Listed here so the event vocabulary
+  // stays in one place; nothing in this file emits it.
+  | "station_viewed"
   // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
   | "calc_vat_gate"
   // Fired when the REGION gate blocks a calculation: the subbie's main home is in a

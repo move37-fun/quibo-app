@@ -16,7 +16,13 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 export interface AppEvent {
   /** Event type, e.g. "calc_done" | "lead_captured". */
   type: string;
-  /** Anonymous browser session id (cookie qb_sid). */
+  /**
+   * Either the anonymous browser session id (cookie qb_sid), or the server
+   * sentinel `"server:station-visit"` (lib/events/station-visit.ts) for a
+   * journey-progress row recorded with no browser session at all. Never join
+   * on this column without excluding the sentinel — it is shared by every
+   * lead's station visits and would stitch unrelated leads together.
+   */
   sessionId: string;
   /** Lead this event belongs to, if known (null for anonymous events like calc_done). */
   leadId?: string;

@@ -26,11 +26,13 @@ import {
 import Link from "next/link";
 import { ActionQueue } from "@/components/admin/ActionQueue";
 import { FunnelCard } from "@/components/admin/FunnelCard";
+import { JourneyFunnelCard } from "@/components/admin/JourneyFunnelCard";
 import { LeadsTrendChart } from "@/components/admin/OverviewCharts";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { type RecordLink, RecordsStrip } from "@/components/admin/RecordsStrip";
 import { StatCard } from "@/components/admin/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getJourneyCounts } from "@/lib/admin/journey-counts";
 import { getOverview } from "@/lib/admin/overview";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +58,12 @@ function leadsSublabel(last7: number | null, prev7: number | null): string {
 }
 
 export default async function AdminOverviewPage() {
-  const overview = await getOverview();
+  // Two independent reads, run concurrently rather than as a second sequential
+  // await, so the journey drop-off card costs the page no extra round trip.
+  const [overview, journey] = await Promise.all([
+    getOverview(),
+    getJourneyCounts(30),
+  ]);
 
   // Leads is deliberately absent: it gets its own StatCard with a trend, and the
   // funnel's first stage already carries the live count.
@@ -112,6 +119,11 @@ export default async function AdminOverviewPage() {
 
       {/* 2. The shape of the pipeline. */}
       <FunnelCard stages={overview.funnel} />
+      <JourneyFunnelCard
+        pre={journey.pre}
+        stations={journey.stations}
+        windowDays={journey.windowDays}
+      />
 
       {/* 3. Context: volume over time, plus what just came in. */}
       <div className="grid gap-4 lg:grid-cols-3">

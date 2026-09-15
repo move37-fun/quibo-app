@@ -62,6 +62,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type {
   JourneyKnowledge,
@@ -225,6 +226,10 @@ export default async function QuestionsPage({
   // overview, which owns picking one (AdoptionInterstitial / case picker).
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
+
+  // Records that the step was opened, which no artefact can show. No guard: the
+  // redirect above already sent away a session with no matched case.
+  await recordStationVisit(selectedCase.leadId, "questions");
 
   // The rail's own read, independent of the answers/proposals reads below: a
   // failed scope or proposals read must not also blank out where the subbie
