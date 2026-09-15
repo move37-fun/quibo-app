@@ -58,6 +58,7 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
+  furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
@@ -133,10 +134,18 @@ export default async function TokenQuestionsPage({
   const knowledge: JourneyKnowledge = artifacts
     ? { kind: "known", artifacts }
     : { kind: "unreadable" };
+  // The page participates, so standing on the questions step lights that
+  // station even before the first answer is saved. `furthestPosition` takes the
+  // later of the two, so the rail never walks backwards.
   const stations = artifacts
-    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
-        formReachable: PAPER_POST_FLOW_ENABLED,
-      })
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("questions", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          nav: { kind: "token", token, here: "questions" },
+        },
+      )
     : null;
 
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and

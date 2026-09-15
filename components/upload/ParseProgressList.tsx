@@ -82,6 +82,36 @@ const STATE_COPY: Record<CustomerFileState, string> = {
 export type ParseProgressCredential = { token: string };
 
 /**
+ * Whether this instance may send the subbie onward on its own.
+ *
+ * ⛔ THE OPT-OUT IS A PLAIN BOOLEAN, NOT A CALLBACK. Both pages that pass it
+ * are SERVER COMPONENTS, and any function crossing that boundary throws at
+ * render as the masked React error #441, invisible to both tsc and the jsdom
+ * suite.
+ *
+ * ⚠️ IT DEFAULTS TO `true` AND NOTHING IN PRODUCTION TAKES THAT DEFAULT ANY MORE.
+ * The default was written for the calculator's done screen, which Stage 1
+ * deleted along with every other calculator step past capture, so both
+ * remaining mounters (`/upload/[token]` and `/upload/[token]/bank`) pass
+ * `false`. It is kept rather than flipped because auto-advance is the behaviour
+ * a subbie asked for and the next non-station mounter should get it without
+ * remembering to opt in. Read a bare `<ParseProgressList token=… />` as a
+ * deliberate request to hand the subbie onward, not as an oversight.
+ *
+ * ⚠️ WHY EITHER PAGE WANTS IT OFF. Categorisation reads `done` for the whole of
+ * the common returning state, so a page that auto-advances on mount bounces
+ * straight back out to /questions the moment it loads. That made both of the
+ * rail's new document links visible no-ops and put the bank upload form —
+ * credit-card drop zone included — out of reach for every returning subbie.
+ * Nothing is lost by switching it off there: the explicit "Check what we found"
+ * anchor below still offers the questions page, and the rail's own `questions`
+ * station is a second, consistent route to it.
+ */
+type ParseProgressAutoAdvance = {
+  autoAdvance?: boolean;
+};
+
+/**
  * "Sent 10 September 2026", or nothing when the marker carried no usable time.
  *
  * The wording matches `CaseDocuments` on the signed-in dashboard deliberately: the
@@ -110,7 +140,12 @@ function outstanding(p: WatchedProgress | null): boolean {
   );
 }
 
-export function ParseProgressList(props: ParseProgressCredential) {
+export function ParseProgressList(
+  props: ParseProgressCredential & ParseProgressAutoAdvance,
+) {
+  // Destructured with its default here, so the flag is read once and every
+  // existing call site keeps auto-advancing without passing anything.
+  const { autoAdvance = true } = props;
   const [progress, setProgress] = useState<WatchedProgress | null>(null);
   /** True between pressing "Check again" and that request answering. */
   const [checking, setChecking] = useState(false);
@@ -207,6 +242,10 @@ export function ParseProgressList(props: ParseProgressCredential) {
 
   useEffect(() => {
     if (advanced.current) return;
+    // A station page opts out: it IS the destination the subbie chose, so
+    // sending them on would make its own link a no-op and its form unreachable.
+    // See ParseProgressAutoAdvance above.
+    if (!autoAdvance) return;
     // Guards an empty token. TypeScript forecloses every OTHER way to reach
     // this line without one now that `ParseProgressCredential` is token-only,
     // so this is defensive against an empty string rather than a reachable
@@ -220,7 +259,7 @@ export function ParseProgressList(props: ParseProgressCredential) {
     // a <Link>: this URL is the credential, and a soft navigation would carry a
     // resident Meta Pixel onto it (see the CTA's own comment further down).
     window.location.assign(`/upload/${encodeURIComponent(token)}/questions`);
-  }, [progress?.categorised, token]);
+  }, [progress?.categorised, token, autoAdvance]);
 
   if (!progress) return null;
 

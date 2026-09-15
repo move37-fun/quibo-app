@@ -112,9 +112,18 @@ export default async function EstimatePage({
       ? { kind: "known", artifacts }
       : { kind: "unreadable" }
     : { kind: "no_lead" };
+  // THE RAIL LINKS FROM HERE TOO, exactly as it does on the three tokenised
+  // pages. Without a nav source this page named "Questions" with nothing to
+  // click, which is the reported bug left standing on the surface a WhatsApp
+  // estimate link opens. No `furthestPosition`: this page is the estimate, not
+  // a station with a step of its own, so the artefacts alone set the position.
+  // `here: "estimate"` is absent from STATION_PAGES, so it yields no self-link.
+  // The token is already in this page's own URL and its uploadHref carries it,
+  // so this adds no exposure.
   const stations = artifacts
     ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
         formReachable: PAPER_POST_FLOW_ENABLED,
+        nav: { kind: "token", token, here: "estimate" },
       })
     : null;
 

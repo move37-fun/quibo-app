@@ -131,3 +131,29 @@ describe("JourneyRail", () => {
     expect(container.firstChild).toBe(null);
   });
 });
+
+describe("JourneyRail — navigable stations", () => {
+  // A plain anchor, never a Link: /upload paths are credentials
+  // (CONSENT.CREDENTIAL_ROUTE_PREFIXES) and only a document navigation drops a
+  // resident fbevents.js.
+  it("renders an href station as a plain anchor", () => {
+    const rail = RAIL.map((entry) =>
+      entry.station === "bank_documents"
+        ? {
+            ...entry,
+            nav: { kind: "href" as const, href: "/upload/tok-1/bank" },
+          }
+        : entry,
+    );
+    const { container } = render(<JourneyRail stations={rail} />);
+    const link = container.querySelector('a[href="/upload/tok-1/bank"]');
+    expect(link).toBeTruthy();
+    expect(link?.textContent).toContain("Bank documents");
+  });
+
+  it("leaves a station with no destination as plain text", () => {
+    const { container } = render(<JourneyRail stations={RAIL} />);
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector("form")).toBeNull();
+  });
+});

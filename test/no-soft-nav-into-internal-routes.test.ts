@@ -76,6 +76,27 @@ function linkTags(source: string): string[] {
   return source.match(/<Link\b[^>]*>/gs) ?? [];
 }
 
+/**
+ * Does this `<Link>` tag point at `prefix`, however its href is quoted?
+ *
+ * ⚠️ THE CHARACTER CLASS IS THE POINT, and it used to be a bare `"` — so
+ * `<Link href={`/upload/${token}/bank`}>` walked straight past this guard while
+ * the `router.push` check below, which has always accepted all three quotes,
+ * would have caught the same mistake written imperatively. The branch that split
+ * /upload/[token] into two pages introduced the template-literal `/upload/...`
+ * href idiom in several places, so the odds of one later being "tidied" into a
+ * `<Link>` went up exactly while the guard could not see it.
+ *
+ * ONLY the quote character widens. What counts as an internal route is
+ * untouched: this still looks for the same prefixes, still only inside a `<Link>`
+ * opening tag, and still only where they open a quoted string.
+ */
+function pointsAt(tag: string, prefix: string): boolean {
+  // The prefixes are plain path literals with no regex metacharacters, which is
+  // the same assumption the router.push check below already makes.
+  return new RegExp(`[\`"']${prefix}`).test(tag);
+}
+
 describe("no soft navigation from a public page into a suppressed route", () => {
   const publicFiles = ROOTS.flatMap(sourceFiles).filter(
     (f) => !INTERNAL_SOURCES.some((dir) => f.startsWith(dir)),
@@ -91,7 +112,7 @@ describe("no soft navigation from a public page into a suppressed route", () => 
     (prefix) => {
       const offenders = publicFiles.filter((file) =>
         linkTags(readFileSync(file, "utf8")).some((tag) =>
-          tag.includes(`"${prefix}`),
+          pointsAt(tag, prefix),
         ),
       );
 
@@ -124,7 +145,7 @@ describe("no soft navigation from a public page into a suppressed route", () => 
     (prefix) => {
       const offenders = publicFiles.filter((file) =>
         linkTags(readFileSync(file, "utf8")).some((tag) =>
-          tag.includes(`"${prefix}`),
+          pointsAt(tag, prefix),
         ),
       );
 
@@ -173,6 +194,6 @@ describe("no soft navigation from a public page into a suppressed route", () => 
       "utf8",
     );
     expect(source).toContain('<a href="/login" />');
-    expect(linkTags(source).some((tag) => tag.includes('"/login'))).toBe(false);
+    expect(linkTags(source).some((tag) => pointsAt(tag, "/login"))).toBe(false);
   });
 });

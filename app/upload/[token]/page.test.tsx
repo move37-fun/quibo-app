@@ -93,19 +93,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token] — both halves of one link", () => {
-  it("offers CIS documents and bank statements on a valid token", async () => {
+  it("offers CIS documents and no longer the bank form", async () => {
     await renderPage();
     expect(screen.getByTestId("cis-form")).toBeTruthy();
-    expect(screen.getByTestId("bank-form")).toBeTruthy();
+    // Split out to /upload/[token]/bank on 14 Sep 2026 so the rail's two
+    // document stations each have a page. Two families on one page was what
+    // made the rail wrong and left the CIS half with no route onward.
+    expect(screen.queryByTestId("bank-form")).toBeNull();
   });
 
   it("passes the TOKEN ownership proof, never a session one", async () => {
     await renderPage();
-    // A lead id must never reach these client components — the token resolves
-    // server-side, so the page has no lead id to leak in the first place.
-    expect(screen.getByTestId("bank-form").getAttribute("data-kind")).toBe(
-      "token",
-    );
     expect(screen.getByTestId("cis-form").getAttribute("data-kind")).toBe(
       "token",
     );
@@ -122,30 +120,65 @@ describe("/upload/[token] — both halves of one link", () => {
     expect(container.querySelector('[data-testid="identity-form"]')).toBeNull();
   });
 
-  it("STILL offers bank statements once the CIS half has been used", async () => {
+  it("still points onward once the CIS half has been used", async () => {
     // The behaviour the whole change turns on: single-use belongs to the CIS
     // submission, not the link. A subbie who sent their CIS documents last week must
     // still be able to send statements through the link they already have.
     state.status = "used";
     await renderPage();
     expect(screen.queryByTestId("cis-form")).toBeNull();
-    expect(screen.getByTestId("bank-form")).toBeTruthy();
     expect(screen.getByText(/already got your documents/i)).toBeTruthy();
+    // The route onward survives a spent CIS half: bank statements are
+    // repeatable and live on the next page. Queried by accessible name, not a
+    // bare href selector: the rail ALSO links /upload/tok-1/bank, and it
+    // renders earlier in the DOM, so `container.querySelector` would return
+    // the rail's own anchor instead of this continue control.
+    expect(
+      screen.getByRole("link", { name: /next: send your bank statements/i }),
+    ).toBeTruthy();
   });
 
-  it("offers NEITHER once the link has expired", async () => {
+  it("offers nothing once the link has expired", async () => {
     // Expiry is what bounds the repeatable half, so it must close both.
     state.status = "expired";
-    await renderPage();
+    const { container } = await renderPage();
     expect(screen.queryByTestId("cis-form")).toBeNull();
-    expect(screen.queryByTestId("bank-form")).toBeNull();
     expect(screen.getByText(/has expired/i)).toBeTruthy();
+    // An expired link closes both halves, so it must not invite a subbie on to
+    // a page that will only refuse them too.
+    expect(container.querySelector('a[href="/upload/tok-1/bank"]')).toBeNull();
   });
 
   it("404s an unknown token rather than revealing anything", async () => {
     state.status = "not_found";
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(notFound).toHaveBeenCalled();
+  });
+
+  // ⚠️ REPORT 2, MADE UNHITTABLE RATHER THAN MERELY FIXED. A subbie with no CIS
+  // statements to hand still has to reach the bank step, so the control is not
+  // gated on a successful upload: there is no state in which this page ends
+  // without a route onward.
+  it("offers the way onward before anything has been uploaded", async () => {
+    await renderPage();
+    expect(
+      screen.getByRole("link", { name: /next: send your bank statements/i }),
+    ).toBeTruthy();
+  });
+
+  it("marks its own station current and does not link to itself", async () => {
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "CIS documents",
+    );
+    expect(rail?.querySelector('a[href="/upload/tok-1"]')).toBeNull();
+  });
+
+  it("links the bank station from the rail", async () => {
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeTruthy();
   });
 });
 

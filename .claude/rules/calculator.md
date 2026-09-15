@@ -17,7 +17,8 @@ The calculator is a single-pass estimate that ends at `capture`. Stage 1 (14 Sep
 "vat" | "region" | "capture"` — but what used to sit past it did NOT all go to the same place, and
 one piece did not go anywhere at all:
 - the CIS/bank-statement uploads and the done screen moved behind the tokenised
-  `/upload/[token]` link;
+  `/upload/[token]` link, which is **two document pages, not one**: CIS on
+  `/upload/[token]` and bank statements on `/upload/[token]/bank` (#557, same day);
 - `DeclarationGate`, `PrepareReturnForm` and `ReturnReadyView` moved behind
   `/dashboard/return`, a **session-gated** route (`requireCustomerSession`), not the token — see
   [components/dashboard/PreparedReturnFlow.tsx](../../components/dashboard/PreparedReturnFlow.tsx);

@@ -74,11 +74,14 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   names stay defined, unfired, for a later stage to reuse. **Do instead:** treat zero rows as
   "no producer yet", not a query bug or a dead campaign, until that screen is rebuilt.
 
-- **Deleting `deriveSa103sValues` or `furthestPosition` because they show up unused** — Stage 1
-  deleted each function's only caller (`HmrcBoxGuide`, the rail's artefact fetch) without
-  deleting the function; both carry an `⛔ ORPHANED, NOT DEAD` comment explaining why a later
-  stage is expected to need them. **Do instead:** read the comment above an "unused" export
-  before deleting it.
+- **Deleting `deriveSa103sValues` because it shows up unused** — Stage 1 deleted its only
+  caller (`HmrcBoxGuide`) without deleting the function, which carries an `⛔ ORPHANED, NOT
+  DEAD` comment explaining why a later stage is expected to need it. ⚠️ **`furthestPosition`
+  was on this list and is NOT orphaned any more:** #557 gave it three production callers (the
+  CIS, bank and questions station pages, which each combine the station they are with the
+  position their artefacts imply). **Do instead:** read the comment above an "unused" export
+  before deleting it, and grep for callers before repeating any orphan claim — an orphan is
+  the one kind of trap a later PR can silently falsify by giving the function work.
 
 - **Assuming the calculator's `canLeave` veto was the only unsaved-PII navigation warning** —
   `components/file-help/PrepareReturnForm.tsx` has its own independent `beforeunload` guard that
@@ -231,9 +234,9 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 ## Document Intake
 
-Three upload doors have a **mounted UI** handing documents over as **files + metadata only**: the tokenised `/upload/[token]` page's in-flow `"cis"` form (files-only CIS statements, no identity, repeatable — the token is NOT spent) and its bank-statement form, and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. The calculator had its own bank-statement and `"cis"` steps; Stage 1 (14 Sep 2026) removed them along with every other calculator step past `capture`, so both file kinds are now reachable only through the token page. ⚠️ **Count doors from routes, not from mounted forms** (the mistake this section itself made until 14 Sep 2026): `POST /api/cis-documents/submit` (identity-bearing, claims the token, stamps `submitted_at`) still exists and is fully functional — it is `CisUploadForm`, its only UI, that has no production mounter today, not the route (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)). Bank statements' ownership type still carries **three** proofs (`session` / `token` / `case`), but `session` is now unconstructed in production — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
+Three upload doors have a **mounted UI** handing documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form on `/upload/[token]` (files-only CIS statements, no identity, repeatable — the token is NOT spent), its bank-statement form on `/upload/[token]/bank` (**a separate page since #557, 14 Sep 2026** — one family per page, so the rail's two document stations each have something to open), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. The calculator had its own bank-statement and `"cis"` steps; Stage 1 (14 Sep 2026) removed them along with every other calculator step past `capture`, so both file kinds are now reachable only through the token page. ⚠️ **Count doors from routes, not from mounted forms** (the mistake this section itself made until 14 Sep 2026): `POST /api/cis-documents/submit` (identity-bearing, claims the token, stamps `submitted_at`) still exists and is fully functional — it is `CisUploadForm`, its only UI, that has no production mounter today, not the route (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)). Bank statements' ownership type still carries **three** proofs (`session` / `token` / `case`), but `session` is now unconstructed in production — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
 
-⚠️ **The bank-statement form's second drop zone for credit-card statements ships on the tokenised `/upload/[token]` page.** The signed-in **dashboard** stays bank-only, and only because its route reads no `cardFiles`. Do not increment a door count when a file family is added; re-derive it from routes, not from documents.
+⚠️ **The bank-statement form's second drop zone for credit-card statements ships on the tokenised `/upload/[token]/bank` page.** The signed-in **dashboard** stays bank-only, and only because its route reads no `cardFiles`. Do not increment a door count when a file family is added; re-derive it from routes, not from documents.
 
 ⚠️ **CIS documents are marked by TWO columns, though only ONE door has a mounted UI today.** The
 tokenised page's in-flow `"cis"` form (files only, no identity, token NOT claimed — the
