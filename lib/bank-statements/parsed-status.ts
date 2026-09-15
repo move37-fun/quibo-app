@@ -8,7 +8,10 @@
  * `ReconciledChain`.
  */
 
-import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
+import type {
+  ParsedStatementRecord,
+  StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
 import {
   reconcileBankBatch,
   reconcileBankStatement,
@@ -31,14 +34,16 @@ import type {
 } from "@/lib/statement-parse/types";
 
 /**
- * One file's state. `no_file`/`unparsed`/`failed` carry no family — a file we
- * could not transcribe has no distinguishing document to read a family off. The
- * `reconciled` case is tagged with the PERSISTED `source` (see
- * `summarizeParsedFiles` below), never sniffed from which balance fields the
- * parsed statement happens to carry: a family's own distinguishing field can
- * itself be the thing that failed to parse, and sniffing on it would silently
- * misfile a card statement as a bank one — the exact inversion this whole
- * document family exists to prevent.
+ * One file's state. `no_file`/`unparsed` carry no family — neither has a
+ * `parsed_statements` row, so neither has a persisted `sourceType` to name a
+ * family with, and inventing one (from a filename, from position, from the
+ * sibling pass) would let a batch categorise while one of its files was still
+ * in flight. `reconciled` and `failed` ARE tagged with the PERSISTED `source`
+ * (see `summarizeParsedFiles` below), never sniffed from which balance fields
+ * the parsed statement happens to carry: a family's own distinguishing field
+ * can itself be the thing that failed to parse, and sniffing on it would
+ * silently misfile a card statement as a bank one — the exact inversion this
+ * whole document family exists to prevent.
  */
 export type FileParseStatus =
   | { kind: "no_file" }
@@ -53,7 +58,21 @@ export type FileParseStatus =
       source: "credit_card";
       statement: Reconciled<ParsedCardStatement>;
     }
-  | { kind: "failed"; reconCode: string | null; detail: string | null };
+  | {
+      kind: "failed";
+      /**
+       * Which family this file was parsed as, from the row's PERSISTED
+       * `sourceType`, never sniffed.
+       *
+       * ⛔ PRESENT ON `failed` AND DELIBERATELY ABSENT ON `unparsed`/`no_file`.
+       * A failed file has a `parsed_statements` row, so its family is a fact. An
+       * unparsed one has no row at all, and inventing a family for it would let a
+       * batch categorise while one of its files was still in flight.
+       */
+      source: StatementSourceType;
+      reconCode: string | null;
+      detail: string | null;
+    };
 
 /**
  * Reshape one stored row for the generic per-family summariser, narrowed to the
@@ -161,8 +180,8 @@ export function summarizeParsedFiles(
     // actually attempted the file (a `failed` row is more informative than a
     // sibling pass's `unparsed`/`no_file`), falling back to the bank pass's
     // answer when both agree — which they always do for `no_file`/`unparsed`.
-    if (bank.kind === "failed") return bank;
-    if (card.kind === "failed") return card;
+    if (bank.kind === "failed") return { ...bank, source: "bank" };
+    if (card.kind === "failed") return { ...card, source: "credit_card" };
     return bank;
   });
 }
@@ -216,12 +235,40 @@ export type ReconciledChain =
  * memory.
  */
 export type BatchGroupingVerdict =
-  /** Every file reconciled AND every chain joins up. Each chain is period-ordered. */
-  | { kind: "ready"; chains: readonly ReconciledChain[] }
-  /** At least one file is unparsed, failed or pathless — or the batch is empty. */
+  /**
+   * At least one family's own chain joined up. `chains` holds only the USABLE
+   * families (Task 2, 15 Sep 2026); `blocked` names every family that could
+   * not be used, and why, so a batch with good bank statements and unreadable
+   * card statements still reaches categorisation on the bank chain alone.
+   * Each usable chain is period-ordered.
+   */
+  | {
+      kind: "ready";
+      chains: readonly ReconciledChain[];
+      blocked: readonly BlockedFamily[];
+    }
+  /**
+   * No family was usable, and at least one status is `unparsed`/`no_file`/
+   * `failed` — or the batch is empty. Parsing is not finished, or a file is
+   * unusable, so this is never a per-family question.
+   */
   | { kind: "incomplete"; reconciled: number; files: number }
-  /** Every file reconciled, but the batch cannot be grouped. `reason` says why. */
+  /**
+   * No family was usable, every status is `reconciled`, and no family's chain
+   * joins. `reason` says why (see `BatchUnchainedReason`).
+   */
   | { kind: "unchained"; reason: BatchUnchainedReason };
+
+/**
+ * One family, present in the batch, that could not be used — either because
+ * one of its files failed to reconcile at all (`unreadable`), or because
+ * every one of its files reconciled individually but its own chain still does
+ * not join (the chain's own `BatchUnchainedReason`).
+ */
+export interface BlockedFamily {
+  source: StatementSourceType;
+  reason: "unreadable" | BatchUnchainedReason;
+}
 
 /**
  * Why a fully-reconciled batch still cannot be grouped.
@@ -265,15 +312,33 @@ function chainFailureReason(
   return periodUnreadable ? "period_unreadable" : "broken";
 }
 
+/**
+ * ⚠️ THIS USED TO FAIL THE WHOLE BATCH FOR ONE BAD FILE, AND THAT WAS THE BUG.
+ * A subbie who sent good bank statements and unreadable card statements got
+ * nothing categorised at all, because the verdict was computed over the batch
+ * rather than over each family's own chain. The gates have not moved: a family is
+ * usable only when every one of ITS files reconciled and ITS chain joins. What
+ * changed is that one family's failure no longer discards another family's
+ * perfectly good run.
+ *
+ * ⛔ `unparsed` AND `no_file` STILL BLOCK THE WHOLE BATCH. They carry no
+ * `source`, because neither has a `parsed_statements` row to name one, and
+ * guessing a family for a file still in flight would let a batch categorise
+ * before it was finished.
+ */
 export function assessBatchForGrouping(
   statuses: readonly FileParseStatus[],
 ): BatchGroupingVerdict {
-  // Unchanged: a file we could not transcribe means the figures are not
-  // complete, whatever family it belonged to.
+  // Rule 1: `unparsed`/`no_file` anywhere, or an empty batch, still blocks
+  // everything — parsing is not finished, or a file is unusable, and neither
+  // is a per-family question.
   const reconciled = statuses.flatMap((status) =>
     status.kind === "reconciled" ? [status] : [],
   );
-  if (statuses.length === 0 || reconciled.length !== statuses.length) {
+  const hasUnattributedFile = statuses.some(
+    (status) => status.kind === "unparsed" || status.kind === "no_file",
+  );
+  if (statuses.length === 0 || hasUnattributedFile) {
     return {
       kind: "incomplete",
       reconciled: reconciled.length,
@@ -281,45 +346,92 @@ export function assessBatchForGrouping(
     };
   }
 
-  // One chain per source. `empty_batch`/`empty_chain` are therefore
-  // unreachable from here — a family with no statements contributes NO chain
-  // rather than an empty one, which is exactly what makes a card-only batch
-  // and a bank-only batch both valid.
+  // Rule 2 onward: every remaining status is `reconciled` or `failed`, each
+  // carrying a `source` — partition each family separately, so one family's
+  // failure can no longer discard another family's chain.
+  //
+  // `empty_batch`/`empty_chain` are unreachable from the reconcile calls below
+  // — a family with no reconciled members either contributes no chain (it was
+  // never present) or is already blocked as `unreadable` (it was present only
+  // as a failure), so `reconcileBankBatch`/`reconcileCardBatch` are never
+  // called with zero statements.
   const chains: ReconciledChain[] = [];
-  const reasons: BatchUnchainedReason[] = [];
+  const blocked: BlockedFamily[] = [];
+  let anyFailed = false;
 
+  const bankFailed = statuses.some(
+    (status) => status.kind === "failed" && status.source === "bank",
+  );
   const bankMembers = reconciled.flatMap((status) =>
     status.source === "bank" ? [status.statement] : [],
   );
-  if (bankMembers.length > 0) {
+  if (bankFailed) {
+    // Rule 3: a family holding a failure is blocked as `unreadable`, whether
+    // or not it also holds reconciled members.
+    anyFailed = true;
+    blocked.push({ source: "bank", reason: "unreadable" });
+  } else if (bankMembers.length > 0) {
     const outcome = reconcileBankBatch(bankMembers);
     if (outcome.status === "reconciled") {
       chains.push({ source: "bank", statements: outcome.statements });
     } else {
-      reasons.push(chainFailureReason(bankMembers.length, outcome.issues));
+      blocked.push({
+        source: "bank",
+        reason: chainFailureReason(bankMembers.length, outcome.issues),
+      });
     }
   }
 
+  const cardFailed = statuses.some(
+    (status) => status.kind === "failed" && status.source === "credit_card",
+  );
   const cardMembers = reconciled.flatMap((status) =>
     status.source === "credit_card" ? [status.statement] : [],
   );
-  if (cardMembers.length > 0) {
+  if (cardFailed) {
+    anyFailed = true;
+    blocked.push({ source: "credit_card", reason: "unreadable" });
+  } else if (cardMembers.length > 0) {
     const outcome = reconcileCardBatch(cardMembers);
     if (outcome.status === "reconciled") {
       chains.push({ source: "credit_card", statements: outcome.statements });
     } else {
-      reasons.push(chainFailureReason(cardMembers.length, outcome.issues));
+      blocked.push({
+        source: "credit_card",
+        reason: chainFailureReason(cardMembers.length, outcome.issues),
+      });
     }
   }
 
-  // `broken` wins over `period_unreadable` when different chains fail
-  // differently: it is the more serious reading and sends an operator to look
-  // for something real, rather than the narrower "we couldn't read a date".
-  if (reasons.length > 0) {
+  // Rule 4: at least one usable chain gives `ready`, carrying the usable
+  // chains and every blocked family alongside them.
+  if (chains.length > 0) {
+    return { kind: "ready", chains, blocked };
+  }
+
+  // Rule 5: no usable chain. `incomplete` when a failure is why (we could not
+  // read everything), `unchained` when every status reconciled individually
+  // but nothing joins (we read it all and it does not join) — the two are not
+  // interchangeable, see the warning on `BatchGroupingVerdict`'s `incomplete`
+  // and `unchained` members.
+  if (anyFailed) {
     return {
-      kind: "unchained",
-      reason: reasons.includes("broken") ? "broken" : "period_unreadable",
+      kind: "incomplete",
+      reconciled: reconciled.length,
+      files: statuses.length,
     };
   }
-  return { kind: "ready", chains };
+
+  // `broken` wins over `period_unreadable` when different families fail
+  // differently: it is the more serious reading and sends an operator to look
+  // for something real, rather than the narrower "we couldn't read a date".
+  const reasons = blocked
+    .map((family) => family.reason)
+    .filter(
+      (reason): reason is BatchUnchainedReason => reason !== "unreadable",
+    );
+  return {
+    kind: "unchained",
+    reason: reasons.includes("broken") ? "broken" : "period_unreadable",
+  };
 }

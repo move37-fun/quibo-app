@@ -8,13 +8,13 @@ const state = vi.hoisted(() => ({
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
-    parsedStatementCount: number;
+    proposalCount: number;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -98,7 +98,7 @@ beforeEach(() => {
   state.artefacts = {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   };

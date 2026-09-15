@@ -81,7 +81,16 @@ export interface JourneyArtifacts {
   /** Either arrival marker: `submitted_at` or `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
-  parsedStatementCount: number;
+  /**
+   * Proposals categorisation has produced for this lead.
+   *
+   * ⛔ NOT A COUNT OF PARSED FILES, AND THAT DISTINCTION IS THE WHOLE POINT.
+   * `parsed_statements` carries a row for a FAILED parse too, so counting it
+   * advanced this station the moment a document could not be read, reporting a
+   * subbie as being on the questions step while their statements were still
+   * being processed and there was nothing to ask them.
+   */
+  proposalCount: number;
   answerCount: number;
   declarationCount: number;
 }
@@ -254,7 +263,7 @@ export function hasArtifact(
     case "bank_documents":
       return a.statementBatchCount > 0;
     case "ai_review":
-      return a.parsedStatementCount > 0;
+      return a.proposalCount > 0;
     case "questions":
       return a.answerCount > 0;
     case "form":

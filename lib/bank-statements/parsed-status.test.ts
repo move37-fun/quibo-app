@@ -33,7 +33,10 @@ import {
   type FileParseStatus,
   summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
-import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
+import type {
+  ParsedStatementRecord,
+  StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -63,6 +66,26 @@ function row(over: Partial<ParsedStatementRecord>): ParsedStatementRecord {
 /** A fake statement the mocked gate will accept or reject. */
 function stmt(good: boolean) {
   return { good } as unknown as ParsedStatementRecord["parsed"];
+}
+
+/**
+ * A row that was attempted but never produced a transcription (`parsed: null`) —
+ * the "attempted, nothing parsed" failure path in `summarizeFiles`, which reports
+ * the row's OWN stored `reconCode`/`detail` rather than re-deriving from a gate.
+ * Used below to prove `summarizeParsedFiles` stamps the family from the row's
+ * PERSISTED `sourceType` onto that failure, the same way it already does for
+ * `reconciled`.
+ */
+function failedRow(
+  over: Partial<ParsedStatementRecord> & { sourceType: StatementSourceType },
+): ParsedStatementRecord {
+  return row({
+    outcome: "failed",
+    parsed: null,
+    reconCode: "transport_failed",
+    detail: "upstream 529",
+    ...over,
+  });
 }
 
 /**
@@ -116,6 +139,7 @@ describe("summarizeParsedFiles", () => {
     );
     expect(statuses[0]).toEqual({
       kind: "failed",
+      source: "bank",
       reconCode: "balance_mismatch",
       detail: "live detail",
     });
@@ -156,6 +180,7 @@ describe("summarizeParsedFiles", () => {
     );
     expect(statuses[0]).toEqual({
       kind: "failed",
+      source: "bank",
       reconCode: "transport_failed",
       detail: "upstream 529",
     });
@@ -231,6 +256,43 @@ describe("summarizeParsedFiles", () => {
       kind: "reconciled",
       source: "credit_card",
     });
+  });
+
+  it("stamps a failed bank row with its family", () => {
+    const statuses = summarizeParsedFiles(
+      ["a.pdf"],
+      [
+        failedRow({
+          filePath: "a.pdf",
+          sourceType: "bank",
+          reconCode: "balance_mismatch",
+        }),
+      ],
+    );
+    expect(statuses[0]).toMatchObject({ kind: "failed", source: "bank" });
+  });
+
+  it("stamps a failed credit card row with its family", () => {
+    const statuses = summarizeParsedFiles(
+      ["a.pdf"],
+      [
+        failedRow({
+          filePath: "a.pdf",
+          sourceType: "credit_card",
+          reconCode: "missing_balances",
+        }),
+      ],
+    );
+    expect(statuses[0]).toMatchObject({
+      kind: "failed",
+      source: "credit_card",
+    });
+  });
+
+  it("leaves unparsed and no_file without a family, because no row exists to name one", () => {
+    const statuses = summarizeParsedFiles(["a.pdf", "b.pdf"], []);
+    expect(statuses[0]).not.toHaveProperty("source");
+    expect(statuses[1]).not.toHaveProperty("source");
   });
 });
 
@@ -339,7 +401,12 @@ describe("assessBatchForGrouping", () => {
     for (const other of [
       { kind: "unparsed" } as const,
       { kind: "no_file" } as const,
-      { kind: "failed", reconCode: "balance_mismatch", detail: null } as const,
+      {
+        kind: "failed",
+        source: "bank",
+        reconCode: "balance_mismatch",
+        detail: null,
+      } as const,
     ]) {
       expect(assessBatchForGrouping([bankStatus(APRIL), other])).toEqual({
         kind: "incomplete",
@@ -447,16 +514,23 @@ describe("assessBatchForGrouping", () => {
       ).toBe("incomplete");
     });
 
-    it("a broken BANK chain vetoes the whole batch even though the CARD chain is fine", () => {
-      // The card chain here reconciles cleanly on its own — this proves a
-      // failure in ONE family's chain refuses the batch outright rather than
-      // grouping the healthy family and silently dropping the broken one.
+    it("groups the healthy CARD chain even though the BANK chain is broken", () => {
+      // Task 2 REVERSES this test's old expectation on purpose — the old
+      // assertion (`unchained`/`broken` for the whole batch) was the load-bearing
+      // bug this plan exists to fix: a subbie with good bank statements and
+      // broken card statements (or vice versa) got NOTHING categorised. The card
+      // chain here reconciles cleanly on its own, so it must reach `ready` while
+      // the bank family is reported as its own blocked entry, not as a batch-wide
+      // refusal.
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
         bankStatus(JUNE), // May missing — the bank chain is broken
         cardStatus(), // reconciles fine on its own
       ]);
-      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["credit_card"]);
+      expect(verdict.blocked).toEqual([{ source: "bank", reason: "broken" }]);
     });
 
     it("broken wins over period_unreadable when the two chains fail differently", () => {
@@ -470,6 +544,150 @@ describe("assessBatchForGrouping", () => {
         cardStatus({ periodStart: null, periodEnd: null }),
       ]);
       expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+    });
+  });
+
+  /* ──────────── the verdict becomes PER FAMILY (Task 2) ──────────── */
+
+  describe("a batch with one good family and one bad", () => {
+    // A second card period, contiguous with CARD_APRIL and carrying the same
+    // (unchanged) previous/new balances as `cardStatement`'s own defaults — the
+    // same trick APRIL/MAY/JUNE already use above: balances trivially match
+    // because neither override touches them, so only the period dates decide
+    // whether the chain joins.
+    const CARD_APRIL = cardStatement({
+      periodStart: "2025-04-06",
+      periodEnd: "2025-05-05",
+    });
+    const CARD_MAY = cardStatement({
+      periodStart: "2025-05-06",
+      periodEnd: "2025-06-05",
+    });
+    const CARD_JUNE = cardStatement({
+      periodStart: "2025-06-06",
+      periodEnd: "2025-07-05",
+    });
+
+    it("is ready on the bank chain when every card file failed", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(MAY),
+        {
+          kind: "failed",
+          source: "credit_card",
+          reconCode: "missing_balances",
+          detail: null,
+        },
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["bank"]);
+      expect(verdict.blocked).toEqual([
+        { source: "credit_card", reason: "unreadable" },
+      ]);
+    });
+
+    it("is ready on the card chain when every bank file failed", () => {
+      const verdict = assessBatchForGrouping([
+        cardStatus(CARD_APRIL),
+        cardStatus(CARD_MAY),
+        {
+          kind: "failed",
+          source: "bank",
+          reconCode: "balance_mismatch",
+          detail: null,
+        },
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["credit_card"]);
+      expect(verdict.blocked).toEqual([
+        { source: "bank", reason: "unreadable" },
+      ]);
+    });
+
+    it("blocks a family whose files all reconciled but whose chain does not join", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE), // May missing — the bank chain is broken
+        cardStatus(CARD_APRIL),
+        cardStatus(CARD_MAY),
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["credit_card"]);
+      expect(verdict.blocked).toEqual([{ source: "bank", reason: "broken" }]);
+    });
+
+    it("is INCOMPLETE when no family is usable and something failed to parse", () => {
+      // Not `unchained`: a failure means we could not read everything, which is a
+      // different operator-facing code from "we read it all and it does not join".
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE),
+        {
+          kind: "failed",
+          source: "credit_card",
+          reconCode: "missing_balances",
+          detail: null,
+        },
+      ]);
+      expect(verdict.kind).toBe("incomplete");
+    });
+
+    it("is unchained when no family is usable and every file DID parse", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE), // bank chain broken — May missing
+        cardStatus(CARD_APRIL),
+        cardStatus(CARD_JUNE), // card chain broken — May missing
+      ]);
+      expect(verdict.kind).toBe("unchained");
+    });
+
+    it("is still incomplete while any file is unparsed, whatever the families say", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(MAY),
+        { kind: "unparsed" },
+      ]);
+      expect(verdict.kind).toBe("incomplete");
+    });
+
+    it("is still incomplete on an unusable file", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        { kind: "no_file" },
+      ]);
+      expect(verdict.kind).toBe("incomplete");
+    });
+
+    it("blocks a family holding BOTH reconciled and failed statements, even beside a healthy family", () => {
+      // The exact real-world shape this plan exists for (review fix 2,
+      // 15 Sep 2026): a family is not "mostly fine" because most of its own
+      // files reconciled — ANY failure in it is enough to block it, whatever
+      // else is present. Without the "no failed statement" condition in the
+      // rule, this bank family (2 reconciled, 1 failed) would wrongly reach
+      // `chains` alongside the healthy card family, categorising incomplete
+      // bank evidence as if it were the whole picture.
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(MAY),
+        {
+          kind: "failed",
+          source: "bank",
+          reconCode: "balance_mismatch",
+          detail: null,
+        },
+        cardStatus(CARD_APRIL),
+        cardStatus(CARD_MAY),
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["credit_card"]);
+      expect(verdict.blocked).toEqual([
+        { source: "bank", reason: "unreadable" },
+      ]);
     });
   });
 });

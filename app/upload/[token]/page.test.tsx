@@ -10,13 +10,13 @@ const state = vi.hoisted(() => ({
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
-    parsedStatementCount: number;
+    proposalCount: number;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -87,7 +87,7 @@ beforeEach(() => {
   state.artefacts = {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -234,7 +234,7 @@ describe("/upload/[token] — the journey rail", () => {
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
-      parsedStatementCount: 0,
+      proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
     };
@@ -244,7 +244,7 @@ describe("/upload/[token] — the journey rail", () => {
     // `ai_review`, waiting on us rather than on the subbie.
     //
     // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
-    // why. `parsedStatementCount` is 0, so ai_review's own artefact is ABSENT:
+    // why. `proposalCount` is 0, so ai_review's own artefact is ABSENT:
     // nothing has been read yet. This test used to assert the old "in the queue
     // to be checked" wording, which claimed a queue position we had not yet
     // given anything, and it passed because the caption was chosen from the
@@ -254,14 +254,20 @@ describe("/upload/[token] — the journey rail", () => {
     ).toBeTruthy();
   });
 
-  it("moves the rail on to Questions once a statement has been parsed", async () => {
-    // Once something has been read, `ai_review`'s own artefact is present, so
-    // the rail's current station advances past it to the next unstarted one —
-    // it does not linger on "checking" the way the retired three-stage panel did.
+  it("moves the rail on to Questions once categorisation has produced proposals", async () => {
+    // ⚠️ THE TRIGGER IS PROPOSALS, NOT PARSED ROWS, and this test was renamed on
+    // 15 Sep 2026 because its old title said the opposite. `ai_review`'s artefact
+    // used to be "any `parsed_statements` row exists", which a FAILED parse
+    // satisfies, so twelve unreadable card statements advanced a subbie to
+    // Questions with nothing to ask them. It now reads `proposalCount`.
+    //
+    // Once categorisation has produced something, the rail's current station
+    // advances past `ai_review` to the next unstarted one: it does not linger on
+    // "checking" the way the retired three-stage panel did.
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
-      parsedStatementCount: 3,
+      proposalCount: 3,
       answerCount: 0,
       declarationCount: 0,
     };

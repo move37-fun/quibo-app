@@ -241,4 +241,73 @@ describe("notifyOpsPipelineStalled", () => {
     expect(body).toContain("EEE");
     expect(body.length).toBeLessThan(400);
   });
+
+  /**
+   * Review fix A (Task 3, 15 Sep 2026): "batch_partially_blocked" does NOT precede a
+   * stop — the run continued and categorised the families that reconciled. Sending it
+   * through the SAME "pipeline stopped ... Run parse + categorise from /admin" wording
+   * as every other reason told an operator the opposite of what happened, and either
+   * duplicated a run already in flight or sent them hunting a stall that never
+   * happened.
+   */
+  it("says the run CONTINUED for a partial block — never 'stopped', never a manual re-run instruction", async () => {
+    await notifyOpsPipelineStalled({
+      batchId: "batch-7",
+      leadId: "lead-7",
+      reason: "batch_partially_blocked",
+      detail: "credit_card:unreadable",
+    });
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).not.toMatch(/stopped/i);
+    expect(body).not.toMatch(/Run parse \+ categorise/i);
+    // Still names the batch, the lead and what was excluded — an operator still
+    // needs to act on it, just not by re-running anything.
+    expect(body).toContain("lead-7");
+    expect(body).toContain("batch-7");
+    expect(body).toContain("credit_card:unreadable");
+  });
+
+  it("still says the pipeline stopped, and to run it manually, for a genuine stop", async () => {
+    // The control case for the fix above: every OTHER reason keeps today's wording
+    // unchanged.
+    await notifyOpsPipelineStalled({
+      batchId: "batch-8",
+      leadId: "lead-8",
+      reason: "batch_unchained",
+    });
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toMatch(/stopped/i);
+    expect(body).toMatch(/Run parse \+ categorise from \/admin/i);
+  });
+
+  /**
+   * Review fix B (Task 3, 15 Sep 2026): `incomplete` (a document could not be read)
+   * and `unchained` (every document read fine but the batch does not join up) both
+   * stop under the SAME reason code, `batch_unchained` — see pipeline-runner.ts's
+   * `stopDetailFor`. Before this fix the two sent a byte-identical SMS. This proves
+   * the fix at the layer that actually renders the SMS text: two calls with the
+   * SAME reason but DIFFERENT `detail` must produce DIFFERENT bodies.
+   */
+  it("gives the two batch_unchained cases different bodies, via detail", async () => {
+    await notifyOpsPipelineStalled({
+      batchId: "batch-10",
+      leadId: "lead-10",
+      reason: "batch_unchained",
+      detail: "credit_card:unreadable",
+    });
+    const [, unreadableBody] = h.send.sendSmsMessage.mock.calls[0];
+
+    h.send.sendSmsMessage.mockClear();
+    await notifyOpsPipelineStalled({
+      batchId: "batch-10",
+      leadId: "lead-10",
+      reason: "batch_unchained",
+      detail: "chain: broken",
+    });
+    const [, chainBody] = h.send.sendSmsMessage.mock.calls[0];
+
+    expect(unreadableBody).not.toBe(chainBody);
+    expect(unreadableBody).toContain("credit_card:unreadable");
+    expect(chainBody).toContain("chain: broken");
+  });
 });

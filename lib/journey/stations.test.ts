@@ -18,7 +18,7 @@ function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
     ...over,
@@ -117,12 +117,50 @@ describe("positionFromArtifacts", () => {
         artifacts({
           cisDocumentsReceived: true,
           statementBatchCount: 1,
-          parsedStatementCount: 2,
+          proposalCount: 2,
           answerCount: 3,
           declarationCount: 1,
         }),
       ),
     ).toBe("form");
+  });
+
+  it("rests on the review step until categorisation has produced something", () => {
+    // Twelve failed card statements wrote twelve parsed_statements rows and
+    // produced no proposals. The subbie is still on the review step.
+    //
+    // ⚠️ THIS TEST DOES NOT, ON ITS OWN, PROVE THE REGRESSION IS FIXED, and it
+    // was renamed on 15 Sep 2026 because its old title claimed it did.
+    // `positionFromArtifacts` has never had a concept of a "failed parse": it
+    // only ever saw a count, so `proposalCount: 0` resting on `ai_review` was
+    // true before the fix as well. What actually changed is WHICH TABLE that
+    // count comes from, one layer down.
+    //
+    // The real regression proof is in `lib/case-status/store.test.ts`, which
+    // pins the queried table name to `categorize_proposals` rather than merely
+    // asserting a zero. If you are here to check that a failed parse cannot
+    // advance the rail, read that test, not this one.
+    expect(
+      positionFromArtifacts(
+        artifacts({
+          cisDocumentsReceived: true,
+          statementBatchCount: 1,
+          proposalCount: 0,
+        }),
+      ),
+    ).toBe("ai_review");
+  });
+
+  it("advances to questions once categorisation has produced something", () => {
+    expect(
+      positionFromArtifacts(
+        artifacts({
+          cisDocumentsReceived: true,
+          statementBatchCount: 1,
+          proposalCount: 9,
+        }),
+      ),
+    ).toBe("questions");
   });
 });
 
@@ -271,7 +309,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
       }),
       station: "questions",
       caption: COPY.questions.caption,
@@ -287,7 +325,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
         answerCount: 1,
       }),
       station: "form",
@@ -301,7 +339,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
         answerCount: 6,
         declarationCount: 1,
       }),

@@ -206,13 +206,13 @@ const journeyState = vi.hoisted(() => ({
   artifacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
-    parsedStatementCount: 1,
+    proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
-    parsedStatementCount: number;
+    proposalCount: number;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -279,7 +279,7 @@ beforeEach(() => {
   journeyState.artifacts = {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
-    parsedStatementCount: 1,
+    proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -555,6 +555,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -567,6 +568,53 @@ describe("/dashboard/questions", () => {
     expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
+  });
+
+  /**
+   * Task 5 of the 2026-09-15 "partial categorisation" plan: the disclosure
+   * that must appear wherever this page asks the subbie to confirm figures
+   * built from a batch with a blocked family.
+   */
+  it("tells the subbie a document family was blocked, on the same screen that asks them to confirm figures", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.getByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    // Links back to the overview, where the re-upload form lives.
+    expect(
+      screen.getByRole("link", { name: /send them to us again/i }),
+    ).toBeTruthy();
+  });
+
+  it("renders no blocked-documents notice when nothing was blocked", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
   });
 
   /**
@@ -585,6 +633,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -610,6 +659,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -945,6 +995,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [],
       missingMerchantKeys: ["some-unusable-row"],
+      blockedFamilies: [],
     });
     const readyEmptyElement = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -1033,6 +1084,7 @@ describe("an answer a later upload has outgrown", () => {
       kind: "ready",
       proposals: [widenedProposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
       batchId: "batch-1",
     });
   });

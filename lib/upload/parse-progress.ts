@@ -31,10 +31,15 @@
 
 import {
   assessBatchForGrouping,
+  type BlockedFamily,
   type FileParseStatus,
 } from "@/lib/bank-statements/parsed-status";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import {
+  failureReasonFor,
+  type ParseFailureReason,
+} from "@/lib/upload/parse-failure-reason";
 
 /**
  * One file, as its owner sees it.
@@ -51,6 +56,13 @@ export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   state: CustomerFileState;
+  /**
+   * Why a `failed` file could not be used, from the closed set
+   * `failureReasonFor` maps a recon code onto — or null for every other
+   * state. NEVER the raw `reconCode`/`detail`: those can quote transcribed
+   * statement content and must not cross this boundary (see the module doc).
+   */
+  reason: ParseFailureReason | null;
 }
 
 /**
@@ -59,12 +71,16 @@ export interface CustomerFileView {
  * ---------------------------------------------------------------------------
  * DELIBERATELY BATCH-LEVEL, NEVER PER FILE.
  * ---------------------------------------------------------------------------
- * Categorisation does not run file by file. It runs once over the WHOLE batch's
- * grouped merchant lines, and `assessBatchForGrouping` only reaches `ready` when
- * every file has reconciled AND the balance chain joins up. So there is no such
- * thing as "this statement has been categorised", and a per-row badge claiming
- * otherwise would be inventing a state the pipeline cannot report — the same
- * mistake as a percentage, one level up.
+ * Categorisation does not run file by file. It runs once over the grouped
+ * merchant lines from whichever document family (or families) `assessBatchForGrouping`
+ * finds usable — a family is usable only when every one of ITS OWN files has
+ * reconciled AND ITS OWN balance chain joins up (unchanged since this module was
+ * written). What changed, Task 2, 15 Sep 2026, is that one family's failure no
+ * longer blocks a sibling family that did chain: no gate moved and no tolerance
+ * was introduced, only that a blocked family no longer discards a usable one. So
+ * there is no such thing as "this statement has been categorised", and a per-row
+ * badge claiming otherwise would be inventing a state the pipeline cannot report
+ * — the same mistake as a percentage, one level up.
  *
  * FOUR STATES, each backed by an artefact we can point at — or by the honest
  * admission that we could not look:
@@ -140,6 +156,27 @@ export interface ParseProgress {
    */
   categorised: CategorizeState;
   /**
+   * Document families `assessBatchForGrouping` could not use, i.e. the SAME
+   * `verdict.blocked` `BlockedDocumentsNotice` reads on the dashboard's question
+   * doors — never re-derived from a count of failed files, so this can never
+   * disagree with what was actually left out of `spendLines`/`merchants` above.
+   *
+   * ⚠️ WHY THIS FIELD EXISTS. Once one family's own chain joins, `spendLines` and
+   * `merchants` are now computed from the usable family (or families) ALONE
+   * (Task 2, 15 Sep 2026: a blocked family no longer discards a usable one), so a
+   * batch with a blocked card family shows real, non-zero bank-only figures next
+   * to eleven "Read and checked" card rows whose spend is in neither count.
+   * Without this field the screen has the counts and the per-file rows but
+   * nothing that says the two disagree — see the disclosure `ParseProgressList`
+   * renders from it.
+   *
+   * `BlockedFamily` is the SAME closed, privacy-safe shape the admin/customer
+   * boundary already uses elsewhere: `source` plus a closed-set `reason`, never a
+   * reconCode, a detail, a storage path or a figure. Empty whenever nothing was
+   * blocked, so it is safe to render unconditionally.
+   */
+  blockedFamilies: readonly BlockedFamily[];
+  /**
    * The CIS statements we hold, or null when none arrived and when we could not look.
    *
    * ⚠️ NULL COVERS BOTH, DELIBERATELY, and that is not the null-is-never-zeros rule
@@ -192,12 +229,19 @@ export function buildParseProgress(
    */
   cis: CisArrivalInput | null = null,
 ): ParseProgress {
-  const views = files.map((file, i) => ({
-    name: file.name ?? `File ${i + 1}`,
-    // A missing status is `no_file`: an index the summariser had nothing for is an
-    // entry with nothing to read, which is exactly what that state means.
-    state: STATE_FOR[statuses[i]?.kind ?? "no_file"],
-  }));
+  const views = files.map((file, i) => {
+    const status = statuses[i];
+    return {
+      name: file.name ?? `File ${i + 1}`,
+      // A missing status is `no_file`: an index the summariser had nothing for is an
+      // entry with nothing to read, which is exactly what that state means.
+      state: STATE_FOR[status?.kind ?? "no_file"],
+      // Mapped server-side from the closed set in parse-failure-reason.ts —
+      // never the raw reconCode/detail, which can quote transcribed content.
+      reason:
+        status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+    };
+  });
 
   // ONLY over the statuses the batch's own file list accounts for. A mismatched pair
   // would otherwise let the grouping see files that are not in the list rendered
@@ -205,10 +249,13 @@ export function buildParseProgress(
   const aligned = statuses.slice(0, files.length);
 
   // Costs no model call and no read — arithmetic over statements already in memory
-  // (see assessBatchForGrouping's own note). `ready` requires every file reconciled
-  // AND the chain to join up, so both counts stay 0 until the batch is complete: a
-  // partial figure would move as later files parsed, which reads as a number being
-  // revised rather than a total being reached.
+  // (see assessBatchForGrouping's own note). `ready` now requires only at least
+  // ONE family's chain to join up (Task 2, 15 Sep 2026: a family's failure no
+  // longer blocks another family's), so these counts reflect the USABLE families
+  // only — a batch with a blocked card family still shows the bank family's spend,
+  // and grows again once the card family also clears. Both counts still stay 0
+  // while NO family is usable yet, which reads as a total being reached rather
+  // than a partial figure being revised.
   const verdict = assessBatchForGrouping(aligned);
   let spendLines = 0;
   let merchants = 0;
@@ -224,6 +271,11 @@ export function buildParseProgress(
     total: views.length,
     spendLines,
     merchants,
+    // Only a `ready` verdict carries a `blocked` list at all — `incomplete` and
+    // `unchained` mean no family is usable yet, so there is nothing PARTIAL to
+    // disclose (the counts above are already 0 in both). Straight off the
+    // verdict, never re-derived, for the same reason `spendLines`/`merchants` are.
+    blockedFamilies: verdict.kind === "ready" ? verdict.blocked : [],
     // ORDERED SO THE EVIDENCE WINS, and so the absence of evidence is not mistaken
     // for evidence of absence. An unreadable table answers `unknown` BEFORE
     // anything else is consulted. Then a stored proposal row is a fact about work

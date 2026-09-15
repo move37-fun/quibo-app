@@ -13,6 +13,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
 const state = vi.hoisted(() => ({
   leadId: "lead-from-token" as string | null,
@@ -73,12 +74,17 @@ vi.mock("@/lib/live-questions/store", () => ({
   }),
 }));
 
-// No categorised batch — which is the state a real subbie is in for the first
-// minutes after uploading, and the one where the UNCONDITIONAL questions are
-// the whole form. That is exactly what "everything doable with the token"
-// has to cover.
+// Default: no categorised batch — which is the state a real subbie is in for
+// the first minutes after uploading, and the one where the UNCONDITIONAL
+// questions are the whole form. That is exactly what "everything doable with
+// the token" has to cover. A `vi.fn()` rather than a fixed async function so
+// the Task 5 "blocked family" test below can override just its own return
+// value.
+const loadCaseProposals = vi.hoisted(() =>
+  vi.fn(async (): Promise<CaseProposals> => ({ kind: "none" as const })),
+);
 vi.mock("@/lib/live-questions/case-proposals", () => ({
-  loadCaseProposals: async () => ({ kind: "none" as const }),
+  loadCaseProposals,
 }));
 
 // Chrome and heavy children stubbed to their contract: what ownership proof
@@ -154,6 +160,7 @@ beforeEach(() => {
   taxYearFor.mockReset().mockImplementation(async () => state.taxYear);
   listMethodLocks.mockClear();
   listVehicles.mockClear();
+  loadCaseProposals.mockReset().mockResolvedValue({ kind: "none" as const });
   vi.mocked(recordStationVisit).mockClear();
 });
 
@@ -293,5 +300,48 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await expect(renderPage("tok-bogus")).rejects.toThrow("NEXT_NOT_FOUND");
     expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Task 5 of the 2026-09-15 "partial categorisation" plan: the token door's
+   * own confirmation surface must carry the same disclosure the dashboard
+   * door does, pointing back at this journey's OWN re-upload page.
+   */
+  it("tells the subbie a document family was blocked, linking back to the token's own bank-statement door", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.getByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: /send them to us again/i });
+    expect(link.getAttribute("href")).toBe("/upload/tok-good/bank");
+  });
+
+  it("renders no blocked-documents notice when nothing was blocked", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
   });
 });

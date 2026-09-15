@@ -119,10 +119,16 @@ export async function notifyOpsDocumentsReceived(
  * "persist_failed" (the work ran and the row did not save), "runner_threw",
  * "kickoff_failed" (hop 0 was refused, so nothing ever started), "kickoff_threw" (the
  * hop 0 dispatch itself threw — network/DNS, distinct from a refusal so an operator
- * can tell them apart), "dispatch_failed" and "hop_not_scheduled" (a hop answered 202
+ * can tell them apart), "dispatch_failed", "hop_not_scheduled" (a hop answered 202
  * but was never going to run — for hop 0 this means the whole batch never starts, not
- * just this step). `cap` names which ceiling, when that is the reason, so one SMS
- * points at one query.
+ * just this step), and "batch_partially_blocked" (Task 3, 15 Sep 2026 — a `ready`
+ * verdict carried a blocked family alongside a usable one; UNLIKE every other reason
+ * here, this one does NOT precede a stop — the batch still categorises on its usable
+ * family, and this alert only tells a human some of the subbie's documents did not
+ * make it). `detail` on that one names each blocked family and why
+ * (`source:reason`, e.g. `credit_card:unreadable`) — a document family and a
+ * closed-set code, never a figure or a narrative. `cap` names which ceiling, when
+ * that is the reason, so one SMS points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be
@@ -162,18 +168,33 @@ export async function notifyOpsPipelineStalled(input: {
 
   const withCap = input.cap ? `${input.reason} (${input.cap})` : input.reason;
   const detail = input.detail?.trim();
-  const because = detail
-    ? `${withCap}: ${detail.slice(0, MAX_ALERT_DETAIL_CHARS)}`
-    : withCap;
+  const truncatedDetail = detail?.slice(0, MAX_ALERT_DETAIL_CHARS);
+  const because = truncatedDetail ? `${withCap}: ${truncatedDetail}` : withCap;
+  // "unknown" rather than an omitted field: bank_statement_uploads.lead_id is
+  // nullable, and a silently missing id reads as a formatting bug rather than as
+  // "this batch could not be attributed".
+  const lead = input.leadId ?? "unknown";
+
+  // Review fix A (Task 3, 15 Sep 2026): "batch_partially_blocked" is the ONE reason
+  // that does NOT precede a stop (see this function's own doc comment) — the run
+  // CONTINUED and categorised the families that reconciled. Sending it through the
+  // same "pipeline stopped ... Run parse + categorise from /admin" wording every
+  // other reason uses would tell an operator the opposite of what happened: nothing
+  // stopped, categorise already ran (or is running), and instructing a manual re-run
+  // would either duplicate an irreversible transmission of merchant narratives that
+  // already went out, or send them hunting a stall that never occurred. So this one
+  // reason gets its own sentence, naming what was excluded via `detail` instead of
+  // instructing a re-run. Every other reason keeps today's wording unchanged.
+  const body =
+    input.reason === "batch_partially_blocked"
+      ? `Quibo: statement pipeline for lead ${lead} (batch ${input.batchId}) ` +
+        `categorised the families that reconciled. Excluded: ` +
+        `${truncatedDetail ?? "see /admin"}. Some documents may need re-uploading.`
+      : `Quibo: statement pipeline stopped for lead ${lead} ` +
+        `(batch ${input.batchId}): ${because}. Run parse + categorise from /admin.`;
+
   try {
-    const result = await sendSmsMessage(
-      to,
-      // "unknown" rather than an omitted field: bank_statement_uploads.lead_id is
-      // nullable, and a silently missing id reads as a formatting bug rather than as
-      // "this batch could not be attributed".
-      `Quibo: statement pipeline stopped for lead ${input.leadId ?? "unknown"} ` +
-        `(batch ${input.batchId}): ${because}. Run parse + categorise from /admin.`,
-    );
+    const result = await sendSmsMessage(to, body);
     // The ok:false channel, not an exception — see notifyOpsDocumentsReceived's note.
     // Log the error text only: never the destination number.
     if (!result.ok) {

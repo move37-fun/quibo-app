@@ -160,6 +160,18 @@ export default async function DashboardPage({
     authorization,
     documents,
   ] = await Promise.all([
+    // ⚠️ `loaded.blockedFamilies` IS DELIBERATELY UNREAD HERE, AND THAT IS
+    // CORRECT TODAY, NOT AN OMISSION. This page never mounts
+    // `BlockedDocumentsNotice`: `proposals` below feeds only
+    // `outstanding.length` (a question COUNT) and `CaseOverview` renders no
+    // Pence figure at all, so there is nothing on this screen a partial batch
+    // could misrepresent — the "N questions waiting" card just links on to
+    // `/dashboard/questions`, which DOES disclose. ⛔ IF THIS PAGE EVER GROWS A
+    // FIGURE derived from `proposals` (a spend total, a draft estimate, an
+    // "on your return" line), `BlockedDocumentsNotice` MUST be mounted
+    // alongside it in the SAME commit — see the trap on `loadCaseProposals`'s
+    // `ready` in .claude/rules/expense-pipeline.md, which this call site is an
+    // instance of.
     loadCaseProposals(selectedCase.leadId),
     store.listAnswers(selectedCase.leadId),
     // ⚠️ THE SCOPES, for the SAME reason the answers themselves are read

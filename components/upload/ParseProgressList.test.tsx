@@ -72,7 +72,9 @@ describe("ParseProgressList", () => {
     expect(screen.getByText("april.pdf")).toBeTruthy();
     expect(screen.getByText(/read and checked/i)).toBeTruthy();
     expect(screen.getByText(/waiting to be read/i)).toBeTruthy();
-    expect(screen.getByText(/couldn’t read this one/i)).toBeTruthy();
+    // The unreadable row's own line is the action, not a diagnosis (see the
+    // "the failure reason" tests below for that).
+    expect(screen.getByText(/we’ll try the new copy/i)).toBeTruthy();
     expect(screen.getByText(/didn’t reach us/i)).toBeTruthy();
   });
 
@@ -86,6 +88,77 @@ describe("ParseProgressList", () => {
     );
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+  });
+
+  describe("the failure reason", () => {
+    it("renders the mapped sentence for an unreadable row", async () => {
+      answer(
+        progress({
+          files: [
+            {
+              name: "may.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/we could not check it adds up/i)).toBeTruthy(),
+      );
+      // The state line's own "send it again" call to action still renders
+      // alongside it, never replaced by the reason.
+      expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders no reason for a read row", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read", reason: null }],
+          read: 1,
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/read and checked/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/we could not/i)).toBeNull();
+      expect(screen.queryByText(/too blurry/i)).toBeNull();
+    });
+
+    it("never claims a figures_missing row could not be read — it WAS read fine", async () => {
+      // ⛔ THE CRITICAL REGRESSION. `missing_balances` — every one of a
+      // customer's card statements can hit this — means the document was
+      // transcribed perfectly and simply lacks the balance the check needs.
+      // The row must never contradict that by also saying it couldn't be
+      // read, or a subbie re-scans an already-fine document instead of
+      // sending the summary page that would actually fix it.
+      answer(
+        progress({
+          files: [
+            {
+              name: "visa.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/could not check it adds up/i)).toBeTruthy(),
+      );
+      const text = container.textContent ?? "";
+      expect(text).not.toMatch(/could not read/i);
+      expect(text).not.toMatch(/couldn.t read/i);
+    });
   });
 
   it("reports the counts once there are some", async () => {
@@ -115,6 +188,95 @@ describe("ParseProgressList", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/payments found/i)).toBeNull();
+  });
+
+  describe("a partial batch", () => {
+    // FIX 1: a batch where one document family is usable and another is
+    // blocked — the counts below are real, but built from fewer files than the
+    // batch holds, and that must never be readable as covering all of them.
+    it("discloses which family was blocked ALONGSIDE the partial counts", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 17,
+          total: 18,
+          spendLines: 214,
+          merchants: 19,
+          blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/17 of 18 statements read/i)).toBeTruthy(),
+      );
+      // The claim the counts alone would otherwise make.
+      expect(screen.getByText(/214 payments found/i)).toBeTruthy();
+      // The disclosure that stops it being read as covering all 18.
+      expect(
+        screen.getByText(/some of your documents could not be used/i),
+      ).toBeTruthy();
+      expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    });
+
+    it("renders nothing extra when nothing was blocked", async () => {
+      answer(
+        progress({
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          blockedFamilies: [],
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/could not be used/i);
+    });
+
+    it("names the family but states no figure, amount or shortfall", async () => {
+      answer(
+        progress({
+          read: 17,
+          total: 18,
+          spendLines: 214,
+          merchants: 19,
+          blockedFamilies: [{ source: "bank", reason: "broken" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(
+          screen.getByText(/some of your documents could not be used/i),
+        ).toBeTruthy(),
+      );
+      // The disclosure card's own text must carry no digit and no currency sign —
+      // the counts sit elsewhere on the same screen, not inside this notice.
+      const notice = screen
+        .getByText(/some of your documents could not be used/i)
+        .closest('[data-slot="card"]');
+      expect(notice?.textContent ?? "").not.toMatch(/£|\$|\d/);
+    });
+
+    it("tolerates an older response with no blockedFamilies field at all", async () => {
+      // A tab left open across a deploy keeps polling the OLD route shape until
+      // it next reloads — this must degrade to "nothing blocked", not throw.
+      answer(progress({ read: 1, total: 1, spendLines: 3, merchants: 2 }));
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/could not be used/i);
+    });
   });
 
   it("says it picked the batch back up only when it did", async () => {

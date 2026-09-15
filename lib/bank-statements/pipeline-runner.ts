@@ -45,7 +45,12 @@ import {
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { summarizeParsedFiles } from "./parsed-status";
+import {
+  assessBatchForGrouping,
+  type BatchGroupingVerdict,
+  type FileParseStatus,
+  summarizeParsedFiles,
+} from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { runCategorize, runParseFile } from "./pipeline";
 import {
@@ -181,6 +186,43 @@ export async function dispatchNextHop(input: {
       reason: "dispatch_failed",
     });
   }
+}
+
+/**
+ * The `detail` for a `batch_unchained` STOP alert (review fix B, Task 3, 15 Sep 2026).
+ *
+ * `nextStep` collapses two different verdicts into the SAME `"batch_unchained"`
+ * reason — `incomplete` (a document could not be read, blocking its own family) and
+ * `unchained` (every document read fine, but no family's chain joined) — because
+ * `PipelineStopReason` has no separate code for either (see nextStep's own comment).
+ * Without this, an operator gets a byte-identical SMS for "go read a document again"
+ * and "go find a missing month", which the pipeline used to distinguish for free
+ * before Task 3 folded per-family failures into one verdict check.
+ *
+ * `incomplete` here does NOT carry a family list of its own (see
+ * `BatchGroupingVerdict`'s own comment on that variant) — this call site is ONLY
+ * ever reached after `nextStep`'s `no_file`/`unparsed` guards have already passed
+ * (see `nextStep`'s own ordering), so the sole way an `incomplete` verdict reaches
+ * HERE is a family holding a `failed` file. That is derived directly from `statuses`
+ * — the same array `assessBatchForGrouping` itself partitions by `source` — rather
+ * than from the verdict, which does not expose it for this variant.
+ */
+function stopDetailFor(
+  statuses: readonly FileParseStatus[],
+  verdict: BatchGroupingVerdict,
+): string | undefined {
+  if (verdict.kind === "unchained") {
+    return `chain: ${verdict.reason}`;
+  }
+  if (verdict.kind !== "incomplete") return undefined; // Unreachable: nextStep only stops on a non-ready verdict.
+  const failedSources = new Set(
+    statuses.flatMap((status) =>
+      status.kind === "failed" ? [status.source] : [],
+    ),
+  );
+  return failedSources.size > 0
+    ? [...failedSources].map((source) => `${source}:unreadable`).join(", ")
+    : `${verdict.reconciled}/${verdict.files} files reconciled`;
 }
 
 /**
@@ -343,10 +385,20 @@ export async function advancePipeline(input: {
       // A normal outcome, not an error — reconciliation is zero-tolerance by design.
       // But a customer cannot tell it apart from "uploaded thirty seconds ago", so
       // without this alert they wait forever one step short of paying.
+      //
+      // `detail` distinguishes WHY, for the one reason that needs it (review fix B,
+      // Task 3, 15 Sep 2026 — see `stopDetailFor`'s own comment). Re-derived from
+      // the SAME already-in-memory `statuses` rather than trusted from `nextStep`'s
+      // decision, which carries no verdict detail to relay instead — the same
+      // constraint the categorise-time partial-block alert above is already under.
       await notifyOpsPipelineStalled({
         batchId,
         leadId,
         reason: decision.reason,
+        detail:
+          decision.reason === "batch_unchained"
+            ? stopDetailFor(statuses, assessBatchForGrouping(statuses))
+            : undefined,
       });
       return;
     }
@@ -370,6 +422,36 @@ export async function advancePipeline(input: {
       return;
     }
     claimId = claim.id;
+
+    // A PARTIAL RUN IS NOT A CLEAN RUN (Task 3, 15 Sep 2026). `nextStep` selects
+    // `categorise` as soon as ANY family is usable (Task 2), so the batch may still
+    // be carrying a family that never reconciled or never chained. The subbie gets
+    // what we could honestly produce, and a human still gets told that some of their
+    // documents did not make it, because re-uploading is something we may have to
+    // ask them to do.
+    //
+    // `assessBatchForGrouping` is called again here, deliberately. `nextStep` already
+    // ran it internally to reach this decision, but `PipelineDecision` carries no
+    // verdict detail — see its own test asserting a bare `{ kind: "run", step: {
+    // kind: "categorise" } }` — so the blocked list is re-read from the SAME pure,
+    // already-in-memory `statuses` rather than invented a second way. This is NOT a
+    // stop: the alert fires ALONGSIDE the categorise step below, never instead of it.
+    if (step.kind === "categorise") {
+      const groupingVerdict = assessBatchForGrouping(statuses);
+      if (
+        groupingVerdict.kind === "ready" &&
+        groupingVerdict.blocked.length > 0
+      ) {
+        await notifyOpsPipelineStalled({
+          batchId,
+          leadId,
+          reason: "batch_partially_blocked",
+          detail: groupingVerdict.blocked
+            .map((family) => `${family.source}:${family.reason}`)
+            .join(", "),
+        });
+      }
+    }
 
     // `actor: null, systemActor: true` — this run has no human operator, and
     // `systemActor` is what tells the audit trail that apart from "identity could

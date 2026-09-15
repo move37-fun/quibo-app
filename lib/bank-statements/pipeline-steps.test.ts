@@ -39,6 +39,63 @@ function reconciled(): FileParseStatus {
   };
 }
 
+/**
+ * A reconciled bank statement, building on the same default shape as `reconciled()`
+ * above but overridable, so two of these can be given ADJACENT periods and matching
+ * balances to form a genuine two-statement chain — `reconciled()` alone is a batch of
+ * one with no neighbour to join against, which the Task 3 tests below need.
+ */
+function bankStatement(
+  over: Partial<ParsedBankStatement> = {},
+): Reconciled<ParsedBankStatement> {
+  const statement: Partial<ParsedBankStatement> = {
+    accountLabel: "Current Account",
+    accountNumberLast4: "1234",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    openingBalancePence: 100_000,
+    closingBalancePence: 100_000,
+    transactions: [],
+    unreadable: [],
+    ...over,
+  };
+  return statement as Reconciled<ParsedBankStatement>;
+}
+
+/** Two adjacent bank statements whose closing/opening balances join — a real chain. */
+const jan = bankStatement({
+  periodStart: "2025-04-06",
+  periodEnd: "2025-05-05",
+});
+const feb = bankStatement({
+  periodStart: "2025-05-06",
+  periodEnd: "2025-06-05",
+});
+
+function reconciledBank(
+  statement: Reconciled<ParsedBankStatement>,
+): FileParseStatus {
+  return { kind: "reconciled", source: "bank", statement };
+}
+
+function failedCard(): FileParseStatus {
+  return {
+    kind: "failed",
+    source: "credit_card",
+    reconCode: "balance_mismatch",
+    detail: null,
+  };
+}
+
+function failedBank(): FileParseStatus {
+  return {
+    kind: "failed",
+    source: "bank",
+    reconCode: "balance_mismatch",
+    detail: null,
+  };
+}
+
 const untouched = { attempted: false };
 
 describe("nextStep", () => {
@@ -70,18 +127,31 @@ describe("nextStep", () => {
     });
   });
 
-  it("stops on a failed parse rather than re-sending it", () => {
+  it("stops on a failed parse when it is the batch's only family, rather than re-sending it", () => {
     // This build has no automatic retry, and a re-send is a fresh disclosure of a
     // customer's document. The admin fallback exists for exactly this.
+    //
+    // ⚠️ REASON CHANGED, 15 Sep 2026 (Task 3): this used to stop here with its own
+    // `parse_failed` reason, from a batch-wide check that ran before any verdict was
+    // computed. That check is gone — both files here are the SAME family (bank), so
+    // the one failure blocks that family entirely and `assessBatchForGrouping` finds
+    // no usable chain, reaching the verdict check below as `incomplete` and stopping
+    // with `batch_unchained` like any other non-ready verdict. The behaviour this
+    // test guards (no re-send) is unchanged; only the reason code is.
     expect(
       nextStep(
         [
           reconciled(),
-          { kind: "failed", reconCode: "balance_mismatch", detail: null },
+          {
+            kind: "failed",
+            source: "bank",
+            reconCode: "balance_mismatch",
+            detail: null,
+          },
         ],
         untouched,
       ),
-    ).toEqual({ kind: "stop", reason: "parse_failed" });
+    ).toEqual({ kind: "stop", reason: "batch_unchained" });
   });
 
   it("prefers an outstanding parse over stopping on a later failure", () => {
@@ -92,7 +162,7 @@ describe("nextStep", () => {
       nextStep(
         [
           { kind: "unparsed" },
-          { kind: "failed", reconCode: "x", detail: null },
+          { kind: "failed", source: "bank", reconCode: "x", detail: null },
         ],
         untouched,
       ),
@@ -104,6 +174,44 @@ describe("nextStep", () => {
       kind: "run",
       step: { kind: "categorise" },
     });
+  });
+
+  /**
+   * Task 3, 15 Sep 2026 — the pipeline now acts on the PER-FAMILY verdict Task 2
+   * introduced, instead of stopping the whole batch on any failure. See the
+   * `assessBatchForGrouping` doc comment in parsed-status.ts for the underlying rule.
+   */
+  it("categorises when one family failed but another is usable", () => {
+    const decision = nextStep(
+      [reconciledBank(jan), reconciledBank(feb), failedCard()],
+      untouched,
+    );
+    expect(decision).toEqual({ kind: "run", step: { kind: "categorise" } });
+  });
+
+  it("still stops when NO family is usable", () => {
+    const decision = nextStep([failedCard(), failedBank()], untouched);
+    expect(decision.kind).toBe("stop");
+  });
+
+  it("still runs outstanding parses first, even with a failure already recorded", () => {
+    // Ordering is unaffected by the deleted batch-wide check: it never governed
+    // ordering, only whether a stop happened before the verdict was read.
+    const decision = nextStep([failedCard(), { kind: "unparsed" }], untouched);
+    expect(decision).toEqual({
+      kind: "run",
+      step: { kind: "parse", fileIndex: 1 },
+    });
+  });
+
+  it("still stops on an unusable file", () => {
+    // `no_file` carries no `source`, so it can never be a per-family question — see
+    // the guard comment above it in nextStep.
+    const decision = nextStep(
+      [reconciledBank(jan), { kind: "no_file" }],
+      untouched,
+    );
+    expect(decision).toEqual({ kind: "stop", reason: "file_unusable" });
   });
 
   it("is done when categorise has already been attempted", () => {

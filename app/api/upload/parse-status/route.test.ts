@@ -98,7 +98,7 @@ describe("POST /api/upload/parse-status", () => {
     await expect(res.json()).resolves.toEqual({
       ok: true,
       progress: {
-        files: [{ name: "march.pdf", state: "waiting" }],
+        files: [{ name: "march.pdf", state: "waiting", reason: null }],
         read: 0,
         total: 1,
         spendLines: 0,
@@ -106,6 +106,8 @@ describe("POST /api/upload/parse-status", () => {
         // One file still unparsed, so grouping cannot be ready and categorising
         // cannot have started.
         categorised: "pending",
+        // Nothing chained yet either way — nothing to name as blocked.
+        blockedFamilies: [],
         // No CIS statements in this fixture, so the screen draws no CIS section.
         cis: null,
         restarted: false,
@@ -270,7 +272,7 @@ describe("POST /api/upload/parse-status", () => {
       };
 
       expect(body.progress?.files).toEqual([
-        { name: "march.pdf", state: "waiting" },
+        { name: "march.pdf", state: "waiting", reason: null },
       ]);
     });
   });
