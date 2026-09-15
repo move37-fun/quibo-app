@@ -100,10 +100,11 @@ export function Calculator({
   // fact and gets different wording.
   //
   // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
-  // carries no PII and a masked mobile is still personal data, so a cold reload
-  // restores `captured` and lands on the generic CaptureAcknowledgement instead.
-  // That is correct: it says nothing false, it just says less. Do not "fix" it by
-  // adding the mask to the allow-list.
+  // carries no PII and a masked mobile is still personal data. Nor does this branch
+  // set `captured`, so a cold reload lands back on the capture FORM: a returning
+  // subbie already has their SMS and can simply leave, while someone who mistyped a
+  // stranger's address can correct it. Do not "fix" either half by adding the mask
+  // to the allow-list or by persisting this state.
   const [returning, setReturning] = useState<{
     maskedMobile: string | null;
   } | null>(null);
@@ -440,11 +441,11 @@ export function Calculator({
 
       {step === "capture" &&
         (returning ? (
-          // An address already on file: the live, in-this-mount ending for a
-          // recognised subbie. Checked first because the generic acknowledgement
-          // below is also reachable in this state after a reload (`captured` is
-          // stored, this is not), and while we still know where the link went we
-          // should say so.
+          // An address already on file: the ending for a recognised subbie, and a
+          // LIVE-ONLY one. It shows for the rest of this page view and nothing
+          // persists it, so a reload deliberately returns to the capture form below
+          // rather than to either acknowledgement — the returning branch sets no
+          // `captured`, precisely so that a mistyped address can be corrected.
           <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
         ) : showAcknowledgement ? (
           // Reached two ways, both guarding against a second lead from the same
@@ -471,26 +472,37 @@ export function Calculator({
             assetDisposals={assetDisposals}
             onBack={() => setStep("result")}
             onCaptured={(outcome) => {
-              // `captured` is what a restore reads: the flow moved past capture even
-              // when no id came back, and on the returning branch below the subbie is
-              // likewise past it — their link is already out, and re-showing the form
-              // would only send a second one. The id itself is used only below, to
-              // decide which branch to take, and is never held in state or storage: it
-              // was the credential that let the token-free journey exist. `account` is
-              // no longer read at all (the sign-in CTA it used to gate is gone, and
-              // resume storage no longer round-trips it).
-              setCaptured(true);
-
               // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
               // the link went by SMS server-side, so the only thing left to do is say
-              // where it went. Handled before the token branch because there is no
-              // token here by construction, and the outcome union makes reading one a
-              // compile error rather than an empty string.
+              // where it went. Handled first because there is no token here by
+              // construction, and the outcome union makes reading one a compile error
+              // rather than an empty string.
+              //
+              // ⛔ DELIBERATELY DOES NOT SET `captured`, AND MUST NOT. That flag exists
+              // to stop a refresh producing a SECOND LEAD, which it had to do "while
+              // /api/leads still has no dedupe" (Stage 1). This stage IS that dedupe:
+              // no lead is created here, a re-submission of the same address re-enters
+              // this same branch, and Task 4's ten-minute throttle means not even a
+              // second SMS goes out. So the flag buys nothing here and costs a great
+              // deal: it is persisted, and the restore effect above turns it into the
+              // generic acknowledgement, which would park a subbie who mistyped a
+              // STRANGER'S address permanently in that browser, told they already have
+              // a claim they have never made. Leaving it unset means a reload returns
+              // them to the form, where a genuine returner can simply leave (they have
+              // their SMS) and a mistyper can correct the address.
               if (outcome.returning) {
                 setReturning({ maskedMobile: outcome.maskedMobile });
                 return;
               }
               const { leadId: id, token } = outcome;
+              // `captured` is what a restore reads: the flow moved past capture even
+              // when no id came back. Set only on this NEW-LEAD path, for the reason
+              // above. The id itself is used only below, to decide which branch to
+              // take, and is never held in state or storage: it was the credential
+              // that let the token-free journey exist. `account` is no longer read at
+              // all (the sign-in CTA it used to gate is gone, and resume storage no
+              // longer round-trips it).
+              setCaptured(true);
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
               // `fbevents.js` has no uninstall API, so once it is resident it survives a

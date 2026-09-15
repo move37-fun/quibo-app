@@ -355,6 +355,51 @@ describe("Calculator resume", () => {
       ).toBeTruthy();
     });
 
+    /**
+     * THE RETURNING SCREEN IS LIVE-ONLY, AND THAT IS THE POINT OF NOT SETTING
+     * `captured` THERE.
+     *
+     * The flag exists to stop a refresh producing a second lead, which it had to do
+     * "while /api/leads still has no dedupe" (Stage 1). This stage IS that dedupe: the
+     * returning branch creates nothing, a re-submission re-enters it, and Task 4's
+     * ten-minute throttle stops even a second SMS. Setting it would instead park a
+     * subbie who mistyped a STRANGER'S address on the generic acknowledgement forever
+     * in that browser (it is persisted, and the restore effect paints it), told they
+     * already have a claim they never made.
+     */
+    it("returns to the capture form after a reload, so a mistyped address can be corrected", async () => {
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+
+      // The reload: a fresh mount over the same sessionStorage, which is exactly what
+      // the restore effect sees after a refresh.
+      cleanup();
+      await mountAt(`/${trade.slug}?step=capture`, false, true);
+
+      expect(screen.getByLabelText("Full name")).toBeDefined();
+      // Neither ending survives: the returning one is not persisted, and the generic
+      // one would be a claim this subbie never made.
+      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have got your details/i)).toBeNull();
+    });
+
+    it("still parks a NEW lead on the acknowledgement after a reload", async () => {
+      // The contrast case, pinning that the change above touched only the returning
+      // branch. A new address DID create a lead, so `captured` is set and persisted
+      // and the form must not come back: a second submit there would create a second
+      // lead, which is the duplicate the flag still exists to prevent.
+      await captureWithoutToken();
+      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
+
+      cleanup();
+      await mountAt(`/${trade.slug}?step=capture`, false, true);
+
+      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+    });
+
     it("keeps the masked mobile out of sessionStorage", async () => {
       // resume.ts's allow-list carries no PII and a masked mobile is still personal
       // data, so the mask lives in component state only. The cost is that a cold
