@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
@@ -179,6 +180,21 @@ describe("/upload/[token]/bank", () => {
     expect(screen.queryByTestId("bank-form")).toBeNull();
     expect(screen.getByText(/has expired/i)).toBeTruthy();
     expect(container.querySelector('[data-slot="journey-rail"]')).toBeNull();
+  });
+
+  it("still offers a way to reach a human, and states the real lifetime", async () => {
+    // Withdrawing the form and the rail is right; withdrawing every route out is
+    // not. The panel asked the subbie to "ask Quibo for a fresh one" with nothing
+    // to press, and dated the link at "a few days" when the TTL has been 90 days
+    // since 28 Aug 2026.
+    state.status = "expired";
+    const { container } = await renderPage();
+    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
+    expect(
+      screen.getByText(
+        new RegExp(`links last ${UPLOAD_TOKEN_TTL_DAYS} days`, "i"),
+      ),
+    ).toBeTruthy();
   });
 
   it("404s an unknown token rather than revealing anything", async () => {

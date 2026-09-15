@@ -16,6 +16,19 @@
 export const UPLOAD_TOKEN_TTL_HOURS = 2160;
 
 /**
+ * The same window in whole days, for the copy that has to state it.
+ *
+ * ⛔ DERIVED, NOT TYPED OUT, BECAUSE THE TYPED-OUT VERSION WENT WRONG TWICE. Every
+ * expired-link screen used to say "these links only last a few days", which was true
+ * at 72h and survived both widenings above untouched: by the time the window reached
+ * 2160h the product was telling subbies their link had lasted a few days when it had
+ * lasted three months. Both widenings are recorded in the comment above, and neither
+ * prompted anyone to look at the sentence. Reading the number from here means the
+ * next change to the TTL moves the copy with it.
+ */
+export const UPLOAD_TOKEN_TTL_DAYS = Math.round(UPLOAD_TOKEN_TTL_HOURS / 24);
+
+/**
  * Plausible age bounds for a CIS subcontractor's date of birth (SA100 box 1). Used by the
  * shared DOB validator (lib/cis-documents/validation.ts) to reject a mistyped or nonsensical
  * date on both the client form and the server route. Tunable — a working subbie sits well

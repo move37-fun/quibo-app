@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
@@ -155,6 +156,39 @@ describe("/upload/[token] — both halves of one link", () => {
     // An expired link closes both halves, so it must not invite a subbie on to
     // a page that will only refuse them too.
     expect(container.querySelector('a[href="/upload/tok-1/bank"]')).toBeNull();
+  });
+
+  it("gives an expired link a way to reach a human", async () => {
+    // ⛔ CLOSING BOTH HALVES MUST NOT MEAN CLOSING EVERY DOOR. The panel told the
+    // subbie to "ask Quibo for a fresh one" and rendered nothing to press, on the
+    // one screen reached by someone trying to get back into a claim that already
+    // holds their documents.
+    state.status = "expired";
+    const { container } = await renderPage();
+    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
+  });
+
+  it("states the real link lifetime, not a stale one", async () => {
+    // The copy said "only last a few days", true at the original 72h TTL and never
+    // revisited through two widenings (336h on 20 Jul, 2160h on 28 Aug 2026). The
+    // sentence now reads the number from config/uploads.ts, so it moves with it.
+    state.status = "expired";
+    await renderPage();
+    expect(
+      screen.getByText(
+        new RegExp(`links last ${UPLOAD_TOKEN_TTL_DAYS} days`, "i"),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/only last a few days/i)).toBeNull();
+  });
+
+  it("does not tell a subbie to message us with no way to do it", async () => {
+    // The already-used panel carried the same defect in different words ("just
+    // message Quibo"), so it gets the same route out.
+    state.status = "used";
+    const { container } = await renderPage();
+    expect(screen.getByText(/already got your documents/i)).toBeTruthy();
+    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
   });
 
   it("404s an unknown token rather than revealing anything", async () => {
