@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -149,7 +150,11 @@ describe("sendReturnLink", () => {
 
     expect(h.logAdminAction).toHaveBeenCalledWith({
       action: "upload_link_generated",
+      // A bare null would mean "identity couldn't be resolved"; `systemActor` is
+      // the only thing that tells that apart from a deliberate automatic run on
+      // /admin/audit. This diverges from lib/lead-form/intake.ts on purpose.
       actor: null,
+      systemActor: true,
       subjectType: "lead",
       subjectId: "lead-1",
       leadId: "lead-1",
@@ -330,7 +335,15 @@ describe("sendReturnLink", () => {
   it("never puts the token, the link or the mobile in a log line", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+    // A REALISTIC TWILIO FAILURE: its `message` quotes the `To` number, which is
+    // exactly the leak this test exists to catch. Given as both a bare string and,
+    // below, an Error — an interpolated Error is the vector, and it is the one a
+    // JSON.stringify-based assertion would miss, because JSON.stringify drops an
+    // Error's `message` and prints `{}`. Hence `inspect` rather than stringify.
+    h.sendSmsMessage.mockResolvedValue({
+      ok: false,
+      error: `The 'To' number ${MOBILE} is not a valid phone number.`,
+    });
 
     await sendReturnLink({
       leadId: "lead-1",
@@ -338,15 +351,50 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: 3000,
     });
 
+    const calls = [...errors.mock.calls, ...logs.mock.calls];
+    // NOT VACUOUS: a refactor that simply deletes the log line must not pass this
+    // test by logging nothing at all. The failure path is required to say
+    // something, and what it says is then constrained below.
+    expect(calls.length).toBeGreaterThan(0);
+
     // Both the upload token and the estimate link are credentials: the first
     // authorises uploading this subbie's UTR and NI number, the second opens a
-    // page stating what they earn. A trail carrying either is a way in.
-    const written = JSON.stringify([...errors.mock.calls, ...logs.mock.calls]);
+    // page stating what they earn. The mobile is PII. A trail carrying any of them
+    // is a way in rather than a record of one.
+    const written = inspect(calls, { depth: null });
     expect(written).not.toContain("tok_live");
     expect(written).not.toContain("/estimate/");
     expect(written).not.toContain(MOBILE);
+    // The lead id is the one thing the failure path may name.
+    expect(written).toContain("lead-1");
     errors.mockRestore();
     logs.mockRestore();
+  });
+
+  it("lets a thrown Twilio error propagate rather than logging it", async () => {
+    // THE VECTOR THE REVIEWER MUTATION-TESTED, pinned from the other side. A
+    // Twilio Error's `message` quotes the `To` number, so the dangerous refactor
+    // is a catch here that logs the caught value: `inspect` below would surface
+    // the leak, where a JSON.stringify assertion would print `{}` and miss it.
+    // Today nothing catches it, and this test is what keeps that true.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.sendSmsMessage.mockRejectedValue(
+      new Error(`Twilio refused ${MOBILE} for tok_live`),
+    );
+
+    await expect(
+      sendReturnLink({
+        leadId: "lead-1",
+        mobile: MOBILE,
+        declaredMonthlyPay: 3000,
+      }),
+    ).rejects.toThrow();
+
+    expect(errors).not.toHaveBeenCalled();
+    const written = inspect(errors.mock.calls, { depth: null });
+    expect(written).not.toContain(MOBILE);
+    expect(written).not.toContain("tok_live");
+    errors.mockRestore();
   });
 });
 

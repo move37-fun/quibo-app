@@ -51,7 +51,7 @@ import { sendSmsMessage } from "@/lib/whatsapp/send";
  * reloaded page does not re-text anyone, short enough that a subbie who genuinely
  * lost the message is not stranded.
  */
-export const RETURN_LINK_THROTTLE_MS = 10 * 60 * 1000;
+const RETURN_LINK_THROTTLE_MS = 10 * 60 * 1000;
 
 export interface SendReturnLinkInput {
   leadId: string;
@@ -195,6 +195,11 @@ export async function sendReturnLink({
     typeof declaredMonthlyPay === "number"
       ? estimateLinkFor(token)
       : `${base}/upload/${token}`;
+  // A TYPE GUARD, NOT A LIVE PATH: `estimateLinkFor` returns `string | null` and
+  // its only null cause is an unset BASE_URL, which `base` above has already proven
+  // set from the same variable. It narrows the type and it is the right refusal if
+  // that ever stops being true, but nothing reaches it today — do not write a test
+  // chasing it.
   if (!link) return { sent: false, maskedMobile };
 
   // 5. SEND, then 6. AUDIT AND STAMP — and only on success.
@@ -226,7 +231,16 @@ export async function sendReturnLink({
       action: "upload_link_generated",
       // No human actor: this is the automation. `via` names it so the trail never
       // implies a member of staff minted the link.
+      //
+      // `systemActor: true`, NOT a bare null. A bare null means "identity couldn't
+      // be resolved", and the flag is the only thing that tells that apart from a
+      // deliberate automatic run on /admin/audit (see AuditActor in
+      // lib/admin/audit.ts). This is an automatic run, so the truthful row says so.
+      // ⚠️ DELIBERATELY DIVERGES from lib/lead-form/intake.ts, which passes a bare
+      // null for its own automation — that is a pre-existing inaccuracy in its
+      // trail, logged as a follow-up, not a pattern to copy here.
       actor: null,
+      systemActor: true,
       subjectType: "lead",
       subjectId: leadId,
       leadId,
