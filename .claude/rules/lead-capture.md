@@ -2,6 +2,8 @@
 paths:
   - "lib/leads/**"
   - "app/api/leads/**"
+  - "app/api/leads/from-lead-form/**"
+  - "lib/lead-form/**"
   - "config/consent*.ts"
   - "scripts/import-lead-cohort.ts"
   - "lib/csv/**"
@@ -188,7 +190,15 @@ belongs to this area.
 
 - **Writing a `leads` row from anywhere that doesn't set `tax_year`** — it is NOT NULL with **no default** since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), so an insert that omits it doesn't get a fallback, it *fails*. `Lead` makes that a compile error for anything going through `LeadStore`, but the importer bypasses the store and writes columns by hand (that's how it omitted the column for years), and so would any future ops script or ad-hoc SQL — the same seam that produced the 28 unattributable-consent rows. At capture the failure is silent-ish and expensive: a 500 rendered to the subbie as "Could not save your details" on a correctly filled form. **Do not "fix" it by adding a column default** — that reinstates the accepted-then-unworkable lead the constraint exists to prevent; set the year explicitly, and if you genuinely have no answer, use `TAX_YEAR` and say in a comment that it's an assumption.
 
-- **Reading "one lead per email" (15 Sep 2026) as a statement about the DATA** — it is a statement about the route, and only about the web capture path. Nothing was deduplicated, no unique constraint was added to `leads.email`, and the lead-form and cohort-import writers still insert without this lookup. So live data still holds duplicate rows from the imported cohorts, and on those leads the **older live 90-day tokens stay open and unreachable**: `findActiveTokenForLead` takes only the most recently created row, and `revokeUploadLink` is keyed on a single lead id, so revoking the lead a returning subbie now resolves to leaves the twin's token working. A reader who assumes the duplicates are gone will under-scope a revocation or a data request and believe a door is shut that is not. **Do instead:** treat deduplicating the existing rows, and closing the tokens they carry, as separate work that has not been done; check for sibling `leads` rows on the same address before claiming any token is revoked.
+- **Reading "one lead per email" (15 Sep 2026) as a property of the DATA, or of every writer** — it is a property of **one code path**, and the other two are unchanged. `leads.email` has no unique constraint in any migration and `SupabaseLeadStore.save` is still a plain `.insert`, so nothing in the database enforces this and nothing stops a second row appearing. Which writer you are in decides the answer:
+
+  | Writer | Looks the address up first? |
+  | --- | --- |
+  | `POST /api/leads` (web capture, the calculator's capture step) | **yes**, `findLeadByEmail` before the insert |
+  | `POST /api/leads/from-lead-form` → `runLeadFormIntake` ([lib/lead-form/intake.ts](../../lib/lead-form/intake.ts)) | **no** — it calls `getLeadStore().save()` directly; its only idempotency is the partial unique index on `consent_evidence_ref`, which dedupes a **retry of the same Meta leadgen id**, not an address |
+  | `scripts/import-lead-cohort.ts` | **no** — its skip/adopt/insert matching is scoped on `campaign`, not on email alone |
+
+  So the same person filling in the Facebook lead form and then the calculator still gets **two `leads` rows**, and two rows already exist in live data from the imported cohorts. On any such pair the **older live 90-day token stays open and unreachable**: `findActiveTokenForLead` takes only the most recently created row, and `revokeUploadLink` is keyed on a single lead id, so revoking the lead a returning subbie now resolves to leaves the twin's token working. A reader who assumes the address is unique will under-scope a revocation or a data request and believe a door is shut that is not. **Do instead:** before claiming a token is revoked or a subject's data is accounted for, query for sibling `leads` rows on the address rather than trusting the one in hand; and treat deduplicating the existing rows, closing the tokens they carry, and extending the lookup to the other two writers as three separate pieces of work, none of which this stage did.
 
 - **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from `declared_monthly_pay` **as already stored on the lead**, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate by reading that column from the database: choosing on an unstored figure would send them to an estimate page that renders nothing. The consequence to state plainly, because it is invisible in testing with a fresh lead: **a returning lead whose stored figure is NULL — which is every lead captured before this stage, and every imported one — gets the UPLOAD link, not the estimate link.** **Do instead:** if the newly typed figure should win, that is an `update` on the existing lead and a decision about overwriting a figure the subbie gave us before, not a change to the link chooser.
 
