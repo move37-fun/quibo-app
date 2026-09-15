@@ -81,9 +81,13 @@ branches:
   time, because `findAdoptableCases` needs the identical pair for the identical reason: `%` and
   `_` are both valid in an RFC 5321 local part, and this route is reachable by anyone who can
   POST an address, so an unescaped value would widen the match onto someone else's leads.
-  Case-insensitive because only the cohort importer lower-cases on write, so stored casing is
-  inconsistent by construction. `order("created_at", desc).limit(1)` makes the result
-  deterministic against the duplicates already in live data.
+  `escapeForIlike` also **drops** `*` rather than escaping it — PostgREST rewrites `*` to `%`
+  before Postgres ever sees the pattern, so a backslash cannot protect it — and missing that once
+  is exactly what let this unauthenticated route match on `*@*.*` and disclose a stranger's
+  masked mobile (closed in `99d5ee0`; see the trap below). Case-insensitive because only the
+  cohort importer lower-cases on write, so stored casing is inconsistent by construction.
+  `order("created_at", desc).limit(1)` makes the result deterministic against the duplicates
+  already in live data.
 - **A read failure returns null, which routes the caller to the INSERT branch** — the opposite
   posture from `emailFor` and its siblings. A duplicate lead is repairable by hand; a refused
   capture is a lead the campaign paid for and lost.
@@ -199,6 +203,8 @@ belongs to this area.
   | `scripts/import-lead-cohort.ts` | **no** — its skip/adopt/insert matching is scoped on `campaign`, not on email alone |
 
   So the same person filling in the Facebook lead form and then the calculator still gets **two `leads` rows**, and two rows already exist in live data from the imported cohorts. On any such pair the **older live 90-day token stays open and unreachable**: `findActiveTokenForLead` takes only the most recently created row, and `revokeUploadLink` is keyed on a single lead id, so revoking the lead a returning subbie now resolves to leaves the twin's token working. A reader who assumes the address is unique will under-scope a revocation or a data request and believe a door is shut that is not. **Do instead:** before claiming a token is revoked or a subject's data is accounted for, query for sibling `leads` rows on the address rather than trusting the one in hand; and treat deduplicating the existing rows, closing the tokens they carry, and extending the lookup to the other two writers as three separate pieces of work, none of which this stage did.
+
+- **Treating `escapeForIlike`'s backslash-escape of `%`/`_`/`\` as a complete answer to PostgREST wildcards** — `*` is a fourth metacharacter PostgREST itself understands as a friendlier spelling of `%`, and it rewrites `*` to `%` **before** Postgres ever sees the pattern, so `\*` is rewritten right along with it: escaping cannot touch it, only dropping it first can. This was missed for months on the stated grounds that `escapeForIlike`'s only caller passed a verified session's own email — reasoning that went void the moment `findLeadByEmail` (Stage 2, this section) reused the same helper on an **unauthenticated** POST body: `*@*.*` became `ilike '%@%.%'`, and with `order("created_at", desc).limit(1)` resolved to the newest lead in the table, disclosing a stranger's masked mobile and texting them that stranger's journey link. **Do instead:** fixed at the source in `escapeForIlike` (commit `99d5ee0`), which now strips `*` before backslash-escaping the other three — never add a second ilike-escaping helper without checking whether its caller sits behind PostgREST, and never assume an escaping helper's original threat model still holds once it gets a second, less-trusted caller.
 
 - **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from `declared_monthly_pay` **as already stored on the lead**, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate by reading that column from the database: choosing on an unstored figure would send them to an estimate page that renders nothing. The consequence to state plainly, because it is invisible in testing with a fresh lead: **a returning lead whose stored figure is NULL — which is every lead captured before this stage, and every imported one — gets the UPLOAD link, not the estimate link.** **Do instead:** if the newly typed figure should win, that is an `update` on the existing lead and a decision about overwriting a figure the subbie gave us before, not a change to the link chooser.
 

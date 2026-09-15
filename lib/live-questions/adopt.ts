@@ -106,7 +106,11 @@ interface LeadRow {
  * sees the pattern, so `\*` is rewritten too and a backslash cannot protect it
  * — see escapeLikeTerm in lib/admin/search-query.ts, which documents the same
  * two layers. Dropping it makes a value containing `*` match nothing rather
- * than everything, and no email address contains one, so the cost is nil.
+ * than everything. `*` is atext-valid in an RFC 5322 local part, so an
+ * address can legally contain one — but this fails safe, not dangerously:
+ * `findLeadByEmail` reads the non-match as null and falls through to the
+ * insert branch (a second lead, not a disclosure), and `findAdoptableCases`
+ * returns an empty case list. Neither discloses anything.
  *
  * This function used to omit that strip, on the stated grounds that its only
  * caller passed a verified session's own email. ⛔ THAT REASONING IS VOID: the
