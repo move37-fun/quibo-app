@@ -233,8 +233,12 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
  *
  * Named `hasArtifact` rather than `artifactPresent` only so it cannot shadow
  * `JourneyRailModel.artifactPresent`, the field it populates.
+ *
+ * ⚠️ EXPORTED SO ADMIN SHARES IT (lib/journey/lead-journey.ts). A second copy of
+ * this mapping is how the admin view and the customer rail start disagreeing
+ * about what we hold.
  */
-function hasArtifact(
+export function hasArtifact(
   station: JourneyStation,
   knowledge: JourneyKnowledge,
 ): boolean {
