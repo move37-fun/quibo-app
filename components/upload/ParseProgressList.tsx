@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CustomerFileState,
   ParseProgress,
@@ -44,6 +45,29 @@ const STATE_COPY: Record<CustomerFileState, string> = {
   unreadable:
     "We couldn’t read this one. Send it again below and we’ll try the new copy",
   missing: "This one didn’t reach us. Send it again below",
+};
+
+/**
+ * WHY a `failed` file couldn’t be used, shown alongside — never instead of —
+ * `STATE_COPY.unreadable`'s "send it again" call to action. Mapped server-side
+ * by `failureReasonFor` (lib/upload/parse-failure-reason.ts) from a closed set
+ * of recon codes, so this Record can never render a raw internal code: an
+ * unrecognised one always arrives here as `generic`.
+ *
+ * ⚠️ `figures_missing` reads "we could not CHECK it", not "we could not read
+ * it" — that distinction is the whole reason this Record exists. It is the
+ * case every one of a customer's card statements can hit: transcribed fine,
+ * simply missing the balance the reconciliation check needs.
+ */
+const REASON_COPY: Record<ParseFailureReason, string> = {
+  figures_missing:
+    "This one does not show both a previous and a new balance, so we could not check it adds up. Please send the summary page too.",
+  does_not_add_up:
+    "The payments on this one do not add up to the balances shown, so a page may be missing.",
+  unreadable_pages:
+    "Some of the pages were too blurry to read. A clear PDF from your banking app works best.",
+  wrong_document: "This does not look like a bank or credit card statement.",
+  generic: "We could not read this one.",
 };
 
 /**
@@ -393,6 +417,15 @@ export function ParseProgressList(
                 >
                   {STATE_COPY[file.state]}
                 </span>
+                {/* WHY, alongside the "send it again" call to action above —
+                never in place of it. Only a `failed` file carries a reason;
+                `missing` never does, since nothing was ever read to have a
+                reason about. */}
+                {file.reason && (
+                  <span className="text-muted-foreground text-xs">
+                    {REASON_COPY[file.reason]}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

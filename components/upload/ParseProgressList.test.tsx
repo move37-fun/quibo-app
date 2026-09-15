@@ -88,6 +88,48 @@ describe("ParseProgressList", () => {
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
   });
 
+  describe("the failure reason", () => {
+    it("renders the mapped sentence for an unreadable row", async () => {
+      answer(
+        progress({
+          files: [
+            {
+              name: "may.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/we could not check it adds up/i)).toBeTruthy(),
+      );
+      // The state line's own "send it again" call to action still renders
+      // alongside it, never replaced by the reason.
+      expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders no reason for a read row", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read", reason: null }],
+          read: 1,
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/read and checked/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/we could not/i)).toBeNull();
+      expect(screen.queryByText(/too blurry/i)).toBeNull();
+    });
+  });
+
   it("reports the counts once there are some", async () => {
     answer(
       progress({

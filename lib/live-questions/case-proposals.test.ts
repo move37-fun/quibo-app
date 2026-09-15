@@ -87,9 +87,15 @@ function parsedRow(filePath: string) {
 const RECONCILED_STATEMENT = { sentinel: "reconciled-statement" };
 
 /** A "ready" verdict wrapping one bank chain holding the given statements —
- * the shape every test that needs a groupable batch builds. */
+ * the shape every test that needs a groupable batch builds. `blocked` is
+ * always present (empty by default), matching the real verdict's contract —
+ * a test that needs a blocked family overrides it explicitly. */
 function readyVerdict(statements: unknown[]) {
-  return { kind: "ready", chains: [{ source: "bank", statements }] };
+  return {
+    kind: "ready",
+    chains: [{ source: "bank", statements }],
+    blocked: [],
+  };
 }
 
 /** The normalised lines candidateLinesForVerdict hands to groupCandidates —
@@ -151,6 +157,8 @@ describe("loadCaseProposals", () => {
       // for a failed parse — which cost an hour on 10 Sep 2026.
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
+      // Nothing was blocked in this fixture — `readyVerdict`'s default.
+      blockedFamilies: [],
     });
     // Newest batch id only — never the older one.
     expect(getBatch).toHaveBeenCalledWith("batch-newest");
@@ -334,9 +342,8 @@ describe("loadCaseProposals", () => {
     // `ready` on the bank chain alone, carrying the card family in
     // `blocked` — this module must build real proposals from the usable
     // family rather than folding a genuinely partial-but-real verdict into
-    // `awaiting_processing`. The customer-facing "some documents could not
-    // be used" disclosure is Task 5's job, not this function's — this test
-    // only proves the figure itself is no longer thrown away.
+    // `awaiting_processing`, AND carry `blocked` across as `blockedFamilies`
+    // so the screen can disclose it (Task 5).
     listBatchIdsForLead.mockResolvedValue(["batch-1"]);
     getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
     getParsedStatementsForBatch.mockResolvedValue([
@@ -376,6 +383,9 @@ describe("loadCaseProposals", () => {
       batchId: "batch-1",
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
+      // Carried straight off the verdict, never re-derived — see the module
+      // doc on `CaseProposals.blockedFamilies`.
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
     });
     // The PARTIAL verdict — chains AND blocked together — is what reached
     // candidateLinesForVerdict unmodified: this module needed no special
@@ -609,6 +619,8 @@ describe("loadCaseProposals", () => {
       batchId: "batch-1",
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
+      // Nothing was blocked in this fixture — `readyVerdict`'s default.
+      blockedFamilies: [],
     });
   });
 

@@ -94,10 +94,28 @@ describe("buildParseProgress", () => {
     );
 
     expect(progress.files).toEqual([
-      { name: "march.pdf", state: "waiting" },
-      { name: "april.pdf", state: "unreadable" },
-      { name: "may.pdf", state: "missing" },
+      { name: "march.pdf", state: "waiting", reason: null },
+      // "opening_mismatch" is not a recognised recon code, so it falls back
+      // to "generic" — the closed-set default, never the code itself.
+      { name: "april.pdf", state: "unreadable", reason: "generic" },
+      { name: "may.pdf", state: "missing", reason: null },
     ]);
+  });
+
+  it("never lets a recon code or a detail cross the boundary", () => {
+    const progress = buildParseProgress([{ name: "jan.pdf" }], [
+      {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "missing_balances",
+        detail: "new balance 1540.70",
+      },
+    ] as FileParseStatus[]);
+
+    const serialised = JSON.stringify(progress);
+    expect(serialised).not.toContain("missing_balances");
+    expect(serialised).not.toContain("1540.70");
+    expect(progress.files[0]?.reason).toBe("figures_missing");
   });
 
   it("never carries the operator detail, the recon code or a storage path", () => {
@@ -296,7 +314,11 @@ describe("buildParseProgress", () => {
       { kind: "unparsed" },
     ] as FileParseStatus[]);
 
-    expect(progress.files[1]).toEqual({ name: "b.pdf", state: "missing" });
+    expect(progress.files[1]).toEqual({
+      name: "b.pdf",
+      state: "missing",
+      reason: null,
+    });
   });
 
   it("handles an empty batch without inventing anything", () => {

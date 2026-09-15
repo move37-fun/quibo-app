@@ -41,6 +41,7 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
@@ -244,6 +245,16 @@ export default async function TokenQuestionsPage({
               missingMerchantKeys={
                 loaded.kind === "ready" ? loaded.missingMerchantKeys : []
               }
+            />
+            {/* Task 5 of the 2026-09-15 "partial categorisation" plan: the
+                other half of Task 2's decision to categorise a usable family
+                alone. Sends the subbie back to the token's own bank-statement
+                door, which accepts both families. */}
+            <BlockedDocumentsNotice
+              blockedFamilies={
+                loaded.kind === "ready" ? loaded.blockedFamilies : []
+              }
+              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
             />
 
             {/*

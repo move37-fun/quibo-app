@@ -44,6 +44,7 @@
 
 import { notFound, redirect } from "next/navigation";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
@@ -350,6 +351,15 @@ export default async function QuestionsPage({
   // still unresolved behind the scenes.
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
+  // A document family (bank or credit card) whose own chain never joined,
+  // so the figures on this screen do not include it. Task 5 of the 2026-09-15
+  // "partial categorisation" plan: mounted beside MissingMerchantsNotice
+  // wherever it renders, for the same reason — this is the disclosure that
+  // stops a partial batch shipping silently understated.
+  const blockedFamilies = loaded.kind === "ready" ? loaded.blockedFamilies : [];
+  // Where "send them again" sends the subbie — the overview page, which is
+  // where CaseStatementUpload (the signed-in re-upload form) is mounted.
+  const reviewHref = `/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`;
 
   // `expenseForm` is destructured from `surface` above, BEFORE the branch,
   // because BOTH branches render it. On the outstanding branch it is the main
@@ -424,6 +434,10 @@ export default async function QuestionsPage({
         <main className={PAGE_SHELL}>
           {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
@@ -504,6 +518,10 @@ export default async function QuestionsPage({
         <main className={PAGE_SHELL}>
           {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
           <StatementOpenerProvider
@@ -550,6 +568,10 @@ export default async function QuestionsPage({
       <main className={PAGE_SHELL}>
         {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+        <BlockedDocumentsNotice
+          blockedFamilies={blockedFamilies}
+          reviewHref={reviewHref}
+        />
         <Card>
           <CardHeader>
             <CardTitle>Nothing outstanding right now</CardTitle>
@@ -586,6 +608,10 @@ export default async function QuestionsPage({
     <main className={PAGE_SHELL}>
       {stations && <JourneyRail stations={stations} />}
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+      <BlockedDocumentsNotice
+        blockedFamilies={blockedFamilies}
+        reviewHref={reviewHref}
+      />
       {/*
         ABOVE the cards while statements are still being processed: the questions
         below are answerable now, but the customer needs to know why answering them

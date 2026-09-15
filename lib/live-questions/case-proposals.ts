@@ -61,6 +61,7 @@
 
 import {
   assessBatchForGrouping,
+  type BlockedFamily,
   summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
@@ -108,6 +109,19 @@ export type CaseProposals =
        */
       fileCount: number;
       uploadedAt: string;
+      /**
+       * Every document family the batch could not use, straight off the
+       * `assessBatchForGrouping` verdict already computed below — NEVER
+       * re-derived from a count of failed files, so it cannot disagree with
+       * what was actually excluded from `proposals`.
+       *
+       * Empty when every family present was usable. The customer-facing
+       * disclosure ("some documents could not be used") is
+       * `components/dashboard/BlockedDocumentsNotice.tsx`'s job — this field
+       * only carries the fact across, the same boundary `missingMerchantKeys`
+       * already holds.
+       */
+      blockedFamilies: readonly BlockedFamily[];
     }
   /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no
    * bank statements, and is entitled to authorise a return with no
@@ -242,5 +256,8 @@ export async function loadCaseProposals(
     // From the batch already fetched above — no second read.
     fileCount: batch.files.length,
     uploadedAt: batch.uploadedAt,
+    // Straight off the verdict already in hand — never a second derivation,
+    // so this can never disagree with which family actually produced `proposals`.
+    blockedFamilies: verdict.blocked,
   };
 }

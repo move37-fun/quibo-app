@@ -98,7 +98,7 @@ describe("POST /api/upload/parse-status", () => {
     await expect(res.json()).resolves.toEqual({
       ok: true,
       progress: {
-        files: [{ name: "march.pdf", state: "waiting" }],
+        files: [{ name: "march.pdf", state: "waiting", reason: null }],
         read: 0,
         total: 1,
         spendLines: 0,
@@ -270,7 +270,7 @@ describe("POST /api/upload/parse-status", () => {
       };
 
       expect(body.progress?.files).toEqual([
-        { name: "march.pdf", state: "waiting" },
+        { name: "march.pdf", state: "waiting", reason: null },
       ]);
     });
   });

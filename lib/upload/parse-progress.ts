@@ -35,6 +35,10 @@ import {
 } from "@/lib/bank-statements/parsed-status";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import {
+  failureReasonFor,
+  type ParseFailureReason,
+} from "@/lib/upload/parse-failure-reason";
 
 /**
  * One file, as its owner sees it.
@@ -51,6 +55,13 @@ export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   state: CustomerFileState;
+  /**
+   * Why a `failed` file could not be used, from the closed set
+   * `failureReasonFor` maps a recon code onto — or null for every other
+   * state. NEVER the raw `reconCode`/`detail`: those can quote transcribed
+   * statement content and must not cross this boundary (see the module doc).
+   */
+  reason: ParseFailureReason | null;
 }
 
 /**
@@ -192,12 +203,19 @@ export function buildParseProgress(
    */
   cis: CisArrivalInput | null = null,
 ): ParseProgress {
-  const views = files.map((file, i) => ({
-    name: file.name ?? `File ${i + 1}`,
-    // A missing status is `no_file`: an index the summariser had nothing for is an
-    // entry with nothing to read, which is exactly what that state means.
-    state: STATE_FOR[statuses[i]?.kind ?? "no_file"],
-  }));
+  const views = files.map((file, i) => {
+    const status = statuses[i];
+    return {
+      name: file.name ?? `File ${i + 1}`,
+      // A missing status is `no_file`: an index the summariser had nothing for is an
+      // entry with nothing to read, which is exactly what that state means.
+      state: STATE_FOR[status?.kind ?? "no_file"],
+      // Mapped server-side from the closed set in parse-failure-reason.ts —
+      // never the raw reconCode/detail, which can quote transcribed content.
+      reason:
+        status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+    };
+  });
 
   // ONLY over the statuses the batch's own file list accounts for. A mismatched pair
   // would otherwise let the grouping see files that are not in the list rendered
