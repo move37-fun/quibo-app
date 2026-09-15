@@ -213,6 +213,44 @@ describe("POST /api/leads — the tax year is recorded as assumed", () => {
  * "WhatsApp" from that sentence, `whatsappOptIn: true` above becomes an unfounded record —
  * this test fails first and says why, rather than the drift going unnoticed.
  */
+/**
+ * The monthly figure the calculator collected, now persisted on the lead
+ * (Stage 2, Task 1) so a later task can choose which link to send a
+ * returning subbie: /estimate/[token] with a figure, /upload/[token] without.
+ *
+ * Parsed through parsedMonthlyPay — the SAME helper
+ * app/api/leads/from-lead-form/route.ts uses, extracted to
+ * lib/leads/monthly-pay.ts — so the two capture paths can never disagree
+ * about what a valid figure is. Absent is valid and stays NULL; a
+ * present-but-invalid figure is a 400, never silently dropped, because a
+ * figure we drop here is one the estimate page would have to ask for again.
+ */
+describe("POST /api/leads — the monthly figure", () => {
+  it("persists the monthly figure the calculator collected", async () => {
+    const res = await POST(post(body({ monthlyPay: "3,000" })));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0].declaredMonthlyPay).toBe(3000);
+  });
+
+  it("stays undefined (NULL on save) when the field is absent", async () => {
+    const res = await POST(post(body()));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0].declaredMonthlyPay).toBeUndefined();
+  });
+
+  it("rejects a monthly figure that is not a positive money value", async () => {
+    const res = await POST(post(body({ monthlyPay: "0" })));
+    expect(res.status).toBe(400);
+    expect(saved.leads).toHaveLength(0);
+  });
+
+  it("rejects a monthly figure that does not parse as money", async () => {
+    const res = await POST(post(body({ monthlyPay: "not a number" })));
+    expect(res.status).toBe(400);
+    expect(saved.leads).toHaveLength(0);
+  });
+});
+
 describe("WEB_CONSENT_STATEMENT — must name WhatsApp", () => {
   it("mentions WhatsApp in the text a lead agrees to", () => {
     expect(WEB_CONSENT_STATEMENT.text).toMatch(/WhatsApp/);

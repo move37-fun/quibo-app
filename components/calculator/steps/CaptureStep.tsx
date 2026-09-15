@@ -103,6 +103,7 @@ function CaptureStep({
   refValue,
   taxYear,
   region,
+  monthlyPay,
   assetPurchases,
   assetDisposals,
   onBack,
@@ -119,6 +120,15 @@ function CaptureStep({
    * reproduce what the subbie was shown.
    */
   region: TaxRegion;
+  /**
+   * The monthly pay figure the input step's estimate was computed from, as typed
+   * (e.g. "3,000") — the same state ResultStep reads for its own display. Sent
+   * verbatim to /api/leads, which parses it through parsedMonthlyPay, so the
+   * stored figure is byte-identical to what produced the estimate this subbie
+   * saw. Defaults to "" when the calculator never captured one (a restored
+   * session with no submitted figures), which /api/leads treats as absent.
+   */
+  monthlyPay: string;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
   assetDisposals?: number;
@@ -190,6 +200,13 @@ function CaptureStep({
           sessionId,
           // Only ever set on the Other calculator (field hidden elsewhere); optional.
           selfDescribedTrade: values.selfDescribedTrade,
+          // The monthly figure the input step's estimate was computed from, as
+          // typed. /api/leads parses it through the same helper the lead-form
+          // route uses (parsedMonthlyPay) and persists it as
+          // declaredMonthlyPay — a later task reads it to choose between the
+          // estimate and upload links for a returning subbie. "" (no submitted
+          // figures to restore from) is read there as absent, not as zero.
+          monthlyPay,
           // Capture-only: which tax year the subbie is claiming for. Never affects
           // the estimate (always computed on the signed-off 2025/26 rates).
           taxYear,

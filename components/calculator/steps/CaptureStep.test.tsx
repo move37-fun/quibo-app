@@ -34,7 +34,11 @@ if (!found)
 const trade: Trade = found;
 
 function renderStep(
-  over: { trade?: Trade; onCaptured?: (outcome: CaptureOutcome) => void } = {},
+  over: {
+    trade?: Trade;
+    monthlyPay?: string;
+    onCaptured?: (outcome: CaptureOutcome) => void;
+  } = {},
 ) {
   return render(
     <CookieConsentProvider>
@@ -42,6 +46,7 @@ function renderStep(
         trade={over.trade ?? trade}
         taxYear="2025/26"
         region="rest_of_uk"
+        monthlyPay={over.monthlyPay ?? ""}
         onBack={() => {}}
         onCaptured={over.onCaptured ?? (() => {})}
       />
@@ -278,6 +283,53 @@ describe("CaptureStep", () => {
         token: undefined,
         account: false,
       });
+    });
+  });
+
+  /**
+   * The monthly figure the estimate was computed from, sent to /api/leads
+   * verbatim (Stage 2, Task 1) so a later link chooser (Task 4) has something to
+   * choose on. It must be the SAME state ResultStep displays — sending anything
+   * else would let the persisted figure disagree with the estimate this subbie
+   * actually saw.
+   */
+  describe("the monthly figure", () => {
+    it("sends the monthlyPay prop verbatim in the capture request", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      renderStep({ monthlyPay: "3,000" });
+      fillTheForm();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const [, init] = fetchSpy.mock.calls[0];
+      const sent = JSON.parse((init as RequestInit).body as string);
+      expect(sent.monthlyPay).toBe("3,000");
+    });
+
+    it("sends an empty string, never undefined, when no figure was submitted", async () => {
+      // A restored session with no submitted figures still has to POST a body
+      // /api/leads can read as "absent" — omitting the key entirely would work
+      // too, but the empty string is what a fresh CaptureStep mount actually
+      // produces, so this pins that shape rather than the alternative.
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      renderStep();
+      fillTheForm();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const [, init] = fetchSpy.mock.calls[0];
+      const sent = JSON.parse((init as RequestInit).body as string);
+      expect(sent.monthlyPay).toBe("");
     });
   });
 

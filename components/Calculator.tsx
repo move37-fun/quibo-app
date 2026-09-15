@@ -441,6 +441,9 @@ export function Calculator({
             refValue={ref}
             taxYear={taxYear}
             region={region}
+            // The same figure ResultStep displays — the estimate's own source of
+            // truth (see the monthlyPay="" fallback below it, mirrored here).
+            monthlyPay={submitted?.monthlyPay ?? ""}
             // Capture-only capital items, remembered from the input step (undefined
             // if not entered) — sent with the lead, never used in the estimate.
             assetPurchases={assetPurchases}

@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
 import { looksLikeEmail } from "@/lib/leads/email";
+import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
 import { provisionCapturedLead } from "@/lib/leads/provision";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
@@ -73,6 +74,21 @@ export async function POST(request: Request) {
   if (!isTaxYearOption(body.taxYear)) {
     return NextResponse.json(
       { ok: false, error: "Please choose which tax year you're claiming for." },
+      { status: 400 },
+    );
+  }
+
+  // The monthly figure the calculator collected, so a later link chooser (Task 4)
+  // has something to choose on. Parsed with the SAME helper the lead-form route
+  // uses (lib/leads/monthly-pay.ts) so the two capture paths can't disagree about
+  // what a valid figure is. Absent stays NULL (the calculator sends it on every
+  // capture, but this endpoint has no other caller enforcing that); present but
+  // unusable is refused rather than silently dropped, because a figure we drop
+  // here is one the estimate page would have to ask for again.
+  const monthlyPay = parsedMonthlyPay(body.monthlyPay);
+  if (!monthlyPay.ok) {
+    return NextResponse.json(
+      { ok: false, error: monthlyPay.error },
       { status: 400 },
     );
   }
@@ -141,6 +157,10 @@ export async function POST(request: Request) {
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),
     assetDisposals: asOptionalNumber(body.assetDisposals),
+    // The monthly figure the calculator collected (already validated above via
+    // parsedMonthlyPay). Undefined (→ null on save) when the request sent none —
+    // the estimate page reads that as "ask them", never as zero.
+    declaredMonthlyPay: monthlyPay.value,
   };
 
   const result = await getLeadStore().save(lead);
