@@ -9,9 +9,52 @@ export interface BlockedDocumentsNoticeProps {
    * beside it.
    */
   blockedFamilies: readonly BlockedFamily[];
-  /** Where "send them again" returns the subbie to re-upload. */
+  /** Where the remedy link returns the subbie to upload. */
   reviewHref: string;
 }
+
+/**
+ * What the subbie should actually DO, which differs by reason.
+ *
+ * ⛔ "SEND THEM AGAIN" IS WRONG FOR TWO OF THE THREE REASONS, and telling
+ * someone to repeat an action that cannot work is its own kind of untruth.
+ * Only `unreadable` means a file itself failed, where re-sending a better copy
+ * is the fix. `broken` and `period_unreadable` mean every file was read and
+ * reconciled perfectly and only the month-to-month join failed, so the subbie
+ * already holds those documents and re-uploading them changes nothing: what is
+ * missing is a month we have never seen, or two statements covering the same
+ * days. Sending them back to the upload page with the same files is how a
+ * product feels broken even when every sentence on the screen is true.
+ */
+type Remedy = "resend" | "find_missing_month" | "both";
+
+function remedyFor(families: readonly BlockedFamily[]): Remedy {
+  const isChainGap = (family: BlockedFamily) =>
+    family.reason === "broken" || family.reason === "period_unreadable";
+  if (families.every(isChainGap)) return "find_missing_month";
+  if (families.every((family) => family.reason === "unreadable")) {
+    return "resend";
+  }
+  // One family could not be read and another did not join up. Name both
+  // actions rather than picking whichever happens to be listed first.
+  return "both";
+}
+
+/** The sentence before the link, and the link's own words. */
+const REMEDY_COPY: Record<Remedy, { lead: string; link: string }> = {
+  resend: {
+    lead: "This is not urgent: you can carry on as you are, or",
+    link: "send them to us again",
+  },
+  find_missing_month: {
+    lead: "That usually means a month is missing rather than anything being wrong with what you sent. You can carry on as you are, or",
+    link: "send us the month we have not seen",
+  },
+  both: {
+    lead: "Some could not be read, and some look like a month is missing. You can carry on as you are, or",
+    link: "send us what is missing",
+  },
+};
 
 const FAMILY_LABEL: Record<BlockedFamily["source"], string> = {
   bank: "bank statements",
@@ -55,6 +98,8 @@ export function BlockedDocumentsNotice({
 }: BlockedDocumentsNoticeProps) {
   if (blockedFamilies.length === 0) return null;
 
+  const remedy = remedyFor(blockedFamilies);
+
   return (
     <Card>
       <CardHeader>
@@ -70,16 +115,21 @@ export function BlockedDocumentsNotice({
         used" is the one claim true under all three, and it is already the
         card's own title above, so this sentence stays consistent with it rather
         than contradicting it. */}
+        {/* ⛔ AND THE REMEDY DIFFERS BY REASON. "Send them again" only helps
+        when a file itself failed. On a chain gap the subbie already holds every
+        document we have, so re-uploading them changes nothing: what is missing
+        is a month we have never seen. Sending someone to repeat an action that
+        cannot work is how a product feels broken while every sentence on the
+        screen stays true. See `remedyFor`. */}
         <p>
           We could not use your {familyList(blockedFamilies)}, so the figures
-          below do not include them. This is not urgent: you can carry on as you
-          are, or{" "}
+          below do not include them. {REMEDY_COPY[remedy].lead}{" "}
           {/* A plain anchor, not next/link's soft navigation: `reviewHref`
               can carry the upload token that IS this journey's credential
               (see the token page's own "Check what we found" link), and a
               document navigation is what keeps a resident Meta Pixel off it. */}
           <a href={reviewHref} className="underline">
-            send them to us again
+            {REMEDY_COPY[remedy].link}
           </a>{" "}
           and we will add them in.
         </p>

@@ -91,6 +91,65 @@ describe("BlockedDocumentsNotice", () => {
     },
   );
 
+  // ⛔ THE REMEDY IS THE POINT, NOT JUST THE DIAGNOSIS. Telling a subbie to
+  // "send them again" when every file was read fine and only a month is missing
+  // sends them to repeat an action that cannot work: they already hold those
+  // documents. These three cases pin the action to the reason.
+  it("asks for the MISSING MONTH, not a re-send, when only the chain broke", () => {
+    render(
+      <BlockedDocumentsNotice
+        blockedFamilies={[{ source: "bank", reason: "broken" }]}
+        reviewHref="/dashboard"
+      />,
+    );
+
+    expect(screen.getByText(/a month is missing/i)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /month we have not seen/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/send them to us again/i)).toBeNull();
+  });
+
+  it("treats a period overlap the same way, since the files are also fine there", () => {
+    render(
+      <BlockedDocumentsNotice
+        blockedFamilies={[{ source: "bank", reason: "period_unreadable" }]}
+        reviewHref="/dashboard"
+      />,
+    );
+
+    expect(screen.queryByText(/send them to us again/i)).toBeNull();
+  });
+
+  it("asks for a re-send when the files themselves could not be read", () => {
+    render(
+      <BlockedDocumentsNotice
+        blockedFamilies={[{ source: "credit_card", reason: "unreadable" }]}
+        reviewHref="/dashboard"
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: /send them to us again/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/a month is missing/i)).toBeNull();
+  });
+
+  it("names both actions when one family failed to read and another failed to join", () => {
+    render(
+      <BlockedDocumentsNotice
+        blockedFamilies={[
+          { source: "bank", reason: "broken" },
+          { source: "credit_card", reason: "unreadable" },
+        ]}
+        reviewHref="/dashboard"
+      />,
+    );
+
+    expect(screen.getByText(/could not be read/i)).toBeTruthy();
+    expect(screen.getByText(/a month is missing/i)).toBeTruthy();
+  });
+
   it("names both families when both are blocked", () => {
     render(
       <BlockedDocumentsNotice
