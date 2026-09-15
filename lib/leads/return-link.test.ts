@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
     >(),
   whatsAppOptInFor: vi.fn(),
   whatsAppSendAllowed: vi.fn(),
+  logAdminAction: vi.fn<(entry: unknown) => Promise<boolean>>(),
 }));
 
 vi.mock("@/lib/env", () => ({ readEnv: (key: string) => h.env[key] }));
@@ -43,6 +44,8 @@ vi.mock("@/lib/cis-documents/store", () => ({
 
 vi.mock("@/lib/whatsapp/send", () => ({ sendSmsMessage: h.sendSmsMessage }));
 
+vi.mock("@/lib/admin/audit", () => ({ logAdminAction: h.logAdminAction }));
+
 // Stubbed ONLY so the "never consulted" assertion below is a real claim rather than
 // an accident of these modules being awkward to import. See that test for why.
 vi.mock("@/lib/whatsapp/opt-in-lookup", () => ({
@@ -52,6 +55,7 @@ vi.mock("@/lib/whatsapp/opt-in", () => ({
   whatsAppSendAllowed: h.whatsAppSendAllowed,
 }));
 
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { maskMobile, sendReturnLink } from "@/lib/leads/return-link";
 
 const MOBILE = "+447700900123";
@@ -69,6 +73,7 @@ beforeEach(() => {
     link: "https://quibo.co.uk/upload/tok_fresh",
   });
   h.sendSmsMessage.mockResolvedValue({ ok: true });
+  h.logAdminAction.mockResolvedValue(true);
 });
 
 describe("sendReturnLink", () => {
@@ -128,6 +133,76 @@ describe("sendReturnLink", () => {
       MOBILE,
       expect.stringContaining("https://quibo.co.uk/upload/tok_fresh"),
     );
+  });
+
+  it("audits the mint, with the lifetime and the origin and nothing else", async () => {
+    // The mint is auditable HERE even though createUploadLink writes no row of its
+    // own: that omission is justified by the token never leaving the server, and on
+    // this path it leaves by SMS. Precedent: lib/lead-form/intake.ts.
+    h.findActiveTokenForLead.mockResolvedValue(null);
+
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.logAdminAction).toHaveBeenCalledWith({
+      action: "upload_link_generated",
+      actor: null,
+      subjectType: "lead",
+      subjectId: "lead-1",
+      leadId: "lead-1",
+      // Never the token, never either link, never the mobile.
+      metadata: {
+        ttlHours: UPLOAD_TOKEN_TTL_HOURS,
+        via: "return_link_automation",
+      },
+    });
+  });
+
+  it("does not audit a generated link when it only reused a live token", async () => {
+    // Nothing was generated, so recording that action would misdescribe the event.
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.logAdminAction).not.toHaveBeenCalled();
+  });
+
+  it("still sends and stamps when the audit write fails", async () => {
+    // DELIBERATELY NOT FAIL-CLOSED, unlike intake.ts. This response is
+    // success-shaped by design for non-enumeration, so withholding on a failed
+    // audit write would promise a link that never went out.
+    h.findActiveTokenForLead.mockResolvedValue(null);
+    h.logAdminAction.mockResolvedValue(false);
+
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).toHaveBeenCalled();
+    expect(h.recordReturnLinkSent).toHaveBeenCalledWith("lead-1");
+    expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+  });
+
+  it("does not audit a mint whose send then failed", async () => {
+    // The trail must never claim a disclosure that did not happen, which is why
+    // the row is written after the send, exactly as the throttle stamp is.
+    h.findActiveTokenForLead.mockResolvedValue(null);
+    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.logAdminAction).not.toHaveBeenCalled();
   });
 
   it("does not send when the token can be neither found nor minted", async () => {

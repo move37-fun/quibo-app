@@ -32,6 +32,8 @@
  */
 
 import "server-only";
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { logAdminAction } from "@/lib/admin/audit";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { readEnv } from "@/lib/env";
 import { estimateLinkFor } from "@/lib/estimate/link";
@@ -174,7 +176,10 @@ export async function sendReturnLink({
   // whole stage exists to stop.
   const store = getCisDocumentStore();
   const existing = await store.findActiveTokenForLead(leadId);
-  const token = existing ?? (await store.createUploadLink(leadId)).token;
+  // `minted` is kept, rather than collapsed into `token`, because the audit row
+  // below turns on whether this call GENERATED a credential or merely reused one.
+  const minted = existing ? null : await store.createUploadLink(leadId);
+  const token = existing ?? minted?.token;
   if (!token) {
     console.error("[leads] return link not sent: no usable token", {
       lead: leadId,
@@ -192,9 +197,51 @@ export async function sendReturnLink({
       : `${base}/upload/${token}`;
   if (!link) return { sent: false, maskedMobile };
 
-  // 5. SEND, then 6. STAMP — and only on success.
+  // 5. SEND, then 6. AUDIT AND STAMP — and only on success.
   if (!(await deliver(leadId, mobile, link)))
     return { sent: false, maskedMobile };
+
+  // ONLY WHEN THIS CALL MINTED ONE. Reusing a live token generates nothing, and
+  // recording `upload_link_generated` for it would misdescribe the event in the
+  // trail. The mint IS auditable here even though `createUploadLink` itself writes
+  // no row: that omission is justified by the token not leaving the server, and on
+  // this path it does leave, by SMS. Precedent is lib/lead-form/intake.ts, which
+  // mints, texts the lead's own mobile, and audits with a null actor and a `via`.
+  //
+  // ⚠️ DELIBERATELY NOT FAIL-CLOSED, unlike intake.ts, and that difference is not an
+  // oversight. That path can withhold the link and answer "refused" honestly. This
+  // one cannot: its response is success-shaped BY DESIGN, for non-enumeration, so
+  // refusing on a failed audit write would tell a returning subbie their link is on
+  // its way when nothing went out — the exact failure the throttle migration's
+  // header warns against. So the failure is logged and the flow continues.
+  //
+  // AFTER THE SEND, for the same reason the throttle stamp is: the trail must never
+  // claim a disclosure that did not happen.
+  //
+  // metadata carries the lifetime and the origin and NOTHING else — never the
+  // token, never either link, never the mobile, or the trail becomes a way in
+  // rather than a record of one.
+  if (minted) {
+    const recorded = await logAdminAction({
+      action: "upload_link_generated",
+      // No human actor: this is the automation. `via` names it so the trail never
+      // implies a member of staff minted the link.
+      actor: null,
+      subjectType: "lead",
+      subjectId: leadId,
+      leadId,
+      metadata: {
+        ttlHours: UPLOAD_TOKEN_TTL_HOURS,
+        via: "return_link_automation",
+      },
+    });
+    if (!recorded) {
+      console.error("[leads] return link minted but not audited", {
+        lead: leadId,
+      });
+    }
+  }
+
   await getLeadStore().recordReturnLinkSent(leadId);
   return { sent: true, maskedMobile };
 }
