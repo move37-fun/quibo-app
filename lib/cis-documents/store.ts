@@ -339,10 +339,11 @@ export interface CisDocumentStore {
    * NOT consult this one — see the migration's column comment for the full
    * warning this is copied from.
    *
-   * ⛔ ORPHANED, NOT DEAD. No production caller today — `loadCaseArtefacts` (a
-   * later task) will read the column directly inside its own batched query
-   * instead of calling this method. It exists here so `recordCisSkip`'s write
-   * has a read-back to prove it in tests. Do not delete it as unused.
+   * ⛔ ORPHANED, NOT DEAD. No production caller today — `loadCaseArtefacts`
+   * reads the column directly inside its own batched query instead of calling
+   * this method (lib/case-status/store.ts's `skipped` count, added on this
+   * same branch). It exists here so `recordCisSkip`'s write has a read-back
+   * to prove it in tests. Do not delete it as unused.
    */
   cisSkippedAt(leadId: string): Promise<string | null>;
 }

@@ -69,10 +69,6 @@ export default async function ReviewStepPage({
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
 
-  // Records that the step was opened, which no artefact can show. Before the
-  // artefact load, exactly as the other step pages do.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "ai_review");
-
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
@@ -92,6 +88,14 @@ export default async function ReviewStepPage({
     );
     if (target) redirect(target);
   }
+
+  // Records that the step was opened, which no artefact can show. BELOW the
+  // redirect check (FIX 2, 15 Sep 2026), not before it as this used to be:
+  // `redirect()` throws, so recording first would still have written an
+  // `ai_review` visit for a request the guard immediately bounced away,
+  // inflating the drop-off metric this call exists to produce in the
+  // direction that looks like success.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "ai_review");
 
   const knowledge = progressLeadId
     ? artifacts
@@ -131,8 +135,15 @@ export default async function ReviewStepPage({
           >
             Secure upload
           </Badge>
+          {/* FIX 6, 15 Sep 2026: "We're reading your statements" was false in
+              a state this page is reachable in — a returning subbie whose
+              statements are already read and sorted (going back to check the
+              review step is legitimate; see the step-guard's behind-is-
+              served rule). This heading makes no claim about WHERE the
+              reading has got to, so it stays true whether it is still
+              running or long finished. */}
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            We&apos;re reading your statements
+            What we found in your statements
           </h1>
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
             Our AI reads what you sent and works out which payments count
@@ -194,13 +205,20 @@ export default async function ReviewStepPage({
           ⛔ THE "CLOSE THIS PAGE" LINE IS LOAD-BEARING COPY, NOT REASSURANCE
           FILLER. The decision not to email a subbie when their parse finishes
           (spec, "Decisions taken") is only defensible because this page tells
-          them plainly that leaving is safe and that their link brings them
-          back to the same place. As body copy, not a footnote: it is the one
-          thing standing in for the email that was deliberately not sent.
+          them plainly that leaving is safe. As body copy, not a footnote: it
+          is the one thing standing in for the email that was deliberately not
+          sent.
+
+          ⚠️ FIX 6, 15 Sep 2026: it used to promise their link "lands right
+          back here", which was false the moment proposals existed — the
+          index redirector (`/upload/[token]`) sends a subbie whose position
+          has moved on to `/questions` instead, not back to this exact page.
+          The wording below makes the weaker, always-true claim instead: the
+          link always resolves to wherever the case has actually got to.
         */}
         <p className="text-muted-foreground mt-5 text-center text-sm leading-relaxed">
-          You can close this page and come back whenever you like: just open
-          your link again and you&apos;ll land right back here.
+          You can close this page and come back whenever you like: your link
+          always takes you to wherever your case has got to.
         </p>
       </section>
 

@@ -243,10 +243,14 @@ export type ParseProgressCredential = { token: string };
  * never anything implying we have agreed a figure with anyone.
  *
  * Absent on the CIS panel mount (`/cis`), where the onward control is the
- * existing hard-coded "Check what we found" anchor below and is deliberately
- * never gated on an upload succeeding. The bank step passes it too (as of this
- * change) precisely so it can point past the review step once the stepped
- * journey is on, rather than at the questions page directly.
+ * existing hard-coded "Check what we found" anchor below — which IS gated on
+ * `categorised === "done"`, same as every Next control in this file. The
+ * control that is genuinely NEVER gated on an upload succeeding is a
+ * different one entirely: the CIS step's own "Next: send your bank
+ * statements" button, in `CisStepBody.tsx`, which this component does not
+ * render. The bank step passes `nextHref` too (as of this change) precisely
+ * so it can point past the review step once the stepped journey is on,
+ * rather than at the questions page directly.
  *
  * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
  *   · a string: render the Next button, and suppress the legacy anchor.
@@ -278,6 +282,22 @@ type ParseProgressNext = {
    * changes; this only decides whether that section is drawn HERE.
    */
   showCis?: boolean;
+  /**
+   * Whether this list's own `BlockedDocumentsNotice` mount renders. Defaults
+   * to `true`.
+   *
+   * `false` on the questions-step mount ONLY (FIX 3, 15 Sep 2026): that page
+   * already renders its OWN copy of this notice, built from
+   * `loaded.blockedFamilies` — the same `assessBatchForGrouping` verdict the
+   * confirmation cards themselves are built from. This mount's own notice
+   * would instead read `progress.blockedFamilies` off a SEPARATE poll
+   * response, so the two could name a different blocked family on the same
+   * screen — worse than either notice alone, since the whole point of the
+   * disclosure is to be trusted. One notice, one source of truth; every
+   * other mount (cis, bank, review) has no sibling notice of its own, so they
+   * keep the default.
+   */
+  showBlocked?: boolean;
 };
 
 /**
@@ -329,7 +349,7 @@ export function ParseProgressList(
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token, nextHref, showCis = true } = props;
+  const { token, nextHref, showCis = true, showBlocked = true } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -458,8 +478,18 @@ export function ParseProgressList(
         >
           {/* The trigger names the same "CIS statements" the signed-in
               dashboard uses, so the two surfaces cannot describe the same
-              documents differently — see DocumentFamilyGroup.tsx. */}
-          <DocumentFamilyGroup title="CIS statements" count={cis.files.length}>
+              documents differently — see DocumentFamilyGroup.tsx.
+
+              ⚠️ `|| undefined`, NOT the bare count (FIX 4, 15 Sep 2026).
+              `cis.files.length` is exactly `0` in the state right below,
+              where the row proved the arrival but the storage listing did
+              not answer — the reassurance "We've got your CIS statements"
+              would sit directly under a heading reading "CIS statements
+              (0)", contradicting it. */}
+          <DocumentFamilyGroup
+            title="CIS statements"
+            count={cis.files.length || undefined}
+          >
             {cis.files.length > 0 ? (
               <>
                 {cisSent && (
@@ -517,15 +547,23 @@ export function ParseProgressList(
           nothing when nothing was blocked. Same component and the same
           `BlockedFamily` shape the dashboard's question doors use, so this
           screen and those two cannot drift about what "blocked" means. */}
-          <div className="mt-3">
-            {/* `?? []`, not a bare read: a tab left open across a deploy polls the
-            OLD route shape until it next reloads, same as `cis`/`categorised`
-            below tolerate an older response rather than throwing on one. */}
-            <BlockedDocumentsNotice
-              blockedFamilies={progress.blockedFamilies ?? []}
-              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
-            />
-          </div>
+          {/* GATED ON `showBlocked` (FIX 3, 15 Sep 2026): the questions step
+          mounts its OWN copy of this notice from `loaded.blockedFamilies` —
+          the very verdict its confirmation cards are built from — and passes
+          `showBlocked={false}` here so the two cannot disagree about which
+          family was blocked. Every other mount has no sibling notice, so it
+          keeps the default. */}
+          {showBlocked && (
+            <div className="mt-3">
+              {/* `?? []`, not a bare read: a tab left open across a deploy polls the
+              OLD route shape until it next reloads, same as `cis`/`categorised`
+              below tolerate an older response rather than throwing on one. */}
+              <BlockedDocumentsNotice
+                blockedFamilies={progress.blockedFamilies ?? []}
+                reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+              />
+            </div>
+          )}
 
           {progress.read > 0 && (
             <p className="mt-3 text-sm font-medium">

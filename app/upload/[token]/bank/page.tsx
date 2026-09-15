@@ -75,10 +75,6 @@ export default async function BankUploadPage({
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
 
-  // Records that the step was opened, which no artefact can show.
-  if (progressLeadId)
-    await recordStationVisit(progressLeadId, "bank_documents");
-
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
@@ -98,6 +94,15 @@ export default async function BankUploadPage({
     );
     if (target) redirect(target);
   }
+
+  // Records that the step was opened, which no artefact can show. BELOW the
+  // redirect check on purpose (FIX 2, 15 Sep 2026): `redirect()` throws, so
+  // recording here first would still have written a `bank_documents` visit
+  // for a request the guard immediately bounced away — inflating the
+  // drop-off metric this call exists to produce, in the direction that looks
+  // like success. Reached only for a request this page actually serves.
+  if (progressLeadId)
+    await recordStationVisit(progressLeadId, "bank_documents");
 
   const knowledge = progressLeadId
     ? artifacts

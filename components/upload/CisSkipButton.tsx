@@ -17,9 +17,17 @@
  *
  * ⚠️ NAVIGATES EVEN WHEN THE POST FAILS. The skip is a convenience, not a
  * consent record: a subbie whose phone dropped the request must not be trapped
- * on a step they have told us does not apply to them. The cost of the failure
- * is that they are asked once more on their next visit, which is exactly the
- * behaviour before this control existed.
+ * on a step they have told us does not apply to them.
+ *
+ * Before FIX 1 (lib/journey/step-guard.ts, 15 Sep 2026) a failed POST left
+ * the recorded position at `cis_documents`, so navigating to `/bank` bounced
+ * straight back here — the skip button's one failure mode was silently
+ * returning the subbie to the exact page they had just tried to leave.
+ * `bank_documents` is now ALWAYS servable regardless of position, so the
+ * navigation genuinely lands on `/bank` and stays there even when the POST
+ * failed. The real cost of a failed POST is narrower: `cis_skipped_at` was
+ * never recorded, so the subbie is simply asked once more on their next
+ * visit to the CIS step.
  *
  * A document navigation rather than a router push: /upload paths are
  * credentials and only a document navigation drops a resident fbevents.js.

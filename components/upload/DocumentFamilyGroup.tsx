@@ -29,6 +29,15 @@ import {
  * Presentational only: it groups whatever `children` it is given and decides
  * nothing about document state. `family` itself is a grouping label carried by
  * the caller — see the module doc on `lib/upload/parse-progress.ts`.
+ *
+ * ⚠️ `count` IS OPTIONAL (FIX 4, 15 Sep 2026). Omitting it renders the title
+ * with no `(N)` at all, rather than `(0)` — the CIS group's own count is
+ * `cis.files.length`, which is exactly `0` in the one state whose entire
+ * purpose is to reassure ("We've got your CIS statements", when the arrival
+ * marker fired but the storage listing did not answer). A heading reading
+ * "CIS statements (0)" directly above that sentence contradicted it. Pass
+ * `count={n || undefined}` at the call site whenever `0` is reachable and
+ * should read as "nothing to count" rather than "we hold nothing".
  */
 export function DocumentFamilyGroup({
   title,
@@ -37,7 +46,7 @@ export function DocumentFamilyGroup({
   children,
 }: {
   title: string;
-  count: number;
+  count?: number;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
@@ -48,9 +57,7 @@ export function DocumentFamilyGroup({
       className="border-border border-b pb-4 last:border-b-0 last:pb-0"
     >
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 py-1 text-left text-sm font-semibold">
-        <span>
-          {title} ({count})
-        </span>
+        <span>{count === undefined ? title : `${title} (${count})`}</span>
         {/* Decorative only: the trigger's own role="button" and the
             open/closed state it exposes already carry the meaning for a
             screen reader. Rotated via the `data-panel-open` attribute Base UI

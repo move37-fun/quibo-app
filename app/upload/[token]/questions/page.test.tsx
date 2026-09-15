@@ -379,6 +379,48 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(link.getAttribute("href")).toBe("/upload/tok-good/bank");
   });
 
+  /**
+   * FIX 3, 15 Sep 2026. `ParseProgressList`'s own `BlockedDocumentsNotice`
+   * mount reads a DIFFERENT source (`progress.blockedFamilies`, off this
+   * page's own poll) than the page's own mount (`loaded.blockedFamilies`,
+   * off `loadCaseProposals`) — deliberately given a DIFFERENT blocked family
+   * here, so a duplicate notice would also disagree with the page's own one,
+   * not merely repeat it.
+   */
+  it("renders exactly one blocked-documents notice, even though ParseProgressList's own poll could disagree", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+          blockedFamilies: [{ source: "bank", reason: "broken" }],
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(
+      screen.getAllByText(/some of your documents could not be used/i),
+    ).toHaveLength(1);
+  });
+
   it("renders no blocked-documents notice when nothing was blocked", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
@@ -454,6 +496,27 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       await expect(renderPage()).rejects.toThrow(
         "NEXT_REDIRECT:/upload/tok-good/review",
       );
+    });
+
+    /**
+     * FIX 2, 15 Sep 2026. `recordStationVisit` moved BELOW the redirect check
+     * in page.tsx: `redirect()` throws, so recording first (as this page used
+     * to) still wrote a `questions` visit for a request the guard bounced
+     * away — inflating the drop-off metric this call exists to produce, in
+     * the direction that looks like success. Mutation-checked: reverting the
+     * call to above the redirect in page.tsx makes this test fail.
+     */
+    it("records no questions station visit when the guard redirects the request away", async () => {
+      state.stepped = true;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+      expect(recordStationVisit).not.toHaveBeenCalled();
     });
 
     it("serves the questions step when the position has already moved past it", async () => {

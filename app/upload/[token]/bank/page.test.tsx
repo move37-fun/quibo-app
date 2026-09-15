@@ -328,13 +328,22 @@ describe("/upload/[token]/bank", () => {
    * `bank_documents` and would redirect if the flag check were dropped.
    */
   describe("the step-ahead/step-behind navigation guard", () => {
-    it("redirects to the CIS step when the position has not reached bank yet", async () => {
+    /**
+     * FIX 1, 15 Sep 2026. This used to redirect back to the CIS step here —
+     * the exact trap that trapped a subbie on the CIS station with no working
+     * control forward, because every one of their escape routes (this page's
+     * own rail link, the CIS step's Next button, its skip button) pointed
+     * here and bounced. `bank_documents` is now ALWAYS servable, whatever the
+     * position: its input is the subbie's own files, exactly like
+     * `cis_documents`'s.
+     */
+    it("serves the bank step even when the position has not reached it yet", async () => {
       state.stepped = true;
       // Default fixture: nothing sent, so `positionFromArtifacts` resolves to
       // `cis_documents` — one station behind this page's own `bank_documents`.
-      await expect(renderPage()).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok-1/cis",
-      );
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("bank-form")).toBeTruthy();
     });
 
     it("serves the bank step when the position has already moved past it", async () => {

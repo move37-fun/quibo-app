@@ -13,24 +13,26 @@
  */
 import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 
 const state = vi.hoisted(() => ({
   stepped: false,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
+  // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
+  // inline structural cast listing the fields cannot drift loudly: when
+  // `JourneyArtifacts` gained `cisSkipped` on 15 Sep 2026, `tsc` saw nothing,
+  // and this mock quietly lost the ability to represent a subbie who skipped
+  // the CIS step.
   artefacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-  } as {
-    cisDocumentsReceived: boolean;
-    statementBatchCount: number;
-    proposalCount: number;
-    answerCount: number;
-    declarationCount: number;
-  } | null,
+    cisSkipped: false,
+  } as JourneyArtifacts | null,
 }));
 
 /** Sets the flag the way every sibling step-page test does. */
@@ -95,6 +97,7 @@ vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
   ),
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import ReviewStepPage from "./page";
 
 async function renderPage(token: string) {
@@ -148,9 +151,11 @@ beforeEach(() => {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    cisSkipped: false,
   };
   notFound.mockClear();
   redirectMock.mockClear();
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 afterEach(cleanup);
@@ -193,12 +198,6 @@ describe("/upload/[token]/review", () => {
   });
 
   /**
-   * Task 7, 15 Sep 2026: *"These should appear again in the AI Review and
-   * Questions steps."* (Gabriel, staging, on the CIS statements hidden from
-   * the bank page.) This page mounts `ParseProgressList` with no `showCis`
-   * override, so it keeps the component's default of `true`.
-   */
-  /**
    * Task 8 navigation rule, on this page's own station (`ai_review`). The
    * default fixture (CIS received, one bank batch, nothing categorised yet)
    * already resolves to `ai_review`, which is why every test above renders
@@ -216,10 +215,33 @@ describe("/upload/[token]/review", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
+        cisSkipped: false,
       };
       await expect(renderPage("tok")).rejects.toThrow(
         "NEXT_REDIRECT:/upload/tok/bank",
       );
+    });
+
+    /**
+     * FIX 2, 15 Sep 2026. `recordStationVisit` moved BELOW the redirect check
+     * in page.tsx: `redirect()` throws, so recording first (as this page used
+     * to) still wrote an `ai_review` visit for a request the guard bounced
+     * away — inflating the drop-off metric in the direction that looks like
+     * success. Mutation-checked: reverting the call to above the redirect in
+     * page.tsx makes this test fail.
+     */
+    it("records no ai_review station visit when the guard redirects the request away", async () => {
+      setFlag(true);
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 0,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      await expect(renderPage("tok")).rejects.toThrow("NEXT_REDIRECT");
+      expect(recordStationVisit).not.toHaveBeenCalled();
     });
 
     it("serves the review step when the position has already moved past it", async () => {
@@ -232,6 +254,7 @@ describe("/upload/[token]/review", () => {
         proposalCount: 1,
         answerCount: 1,
         declarationCount: 0,
+        cisSkipped: false,
       };
       const ui = await renderPage("tok");
       expect(redirectMock).not.toHaveBeenCalled();
@@ -241,6 +264,16 @@ describe("/upload/[token]/review", () => {
     });
   });
 
+  /**
+   * Task 7, 15 Sep 2026: *"These should appear again in the AI Review and
+   * Questions steps."* (Gabriel, staging, on the CIS statements hidden from
+   * the bank page.) This page mounts `ParseProgressList` with no `showCis`
+   * override, so it keeps the component's default of `true`.
+   *
+   * ⚠️ MOVED HERE 15 Sep 2026 (FIX 8) — it used to sit above the
+   * navigation-guard `describe` two blocks up, describing this test from 45
+   * lines away with nothing between them naming which test it was about.
+   */
   it("renders the CIS statements it holds, unlike the bank step", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

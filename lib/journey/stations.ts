@@ -341,12 +341,35 @@ export function stepPathFor(
 /**
  * How to open one station, or undefined when it must not be offered.
  *
- * ⚠️ THE `questions` GUARD IS NOT COSMETIC. /upload/[token]/questions 404s
- * while EXPENSE_TAXONOMY_SIGNED_OFF is false, and again while nothing has been
- * derived to ask, so linking it from a rail whose position has not reached it
- * sends a subbie into a 404 from the one surface that is meant to reassure
- * them. Withhold the link instead: a station with no link still shows its
- * label and its state.
+ * ⚠️ GENERALISED 15 SEP 2026 (FIX 1), BUT NOT UNCONDITIONALLY. This used to
+ * withhold a link only for `questions` specifically, reasoning that
+ * /upload/[token]/questions 404s while EXPENSE_TAXONOMY_SIGNED_OFF is false,
+ * and again while nothing has been derived to ask — so linking it from a rail
+ * whose position has not reached it sent a subbie into a 404 from the one
+ * surface that is meant to reassure them. That reason is UNCONDITIONAL on
+ * `stepped`: the taxonomy gate 404s regardless of the journey flag, so
+ * `questions` withholds its ahead-link in both worlds, exactly as before.
+ *
+ * The new, wider reason is different: `step-guard.ts`'s
+ * `redirectTargetForStep` bounces a request for a station ahead of the
+ * position straight back to it, so advertising ANY such station in the rail
+ * offers a destination the guard refuses. But that guard is only ever
+ * INVOKED while `stepped` is true — every page that calls it gates on
+ * `TOKEN_JOURNEY_STEPPED` first (`cis` and `review` 404 outright otherwise;
+ * `bank` and `questions` check the flag alongside `artifacts`). While
+ * unstepped, no page redirects on position at all, so there is nothing here
+ * for the rail to be advertising falsely, and withholding the link anyway
+ * would silently regress the one-page (flag-off) journey's own working rail
+ * for no protective reason. So the general rule is gated on `stepped`;
+ * `questions`'s own 404 reason is not, because it is independent of it.
+ *
+ * `bank_documents` is the one station the guard never bounces even while
+ * stepped (it is always servable — see `redirectTargetForStep`'s own doc
+ * comment), but the rail still withholds its link when it is ahead of the
+ * position: this rule is about what the rail ADVERTISES, not about what the
+ * guard would do if followed, and a subbie's own primary control (the page's
+ * "Next" button, or the CIS step's skip button) is what carries them there
+ * instead.
  */
 function navFor(
   station: JourneyStation,
@@ -357,10 +380,9 @@ function navFor(
   if (!source) return undefined;
   const href = stepPathFor(station, source.token, { stepped });
   if (!href) return undefined;
-  if (
-    station === "questions" &&
-    JOURNEY_STATIONS.indexOf(position) < JOURNEY_STATIONS.indexOf("questions")
-  ) {
+  const ahead =
+    JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
+  if (ahead && (stepped || station === "questions")) {
     return undefined;
   }
   // No self-link: this is the page being drawn.

@@ -12,24 +12,26 @@
  */
 import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 
 const state = vi.hoisted(() => ({
   stepped: false,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
+  // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
+  // inline structural cast listing the fields cannot drift loudly: when
+  // `JourneyArtifacts` gained `cisSkipped` on 15 Sep 2026, `tsc` saw nothing,
+  // and this mock quietly lost the ability to represent a subbie who skipped
+  // the CIS step.
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-  } as {
-    cisDocumentsReceived: boolean;
-    statementBatchCount: number;
-    proposalCount: number;
-    answerCount: number;
-    declarationCount: number;
-  } | null,
+    cisSkipped: false,
+  } as JourneyArtifacts | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -104,6 +106,7 @@ beforeEach(() => {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    cisSkipped: false,
   };
   notFound.mockClear();
   redirectMock.mockClear();
@@ -162,6 +165,7 @@ describe("/upload/[token]/cis", () => {
       proposalCount: 1,
       answerCount: 1,
       declarationCount: 1,
+      cisSkipped: false,
     };
     const { container } = await renderPage("tok");
     expect(redirectMock).not.toHaveBeenCalled();

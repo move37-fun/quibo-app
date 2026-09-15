@@ -461,6 +461,24 @@ describe("journeyStationsFrom — navigation", () => {
     });
     expect(navOf(rail, "questions")).toBeUndefined();
   });
+
+  /**
+   * FIX 1, 15 Sep 2026. This used to be special-cased to `questions` alone;
+   * it is now a general rule, so a station with no special 404 reason of its
+   * own — `bank_documents` and `ai_review` here — is withheld too, whenever
+   * it sits ahead of the position. `bank_documents` is servable REGARDLESS of
+   * position since this same fix (see step-guard.test.ts), but the rail still
+   * does not advertise it ahead of where the subbie has got to.
+   */
+  it("withholds a link for ANY station ahead of the position, not just questions", () => {
+    const rail = journeyStationsFrom(known(), "cis_documents", {
+      formReachable: true,
+      stepped: true,
+      nav: { kind: "token", token: "tok-1", here: "cis_documents" },
+    });
+    expect(navOf(rail, "bank_documents")).toBeUndefined();
+    expect(navOf(rail, "ai_review")).toBeUndefined();
+  });
 });
 
 describe("a recorded CIS skip", () => {

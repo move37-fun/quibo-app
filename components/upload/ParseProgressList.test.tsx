@@ -640,7 +640,10 @@ describe("ParseProgressList — the link onward", () => {
       categorised: "done",
     });
 
-  it("offers the review link once everything is sorted", async () => {
+  // ⚠️ RENAMED (FIX 8, 15 Sep 2026): this asserts the LEGACY "check what we
+  // found" anchor, which points at /questions — not the /review route the
+  // old name could be misread as testing.
+  it("offers the legacy 'check what we found' link to /questions once everything is sorted", async () => {
     answer(done());
 
     render(<ParseProgressList token="tok" />);
@@ -720,6 +723,11 @@ describe("ParseProgressList — the link onward", () => {
       await waitFor(() =>
         expect(screen.getByText(/we’ve got your cis statements/i)).toBeTruthy(),
       );
+      // FIX 4, 15 Sep 2026: the heading directly above that reassurance must
+      // not contradict it by reading "CIS statements (0)".
+      expect(
+        screen.getByRole("button", { name: /cis statements/i }).textContent,
+      ).not.toContain("(0)");
     });
 
     it("does not claim to be reading them when nothing else arrived", async () => {
@@ -929,6 +937,43 @@ describe("showCis", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
+  });
+});
+
+/**
+ * FIX 3, 15 Sep 2026: the questions step mounts its own copy of
+ * `BlockedDocumentsNotice`, built from a different source (the categorise
+ * verdict, not this poll response), so this mount's own copy must be
+ * suppressible to avoid two notices that could disagree.
+ */
+describe("showBlocked", () => {
+  const blocked = () =>
+    progress({
+      files: [{ name: "march.pdf", state: "read" }],
+      read: 1,
+      total: 1,
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+    });
+
+  it("renders its own blocked-documents notice by default", async () => {
+    answer(blocked());
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+  });
+
+  it("suppresses its own notice when showBlocked is false, the questions page's own mount", async () => {
+    answer(blocked());
+    render(<ParseProgressList token="tok" showBlocked={false} />);
+
+    // The bank half still renders, so this proves the notice specifically
+    // was suppressed rather than the component rendering nothing at all.
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
   });
 });
 

@@ -130,9 +130,6 @@ export default async function TokenQuestionsPage({
   // them indistinguishable here.
   if (!leadId) notFound();
 
-  // Records that the step was opened, which no artefact can show.
-  if (leadId) await recordStationVisit(leadId, "questions");
-
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
   const artifacts = await loadCaseArtefacts(leadId);
@@ -156,9 +153,17 @@ export default async function TokenQuestionsPage({
     if (target) redirect(target);
   }
 
-  // `leadId` is guaranteed non-null here (the notFound() above already refused
-  // a missing one), so knowledge is always `known` or `unreadable`, never
-  // `no_lead`.
+  // Records that the step was opened, which no artefact can show. BELOW the
+  // redirect check (FIX 2, 15 Sep 2026), not before it as this used to be:
+  // `redirect()` throws, so recording first would still have written a
+  // `questions` visit for a request the guard immediately bounced away,
+  // inflating the drop-off metric this call exists to produce in the
+  // direction that looks like success.
+  if (leadId) await recordStationVisit(leadId, "questions");
+
+  // `leadId` is guaranteed non-null here (the notFound() above already
+  // refused a missing one), so knowledge is always `known` or `unreadable`,
+  // never `no_lead`.
   const knowledge: JourneyKnowledge = artifacts
     ? { kind: "known", artifacts }
     : { kind: "unreadable" };
@@ -272,9 +277,20 @@ export default async function TokenQuestionsPage({
         linking the reader to where they already are, which is the same defect
         this journey spent 15 Sep 2026 removing from the VAT gate, the returning
         screen and every expired-link panel. There is nothing further this step
-        sends a subbie on to yet, so it says so explicitly. */}
+        sends a subbie on to yet, so it says so explicitly.
+
+        `showBlocked={false}` (FIX 3, 15 Sep 2026): this page mounts its OWN
+        `BlockedDocumentsNotice` below, from `loaded.blockedFamilies` — the
+        same verdict its confirmation cards are built from. Leaving this
+        mount's own copy on would read a SEPARATE poll response
+        (`progress.blockedFamilies`) and could name a different blocked
+        family on the same screen. */}
         <div className="mb-2">
-          <ParseProgressList token={token} nextHref={null} />
+          <ParseProgressList
+            token={token}
+            nextHref={null}
+            showBlocked={false}
+          />
         </div>
 
         {failed ? (

@@ -63,6 +63,18 @@ describe("DocumentFamilyGroup", () => {
     expect(screen.getByText("jan.pdf")).toBeTruthy();
   });
 
+  // FIX 4, 15 Sep 2026: omitting `count` must render no "(0)" — or any other
+  // parenthesised number — rather than defaulting the prop to zero.
+  it("omits the count entirely when count is undefined, rather than rendering (0)", () => {
+    render(
+      <DocumentFamilyGroup title="CIS statements">
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    const trigger = screen.getByRole("button", { name: /cis statements/i });
+    expect(trigger.textContent).not.toMatch(/\(\s*\d*\s*\)/);
+  });
+
   // `defaultOpen` is a real, functioning prop rather than decoration — a
   // plausible wrong implementation ignores it and always starts open, which
   // every other test here would still pass.

@@ -67,4 +67,21 @@ describe("redirectTargetForStep", () => {
       expect(target).toBeNull();
     }
   });
+
+  /**
+   * FIX 1, 15 Sep 2026. `bank_documents` is always servable, whatever the
+   * position: its input is the subbie's own files, exactly like
+   * `cis_documents`'s, so a subbie with nothing to send yet must still be able
+   * to reach the next document station. Before this fix a subbie standing on
+   * the CIS step bounced straight back from it — the page's own Next button,
+   * the skip button, and the rail's own "Bank documents" link all redirected
+   * to the page they were already on.
+   */
+  it("always serves bank_documents, whatever the position", () => {
+    for (const position of JOURNEY_STATIONS) {
+      expect(
+        redirectTargetForStep("bank_documents", position, "tok"),
+      ).toBeNull();
+    }
+  });
 });

@@ -204,7 +204,16 @@ export function CisStepBody({
         {/* ⚠️ ALWAYS PRESENT, NEVER GATED ON A SUCCESSFUL UPLOAD. A subbie with
             no CIS statements to hand still has to reach the bank step, and this
             is what makes "I submitted and there was no way onward" (James, 14
-            Sep 2026) unreachable rather than merely fixed.
+            Sep 2026) unreachable rather than merely fixed — not merely because
+            this button renders unconditionally, but because `bank_documents`
+            is now ALWAYS servable, whatever the subbie's position
+            (`redirectTargetForStep`, lib/journey/step-guard.ts, fixed 15 Sep
+            2026): its input is the subbie's own files, exactly like this
+            station's own input, so pressing this button can never bounce back
+            to the page it was pressed from. Before that fix, a subbie with
+            nothing sent yet stood at the `cis_documents` position, and this
+            same button pointed at a station the guard read as "too early" and
+            redirected straight back here.
 
             Withheld only on an expired link, where the next page would refuse
             them too.
