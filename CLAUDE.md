@@ -69,15 +69,37 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   Corrected here 9 Sep 2026; `.claude/rules/filing.md`, `.claude/rules/recompute.md` and
   `config/tax-rates.ts`'s comment still describe the removed tax-year selector.
 
+- **Reading an empty `read:signup-batch` as a broken script** — Stage 1 (14 Sep 2026) deleted
+  `DoneStep`, the only producer of `account_prompt_shown`/`account_prompt_clicked`. The event
+  names stay defined, unfired, for a later stage to reuse. **Do instead:** treat zero rows as
+  "no producer yet", not a query bug or a dead campaign, until that screen is rebuilt.
+
+- **Deleting `deriveSa103sValues` because it shows up unused** — Stage 1 deleted its only
+  caller (`HmrcBoxGuide`) without deleting the function, which carries an `⛔ ORPHANED, NOT
+  DEAD` comment explaining why a later stage is expected to need it. ⚠️ **`furthestPosition`
+  was on this list and is NOT orphaned any more:** #557 gave it three production callers (the
+  CIS, bank and questions station pages, which each combine the station they are with the
+  position their artefacts imply). **Do instead:** read the comment above an "unused" export
+  before deleting it, and grep for callers before repeating any orphan claim — an orphan is
+  the one kind of trap a later PR can silently falsify by giving the function work.
+
+- **Assuming the calculator's `canLeave` veto was the only unsaved-PII navigation warning** —
+  `components/file-help/PrepareReturnForm.tsx` has its own independent `beforeunload` guard that
+  survives the calculator no longer mounting the form, so reload/close/typed-URL is still
+  covered on the dashboard's prepare-return screen. What has no guard is narrower: its in-app
+  "Back" button, which `PreparedReturnFlow.tsx` never wires to the form's `onDirtyChange`.
+  **Do instead:** grep for `beforeunload` as well as the in-app veto before claiming a warning is
+  gone entirely.
+
 ## Project Overview
 
 **TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, answers **one question — their average MONTHLY pay, NET of CIS** ("What actually lands in your bank, after CIS comes off") — and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
 
 ⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). Same trap as `leads.declared_monthly_pay` — one reading, two surfaces.
 
-⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich, 2026-09-02: *"just assume it's this year"*; Gabriel, 2026-09-03 for region), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. `leads.tax_year` still fills, as `tax_year_source: "assumed"`; `PrepareReturnForm` asks region later, before any PII. ⚠️ Leaving expenses blank sets `expensesWereDefaulted`, and `declaration` + `prepare_return` are both guarded on `!expensesWereDefaulted` — so the **default path has no filing branch at all**.
+⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich, 2026-09-02: *"just assume it's this year"*; Gabriel, 2026-09-03 for region), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. `leads.tax_year` still fills, as `tax_year_source: "assumed"`; `PrepareReturnForm` asks region later, before any PII. ⚠️ Leaving expenses blank sets `expensesWereDefaulted`. The calculator itself no longer acts on that flag: Stage 1 (14 Sep 2026) removed its own `declaration`/`prepare_return` steps entirely, so there is no calculator-side filing branch left to guard. The gate that matters now sits downstream, on the dashboard path: `POST /api/dashboard/authorise` refuses with a 409 (`questions_outstanding` when `applied.outstanding.length > 0`, `statements_awaiting_processing` otherwise) until the figures are real, and `/dashboard/return` itself refuses without a `latestForLead` authorisation — so nothing reaches the prepare-return screen on a case still held or with questions unanswered.
 
-**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement upload in the calculator, CIS upload behind a tokenised `/upload/[token]` link) and — **live in production** — **paper-post filing** producing the real SA100 + SA103S to print, sign and post. The journey does **not** stop at lead capture. **No** automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
+**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, and — for a signed-in customer — the dashboard) and — **live in production** — **paper-post filing** producing the real SA100 + SA103S to print, sign and post. The calculator itself has no upload step of its own: the journey does **not** stop at lead capture, but it continues off the token link rather than inside the calculator. **No** automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
 **Stack** (versions in [package.json](package.json)): Next.js 16 App Router + React 19 (Turbopack), TypeScript strict, Vitest, on **Cloudflare Workers** via OpenNext. Two non-obvious choices: **Tailwind v4 is CSS-first** (`@theme` in [app/globals.css](app/globals.css) — there is **no `tailwind.config.js`**), and shadcn/ui is the **`base-nova` style on Base UI**, so polymorphism uses a **`render` prop, not Radix's `asChild`**.
 
@@ -212,19 +234,22 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 ## Document Intake
 
-Four upload doors hand documents over as **files + metadata only**: the calculator's optional bank-statement step, the calculator's in-flow `"cis"` step (files-only CIS statements, no identity, sits before the bank-statement step), the tokenised `/upload/[token]` page (single-use CIS submission **plus** a repeatable bank-statement one), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. So bank statements have **three ownership proofs, not two** — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
+Three upload doors have a **mounted UI** handing documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form on `/upload/[token]` (files-only CIS statements, no identity, repeatable — the token is NOT spent), its bank-statement form on `/upload/[token]/bank` (**a separate page since #557, 14 Sep 2026** — one family per page, so the rail's two document stations each have something to open), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. The calculator had its own bank-statement and `"cis"` steps; Stage 1 (14 Sep 2026) removed them along with every other calculator step past `capture`, so both file kinds are now reachable only through the token page. ⚠️ **Count doors from routes, not from mounted forms** (the mistake this section itself made until 14 Sep 2026): `POST /api/cis-documents/submit` (identity-bearing, claims the token, stamps `submitted_at`) still exists and is fully functional — it is `CisUploadForm`, its only UI, that has no production mounter today, not the route (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)). Bank statements' ownership type still carries **three** proofs (`session` / `token` / `case`), but `session` is now unconstructed in production — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
 
-⚠️ **The door count stays four — a third document family is not a fifth door.** The bank-statement form now carries a **second drop zone** that takes credit-card statements alongside bank statements, on the calculator's **session** door **and** the tokenised `/upload/[token]` page — widened from session-only on 10 Sep 2026, because capture now redirects every subbie to their token page, which retires the session door for the web path. Only the signed-in **dashboard** stays bank-only, and only because its route reads no `cardFiles`. Same routes, same auth, same ownership proofs — only what those existing doors accept has changed. Do not increment the count when a family is added; re-derive it from routes, not from documents.
+⚠️ **The bank-statement form's second drop zone for credit-card statements ships on the tokenised `/upload/[token]/bank` page.** The signed-in **dashboard** stays bank-only, and only because its route reads no `cardFiles`. Do not increment a door count when a file family is added; re-derive it from routes, not from documents.
 
-⚠️ **CIS documents now arrive through TWO doors and are marked by TWO columns.** The
-in-flow `"cis"` calculator step (files only, no identity, token NOT claimed) stamps
-`cis_documents.statements_received_at`; the tokenised identity-bearing submission stamps
-`submitted_at` and spends the token. Any "did they send documents?" check must consider
-both — checking `submitted_at` alone would tell a subbie who had just uploaded twelve
-statements that we were still awaiting them. (Every reader was caught and fixed before
-this branch merged — this is the trap to avoid in the NEXT one, not something that shipped.)
+⚠️ **CIS documents are marked by TWO columns, though only ONE door has a mounted UI today.** The
+tokenised page's in-flow `"cis"` form (files only, no identity, token NOT claimed — the
+calculator had its own version of this step until Stage 1 removed it, 14 Sep 2026) stamps
+`cis_documents.statements_received_at`; the identity-bearing submission (`POST
+/api/cis-documents/submit`, route live, `CisUploadForm` its unmounted UI) stamps `submitted_at`
+and spends the token. Any "did they send documents?" check must consider both — checking
+`submitted_at` alone would tell a subbie who had just uploaded twelve statements that we were
+still awaiting them, and existing rows written before the UI was retired still carry it. (Every
+reader was caught and fixed before this branch merged — this is the trap to avoid in the NEXT
+one, not something that shipped.)
 
-The return-declaration gate **is mounted** (calculator `"declaration"` step behind `PAPER_POST_FLOW_ENABLED`, and the tokenised CIS page), so `return_declarations` carries real records. Past it the prepared return ends in **ONE page carrying both ways to file** (9 Sep 2026, Rich's page 8 — it was a *route choice* screen before, and reintroducing that fork needs his say-so): printed SA100 + SA103S **and** a box-by-box online handover (`?format=boxes`) with HMRC's sign-in link, both reshaped from the **same** `prepareSa103sReturn` call, no figure recomputed, both behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The two statutory deadlines are **config, not prose**. ⚠️ `onlineHandoverFrom`'s return value is a **PII allow-list built field by field**, because `PreparedReturn` carries name, UTR, NI number, DOB, address and bank details and this payload goes straight to the client.
+The return-declaration gate **is mounted** in the dashboard's `PreparedReturnFlow` (behind `PAPER_POST_FLOW_ENABLED`) — the calculator's own `"declaration"` step is gone since Stage 1, see [.claude/rules/document-intake.md](.claude/rules/document-intake.md) for the mount-point history — so `return_declarations` carries real records. Past it the prepared return ends in **ONE page carrying both ways to file** (9 Sep 2026, Rich's page 8 — it was a *route choice* screen before, and reintroducing that fork needs his say-so): printed SA100 + SA103S **and** a box-by-box online handover (`?format=boxes`) with HMRC's sign-in link, both reshaped from the **same** `prepareSa103sReturn` call, no figure recomputed, both behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The two statutory deadlines are **config, not prose**. ⚠️ `onlineHandoverFrom`'s return value is a **PII allow-list built field by field**, because `PreparedReturn` carries name, UTR, NI number, DOB, address and bank details and this payload goes straight to the client.
 
 ⚠️ **THE QUESTIONS STEP NOW HAS TWO DOORS, AND THE SECOND ONE NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and **`/upload/[token]/questions`** (proved by the upload link, 10 Sep 2026 — Gabriel: *"I want everything doable with the token"*). Both render the SAME `ExpenseFormPage` plus the SAME runner remainder from the SAME `deriveReviewSurface` call ([lib/expense-form/review-surface.ts](lib/expense-form/review-surface.ts)), so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` takes an ownership discriminant (`{kind:"session",leadId}` | `{kind:"token",token}`) and, on the token branch, resolves the lead **server-side** and ignores the body's `leadId` entirely. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`** — that is the dashboard's flag, and riding it would take the campaign's own journey dark whenever the dashboard went dark. ⚠️ **Per-person artefacts written from a token belong to the LEAD** (`vehicles.lead_id`, `expense_method_locks.lead_id`) and are promoted onto the profile on first verified adoption ([lib/live-questions/promote.ts](lib/live-questions/promote.ts)); resolving a profile from the lead's never-verified email is **rejected**, because `createCustomerAccount` reports success for an existing account, so one mistyped address would write a stranger's permanent method lock. ⚠️ `live_question_answers.profile_id` is now **nullable** — NULL means "asserted by the token-holder" and is **never backfilled**, because the table is append-only.
 
@@ -259,7 +284,7 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off — by
 
 ## Paper-post filing (SA100 + SA103S) — LIVE in production
 
-The one customer-facing surface producing a **real HMRC return**. `prepare_return` collects SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms — **11 pages** (cover + SA100 TR1–TR8 + SA103S SES1–2) for the subbie to check, **sign and post themselves**. Software-not-agent. The flow is **stateless**: tax-identity PII passes through and **nothing is persisted**.
+The one customer-facing surface producing a **real HMRC return**. `components/file-help/PrepareReturnForm.tsx` collects the SA100 details, mounted from `components/dashboard/PreparedReturnFlow.tsx` at the session-gated `/dashboard/return`; `POST /api/prepared-return?format=pdf` returns the filled **official** forms — **11 pages** (cover + SA100 TR1–TR8 + SA103S SES1–2) for the subbie to check, **sign and post themselves**. Software-not-agent. The flow is **stateless**: tax-identity PII passes through and **nothing is persisted**.
 
 `PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is default-closed but **`true` on BOTH staging and production** since Aaron's sign-off of 24 Jul 2026 — **live, not pending**. The SA103S coordinate overlay ships too; the optional SA110 pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so output stays 11 pages).
 

@@ -44,7 +44,7 @@ describe("Button — announced role", () => {
   });
 
   it("announces as a LINK when rendered as a next/link", () => {
-    // The commonest form of this in the app: DoneStep, Navbar, CaseOverview and the
+    // The commonest form of this in the app: Navbar, CaseOverview and the
     // admin shell all reach for `render={<Link/>}`.
     render(<Button render={<Link href="/signup" />}>Create an account</Button>);
 

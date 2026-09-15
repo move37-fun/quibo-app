@@ -12,11 +12,12 @@ import type { FilingFigures } from "@/lib/filing/sa103s-return";
  * The dashboard's door into the prepared return — declaration gate, then the
  * SA100 form, for a case whose figure the customer has already authorised.
  *
- * The calculator's equivalent lives inline in components/Calculator.tsx. This is
- * a SECOND entry point rather than a reuse of that one, because a subbie who
- * uploaded documents did not necessarily come through the calculator at all:
- * imported leads never see its upload step, which is why quibo-live shows 47 CIS
- * documents against 0 bank statements.
+ * The calculator no longer has an equivalent screen: it does not render
+ * `PrepareReturnForm` at all, so this is the ONLY place that form is mounted. It always
+ * needed to stand on its own rather than reuse a calculator step, because a subbie who
+ * uploaded documents did not necessarily come through the calculator at all: imported
+ * leads never see its upload step, which is why quibo-live shows 47 CIS documents against
+ * 0 bank statements.
  *
  * ⚠️ THE DECLARATION GATE IS THE ONLY WAY IN, and that is load-bearing rather
  * than presentational. PrepareReturnForm hard-codes all four declaration

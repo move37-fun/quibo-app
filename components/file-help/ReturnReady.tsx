@@ -30,8 +30,6 @@
  * NOT here — they are SA100 boxes 4–7, and the handover payload deliberately carries no bank
  * detail at all (see the allow-list in lib/filing/online-handover.ts) — so the copy tells them
  * to enter those in HMRC's own journey rather than leaving the refund destination unmentioned.
- *
- * Mirrors HmrcBoxGuide's row layout so the two box surfaces read as one design language.
  */
 
 import { Check, Download, ReceiptText } from "lucide-react";
@@ -231,9 +229,10 @@ export function ReturnReadyView({
       </p>
 
       {/* Same subtle-link/block shape as the "Back" control everywhere else in
-          components/file-help/ (see HmrcBoxGuide.tsx). A subbie who spots a mistake in their
+          components/file-help/ (see PrepareReturnForm.tsx). A subbie who spots a mistake in their
           UTR/NI/address has no other route back to the form — a reload lands them on the
-          declaration gate instead (`clampStep` never restores `prepare_return`). */}
+          declaration gate instead (`PreparedReturnFlow` keeps `confirmed` and `pane` as local
+          component state, never restored from a URL or session, so a reload starts it over). */}
       <Button variant="subtle-link" onClick={onBack} className="w-full mt-6">
         Back
       </Button>
@@ -241,7 +240,7 @@ export function ReturnReadyView({
   );
 }
 
-/** One row. `render={<li />}` is load-bearing — see HmrcBoxGuide's BoxRow. */
+/** One row, rendered inside the `<ul>`s above — `render={<li />}` is load-bearing: an `Item` here must be a real `<li>` to be a valid list child. */
 function HandoverRowItem({ row }: { row: HandoverRow }) {
   return (
     <Item render={<li />} variant="outline" className="rounded-2xl p-4">

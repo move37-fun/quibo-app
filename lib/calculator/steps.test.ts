@@ -35,17 +35,22 @@ describe("parseStep", () => {
     expect(STEP_PARAM).toBe("step");
   });
 
-  it("parses the CIS statement step", () => {
-    expect(parseStep("cis")).toBe("cis");
+  // "cis" was a step before Stage 1 narrowed the union to the five pre-capture
+  // steps; that upload now lives only behind the tokenised /upload/[token]
+  // link, so it is no longer part of the calculator's own vocabulary.
+  it("no longer recognises the retired post-capture steps", () => {
+    for (const raw of ["cis", "upload", "done", "prepare_return"]) {
+      expect(parseStep(raw)).toBeNull();
+    }
   });
 
-  it("lists the twelve journey steps, input first, with no duplicates", () => {
+  it("lists the five pre-capture journey steps, input first, with no duplicates", () => {
     // input must be first: it is the flow's entry point and the clamp's floor.
     expect(CALC_STEPS[0]).toBe("input");
-    expect(CALC_STEPS).toHaveLength(12);
+    expect(CALC_STEPS).toHaveLength(5);
     // The count and the Set size are asserted separately on purpose: equal lengths
     // would still pass if a step were duplicated and another dropped.
-    expect(new Set(CALC_STEPS).size).toBe(12);
+    expect(new Set(CALC_STEPS).size).toBe(5);
     // Both out-of-scope gates are steps in their own right, so a stale URL token for
     // either is parseable and can be clamped rather than silently ignored.
     expect(CALC_STEPS).toContain("vat");

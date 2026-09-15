@@ -157,8 +157,9 @@ describe("/upload/[token]/bank", () => {
     // to the state the first render committed, so asserting its absence the
     // instant "Sorted into categories" appears passes whether or not the page
     // opted out — this test was written that way and passed against the bug.
-    // The sibling "no token, nowhere to go" case in ParseProgressList.test.tsx
-    // settles the same way, for the same reason.
+    // The sibling "performs no navigation when auto-advance is switched off"
+    // case in ParseProgressList.test.tsx settles the same way, for the same
+    // reason.
     await new Promise((r) => setTimeout(r, 10));
     expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
     expect(screen.getByTestId("bank-form")).toBeTruthy();

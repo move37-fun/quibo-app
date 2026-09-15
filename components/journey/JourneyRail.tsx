@@ -19,24 +19,23 @@ import { cn } from "@/lib/utils";
  * Plain function component: no hooks, no data access, no `server-only` in its
  * graph, so a Server Component page and the client calculator can both render
  * it. Props stay serialisable: a station's destination (`nav`) is plain data,
- * opened as a document navigation (an anchor or a form POST) rather than a
- * function prop, which would trip
+ * opened as a document navigation rather than a function prop, which would trip
  * `test/no-function-props-from-server-components.test.ts`.
  */
 /**
- * A station label that can be opened, in the one shape its surface allows.
+ * A station label that can be opened.
  *
- * ⛔ NEITHER SHAPE IS A `<Link>` OR A `router.push`. Every destination here is
- * under /upload, whose paths ARE credentials
+ * ⛔ A PLAIN ANCHOR, NEVER A `<Link>` OR A `router.push`. Every destination
+ * here is under /upload, whose paths ARE credentials
  * (CONSENT.CREDENTIAL_ROUTE_PREFIXES): a soft navigation would carry a resident
  * fbevents.js onto one, which is exactly what
- * test/no-soft-nav-into-internal-routes.test.ts exists to prevent. An anchor
- * and a form POST are both document navigations.
+ * test/no-soft-nav-into-internal-routes.test.ts exists to prevent. An anchor is
+ * a document navigation.
  *
- * The resume shape is a REAL FORM POST rather than a fetch because
- * /upload/resume answers 303 with the token in the Location header: only the
- * browser can follow that without the token ever entering JavaScript. Same
- * shape as components/calculator/steps/DoneStep.tsx.
+ * There was a second shape: a form POST to /upload/resume, for a rail drawn on
+ * the calculator where the token was deliberately absent. Stage 1 removed the
+ * lead id it posted, and the route it posted to, so every rail now draws on a
+ * page that already holds the token.
  */
 function StationLabel({
   nav,
@@ -49,29 +48,13 @@ function StationLabel({
 }) {
   if (!nav) return <span className={className}>{label}</span>;
 
-  const interactive = cn(className, "underline underline-offset-2");
-
-  if (nav.kind === "href") {
-    return (
-      <a href={nav.href} className={interactive}>
-        {label}
-      </a>
-    );
-  }
-
   return (
-    <form action="/upload/resume" method="post">
-      <input type="hidden" name="leadId" value={nav.leadId} />
-      <input type="hidden" name="to" value={nav.to} />
-      <button
-        type="submit"
-        // Tailwind v4 Preflight drops the default button cursor, so restore it
-        // for parity with the sibling anchor.
-        className={cn(interactive, "text-left", "cursor-pointer")}
-      >
-        {label}
-      </button>
-    </form>
+    <a
+      href={nav.href}
+      className={cn(className, "underline underline-offset-2")}
+    >
+      {label}
+    </a>
   );
 }
 

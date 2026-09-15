@@ -151,39 +151,6 @@ describe("JourneyRail — navigable stations", () => {
     expect(link?.textContent).toContain("Bank documents");
   });
 
-  // A real form POST, not a fetch: /upload/resume answers 303 with the token in
-  // the Location header, so only a browser document navigation can follow it
-  // without the credential entering JavaScript.
-  it("renders a resume station as a form POST carrying no token", () => {
-    const rail = RAIL.map((entry) =>
-      entry.station === "questions"
-        ? {
-            ...entry,
-            nav: {
-              kind: "resume" as const,
-              to: "questions" as const,
-              leadId: "lead-1",
-            },
-          }
-        : entry,
-    );
-    const { container } = render(<JourneyRail stations={rail} />);
-    const form = container.querySelector('form[action="/upload/resume"]');
-    expect(form).toBeTruthy();
-    expect(form?.getAttribute("method")?.toLowerCase()).toBe("post");
-    expect(
-      form?.querySelector('input[name="leadId"]')?.getAttribute("value"),
-    ).toBe("lead-1");
-    expect(form?.querySelector('input[name="to"]')?.getAttribute("value")).toBe(
-      "questions",
-    );
-    expect(form?.querySelector('button[type="submit"]')?.textContent).toContain(
-      "Questions",
-    );
-    // The whole point of the resume shape.
-    expect(container.innerHTML).not.toContain("/upload/tok");
-  });
-
   it("leaves a station with no destination as plain text", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
     expect(container.querySelector("a")).toBeNull();

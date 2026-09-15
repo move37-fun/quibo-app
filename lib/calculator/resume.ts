@@ -17,7 +17,6 @@
  */
 
 import { z } from "zod";
-import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -43,8 +42,19 @@ import { parseMoney } from "@/lib/format";
  * subbie who had already seen the right one, with nothing anywhere reporting an
  * error. Both the key AND the `v` literal move, so a stale v1 payload is never
  * read: it is simply orphaned and dies with the tab (sessionStorage, not local).
+ *
+ * ⚠️ BUMPED v2 → v3 ON 2026-09-14. `leadId` and `accountReady` are gone: the
+ * calculator ends at capture, so nothing downstream of it runs in this browser,
+ * and the lead id was the handle that let /api/case/progress and
+ * /api/upload/parse-status answer without a token. `captured` stays, so a reload
+ * after a tokenless capture shows the acknowledgement rather than a blank form
+ * that would produce a second lead.
+ *
+ * Both the key AND the `v` literal move again, for the same reason as the v1 → v2
+ * bump above: a stale v2 payload is never read. It is simply orphaned and dies
+ * with the tab.
  */
-export const RESUME_STORAGE_KEY = "qb_calc_v2";
+export const RESUME_STORAGE_KEY = "qb_calc_v3";
 
 /**
  * The money fields exactly as the input form holds them — strings, because that's
@@ -64,7 +74,7 @@ const figuresSchema = z.strictObject({
 });
 
 const resumeStateSchema = z.strictObject({
-  v: z.literal(2),
+  v: z.literal(3),
   /** The trade (or trade/town) page that wrote this — see readResumeState. */
   slug: z.string(),
   figures: figuresSchema,
@@ -103,29 +113,14 @@ const resumeStateSchema = z.strictObject({
     })
     .optional(),
   showAdvanced: z.boolean(),
-  /** A lead was captured in this session. */
-  captured: z.boolean(),
-  /** Present only when the capture returned an id; needed to bind the upload step. */
-  leadId: z.string().optional(),
   /**
-   * Whether provisioning reported a customer account for THIS capture.
-   *
-   * Persisted so the done screen's "Email me a sign-in link" CTA survives a reload
-   * (finding 14). It used to live in memory alongside `uploadToken`, so a refresh
-   * withdrew the offer while `DoneCaseProgress` — keyed on the persisted `leadId` —
-   * kept rendering: the screen looked healthy with the only route back gone.
-   *
-   * ⚠️ NOT the token, which stays in memory deliberately. This is a boolean fact
-   * about the past, carrying no credential and no PII; the token is a credential and
-   * belongs nowhere near web storage. The CTA is keyed on this plus `leadId`, and the
-   * server resolves the token itself — see app/api/upload/sign-in-link/route.ts.
-   *
-   * OPTIONAL for the same reason as `region`: this is a strictObject that CLEARS
-   * storage on any parse failure, so a required key would wipe every session written
-   * before this shipped, mid-journey, on the deploy that shipped it. Absent reads as
-   * false, which is the pre-existing behaviour.
+   * A lead was captured in this session. Kept (not dropped alongside `leadId` and
+   * `accountReady` in the v3 bump) because it is what makes a reload after a
+   * tokenless capture show the acknowledgement rather than a blank form — and
+   * /api/leads still has no dedupe, so a blank form resubmitting would create a
+   * second lead.
    */
-  accountReady: z.boolean().optional(),
+  captured: z.boolean(),
 });
 
 export type ResumeFigures = z.infer<typeof figuresSchema>;
@@ -291,12 +286,6 @@ export function estimateFrom(
 export interface ResumeContext {
   /** What the stored figures support: nothing, either out-of-scope gate, or an estimate. */
   outcome: EstimateOutcome;
-  /** A lead was captured in this session. */
-  captured: boolean;
-  /** We hold the lead id, so the CIS and bank-statement upload steps can bind to it. */
-  hasLeadId: boolean;
-  /** The paper-post flow is enabled on this page (server-derived prop). */
-  paperPostEnabled: boolean;
 }
 
 /**
@@ -335,69 +324,16 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // A "vat" token is only honest when the figures really were gated; otherwise
   // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
   // "vat" token in a context that DOES hold an estimate still floors to "input"
-  // rather than falling through to the paper-post tail.
+  // rather than reaching the final `return requested` below, which would hand
+  // the stale gate token straight back instead of flooring it.
   if (requested === "vat") return floor;
   if (ctx.outcome.kind !== "estimate") return floor;
-  const { estimate } = ctx.outcome;
 
-  // From here an estimate exists, so "result" is the shallowest legitimate screen
-  // and the fallback for every deeper step whose preconditions aren't met.
-  if (requested === "result") return "result";
-
-  // Pre-capture, "capture" is exactly what's being asked for — honour it. This
-  // has to be checked before the `!ctx.captured` floor below, which would
-  // otherwise flatten every deeper step (including a legitimate "capture") to
-  // "result".
-  if (requested === "capture" && !ctx.captured) return "capture";
-  if (!ctx.captured) return "result";
-
-  // A POST-capture "capture" request is deliberately NOT re-entered as the capture
-  // form: onCaptured (Calculator.tsx) pushes "cis"/"done" rather than replacing the
-  // "capture" history entry, so the Back button can still land on a "capture" URL
-  // after a successful capture. Re-showing the blank form there would let a second
-  // submit create a duplicate `leads` row (app/api/leads/route.ts has no dedupe), a
-  // duplicate `lead_captured` event, and a duplicate Meta Pixel Lead conversion —
-  // corrupting ad-bid optimisation and reported CPA — and would overwrite the
-  // stored leadId, orphaning the first lead from any later statement upload.
-  // Always the ending screen, never "cis". Since 2026-09-10 a captured subbie is
-  // redirected to /upload/<token>, so a post-capture "capture" URL means they came
-  // BACK out of that journey. Sending them to "cis" restarted an upload they had
-  // already done there, against a lead whose token this surface cannot see, which
-  // is how a back press used to exile them permanently. "done" is the one screen
-  // that can offer a route back in.
-  if (requested === "capture") {
-    return "done";
-  }
-  // The two upload steps each resolve to THEMSELVES. Deliberately not folded in with
-  // "capture" above: sending a restored ?step=upload back to "cis" would bounce a
-  // subbie who reloaded on the bank-statement step into re-skipping the CIS one, and
-  // both steps need the same thing (a lead to bind the upload to) and nothing more.
-  if (requested === "cis" || requested === "upload") {
-    return ctx.hasLeadId ? requested : "done";
-  }
-  if (
-    requested === "done" ||
-    requested === "file_help" ||
-    requested === "box_guide"
-  ) {
-    return requested;
-  }
-
-  // "declaration" | "prepare_return" — and this NEVER returns prepare_return.
-  // PrepareReturnForm hard-codes all four declaration confirmations to true on the
-  // strength of having been reached through DeclarationGate, and
-  // /api/prepared-return can only re-validate what the client sends. Mounting that
-  // form from a URL would therefore assert a declaration the subbie never made, so
-  // a restore lands on the gate and asks again.
-  // SELF_REPORTED_FILING_OPEN is false, so this floors to "file_help" for everyone
-  // today — the calculator no longer prepares a return from typed figures at all
-  // (finding 13). Kept as a conjunct rather than deleting the arm: the other two
-  // conditions are still the right ones if the branch is ever re-opened, and the
-  // URL door has to close with the CTA or the bypass survives as a hand-typed
-  // ?step=declaration.
-  const paperPostReachable =
-    SELF_REPORTED_FILING_OPEN &&
-    ctx.paperPostEnabled &&
-    !estimate.expensesWereDefaulted;
-  return paperPostReachable ? "declaration" : "file_help";
+  // An estimate exists, so whatever is left — "result" or "capture", the only
+  // two members of Step not already handled above — is legitimate. "capture"
+  // renders the acknowledgement rather than the form when the session already
+  // captured, which is the component's decision, not this one's. Everything
+  // that used to sit past "capture" now lives behind the upload token instead
+  // of the Step union, so there is no longer a step here to floor to.
+  return requested;
 }

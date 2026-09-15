@@ -76,22 +76,27 @@ const STATE_COPY: Record<CustomerFileState, string> = {
  * read last week says we lost them. Absent is strictly better.
  */
 /**
- * Which proof of ownership this instance holds. A UNION, so a caller can pass
- * neither neither nor both: the token page has a token, and the calculator's done
- * screen — after a reload — has only a lead id.
+ * The credential this list runs on. A token and nothing else: the `leadId` arm
+ * was the calculator's, and the calculator no longer has a screen past capture.
  */
-export type ParseProgressCredential = { token: string } | { leadId: string };
+export type ParseProgressCredential = { token: string };
 
 /**
  * Whether this instance may send the subbie onward on its own.
  *
- * ⛔ DEFAULTS TO `true`, AND THE OPT-OUT IS A PLAIN BOOLEAN. Both halves matter.
- * The default keeps every existing call site (the calculator's done screen) on
- * the behaviour a subbie asked for: be taken to the questions rather than left
- * wondering what to do next. The opt-out is `false` rather than a callback
- * because the two document pages that pass it are SERVER COMPONENTS, and any
- * function crossing that boundary throws at render as the masked React error
- * #441 — invisible to both tsc and the jsdom suite.
+ * ⛔ THE OPT-OUT IS A PLAIN BOOLEAN, NOT A CALLBACK. Both pages that pass it
+ * are SERVER COMPONENTS, and any function crossing that boundary throws at
+ * render as the masked React error #441, invisible to both tsc and the jsdom
+ * suite.
+ *
+ * ⚠️ IT DEFAULTS TO `true` AND NOTHING IN PRODUCTION TAKES THAT DEFAULT ANY MORE.
+ * The default was written for the calculator's done screen, which Stage 1
+ * deleted along with every other calculator step past capture, so both
+ * remaining mounters (`/upload/[token]` and `/upload/[token]/bank`) pass
+ * `false`. It is kept rather than flipped because auto-advance is the behaviour
+ * a subbie asked for and the next non-station mounter should get it without
+ * remembering to opt in. Read a bare `<ParseProgressList token=… />` as a
+ * deliberate request to hand the subbie onward, not as an oversight.
  *
  * ⚠️ WHY EITHER PAGE WANTS IT OFF. Categorisation reads `done` for the whole of
  * the common returning state, so a page that auto-advances on mount bounces
@@ -164,11 +169,10 @@ export function ParseProgressList(
   const advanced = useRef(false);
   const [handingOver, setHandingOver] = useState(false);
 
-  // Destructured to PRIMITIVES before the effect, never passed as the props object:
-  // a `{ token }` literal would be a new reference on every render and would
-  // restart the poll loop continuously.
-  const token = "token" in props ? props.token : null;
-  const leadId = "leadId" in props ? props.leadId : null;
+  // Destructured to a PRIMITIVE before the effect, never passed as the props
+  // object: a `{ token }` literal would be a new reference on every render and
+  // would restart the poll loop continuously.
+  const { token } = props;
 
   useEffect(() => {
     let cancelled = false;
@@ -185,11 +189,9 @@ export function ParseProgressList(
         const response = await fetch("/api/upload/parse-status", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          // EITHER CREDENTIAL, IN THE BODY, NEVER THE URL. The token is a
-          // credential outright; the lead id is the weaker proof the done screen
-          // still holds after a reload. Only one is ever sent — the route prefers
-          // the token when both arrive, but this never makes it choose.
-          body: JSON.stringify(token ? { token } : { leadId }),
+          // IN THE BODY, NEVER THE URL: a token in a query string would land in
+          // edge logs and in the document URL's neighbourhood for no gain.
+          body: JSON.stringify({ token }),
         });
         if (!response.ok) return;
         const body = (await response.json()) as {
@@ -234,9 +236,9 @@ export function ParseProgressList(
     };
     // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
     // of the component, so Biome's useExhaustiveDependencies treats listing it as an
-    // unnecessary dependency. The credentials are the only things that may restart
-    // this loop.
-  }, [token, leadId]);
+    // unnecessary dependency. The token is the only thing that may restart this
+    // loop.
+  }, [token]);
 
   useEffect(() => {
     if (advanced.current) return;
@@ -244,9 +246,11 @@ export function ParseProgressList(
     // sending them on would make its own link a no-op and its form unreachable.
     // See ParseProgressAutoAdvance above.
     if (!autoAdvance) return;
-    // The calculator's ending passes a leadId and no token; DoneStep owns that
-    // route, via the resume form. There is nowhere to send a bare lead id: the
-    // destination proves ownership by the token, and a lead id is not that proof.
+    // Guards an empty token. TypeScript forecloses every OTHER way to reach
+    // this line without one now that `ParseProgressCredential` is token-only,
+    // so this is defensive against an empty string rather than a reachable
+    // no-token case: do not delete it as dead, and there is no test that can
+    // exercise it, because the type gives no way to construct one.
     if (!token) return;
     if (progress?.categorised !== "done") return;
     advanced.current = true;
@@ -437,11 +441,12 @@ export function ParseProgressList(
           ready to check and given nothing to check them with. Gabriel, 10 Sep
           2026, on reaching exactly that state: *"That was it."*
 
-          ⛔ TOKEN CREDENTIAL ONLY. The destination is `/upload/<token>/questions`,
-          which proves ownership by the token — so this can only be offered where
-          we HAVE one. On the calculator's done screen the credential is a bare
-          `leadId`, which is not an ownership proof and must never be put in a
-          URL; that surface keeps the sign-in route instead.
+          ⛔ TOKEN CREDENTIAL ONLY, and now the only credential this component
+          ever holds: the `leadId` arm was the calculator's, and the calculator
+          no longer has a screen past capture that could hold one. The
+          destination is `/upload/<token>/questions`, which proves ownership by
+          the token — a lead id was never that proof, which is why removing it
+          removed no upgrade path.
 
           ⛔ A RELATIVE HREF, and `<a>` rather than <Link>. This page carries the
           token in its own URL, and the Meta Pixel reads the full document URL on
@@ -449,7 +454,12 @@ export function ParseProgressList(
           pixel onto the destination and send the credential to Meta, undoing the
           leak PR #526 closed. `/upload` is in CONSENT.CREDENTIAL_ROUTE_PREFIXES
           so the pixel is suppressed on both ends, and a document navigation keeps
-          it that way. */}
+          it that way.
+
+          ⚠️ `&& token` GUARDS AN EMPTY STRING, NOT A MISSING CREDENTIAL. The
+          type forecloses every other way to reach a falsy token here — keep it
+          rather than reading it as dead narrowing left over from the leadId
+          arm. */}
           {progress.categorised === "done" && token && (
             <a
               href={`/upload/${encodeURIComponent(token)}/questions`}

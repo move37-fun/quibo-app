@@ -12,8 +12,7 @@
  *
  * NB: this repo has no `@testing-library/jest-dom`, so assertions use plain
  * `.textContent`/`.getAttribute()` and `toBeTruthy()` rather than `toBeInTheDocument()` /
- * `toHaveTextContent()` / `toHaveAttribute()` — see HmrcBoxGuide.test.tsx for the same
- * convention.
+ * `toHaveTextContent()` / `toHaveAttribute()`.
  */
 
 import {

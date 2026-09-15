@@ -45,41 +45,36 @@ export type JourneyStationState =
   | "passed_without_sending";
 
 /**
- * The `to` vocabulary of app/upload/resume/route.ts.
- *
- * ⚠️ KEEP THE TWO IN STEP. That route builds its destination from an allow-list
- * of exactly these literals, so a value added here without being added there
- * silently redirects to the upload page instead of failing.
- */
-export type JourneyResumeTarget = "page" | "bank" | "questions";
-
-/**
  * How a station is opened, when it can be opened at all.
  *
- * TWO SHAPES, BECAUSE THE TOKEN IS A CREDENTIAL. On a tokenised page the token
- * is already in the URL, so a station is a plain path and an anchor costs
- * nothing. On the calculator the token is deliberately absent from
- * sessionStorage, from component state and from every URL, so a station can
- * only describe a POST to /upload/resume, which resolves it server-side and
- * answers 303 with it in the Location header.
+ * ONE SHAPE, BECAUSE THE TOKEN IS THE ONLY CREDENTIAL LEFT. A rail is only ever
+ * drawn on a tokenised page, where the token is already in the URL, so a
+ * station is a plain path and an anchor costs nothing. There was a second
+ * `resume` shape describing a POST to /upload/resume for the calculator, which
+ * held a lead id instead; Stage 1 removed the lead id from the browser and that
+ * route with it, leaving the shape with no producer and no destination.
  *
- * ⛔ BOTH SHAPES ARE PLAIN DATA, AND THAT IS LOAD-BEARING. JourneyRail is
+ * ⛔ THE SHAPE IS PLAIN DATA, AND THAT IS LOAD-BEARING. JourneyRail is
  * rendered by Server Components; a handler here would throw at render as the
  * masked React error #441, which neither tsc nor the jsdom suite can see.
  */
-export type JourneyStationNav =
-  | { kind: "href"; href: string }
-  | { kind: "resume"; to: JourneyResumeTarget; leadId: string };
+export type JourneyStationNav = { kind: "href"; href: string };
 
 /**
  * Where the rail is being drawn, and therefore what it may link to.
  *
  * `here` is the station whose own page is being drawn, so the rail does not
  * offer a link to the page the reader is already on.
+ *
+ * A one-member union on purpose: the discriminant keeps every call site honest
+ * about which credential it is handing over, and a second credential would be
+ * added here rather than by widening the object.
  */
-export type JourneyNavSource =
-  | { kind: "token"; token: string; here: JourneyStation }
-  | { kind: "resume"; leadId: string };
+export type JourneyNavSource = {
+  kind: "token";
+  token: string;
+  here: JourneyStation;
+};
 
 /** What we actually hold for this lead. Counts, never contents. */
 export interface JourneyArtifacts {
@@ -272,21 +267,15 @@ function hasArtifact(
  * payment. A station missing from this map is never linked.
  */
 const STATION_PAGES: Partial<
-  Record<
-    JourneyStation,
-    { to: JourneyResumeTarget; path: (token: string) => string }
-  >
+  Record<JourneyStation, { path: (token: string) => string }>
 > = {
   cis_documents: {
-    to: "page",
     path: (token) => `/upload/${encodeURIComponent(token)}`,
   },
   bank_documents: {
-    to: "bank",
     path: (token) => `/upload/${encodeURIComponent(token)}/bank`,
   },
   questions: {
-    to: "questions",
     path: (token) => `/upload/${encodeURIComponent(token)}/questions`,
   },
 };
@@ -314,9 +303,6 @@ function navFor(
     JOURNEY_STATIONS.indexOf(position) < JOURNEY_STATIONS.indexOf("questions")
   ) {
     return undefined;
-  }
-  if (source.kind === "resume") {
-    return { kind: "resume", to: page.to, leadId: source.leadId };
   }
   // No self-link: this is the page being drawn.
   if (source.here === station) return undefined;
@@ -395,6 +381,11 @@ export function positionFromArtifacts(
  * `vat` and `region` return null: they are out-of-scope gates, dead ends rather
  * than stops on the line, and a rail suggesting there is more to come is the
  * opposite of what those two screens say.
+ *
+ * Stage 1 narrowed `Step` to the five pre-capture steps — everything past
+ * "capture" (CIS/bank-statement upload, done, file-help, the box guide, the
+ * declaration gate, the paper-post form) now lives only behind the tokenised
+ * /upload/[token] link, so this switch no longer has arms for them.
  */
 export function positionFromStep(step: Step): JourneyStation | null {
   switch (step) {
@@ -403,24 +394,22 @@ export function positionFromStep(step: Step): JourneyStation | null {
     // Capture is the end of the estimate rather than a station of its own.
     case "capture":
       return "estimate";
-    case "cis":
-      return "cis_documents";
-    case "upload":
-      return "bank_documents";
-    case "done":
-      return "ai_review";
-    case "file_help":
-    case "box_guide":
-    case "declaration":
-    case "prepare_return":
-      return "form";
+    // The out-of-scope gates are dead ends rather than stops on the line, and a
+    // rail suggesting there is more to come is the opposite of what they say.
     case "vat":
     case "region":
       return null;
   }
 }
 
-/** The later of two positions. Artefacts win, so the rail never goes backwards. */
+/**
+ * The later of two positions. Artefacts win, so the rail never goes backwards.
+ *
+ * Each of the three tokenised station pages combines the station it IS with the
+ * position its artefacts imply, so a subbie who opens `/upload/<token>` after
+ * answering their questions still sees the questions station marked done rather
+ * than watching the rail run backwards to the first document step.
+ */
 export function furthestPosition(
   a: JourneyStation | null,
   b: JourneyStation | null,

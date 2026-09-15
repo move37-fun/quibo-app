@@ -53,7 +53,7 @@ export function LoginForm({
   /**
    * Whether self-serve sign-up exists in this environment. Evaluated SERVER-side
    * in app/login/page.tsx (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly
-   * like DoneStep's own `accountsEnabled` — never read from client env.
+   * like NextStepsPanel's own `accountsEnabled` — never read from client env.
    *
    * It decides only what an unknown address is TOLD: pointing someone at /signup
    * where that route 404s is the dead end app/login/page.tsx already guards

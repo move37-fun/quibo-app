@@ -37,38 +37,25 @@
  * work that will never be used.
  *
  * ---------------------------------------------------------------------------
- * TWO CREDENTIALS: THE TOKEN, OR THE LEAD ID. THE TOKEN WINS.
+ * TOKEN ONLY. Task 8 removed the `leadId` fallback this route used to accept.
  * ---------------------------------------------------------------------------
- * ⚠️ THIS ROUTE USED TO SAY the lead id was "resolved server-side and never read
- * from the body". That rule now holds for the TOKEN path only, and the change is
- * deliberate rather than an erosion — so it is stated here instead of quietly left
- * describing code that no longer does it.
+ * A lead id is not a credential. It used to survive in sessionStorage, which is
+ * exactly how the calculator's now-deleted done screen stayed readable with no
+ * token in the URL (finding 14) — but the calculator no longer reaches past
+ * capture, so nothing legitimate sends a bare `leadId` here any more, and that
+ * screen's absence is what makes removing the fallback safe rather than merely
+ * tidy.
  *
- * The calculator's done screen is the screen that most needs this list, and it
- * cannot produce a token: the token is a credential, so `resume.ts` keeps it out of
- * sessionStorage and a RELOAD LOSES IT (finding 14). `leadId` IS persisted, so it is
- * the one proof that survives the reload — the identical argument
- * /api/case/progress makes for the coarse stage, and /api/upload/sign-in-link for
- * the CTA beside it.
- *
- * WHAT THAT COSTS, STATED PLAINLY: a valid lead id that is not yours would show you
- * that lead's FILE NAMES and counts. Two things bound it. The id is an unguessable
- * v4 — enumeration is the attack this design refuses, and guessing is not
- * enumeration. And /api/bank-statements/submit ALREADY accepts `leadId` from a body
- * and BINDS A BATCH OF STATEMENTS to it, which is strictly more power than reading
- * names back out. What crosses the wire is unchanged and is the real protection:
- * see the boundary in lib/upload/parse-progress.ts.
- *
- * The token wins when both are sent — the stronger claim and the pre-existing
- * contract — and a test asserts a body-supplied lead id is ignored in that case,
- * which is the part of the old rule that still matters.
+ * A `leadId` in the body is refused EXACTLY LIKE an unknown, expired or revoked
+ * token: the same `{ ok: true, progress: null }`, same status. Giving it a
+ * distinct shape, status or message would itself be an enumeration channel — it
+ * would tell a caller "that id parses as a lead id" even while refusing it.
  *
  * NO PII AND NO MONEY leave this route — see lib/upload/parse-progress.ts, which is
  * the boundary. Not even a batch id: it is a storage-path prefix.
  */
 
 import { NextResponse } from "next/server";
-import { isUuid } from "@/lib/admin/audit-fields";
 import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
@@ -92,40 +79,31 @@ const noProgress = () => NextResponse.json({ ok: true, progress: null });
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
-    leadId?: unknown;
   } | null;
 
-  const token = isNonEmptyString(body?.token) ? body.token : null;
-  const claimedLeadId = body?.leadId;
-
-  if (!token && claimedLeadId === undefined) {
+  // UNPARSEABLE JSON IS A CLIENT ERROR, NOT A CREDENTIAL CLAIM — it cannot
+  // distinguish any lead from any other, so it stays a 400 rather than folding
+  // into the non-enumerating answer below.
+  if (body === null) {
     return NextResponse.json(
-      { ok: false, error: "token or leadId is required" },
+      { ok: false, error: "invalid JSON body" },
       { status: 400 },
     );
   }
 
-  // A uuid, not merely a non-empty string, and REJECTED RATHER THAN IGNORED. This
-  // value goes straight into a Supabase `.eq()` filter, and a malformed id would
-  // come back as a query error — which this route answers as `progress: null`, i.e.
-  // indistinguishable from "nothing uploaded yet". /api/case/progress 400s on the
-  // same shape for the same reason. Only reached when no token was sent, so a
-  // token-holder is never refused over a stray field.
-  if (!token && !isUuid(claimedLeadId)) {
-    return NextResponse.json(
-      { ok: false, error: "leadId must be a uuid" },
-      { status: 400 },
-    );
-  }
+  const token = isNonEmptyString(body.token) ? body.token : null;
 
-  // THE TOKEN WINS. When one is present the lead id is resolved SERVER-SIDE and the
-  // body's own `leadId` is never consulted — the stronger claim, and the contract
-  // this route shipped with. `findLeadForUnexpiredToken` deliberately ignores
-  // `submitted_at`, so a subbie who has already submitted their CIS identity still
-  // gets an answer — they are the likeliest person to be watching.
-  const leadId = token
-    ? await getCisDocumentStore().findLeadForUnexpiredToken(token)
-    : (claimedLeadId as string);
+  // A PARSED BODY WITH NO USABLE TOKEN ANSWERS EXACTLY LIKE AN UNKNOWN ONE. Non-
+  // enumeration constrains responses that vary with SERVER STATE: a missing
+  // token, an empty one, or a lead id sent instead (the shape Task 8 removed)
+  // must all answer identically whether or not they name a real case, because
+  // the caller already knows what they sent — so no 400, no distinct message.
+  if (!token) return noProgress();
+
+  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so a
+  // subbie who has already submitted their CIS identity still gets an answer —
+  // they are the likeliest person to be watching.
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
   if (!leadId) return noProgress();
 
   const store = getBankStatementStore();

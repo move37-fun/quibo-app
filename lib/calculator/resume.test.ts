@@ -31,7 +31,7 @@ const SLUG = "plumber-tax-calculator";
 /** A complete, valid stored payload. */
 function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
   return {
-    v: 2,
+    v: 3,
     slug: SLUG,
     figures: {
       monthlyPay: "3,000",
@@ -64,22 +64,31 @@ describe("writeResumeState / readResumeState", () => {
     expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeTypeOf(
       "string",
     );
-    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v2");
+    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v3");
+  });
+
+  it("persists no lead handle", () => {
+    // The lead id was the credential that unlocked the token-free journey. It must
+    // not be in web storage at all, not merely unused.
+    writeResumeState(storedState());
+    const stored = JSON.parse(
+      window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string,
+    );
+    expect(Object.keys(stored)).not.toContain("leadId");
+    expect(Object.keys(stored)).not.toContain("accountReady");
+    expect(Object.keys(stored)).toContain("captured");
   });
 
   it("persists NOTHING beyond the allow-list", () => {
     // The guard that matters: if someone later adds `name` or `email` to the
     // persisted slice, this fails instead of quietly writing PII to the browser.
-    writeResumeState(
-      storedState({ captured: true, leadId: "lead-1", region: "scotland" }),
-    );
+    writeResumeState(storedState({ captured: true, region: "scotland" }));
     const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(
       [
         "captured",
         "figures",
-        "leadId",
         "region",
         "showAdvanced",
         "slug",
