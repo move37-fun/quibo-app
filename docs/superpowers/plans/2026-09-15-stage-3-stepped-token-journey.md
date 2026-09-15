@@ -19,6 +19,16 @@
 
 Running these the other way round produces a review step that nobody's position ever lands on.
 
+## ⚠️ #561 merged mid-plan and changes three tasks
+
+`9ff055f` ("track how far each lead gets, step by step") landed on `develop` on 15 Sep 2026, after this plan was written, and was merged into this branch. It adds `recordStationVisit(leadId, station)` (`lib/events/station-visit.ts`), called from six server pages including all three `/upload/[token]` pages, writing `station_viewed` events that drive Rich's drop-off KPI. It also exported `hasArtifact` and gave `JourneyArtifacts` a third consumer in `lib/admin/lead-detail.ts`.
+
+Three consequences, each binding:
+
+- ⛔ **The redirector must record NO station visit.** `app/upload/[token]/page.tsx` today records `cis_documents` before rendering. Once Task 5 turns it into a redirector, that call would fire for **every** subbie arriving on their link whatever step they are actually going to, recording a CIS-page visit for someone being sent to `/bank` or `/questions`. That silently corrupts the one metric #561 exists to produce, and it corrupts it in the direction that looks like success. The redirect path records nothing; `/upload/[token]/cis` records `cis_documents`.
+- **Every new step page records its own station.** `/cis` records `cis_documents` and `/review` records `ai_review`, guarded on a resolved lead and placed before the artefact load, exactly as the existing three pages do. A new step that records nothing is invisible to the KPI.
+- **Task 3's `cisSkipped` must also be supplied by `lib/admin/lead-detail.ts`**, which constructs a `JourneyArtifacts` of its own.
+
 ## Where the tasks came from
 
 Tasks 1 to 6, 8 and 9 implement the spec's Stage 3. Task 7 is new, and every part of it comes from Gabriel's staging test of 2026-09-15: hide the CIS statements on the bank step and show them again on review and questions, stop offering an upload form on the questions step, group each document family into a collapsible section, and show a spinner per file being read with a tick when it is done.

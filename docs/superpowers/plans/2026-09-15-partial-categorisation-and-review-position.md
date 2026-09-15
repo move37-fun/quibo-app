@@ -375,6 +375,12 @@ npm test -- lib/bank-statements && npm run typecheck && ./node_modules/.bin/biom
 **Interfaces:**
 - Produces: `JourneyArtifacts.proposalCount: number` replaces `parsedStatementCount` as the `ai_review` artefact.
 
+**⚠️ AMENDED AFTER #561 MERGED MID-PLAN (`9ff055f`, 15 Sep 2026).** That PR exported `hasArtifact` and gave it a second consumer, `lib/journey/lead-journey.ts`, which drives the admin Journey card, with a comment saying a second copy of the mapping is how the admin view and the customer rail start disagreeing. `JourneyArtifacts` also gained a third consumer, `lib/admin/lead-detail.ts`. So this task now has a wider blast radius than it was written with:
+
+- **Repointing `ai_review` changes the ADMIN view too, and that is correct.** One definition is the stated design. But read `components/admin/LeadJourneyCard.tsx` before finishing: its copy must still read true when "AI review" means "categorisation produced something" rather than "a row exists". If a label now over- or under-claims, fix the label, not the predicate.
+- **`lib/admin/lead-detail.ts` constructs a `JourneyArtifacts`**, so it must supply `proposalCount` too. Find its source for the count rather than defaulting it to 0, which would silently report every lead as stuck before AI review on the admin screen.
+- Run `npm test -- lib/admin lib/journey lib/case-status components/admin` rather than just the two suites this task names.
+
 **The defect.** `loadCaseArtefacts` counts `parsed_statements` by lead with no filter on `outcome`, and `recordParsedStatement` writes a row for a failure too. So `hasArtifact("ai_review")` goes true on the first failed parse, `positionFromArtifacts` returns the station after it, and the subbie is reported as being on `questions` while their documents are still being read. That is exactly the rail Gabriel saw on `/upload/<token>/bank`.
 
 **Why proposals and not "reconciled rows".** The station is called AI review and its caption describes work we are doing. It is finished when the reading has produced something to ask about, which is a `categorize_proposals` row. Counting reconciled parses instead would advance the position while categorisation was still running, which is the same bug one step to the right.
