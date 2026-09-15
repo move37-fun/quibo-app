@@ -117,6 +117,14 @@ export function JourneyFunnelCard({
               Counts of leads, not rates. At this volume a percentage would be
               noise.
             </p>
+            {/* AI review has no page of its own (#556 is designed, not built), so nobody can
+                ever be served it and its Reached count stays 0 by construction, not because
+                everyone drops off there. Phrased without the word "reached" so it doesn't
+                collide with the column header text in a11y queries. */}
+            <p className="text-xs text-muted-foreground">
+              AI review has no page of its own yet, so it always shows 0 in that
+              column.
+            </p>
           </div>
           <div className="flex justify-end gap-6 text-xs text-muted-foreground">
             <span className="w-16 text-right">Reached</span>
