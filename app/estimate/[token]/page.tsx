@@ -8,6 +8,7 @@ import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
@@ -70,6 +71,21 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
       <h2 className="mt-4 text-xl font-bold">{title}</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
         {body}
+      </p>
+      {/* ⛔ THE PANEL TELLS THEM TO ASK US, SO IT HAS TO GIVE THEM A WAY TO ASK.
+          This screen is reached by a subbie following the link we texted them to
+          get back into their own claim, and it used to render a heading and one
+          sentence with nothing to press.
+
+          A plain anchor, never <Link>: the /estimate path is a credential (it
+          opens a page stating what this person earns, which is why the figure is
+          behind a token at all), and only a document navigation guarantees a
+          resident fbevents.js cannot carry it onward as a referrer. */}
+      <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
+        <a href="/contact" className="underline">
+          Get in touch
+        </a>{" "}
+        and we will sort it out.
       </p>
     </div>
   );
@@ -176,7 +192,7 @@ export default async function EstimatePage({
         ) : (
           <MessagePanel
             title="This link has expired"
-            body="For your security, these links only last a few weeks. Ask Quibo for a fresh one and we'll sort it."
+            body={`For your security, these links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
         )}
       </section>

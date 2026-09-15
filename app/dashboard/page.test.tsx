@@ -540,6 +540,23 @@ describe("/dashboard", () => {
     expect(container.querySelector('input[type="file"]')).toBeTruthy();
   });
 
+  it("gives an unmatched email BOTH routes it names, not just one", async () => {
+    // This card carries two different instructions, for two different people.
+    // "Check what you're owed" was built for the second (nobody has started a
+    // claim). The first, for a subbie whose details we already hold under
+    // another address, said "get in touch" and had nothing to press, which is
+    // the same dead end this card's own comment says it exists to fix ("no
+    // link, no form and no mailto"). Only half of it was ever built.
+    findAdoptableCases.mockResolvedValue([]);
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({}),
+    });
+    const { container } = render(element);
+
+    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/#trades"]')).toBeTruthy();
+  });
+
   it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
     // The break this closes: /dashboard/return's only link lived in
     // AuthorizationFlow's in-memory `state === "done"`, so a customer who

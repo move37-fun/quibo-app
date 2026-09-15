@@ -79,11 +79,21 @@ export default async function DashboardPage({
               </span>
               .
             </p>
+            {/* The footer button below answers the SECOND paragraph (nobody has
+                started a claim yet). This one names a different route, for a
+                subbie whose details we already hold under another address, and
+                it had nothing to press: the card's own comment records that the
+                dead end it fixed was "no link, no form and no mailto", and only
+                the calculator half of it was ever built. */}
             <p>
               We couldn&apos;t match this email address to a case. If
               you&apos;ve already given us your details through the calculator
-              or spoken to us, get in touch and we&apos;ll link things up: this
-              is not an error, just nothing to show yet.
+              or spoken to us,{" "}
+              <Link href="/contact" className="underline">
+                get in touch
+              </Link>{" "}
+              and we&apos;ll link things up: this is not an error, just nothing
+              to show yet.
             </p>
             <p>
               If you haven&apos;t started a claim yet, check what you&apos;re

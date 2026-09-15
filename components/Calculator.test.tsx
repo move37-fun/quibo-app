@@ -345,20 +345,44 @@ describe("Calculator resume", () => {
       expect(replace).not.toHaveBeenCalled();
     });
 
-    it("names no destination when the lead has no mobile on file", async () => {
-      // `maskedMobile: null` is a real outcome (a lead imported without a number).
-      // Naming digits we do not hold would be a lie on a screen whose whole job is
-      // to tell the subbie where to look.
+    it("does not claim a send when there was no number to send to", async () => {
+      // `maskedMobile: null` is a real outcome (a lead imported without a number,
+      // or a stored free-text mobile that will not normalise to E.164), and it is
+      // returned by the ONE branch of sendReturnLink that sends nothing:
+      // `{ sent: false, maskedMobile: null }`.
+      //
+      // ⛔ This used to assert "we have sent your link to the mobile we have on
+      // file", which is false twice over: no link went, and there is no mobile on
+      // file. The subbie then waited for a text that was never going to arrive.
+      // Naming no digits was only half the job; the sentence still claimed a send.
       await captureWithoutToken({
         captureResponse: { ok: true, returning: true, maskedMobile: null },
       });
 
       expect(
-        await screen.findByText(
-          /we have sent your link to the mobile we have on file\./i,
-        ),
+        await screen.findByText(/we do not have a mobile number we can text/i),
       ).toBeTruthy();
+      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
     });
+
+    it.each([["•••123"], [null]])(
+      "offers a way to reach a human, mask %s",
+      async (maskedMobile) => {
+        // NEVER TERMINAL, in either state. Even a text we did hand to Twilio can
+        // fail afterwards, and an unset BASE_URL sends nothing while still
+        // returning a mask, so "the message is on its way" is never a safe place
+        // to leave someone whose claim is already on file. This screen carried no
+        // control whatsoever before 15 Sep 2026.
+        await captureWithoutToken({
+          captureResponse: { ok: true, returning: true, maskedMobile },
+        });
+
+        const link = await screen.findByRole("link", {
+          name: /get in touch/i,
+        });
+        expect(link.getAttribute("href")).toBe("/contact");
+      },
+    );
 
     /**
      * THE RETURNING SCREEN IS LIVE-ONLY, AND THAT IS THE POINT OF NOT SETTING
