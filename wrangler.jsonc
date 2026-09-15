@@ -642,10 +642,26 @@
         // The stepped tokenised journey, ON FOR STAGING ONLY (config/token-journey.ts).
         //
         // ⛔ DELIBERATELY ABSENT FROM THE PRODUCTION BLOCK ABOVE, and that asymmetry is
-        // the point of the flag. With it unset, /upload/[token] serves today's CIS page
-        // exactly as it does now and the new /cis and /review routes 404, so production
-        // is byte-for-byte unchanged while this is exercised on staging. Every task in
-        // Stage 3 carries a test for BOTH worlds for that reason.
+        // the point of the flag. With it unset, /upload/[token] serves today's CIS page,
+        // the new /cis and /review routes 404 before doing any work, no navigation guard
+        // runs, and the bank step's onward destination stays /upload/<token>/questions.
+        // Every task in Stage 3 carries a test for BOTH worlds for that reason.
+        //
+        // ⚠️ THE FLAG DOES NOT MEAN "PRODUCTION IS UNCHANGED", and an earlier version of
+        // this comment said exactly that. It was wrong, and it is the kind of wrong a
+        // deployer relies on. Four things ship to production UNGATED, because they answer
+        // Gabriel's 15 Sep staging report rather than the stepped route shape:
+        //   · ParseProgressList groups files into collapsible sections per document
+        //     family, with a spinner while a file is being read and a tick when it is
+        //     done;
+        //   · the bank step hides the CIS section (it belongs to the step before) and its
+        //     onward control becomes a Next button, disabled until categorisation
+        //     finishes, in place of the old anchor that appeared only once it had;
+        //   · the questions step gains a read-only documents panel, so a subbie can still
+        //     see what happened to their files;
+        //   · loadCaseArtefacts does one extra head-count per artefact read.
+        // All four are wanted. What was not wanted was a comment claiming they were not
+        // there.
         //
         // What it turns on: /upload/[token] stops being the CIS page and becomes a
         // redirector to whichever step the subbie's artefacts say they are on; the CIS
