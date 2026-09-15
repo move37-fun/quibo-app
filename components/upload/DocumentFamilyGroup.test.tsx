@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { DocumentFamilyGroup } from "./DocumentFamilyGroup";
+
+afterEach(cleanup);
+
+const children = <div>jan.pdf</div>;
+
+describe("DocumentFamilyGroup", () => {
+  it("starts open and can be collapsed", async () => {
+    render(
+      <DocumentFamilyGroup title="Bank statements" count={6}>
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    expect(screen.getByText("jan.pdf")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: /bank statements/i }),
+    );
+    expect(screen.queryByText("jan.pdf")).toBeNull();
+  });
+
+  it("shows how many files it holds, so a collapsed group still says something", () => {
+    render(
+      <DocumentFamilyGroup title="Bank statements" count={6}>
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    expect(
+      screen.getByRole("button", { name: /bank statements/i }).textContent,
+    ).toContain("6");
+  });
+
+  // The count must reflect the PROP, never the number of children rendered —
+  // a plausible wrong implementation counts `children` instead, which this
+  // single-child fixture would pass by accident.
+  it("shows the count prop even when it disagrees with how many children were passed", () => {
+    render(
+      <DocumentFamilyGroup title="Credit card statements" count={11}>
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    expect(
+      screen.getByRole("button", { name: /credit card statements/i })
+        .textContent,
+    ).toContain("11");
+  });
+
+  // A click can re-open a group it just closed — proves this is a real toggle,
+  // not a one-way hide that happens to pass the first assertion.
+  it("re-opens on a second click", async () => {
+    render(
+      <DocumentFamilyGroup title="Bank statements" count={2}>
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    const trigger = screen.getByRole("button", { name: /bank statements/i });
+    await userEvent.click(trigger);
+    expect(screen.queryByText("jan.pdf")).toBeNull();
+    await userEvent.click(trigger);
+    expect(screen.getByText("jan.pdf")).toBeTruthy();
+  });
+
+  // `defaultOpen` is a real, functioning prop rather than decoration — a
+  // plausible wrong implementation ignores it and always starts open, which
+  // every other test here would still pass.
+  it("honours an explicit defaultOpen={false}", () => {
+    render(
+      <DocumentFamilyGroup
+        title="Credit card statements"
+        count={2}
+        defaultOpen={false}
+      >
+        {children}
+      </DocumentFamilyGroup>,
+    );
+    expect(screen.queryByText("jan.pdf")).toBeNull();
+  });
+});

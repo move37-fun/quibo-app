@@ -51,6 +51,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -233,6 +234,20 @@ export default async function TokenQuestionsPage({
             .
           </p>
         ) : null}
+
+        {/* THE DOCUMENT LIST, WITH NO WAY TO ADD TO IT.
+        *"I should not be able to add documents at this stage. Right now, it
+        has the same upload form as the Bank documents step."* (Gabriel,
+        staging, 15 Sep 2026.) `ParseProgressList` carries no upload form of
+        its own — it never has — so mounting it here shows what we hold
+        (bank, credit card and, since `showCis` defaults to `true`, CIS
+        statements too) without offering a way to send more. The re-upload
+        door for a failed parse stays on the review step, where a failure is
+        actually reported next to a "send it again" control. No `nextHref`:
+        there is nothing further this step sends a subbie on to yet. */}
+        <div className="mb-2">
+          <ParseProgressList token={token} />
+        </div>
 
         {failed ? (
           <LoadFailureNotice />

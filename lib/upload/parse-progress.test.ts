@@ -94,11 +94,16 @@ describe("buildParseProgress", () => {
     );
 
     expect(progress.files).toEqual([
-      { name: "march.pdf", state: "waiting", reason: null },
+      { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
       // "opening_mismatch" is not a recognised recon code, so it falls back
       // to "generic" — the closed-set default, never the code itself.
-      { name: "april.pdf", state: "unreadable", reason: "generic" },
-      { name: "may.pdf", state: "missing", reason: null },
+      {
+        name: "april.pdf",
+        state: "unreadable",
+        reason: "generic",
+        family: "bank",
+      },
+      { name: "may.pdf", state: "missing", reason: null, family: "bank" },
     ]);
   });
 
@@ -319,6 +324,45 @@ describe("buildParseProgress", () => {
       name: "b.pdf",
       state: "missing",
       reason: null,
+      family: "bank",
+    });
+  });
+
+  describe("the file family", () => {
+    it("reads a credit-card file's own family, rather than defaulting it", () => {
+      const progress = buildParseProgress(
+        [{ name: "visa.pdf", sourceType: "credit_card" }],
+        [{ kind: "unparsed" }] as FileParseStatus[],
+      );
+
+      expect(progress.files[0]?.family).toBe("credit_card");
+    });
+
+    it("defaults a file with no recorded sourceType to bank", () => {
+      // Rows written before `sourceType` existed carry none at all — this is
+      // what every pre-card upload looks like, not a fixture shortcut.
+      const progress = buildParseProgress([{ name: "march.pdf" }], [
+        { kind: "unparsed" },
+      ] as FileParseStatus[]);
+
+      expect(progress.files[0]?.family).toBe("bank");
+    });
+
+    it("keeps each file's own family independent of its neighbours", () => {
+      // A plausible wrong implementation reads only the FIRST file's
+      // sourceType and applies it to the whole batch — this fixture puts a
+      // credit-card file before a bank one, which that mutant would report
+      // backwards.
+      const progress = buildParseProgress(
+        [
+          { name: "visa.pdf", sourceType: "credit_card" },
+          { name: "march.pdf", sourceType: "bank" },
+        ],
+        [{ kind: "unparsed" }, { kind: "unparsed" }] as FileParseStatus[],
+      );
+
+      expect(progress.files[0]?.family).toBe("credit_card");
+      expect(progress.files[1]?.family).toBe("bank");
     });
   });
 

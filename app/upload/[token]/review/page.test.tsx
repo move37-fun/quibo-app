@@ -182,4 +182,30 @@ describe("/upload/[token]/review", () => {
     const ui = await renderPage("tok");
     expect(within(ui).getByText(/close this page/i)).toBeTruthy();
   });
+
+  /**
+   * Task 7, 15 Sep 2026: *"These should appear again in the AI Review and
+   * Questions steps."* (Gabriel, staging, on the CIS statements hidden from
+   * the bank page.) This page mounts `ParseProgressList` with no `showCis`
+   * override, so it keeps the component's default of `true`.
+   */
+  it("renders the CIS statements it holds, unlike the bank step", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          ...readingWithAFailedFile.progress,
+          cis: {
+            files: [{ name: "cis-april.pdf" }],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+        },
+      }),
+    } as Response);
+    setFlag(true);
+
+    const ui = await renderPage("tok");
+
+    expect(await within(ui).findByText("cis-april.pdf")).toBeTruthy();
+  });
 });

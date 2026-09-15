@@ -11,7 +11,7 @@
  * speak only to what this page decides.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
@@ -148,6 +148,17 @@ async function renderPage(token = "tok-good") {
   );
 }
 
+/**
+ * Task 7, 15 Sep 2026, added `ParseProgressList` to this page for the first
+ * time — see the module doc note on that mount. It polls
+ * `/api/upload/parse-status` on mount, so every test now needs a stubbed
+ * `fetch`, the same pattern `app/upload/[token]/bank/page.test.tsx` already
+ * uses. Defaulting to a rejection keeps every PRE-EXISTING test in this file
+ * seeing exactly the page it saw before that mount: the list renders nothing
+ * on a failed fetch.
+ */
+const fetchMock = vi.fn();
+
 beforeEach(() => {
   state.leadId = "lead-from-token";
   state.taxYear = "2025/26";
@@ -162,6 +173,9 @@ beforeEach(() => {
   listVehicles.mockClear();
   loadCaseProposals.mockReset().mockResolvedValue({ kind: "none" as const });
   vi.mocked(recordStationVisit).mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(cleanup);
@@ -343,5 +357,40 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(
       screen.queryByText(/some of your documents could not be used/i),
     ).toBeNull();
+  });
+
+  /**
+   * Task 7, 15 Sep 2026: *"I should not be able to add documents at this
+   * stage. Right now, it has the same upload form as the Bank documents
+   * step."* (Gabriel, staging.) `StatementUploadForm` is not even imported
+   * by this page, so the file-input check is the assertion that actually
+   * matters — a page that merely lacked the mocked form component could
+   * still smuggle in a raw `<input type="file">`.
+   */
+  it("renders no file input", async () => {
+    await renderPage();
+
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it("still shows the document names it holds, via the read-only progress list", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
   });
 });

@@ -169,6 +169,13 @@ export default async function BankUploadPage({
                   stepped: TOKEN_JOURNEY_STEPPED,
                 })!
               }
+              // Gabriel, staging, 15 Sep 2026: "please hide the CIS
+              // statements that were sent in the previous step" — the
+              // subbie completed that station one page ago, and this page's
+              // own form is what they came here to use. Every other mount
+              // (review, questions) keeps the default, because those are the
+              // steps where the subbie is looking at everything we hold.
+              showCis={false}
             />
           </div>
         )}

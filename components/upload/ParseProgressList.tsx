@@ -1,11 +1,14 @@
 "use client";
 
+import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
+import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CustomerFileState,
+  CustomerFileView,
   ParseProgress,
 } from "@/lib/upload/parse-progress";
 import { cn } from "@/lib/utils";
@@ -102,6 +105,97 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
 };
 
 /**
+ * The per-file mark beside a filename: a spinner while it is still being
+ * read, a tick once it has been, a warning for the two terminal failure
+ * states.
+ *
+ * *"There should be a small loading animation next to each file being
+ * analyzed by AI. Once it has been analyzed, a checkmark or something
+ * similar can be shown, similar to websites like TinyPNG."* (Gabriel,
+ * staging, 15 Sep 2026.)
+ *
+ * ⛔ THE SPINNER IS PER FILE, because reading is per file — there is no
+ * fraction inside one file to report (see the module doc's "NO PERCENTAGE,
+ * EVER" above), so this claims nothing the pipeline cannot support.
+ *
+ * `waiting` and `read` carry an `aria-label` naming the file, because that
+ * is the one thing STATE_COPY's own text does not repeat per row (its
+ * "Waiting to be read" / "Read and checked" say the state, not which file).
+ * `unreadable` and `missing` render no label of their own: the mapped
+ * sentence beside the mark already carries the meaning, so the icon here is
+ * `aria-hidden` rather than a second announcement of the same fact.
+ *
+ * ⚠️ `motion-reduce:animate-none` on the spinner, because an animation with
+ * no way to turn it off is an accessibility defect on its own, independent
+ * of anything this task changes elsewhere.
+ */
+function FileStateMark({
+  state,
+  name,
+}: {
+  state: CustomerFileState;
+  name: string;
+}) {
+  switch (state) {
+    case "waiting":
+      return (
+        <Loader2
+          aria-label={`Reading ${name}`}
+          className="text-muted-foreground size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        />
+      );
+    case "read":
+      return (
+        <Check
+          aria-label={`${name} has been read`}
+          className="text-primary size-4 shrink-0"
+        />
+      );
+    case "unreadable":
+    case "missing":
+      return (
+        <TriangleAlert
+          aria-hidden
+          className="text-destructive size-4 shrink-0"
+        />
+      );
+  }
+}
+
+/**
+ * One file's row, shared by the bank and credit-card groups below so the two
+ * cannot drift in markup — only which files reach each is different.
+ */
+function FileRow({ file }: { file: CustomerFileView & { key: string } }) {
+  return (
+    <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
+      <span className="flex items-center gap-2">
+        <FileStateMark state={file.state} name={file.name} />
+        <span className="text-sm font-medium">{file.name}</span>
+      </span>
+      <span
+        className={cn(
+          "text-xs",
+          file.state === "read" || file.state === "waiting"
+            ? "text-muted-foreground"
+            : "text-destructive",
+        )}
+      >
+        {STATE_COPY[file.state]}
+      </span>
+      {/* WHY, alongside the "send it again" call to action above — never in
+      place of it. Only a `failed` file carries a reason; `missing` never
+      does, since nothing was ever read to have a reason about. */}
+      {file.reason && (
+        <span className="text-muted-foreground text-xs">
+          {REASON_COPY[file.reason]}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/**
  * "How far have you got with my statements?" — the watched per-file list.
  *
  * ---------------------------------------------------------------------------
@@ -156,6 +250,21 @@ export type ParseProgressCredential = { token: string };
  */
 type ParseProgressNext = {
   nextHref?: string;
+  /**
+   * Whether the CIS section renders at all. Defaults to `true`.
+   *
+   * *"On the Bank documents page, please hide the CIS statements that were
+   * sent in the previous step. These should appear again in the AI Review
+   * and Questions steps."* (Gabriel, staging, 15 Sep 2026.)
+   *
+   * `false` on the bank-documents mount ONLY: the CIS section repeats a list
+   * the subbie already completed on the step before, above the very form
+   * they are trying to use there. Every other mount wants it, because those
+   * are the steps where the subbie is looking at everything we hold —
+   * neither the component's own CIS rendering nor `progress.cis` itself
+   * changes; this only decides whether that section is drawn HERE.
+   */
+  showCis?: boolean;
 };
 
 /**
@@ -207,7 +316,7 @@ export function ParseProgressList(
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token, nextHref } = props;
+  const { token, nextHref, showCis = true } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -283,7 +392,10 @@ export function ParseProgressList(
    * about reading, so showing them over an empty list would promise work that is not
    * happening.
    */
-  const cis = progress.cis;
+  // `showCis` suppresses the section HERE only — `progress.cis` itself is
+  // untouched, so a caller that hides it on one mount (the bank step) still
+  // gets it on another (review, questions) from the very same poll response.
+  const cis = showCis ? progress.cis : null;
   const hasBank = progress.files.length > 0;
 
   // Absent is strictly better than an empty card, the rule this component already
@@ -307,6 +419,14 @@ export function ParseProgressList(
     key: `${i}-${file.name}`,
   }));
 
+  // Grouped by family for DocumentFamilyGroup, below. `?? "bank"` tolerates an
+  // OLDER response with no `family` at all — a tab left open across a deploy
+  // — exactly as `blockedFamilies ?? []` already does a few lines down: it
+  // must degrade to "every file is a bank file", never to dropping files out
+  // of every group.
+  const bankRows = rows.filter((f) => (f.family ?? "bank") === "bank");
+  const cardRows = rows.filter((f) => f.family === "credit_card");
+
   const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
   // Keyed outside the JSX, for the reason the bank rows are: position is the
   // identity, because two statements in one submission can share a name.
@@ -323,33 +443,36 @@ export function ParseProgressList(
           aria-label="CIS statements we have"
           className="border-border bg-card rounded-xl border p-5"
         >
-          {/* The same heading the signed-in dashboard uses, so the two surfaces
-              cannot describe the same documents differently. */}
-          <h2 className="text-lg font-semibold">CIS statements</h2>
-          {cis.files.length > 0 ? (
-            <>
-              {cisSent && (
-                <p className="text-muted-foreground mt-2 text-sm">{cisSent}</p>
-              )}
-              <ul className="mt-4 space-y-2">
-                {cisRows.map((file) => (
-                  <li
-                    key={file.key}
-                    className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
-                  >
-                    {file.name}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            // The row proved the arrival and the storage listing did not answer.
-            // Naming nothing is right; saying nothing would read as "we never got
-            // them", which is the failure this whole section exists to remove.
-            <p className="text-muted-foreground mt-2 text-sm">
-              We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
-            </p>
-          )}
+          {/* The trigger names the same "CIS statements" the signed-in
+              dashboard uses, so the two surfaces cannot describe the same
+              documents differently — see DocumentFamilyGroup.tsx. */}
+          <DocumentFamilyGroup title="CIS statements" count={cis.files.length}>
+            {cis.files.length > 0 ? (
+              <>
+                {cisSent && (
+                  <p className="text-muted-foreground text-sm">{cisSent}</p>
+                )}
+                <ul className="mt-2 space-y-2">
+                  {cisRows.map((file) => (
+                    <li
+                      key={file.key}
+                      className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
+                    >
+                      {file.name}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              // The row proved the arrival and the storage listing did not
+              // answer. Naming nothing is right; saying nothing would read as
+              // "we never got them", which is the failure this whole section
+              // exists to remove.
+              <p className="text-muted-foreground text-sm">
+                We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
+              </p>
+            )}
+          </DocumentFamilyGroup>
         </section>
       )}
 
@@ -408,35 +531,35 @@ export function ParseProgressList(
             </p>
           )}
 
-          <ul className="mt-4 space-y-2">
-            {rows.map((file) => (
-              <li
-                key={file.key}
-                className="border-border flex flex-col gap-0.5 border-b pb-2 last:border-b-0 last:pb-0"
+          {/* GROUPED BY FAMILY, so a long list does not push the rest of the
+          page down — see DocumentFamilyGroup.tsx. A family with no files
+          renders no group at all, rather than an empty one. */}
+          <div className="mt-4 space-y-4">
+            {bankRows.length > 0 && (
+              <DocumentFamilyGroup
+                title="Bank statements"
+                count={bankRows.length}
               >
-                <span className="text-sm font-medium">{file.name}</span>
-                <span
-                  className={cn(
-                    "text-xs",
-                    file.state === "read" || file.state === "waiting"
-                      ? "text-muted-foreground"
-                      : "text-destructive",
-                  )}
-                >
-                  {STATE_COPY[file.state]}
-                </span>
-                {/* WHY, alongside the "send it again" call to action above —
-                never in place of it. Only a `failed` file carries a reason;
-                `missing` never does, since nothing was ever read to have a
-                reason about. */}
-                {file.reason && (
-                  <span className="text-muted-foreground text-xs">
-                    {REASON_COPY[file.reason]}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+                <ul className="space-y-2">
+                  {bankRows.map((file) => (
+                    <FileRow key={file.key} file={file} />
+                  ))}
+                </ul>
+              </DocumentFamilyGroup>
+            )}
+            {cardRows.length > 0 && (
+              <DocumentFamilyGroup
+                title="Credit card statements"
+                count={cardRows.length}
+              >
+                <ul className="space-y-2">
+                  {cardRows.map((file) => (
+                    <FileRow key={file.key} file={file} />
+                  ))}
+                </ul>
+              </DocumentFamilyGroup>
+            )}
+          </div>
 
           {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
@@ -488,8 +611,16 @@ export function ParseProgressList(
           ⚠️ `&& token` GUARDS AN EMPTY STRING, NOT A MISSING CREDENTIAL. The
           type forecloses every other way to reach a falsy token here — keep it
           rather than reading it as dead narrowing left over from the leadId
-          arm. */}
-          {progress.categorised === "done" && token && (
+          arm.
+
+          ⛔ `&& !nextHref` — ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE
+          (controller ruling, 15 Sep 2026). A caller that supplies `nextHref`
+          gets the STEP GATE below instead, which points past THIS page
+          (e.g. to the review step) rather than at this same list again — the
+          two must never both render, or a subbie on the bank step would see
+          this anchor jump straight past the review step they are meant to
+          see next. */}
+          {progress.categorised === "done" && token && !nextHref && (
             <a
               href={`/upload/${encodeURIComponent(token)}/questions`}
               className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"

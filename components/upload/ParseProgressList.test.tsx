@@ -607,8 +607,16 @@ describe("ParseProgressList", () => {
       render(<ParseProgressList token="tok" />);
 
       await waitFor(() => expect(screen.getByText("may.pdf")).toBeTruthy());
-      // Exactly one button on the whole panel, and it is the batch-level one.
-      expect(screen.getAllByRole("button")).toHaveLength(1);
+      // Exactly one BATCH-LEVEL control, and it is "Check again" — the
+      // bank-statements group's own disclosure trigger is ALSO a <button>
+      // (see DocumentFamilyGroup.tsx) but is a collapse toggle, never a
+      // retry, so it is named out explicitly rather than raising the bare
+      // button count this test used to assert.
+      expect(
+        screen.getAllByRole("button", { name: /check again/i }),
+      ).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
       expect(screen.getByText(/send it again below/i)).toBeTruthy();
     });
   });
@@ -802,5 +810,251 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", { name: /next/i });
     expect(next.hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+  });
+
+  // CONTROLLER RULING 8: ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE. Without
+  // this, `/upload/[token]/bank` would show BOTH the legacy "Check what we
+  // found" anchor (straight to /questions) AND the new Next button (to
+  // /review) once the stepped flag is on — and they would disagree about
+  // where a subbie goes next.
+  it("replaces the legacy 'Check what we found' anchor rather than adding to it", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read" }],
+        read: 1,
+        total: 1,
+        merchants: 19,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/review" />);
+
+    await screen.findByRole("link", { name: /next/i });
+    // A plausible wrong implementation renders the Next control ADDITIVELY,
+    // leaving the old anchor in place beside it — that mutant would still
+    // pass a bare "Next exists" assertion, so this checks the anchor by its
+    // own distinct name instead.
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+  });
+});
+
+/**
+ * TASK 7, 15 SEP 2026: "On the Bank documents page, please hide the CIS
+ * statements that were sent in the previous step." (Gabriel, staging.)
+ * `progress.cis` is untouched either way — only whether THIS mount draws the
+ * section changes.
+ */
+describe("showCis", () => {
+  const withCis = () =>
+    progress({
+      cis: {
+        files: [{ name: "cis-april.pdf" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      },
+    });
+
+  it("renders the CIS section by default", async () => {
+    answer(withCis());
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("cis-april.pdf")).toBeTruthy();
+  });
+
+  it("hides the CIS section when showCis is false, the bank page's own mount", async () => {
+    answer(withCis());
+    render(<ParseProgressList token="tok" showCis={false} />);
+
+    // The bank half still renders (its own "waiting to be read" row), so this
+    // proves the CIS section specifically was suppressed rather than the
+    // component rendering nothing at all.
+    await waitFor(() =>
+      expect(screen.getByText(/waiting to be read/i)).toBeTruthy(),
+    );
+    expect(screen.queryByText("cis-april.pdf")).toBeNull();
+    expect(screen.queryByText(/cis statements/i)).toBeNull();
+  });
+
+  // Without this, `showCis={false}` on a lead with CIS but no bank statements
+  // yet would render an empty shell rather than the "nothing to report" null
+  // the component promises everywhere else.
+  it("renders nothing at all when CIS is the only thing held and showCis is false", async () => {
+    answer(
+      progress({
+        files: [],
+        total: 0,
+        cis: {
+          files: [{ name: "cis-april.pdf" }],
+          receivedAt: "2026-09-10T09:00:00.000Z",
+        },
+      }),
+    );
+
+    const { container } = render(
+      <ParseProgressList token="tok" showCis={false} />,
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+/**
+ * TASK 7: `CustomerFileView.family` groups the per-file list into up to three
+ * collapsible sections — see DocumentFamilyGroup.tsx. A family with no files
+ * renders no group at all.
+ */
+describe("grouped by family", () => {
+  it("puts a bank file under 'Bank statements' and a credit-card file under 'Credit card statements'", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    const bankGroup = (
+      await screen.findByRole("button", { name: /bank statements/i })
+    ).closest('[data-slot="document-family-group"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /credit card statements/i })
+      .closest('[data-slot="document-family-group"]');
+
+    // Each file sits under ITS OWN group, never the other's — a plausible
+    // wrong implementation renders both files under a single shared list
+    // that merely carries two headings above it.
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(bankGroup?.textContent).not.toContain("visa.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(cardGroup?.textContent).not.toContain("march.pdf");
+  });
+
+  it("renders no credit-card group at all when nothing is one", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read", family: "bank" }],
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByText("march.pdf");
+    expect(
+      screen.queryByRole("button", { name: /credit card statements/i }),
+    ).toBeNull();
+  });
+
+  it("counts each group by how many of ITS OWN files it holds, not the batch total", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", family: "bank" },
+          { name: "feb.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 3,
+        total: 3,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByRole("button", { name: /bank statements/i }),
+    ).toHaveProperty("textContent", expect.stringContaining("2"));
+    expect(
+      screen.getByRole("button", { name: /credit card statements/i })
+        .textContent,
+    ).toContain("1");
+  });
+
+  // A response from before `family` existed at all (a tab open across the
+  // deploy that shipped it) must not lose files out of every group.
+  it("defaults a file with no family at all to the bank group", async () => {
+    answer(progress({ files: [{ name: "march.pdf", state: "read" }] }));
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByRole("button", { name: /bank statements/i }),
+    ).toBeTruthy();
+    expect(screen.getByText("march.pdf")).toBeTruthy();
+  });
+});
+
+/**
+ * TASK 7: *"There should be a small loading animation next to each file
+ * being analyzed by AI. Once it has been analyzed, a checkmark or something
+ * similar can be shown, similar to websites like TinyPNG."* (Gabriel,
+ * staging, 15 Sep 2026.)
+ */
+describe("the per-file state mark", () => {
+  it("shows a spinner beside a file still being read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    expect(await screen.findByLabelText(/reading jan.pdf/i)).toBeTruthy();
+  });
+
+  it("shows a tick beside a file that has been read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        ],
+        read: 1,
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    expect(await screen.findByLabelText(/jan.pdf has been read/i)).toBeTruthy();
+  });
+
+  it("shows neither on a file that could not be used", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "jan.pdf",
+            state: "unreadable",
+            reason: "figures_missing",
+            family: "credit_card",
+          },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    await screen.findByText("jan.pdf");
+    expect(screen.queryByLabelText(/reading jan.pdf/i)).toBeNull();
+    expect(screen.queryByLabelText(/jan.pdf has been read/i)).toBeNull();
+  });
+
+  // The spinner must be an ANIMATION THAT CAN BE TURNED OFF, never one that
+  // cannot: `motion-reduce:animate-none` is the Tailwind idiom this repo
+  // already uses for other CSS-driven spinners.
+  it("marks the spinner motion-reduce-safe", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    const spinner = await screen.findByLabelText(/reading jan.pdf/i);
+    expect(spinner.getAttribute("class") ?? "").toContain(
+      "motion-reduce:animate-none",
+    );
   });
 });

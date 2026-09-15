@@ -145,6 +145,39 @@ describe("/upload/[token]/bank", () => {
     expect(screen.queryByTestId("cis-form")).toBeNull();
   });
 
+  /**
+   * Task 7, 15 Sep 2026: *"On the Bank documents page, please hide the CIS
+   * statements that were sent in the previous step."* (Gabriel, staging.)
+   * `ParseProgressList` is rendered for real here (see the note above), so
+   * this exercises the `showCis={false}` wiring rather than a stand-in.
+   */
+  it("renders no CIS filename, even though the batch response carries one", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [],
+          read: 0,
+          total: 0,
+          spendLines: 0,
+          merchants: 0,
+          categorised: "pending",
+          restarted: false,
+          cis: {
+            files: [{ name: "cis-april.pdf" }],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText("cis-april.pdf")).toBeNull();
+    expect(screen.queryByText(/cis statements/i)).toBeNull();
+  });
+
   // ⚠️ THE ONE THAT MATTERS MOST. Single use belongs to the CIS submission, not
   // the link. Most people reaching this page have already spent the CIS half,
   // and gating on `valid` would shut the door on exactly them.
