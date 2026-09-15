@@ -15,7 +15,7 @@ paths:
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the
 > matching files, instead of in every session.
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`, and `Lead.taxYear` is **required at the type level** (see below). The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()` and then provisions the account and upload token (see below). The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`, and `Lead.taxYear` is **required at the type level** (see below). The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which looks the address up first and then, **only for an address never seen**, calls `getLeadStore().save()` and provisions the account and upload token (see both sections below). The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
 
 ### Capture also creates the account and mints the upload token (since 7 Sep 2026)
 
@@ -57,6 +57,59 @@ local dev and tests only; the Supabase implementation does not.)
 ⚠️ **The route is public, unauthenticated and rate-limited by nothing**, and now performs
 two privileged service-role writes per request. Accepted and unmitigated for now — see §6.5
 of [docs/superpowers/specs/2026-09-07-capture-creates-account-design.md](../../docs/superpowers/specs/2026-09-07-capture-creates-account-design.md).
+
+### One lead per email, and the return link (since 15 Sep 2026)
+
+**This replaces the old claim, repeated in several dated specs under `docs/superpowers/`, that
+"web capture has no dedupe, so every submission inserts".** It was true until this stage; it is
+not now, and the specs that still say it are records of the problem rather than current claims.
+
+`POST /api/leads` calls `LeadStore.findLeadByEmail` **after validation and before the insert** —
+after, so a request that was never going to be captured cannot buy a database read on this
+public, unauthenticated route; before, so a known address never reaches `save` at all. The two
+branches:
+
+| Address | What happens | Status | Body |
+| --- | --- | --- | --- |
+| never seen | insert, then `provisionCapturedLead` | **201** | `{ ok, id, account, token? }` |
+| already on file | **no insert, no provision**, SMS to the mobile already on the lead | **200** | `{ ok: true, returning: true, maskedMobile }` |
+
+- **The lookup matches `ilike` + `escapeForIlike`**, the latter now exported from
+  [lib/live-questions/adopt.ts](../../lib/live-questions/adopt.ts) rather than copied a third
+  time, because `findAdoptableCases` needs the identical pair for the identical reason: `%` and
+  `_` are both valid in an RFC 5321 local part, and this route is reachable by anyone who can
+  POST an address, so an unescaped value would widen the match onto someone else's leads.
+  Case-insensitive because only the cohort importer lower-cases on write, so stored casing is
+  inconsistent by construction. `order("created_at", desc).limit(1)` makes the result
+  deterministic against the duplicates already in live data.
+- **A read failure returns null, which routes the caller to the INSERT branch** — the opposite
+  posture from `emailFor` and its siblings. A duplicate lead is repairable by hand; a refused
+  capture is a lead the campaign paid for and lost.
+- **The send is [lib/leads/return-link.ts](../../lib/leads/return-link.ts)**, in this order:
+  throttle, reuse the live token (`findActiveTokenForLead`) or mint on **this** lead, build the
+  link, send, then audit and stamp. Stamping last means a failed send never consumes the window.
+  A mint is audited as `upload_link_generated` with `systemActor: true` and a
+  `via: "return_link_automation"`; a reuse is not, because nothing was generated.
+- **The throttle is ten minutes on its own column**, `leads.last_return_link_sent_at`
+  ([20260915120000](../../supabase/migrations/20260915120000_leads_return_link_throttle.sql)),
+  and `RETURN_LINK_THROTTLE_MS` is a separate constant rather than an import of
+  `SIGN_IN_LINK_THROTTLE_MS`. Two independent facts about two different messages: sharing either
+  the column or the constant would let one message type silently suppress the other.
+- **Which link:** `estimateLinkFor(token)` when the lead carries a `declared_monthly_pay`,
+  `${BASE_URL}/upload/${token}` when it does not. Money before documents, the same rule
+  [lib/lead-form/intake.ts](../../lib/lead-form/intake.ts) applies at capture.
+- ⛔ **The mobile comes from the found lead, NEVER from `body.mobile`.** This is the single most
+  dangerous line in the route: a POSTed number reaching the send would let anyone type a
+  stranger's address alongside their own phone and have that stranger's journey link texted to
+  them, and that link opens a claim holding a UTR, an NI number, parsed bank statements and bank
+  details. The request supplies the address to look up and nothing else.
+- **The returning branch is not a conversion.** `CaptureStep` returns before its analytics block,
+  so neither `lead_captured` nor the Meta Pixel `Lead` fires; both assert a new signup, and
+  counting one subbie as two corrupts Meta's bid optimisation, the reported CPA and
+  `lead_captured.consentAnalytics`. `Calculator` paints a live-only `ReturningAcknowledgement`
+  and sets **neither** `captured` nor anything in `sessionStorage`, so a reload returns to the
+  form — a genuine returner already has their SMS and can leave, and someone who mistyped a
+  stranger's address can correct it.
 
 ### The tax year is mandatory (since 12 Aug 2026)
 
@@ -134,6 +187,14 @@ belongs to this area.
 - **Storing a gross or annual figure in `declared_monthly_pay`** — see the section above. `annualGrossFromMonthlyNet` will multiply whatever it is given by 12 and divide it by 0.8 (Aaron's ruling of 4 Sep 2026; it was × 1.2 before), so a wrong reading of this column produces a refund ~25% or ~15× too big with nothing reporting an error. Anything writing it must be as careful as the route is: the column comment and the `Lead` field both spell out "as received, net of CIS, one month".
 
 - **Writing a `leads` row from anywhere that doesn't set `tax_year`** — it is NOT NULL with **no default** since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), so an insert that omits it doesn't get a fallback, it *fails*. `Lead` makes that a compile error for anything going through `LeadStore`, but the importer bypasses the store and writes columns by hand (that's how it omitted the column for years), and so would any future ops script or ad-hoc SQL — the same seam that produced the 28 unattributable-consent rows. At capture the failure is silent-ish and expensive: a 500 rendered to the subbie as "Could not save your details" on a correctly filled form. **Do not "fix" it by adding a column default** — that reinstates the accepted-then-unworkable lead the constraint exists to prevent; set the year explicitly, and if you genuinely have no answer, use `TAX_YEAR` and say in a comment that it's an assumption.
+
+- **Reading "one lead per email" (15 Sep 2026) as a statement about the DATA** — it is a statement about the route, and only about the web capture path. Nothing was deduplicated, no unique constraint was added to `leads.email`, and the lead-form and cohort-import writers still insert without this lookup. So live data still holds duplicate rows from the imported cohorts, and on those leads the **older live 90-day tokens stay open and unreachable**: `findActiveTokenForLead` takes only the most recently created row, and `revokeUploadLink` is keyed on a single lead id, so revoking the lead a returning subbie now resolves to leaves the twin's token working. A reader who assumes the duplicates are gone will under-scope a revocation or a data request and believe a door is shut that is not. **Do instead:** treat deduplicating the existing rows, and closing the tokens they carry, as separate work that has not been done; check for sibling `leads` rows on the same address before claiming any token is revoked.
+
+- **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from `declared_monthly_pay` **as already stored on the lead**, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate by reading that column from the database: choosing on an unstored figure would send them to an estimate page that renders nothing. The consequence to state plainly, because it is invisible in testing with a fresh lead: **a returning lead whose stored figure is NULL — which is every lead captured before this stage, and every imported one — gets the UPLOAD link, not the estimate link.** **Do instead:** if the newly typed figure should win, that is an `update` on the existing lead and a decision about overwriting a figure the subbie gave us before, not a change to the link chooser.
+
+- **"Fixing" the returning response so it reflects whether the SMS actually went** — it deliberately does not vary. `sendReturnLink` reports `sent: false` for a lead with no mobile, an unset `BASE_URL` and a Twilio failure, and the route reads that flag for none of those: a response that moved with it would be an oracle for probing which addresses Quibo holds, and the throttle branch (which returns `sent: true` having sent nothing) would read as a different outcome from a fresh send. So the screen can honestly say "We have sent your link" when nothing was sent. **That is the accepted cost of non-enumeration, not a bug**, and it is the same shape as the throttle branch of `POST /api/upload/sign-in-link`. **Do instead:** surface a failed send through the server logs (`[leads] return link ...`, lead id only, never the token, link or mobile), never through the body. The 200-versus-201 asymmetry against the insert branch is accepted in the spec for the same reason: do not try to mask it, and do not widen it.
+
+- **Switching the return link to a WhatsApp template because the consent statement names WhatsApp** — it goes by **SMS** on purpose. A returning subbie has not messaged us, so Meta's 24-hour free-form window is closed and the send would need an approved template `contentSid`; a rejected template submission burns that template name for **30 days**. The single `deliver` call in `return-link.ts` is the seam for swapping one in once it is approved, which is why the caller knows nothing about channels. And the WhatsApp opt-in guard is **deliberately not consulted on this path**: that guard is WhatsApp-only, and **a WhatsApp refusal must never block an SMS** (see CLAUDE.md's Lead Capture section). **Do instead:** leave the channel alone until a template is approved, and do not add the opt-in check to an SMS send.
 
 - **Reading `leads.source` as the campaign (or as the calculator slug) without checking which writer made the row** — it used to be *both*: the web capture wrote the slug, the importer wrote the campaign name, so the column's own `COMMENT` was a false statement for every production row and a `group by source` mixed two vocabularies. Since [20260730130000](supabase/migrations/20260730130000_split_lead_campaign_from_source.sql) they're split — `source` = journey (slug \| `'meta_lead_ads'`), `campaign` = cohort name. Query `campaign` for cohort reporting, and never re-fold one into the other: the importer's adopt path scopes email matching on `campaign`, so collapsing them would let one Meta cohort's export adopt another's rows (and, on a live run against unstamped rows, insert duplicates instead).
 
