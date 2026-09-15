@@ -132,3 +132,145 @@ describe("memoryLeadStore", () => {
     });
   });
 });
+
+/**
+ * The return-link throttle (Stage 2 — "one lead per email"): covers both `LeadStore`
+ * implementations, mirroring the pair above (`lastSignInLinkSentAt` /
+ * `recordSignInLinkSent`) since Task 4 consumes the read and write on either backend.
+ */
+describe("SupabaseLeadStore return-link throttle", () => {
+  /**
+   * Stand-in for the `.select().eq().maybeSingle()` chain the read uses, and for the
+   * `.update().eq()` chain the write uses. Deliberately minimal, like `fakeClient`
+   * above — a fuller fake would only test itself.
+   */
+  function throttleClient(
+    readResult: { data: unknown; error: PgError | null },
+    updateError: PgError | null,
+  ) {
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => readResult,
+          }),
+        }),
+        update: () => ({
+          eq: async () => ({ error: updateError }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+  }
+
+  it("returns the stamp when one is stored", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        {
+          data: { last_return_link_sent_at: "2026-09-15T10:00:00.000Z" },
+          error: null,
+        },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBe(
+      "2026-09-15T10:00:00.000Z",
+    );
+  });
+
+  // NULL is the common case (never sent) and must read as "may send" — asserted
+  // separately from the read-error case below, since both return null but for
+  // different reasons and neither may be conflated with the other in a future edit.
+  it("returns null when no stamp is stored yet", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: { last_return_link_sent_at: null }, error: null },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBeNull();
+  });
+
+  // A read error must PERMIT the send, not block a returning subbie over a transient
+  // database fault — the same posture as lastSignInLinkSentAt.
+  it("returns null (permits the send) on a read error", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: null, error: { code: "500", message: "boom", details: null } },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBeNull();
+  });
+
+  // The write is self-swallowing: by the time it runs the link has already gone out,
+  // so a write failure must not throw and turn a delivered send into an error response.
+  it("swallows a write failure instead of throwing", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: null, error: null },
+        { code: "500", message: "boom", details: null },
+      ),
+    );
+
+    await expect(store.recordReturnLinkSent("lead-1")).resolves.toBeUndefined();
+  });
+});
+
+describe("memoryLeadStore return-link throttle", () => {
+  it("reads null before any send is recorded, and the stamp after", async () => {
+    const first = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-1",
+    });
+    const leadId = first.id as string;
+
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+
+    await memoryLeadStore.recordReturnLinkSent(leadId);
+    const stamp = await memoryLeadStore.lastReturnLinkSentAt(leadId);
+
+    expect(stamp).not.toBeNull();
+    expect(new Date(stamp as string).toString()).not.toBe("Invalid Date");
+  });
+
+  // The throttle stamp is kept in a private side map, not on the saved Lead itself
+  // (see the comment on MemoryLeadStore's `returnLinkSentAt` field) — recording a
+  // return-link send must never appear on the stored lead's own fields, which is what
+  // `all()` exposes for test/dev inspection.
+  it("does not add the stamp onto the stored lead", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-2",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.recordReturnLinkSent(leadId);
+
+    const stored = (
+      memoryLeadStore as unknown as {
+        all(): readonly Record<string, unknown>[];
+      }
+    )
+      .all()
+      .find((l) => l.id === leadId);
+    expect(stored).not.toHaveProperty("lastReturnLinkSentAt");
+    expect(stored).not.toHaveProperty("last_return_link_sent_at");
+  });
+
+  // Independent of the sign-in-link stamp: recording one must not affect the other,
+  // matching the migration's reasoning for a separate column rather than a shared one.
+  it("keeps the return-link stamp independent of the sign-in-link stamp", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-3",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.recordSignInLinkSent(leadId);
+
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+  });
+});

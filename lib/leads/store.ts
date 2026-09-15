@@ -320,6 +320,32 @@ export interface LeadStore {
    * better than turning a delivered link into a 502.
    */
   recordSignInLinkSent(leadId: string): Promise<void>;
+  /**
+   * When a return-to-journey link was last sent for this lead, or null if never.
+   *
+   * The read half of the per-lead throttle on the Stage 2 return-link send. Narrow for
+   * the same reason as `lastSignInLinkSentAt` and its siblings above: the caller needs
+   * this one column and nothing else about the lead.
+   *
+   * ⚠️ NULL MEANS NEVER SENT — the common case, including every lead predating the
+   * column — so it must read as "may send". An unknown lead also returns null, which
+   * collapses into the same branch as a lead with nothing on file, for the same
+   * no-enumeration reasoning as `lastSignInLinkSentAt`.
+   */
+  lastReturnLinkSentAt(leadId: string): Promise<string | null>;
+  /**
+   * Stamp that a return-to-journey link was just sent for this lead.
+   *
+   * ⚠️ CALLED ONLY AFTER A SEND ACTUALLY SUCCEEDED, never before — same reasoning as
+   * `recordSignInLinkSent`: claiming the window up front would let a send that then
+   * fails consume it anyway, so the next attempt would take the throttle branch and
+   * report success for a link that never went out. See
+   * 20260915120000_leads_return_link_throttle.sql for the full reasoning.
+   *
+   * Never throws: a lost stamp costs one extra permitted send, which is strictly
+   * better than turning a delivered link into a failure response.
+   */
+  recordReturnLinkSent(leadId: string): Promise<void>;
 }
 
 /**
@@ -385,6 +411,21 @@ class MemoryLeadStore implements LeadStore {
 
   async recordSignInLinkSent(leadId: string): Promise<void> {
     this.signInLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  /**
+   * Return-link throttle stamps. A SEPARATE side map from `signInLinkSentAt` above,
+   * for the same reason the migration adds a separate column: the two messages are
+   * independent facts, and sharing one map would let one silently suppress the other.
+   */
+  private readonly returnLinkSentAt = new Map<string, string>();
+
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    return this.returnLinkSentAt.get(leadId) ?? null;
+  }
+
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    this.returnLinkSentAt.set(leadId, new Date().toISOString());
   }
 
   async assignCohortIfUnset(
@@ -612,6 +653,42 @@ export class SupabaseLeadStore implements LeadStore {
 
     if (error) {
       console.error("[leads] sign-in link stamp failed", error.message);
+    }
+  }
+
+  /**
+   * Read half of the return-link throttle. A query error returns null - "never sent" -
+   * for the same reason as `lastSignInLinkSentAt`: a database blip must permit the
+   * send, not block a returning subbie over a transient fault.
+   */
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_return_link_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] return link stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_return_link_sent_at as string | null) ?? null;
+  }
+
+  /**
+   * Write half. Self-swallowing on purpose, same as `recordSignInLinkSent`: the link
+   * has ALREADY been sent by the time this runs, so throwing here would turn a
+   * delivered send into a failure response and invite a duplicate. A lost stamp costs
+   * one extra permitted send.
+   */
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_return_link_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) {
+      console.error("[leads] return link stamp failed", error.message);
     }
   }
 
