@@ -117,7 +117,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id (SET NULL)",
     disposition: "orphaned",
-    why: "Analytics rows survive with lead_id nulled. Payloads carry trade/town and calculator figures, never identity. Nulling arguably anonymises them, but that is a judgement to record rather than assume.",
+    why: "Rows survive with lead_id nulled. TWO KINDS NOW LIVE HERE, and only one is analytics. Browser telemetry (calc_done, page_view, lead_captured) carries trade/town and calculator figures, never identity. Since 2026-09-15 the table ALSO carries `station_viewed` rows written server-side by lib/events/station-visit.ts: per-lead journey progress, no consent gate and no browser session, identified only by lead_id. Nulling that FK removes the only identity on them, so nulling arguably anonymises both kinds, but that is a judgement to record rather than assume.",
   },
 
   // ---- No foreign key: nothing touches these -----------------------------
