@@ -57,7 +57,7 @@ not open questions.
 
 | Question | Decision |
 | --- | --- |
-| Returning subbie types the same email on a new device | **Email them their link.** Never hand the journey over on a typed address. |
+| Returning subbie types the same email on a new device | **Send them their link** (amended 2026-09-15: to the mobile on file, not by email; see "How the link reaches them"). Never hand the journey over on a typed address. |
 | How much does the token alone open | **Everything.** Questions, preview, payment and the finished return, with no sign-in anywhere. |
 | Fate of the signed-in dashboard | **Keep both surfaces, sharing components.** |
 | What the subbie sees before paying | **A watermarked PDF**, cleared by payment. |
@@ -137,10 +137,10 @@ journey. This is today's behaviour unchanged, and it is the common case, so the
 happy path gains no friction.
 
 **Address already known.** Do not insert. Reuse the existing lead. If its token is
-live, email that link. If the token is expired or revoked, mint a fresh one **on
-the same lead** and email that. Respond with a masked address so the capture
-screen can say: "You have already started. We have sent your link to
-j••••@gmail.com."
+live, send that link. If the token is expired or revoked, mint a fresh one **on
+the same lead** and send that. Respond with a masked destination so the capture
+screen can say: "You have already started. We have sent your link to the mobile
+ending 123."
 
 A lead is never created twice for one address, so the duplicate token, the
 orphaned revocation and the split case history all cease to be reachable.
@@ -162,30 +162,64 @@ constraint would fail to create against existing duplicates. Instead:
 - Run a one-off duplicate report and decide on a constraint separately, once the
   existing rows are understood.
 
-### Which email we send, and why it is a new one
+### How the link reaches them
 
-"Email them their link" has two possible readings, so this pins one.
+**AMENDED 2026-09-15, and the original was written on a false premise.** This
+section first said we would send the link as a new transactional email, adding
+that "delivery is already via SendGrid, so the channel exists even though the
+template and the send path do not". That is wrong. SendGrid is Supabase's SMTP
+provider for GoTrue auth mail; it is not something application code can call.
+There is no mail SDK in `package.json`, no transport module in `lib/`, and no
+mail environment key anywhere. All five templates in `emails/` are GoTrue auth
+templates, rendered to static HTML and PATCHed onto the Supabase project, not
+addressable from our code at all. **The product cannot currently send a non-auth
+transactional email**, so "email them their link" was not a small build.
 
-We send **the tokenised link itself**, as a new transactional email, landing the
-subbie directly on their current step.
+**We send it to the mobile on file instead**, by the channel that already
+delivers this exact credential. `/upload/<token>` links reach Facebook-intake
+leads over Twilio today, capture already collects the mobile alongside the
+email, and the consent statement names the channel explicitly: "by phone, text,
+WhatsApp or email". Service contact rests on Art. 6(1)(b) rather than on the
+tick, and PECR bites only on marketing, so a subbie's own link back to their own
+claim is squarely covered.
 
-The alternative was to reuse the existing Supabase magic link, which is already
-built and would cost nothing. It is rejected for three reasons. It lands on
-`/dashboard` rather than on their step, so it costs two extra clicks at the exact
-moment we are trying to remove friction. It reintroduces the sign-in break this
-whole design exists to delete. And auth email is rate limited project-wide and
-shared with `/login`, which is a poor dependency for a return path during a
-launch campaign.
+**Which link**, reusing the rule `lib/lead-form/intake.ts` already applies rather
+than inventing a second one: `/estimate/<token>` when we hold a declared monthly
+figure, `/upload/<token>` when we do not. Both are built from the SAME token by
+`estimateLinkFor`, never a second one, because revocation is defined as closing
+every door a token opens.
 
-The cost is stated plainly: every template in `emails/` is auth-only today, so
-this is the first non-auth transactional email the product sends. Delivery is
-already via SendGrid, so the channel exists even though the template and the
-send path do not.
+**WhatsApp needs an approved template.** A returning subbie has not messaged us,
+so the 24-hour free-form window is closed and `sendWhatsAppTemplate` requires a
+Meta-approved `contentSid`. A rejected submission burns the template name for 30
+days. SMS needs no approval, so **SMS is the shipping channel** and an approved
+WhatsApp template is a later upgrade behind the same send path.
+
+**The WhatsApp consent guard does not gate SMS.** `whatsAppSendAllowed` refuses
+only an explicit `false`, and a recorded decline on any matched row wins, but
+that guard is WhatsApp-only: a WhatsApp refusal must never block an SMS. Note
+the known gap this widens rather than creates: a STOP sent over SMS is still not
+honoured.
+
+The alternative of reusing the existing Supabase magic link is still rejected,
+for the reasons first written here: it lands on `/dashboard` rather than on their
+step, it reintroduces the sign-in break this design exists to delete, and auth
+email is rate limited project-wide and shared with `/login`.
 
 ### Throttling
 
-Reuse the existing 10 minute throttle on `leads.sign_in_link_sent_at`, so the
-capture form cannot be turned into a way to mail-bomb an address.
+The returning branch sends a message from a route that is public, unauthenticated
+and rate limited by nothing, so without a throttle the capture form becomes a way
+to make a stranger's phone ring on demand. Copy the 10 minute throttle pattern
+that `/api/upload/sign-in-link` already applies, including its posture of
+returning the identical success body when throttled rather than a distinguishable
+one.
+
+⚠️ **Do not reuse the existing column.** It is `leads.last_sign_in_link_sent_at`
+(not `sign_in_link_sent_at`, as this spec first wrote), and it means "when we last
+sent a magic link". Throttling a different message on it would make both names
+lie and would let one message type silently suppress the other. The return link
+gets its own column.
 
 ### Accepted disclosure
 
@@ -441,10 +475,11 @@ but no token has nowhere to land. That fallback is real, not hypothetical, since
 `provisionCapturedLead` never throws. Stage 1 must therefore give it an
 explicit destination rather than inheriting one.
 
-**Stage 2: one lead per email.** Deduplicate at `POST /api/leads`, add the
-lookup index, build the transactional email and the "we have sent your link"
-capture response, and set `declaredMonthlyPay` at capture. Delivers cross-device
-return and fixes the duplicate token and orphaned revocation.
+**Stage 2: one lead per email.** Deduplicate at `POST /api/leads`, send the
+existing journey's link to the mobile on file over the Twilio path that already
+carries it, add the throttle column, build the "we have sent your link" capture
+response, and set `declaredMonthlyPay` at capture. Delivers cross-device return
+and fixes the duplicate token and orphaned revocation.
 
 **Stage 3: the stepped journey.** The route shape, the position rules, the
 recorded CIS skip, and the review step with its Next gate, its re-upload control
