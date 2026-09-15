@@ -125,9 +125,21 @@ describe("positionFromArtifacts", () => {
     ).toBe("form");
   });
 
-  it("does not treat a failed parse as AI review progress", () => {
+  it("rests on the review step until categorisation has produced something", () => {
     // Twelve failed card statements wrote twelve parsed_statements rows and
     // produced no proposals. The subbie is still on the review step.
+    //
+    // ⚠️ THIS TEST DOES NOT, ON ITS OWN, PROVE THE REGRESSION IS FIXED, and it
+    // was renamed on 15 Sep 2026 because its old title claimed it did.
+    // `positionFromArtifacts` has never had a concept of a "failed parse": it
+    // only ever saw a count, so `proposalCount: 0` resting on `ai_review` was
+    // true before the fix as well. What actually changed is WHICH TABLE that
+    // count comes from, one layer down.
+    //
+    // The real regression proof is in `lib/case-status/store.test.ts`, which
+    // pins the queried table name to `categorize_proposals` rather than merely
+    // asserting a zero. If you are here to check that a failed parse cannot
+    // advance the rail, read that test, not this one.
     expect(
       positionFromArtifacts(
         artifacts({

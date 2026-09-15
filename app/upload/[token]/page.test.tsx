@@ -254,10 +254,16 @@ describe("/upload/[token] — the journey rail", () => {
     ).toBeTruthy();
   });
 
-  it("moves the rail on to Questions once a statement has been parsed", async () => {
-    // Once something has been read, `ai_review`'s own artefact is present, so
-    // the rail's current station advances past it to the next unstarted one —
-    // it does not linger on "checking" the way the retired three-stage panel did.
+  it("moves the rail on to Questions once categorisation has produced proposals", async () => {
+    // ⚠️ THE TRIGGER IS PROPOSALS, NOT PARSED ROWS, and this test was renamed on
+    // 15 Sep 2026 because its old title said the opposite. `ai_review`'s artefact
+    // used to be "any `parsed_statements` row exists", which a FAILED parse
+    // satisfies, so twelve unreadable card statements advanced a subbie to
+    // Questions with nothing to ask them. It now reads `proposalCount`.
+    //
+    // Once categorisation has produced something, the rail's current station
+    // advances past `ai_review` to the next unstarted one: it does not linger on
+    // "checking" the way the retired three-stage panel did.
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
