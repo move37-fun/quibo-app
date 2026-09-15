@@ -86,12 +86,15 @@ export function Calculator({
   const [captured, setCaptured] = useState(false);
   // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
   // NOT persisted, and deliberately distinct from `captured`: `captured` is set on
-  // EVERY capture outcome (including one that got a token and is about to navigate
-  // away), so gating the acknowledgement on it too would paint "we'll be in touch
-  // shortly with a link" for the frames before that navigation actually leaves —
+  // every outcome that CREATED A LEAD (including one that got a token and is about to
+  // navigate away), so gating the acknowledgement on it too would paint "we'll be in
+  // touch shortly with a link" for the frames before that navigation actually leaves —
   // telling a subbie who IS getting a link the opposite of what is happening. This
   // flips true only in the no-token fallback, which is the only case that stays on
   // this screen.
+  //
+  // ⚠️ It used to read "EVERY capture outcome", which the returning branch made false:
+  // that one creates no lead and deliberately sets neither flag. See `returning` below.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
   // Set only when the capture recognised an address ALREADY ON FILE: no lead was
   // created, no token reached the browser, and the journey link went by SMS to the
@@ -256,6 +259,21 @@ export function Calculator({
       captured,
     });
   }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured]);
+
+  // Drop the returning acknowledgement on the way OUT of the capture step, so
+  // re-entering capture always shows the form.
+  //
+  // It describes ONE submission, not a durable state of the session — unlike
+  // `captured`, which is a fact about a lead that now exists. Left set, it turned a
+  // mistyped address into a dead end by a second door: press Back to the estimate,
+  // click "Want your exact figure?" again, and the screen says "You have already
+  // started" with no form to correct, for the rest of the page view. That is the same
+  // trap not persisting it was meant to remove, so it is cleared here rather than at
+  // that one call site: keyed on `step`, it also covers the browser Back/Forward pair,
+  // which moves the step by popstate without going through `setStep` at all.
+  useEffect(() => {
+    if (step !== "capture") setReturning(null);
+  }, [step]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and

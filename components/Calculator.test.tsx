@@ -385,6 +385,34 @@ describe("Calculator resume", () => {
       expect(screen.queryByText(/we have got your details/i)).toBeNull();
     });
 
+    it("offers the form again when the subbie goes back and re-enters capture", async () => {
+      // The same dead end by a second door, and the one a reload does NOT rescue:
+      // press Back to the estimate, click the CTA again, and a `returning` that was
+      // never cleared would say "You have already started" with no form for the rest
+      // of the page view. The acknowledgement describes one submission, not a durable
+      // state of the session.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+
+      // Stand in for the Back button: rewind the URL, then fire popstate. jsdom's
+      // history.back() is asynchronous and unreliable under fake session history —
+      // the same substitution, for the same reason, as use-step-url.test.tsx.
+      await act(async () => {
+        window.history.replaceState(null, "", `/${trade.slug}?step=result`);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: /want the exact figure/i }),
+        );
+      });
+
+      expect(screen.getByLabelText("Full name")).toBeDefined();
+      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+    });
+
     it("still parks a NEW lead on the acknowledgement after a reload", async () => {
       // The contrast case, pinning that the change above touched only the returning
       // branch. A new address DID create a lead, so `captured` is set and persisted
