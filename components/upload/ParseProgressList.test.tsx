@@ -838,6 +838,38 @@ describe("the Next gate (nextHref)", () => {
       screen.queryByRole("link", { name: /check what we found/i }),
     ).toBeNull();
   });
+
+  // THE THIRD STATE. `nextHref` is deliberately `string | null | undefined`,
+  // and `null` is not a tidier way of writing "omitted": omitted means legacy
+  // behaviour (the anchor), `null` means TERMINAL (neither control).
+  //
+  // The questions step needs it. It mounts this panel read-only so a subbie can
+  // still see what happened to their documents, and the legacy anchor points at
+  // `/questions` — so on that page it rendered a primary button linking to the
+  // page the reader was already on. The guard was `!nextHref`, which is true
+  // for `null` as well as for omitted, so this case needs its own test: a
+  // mutant that reverts to falsiness passes every OTHER test in this block.
+  it("renders NEITHER control when the caller says the step is terminal", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read" }],
+        read: 1,
+        total: 1,
+        merchants: 19,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" nextHref={null} />);
+
+    // Wait for the panel to actually paint, so the two absence assertions below
+    // cannot pass simply because nothing has rendered yet.
+    await screen.findByText(/march\.pdf/i);
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
 });
 
 /**

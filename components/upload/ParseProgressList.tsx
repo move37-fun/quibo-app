@@ -247,9 +247,22 @@ export type ParseProgressCredential = { token: string };
  * never gated on an upload succeeding. The bank step passes it too (as of this
  * change) precisely so it can point past the review step once the stepped
  * journey is on, rather than at the questions page directly.
+ *
+ * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
+ *   · a string: render the Next button, and suppress the legacy anchor.
+ *   · omitted:  legacy behaviour, the "Check what we found" anchor.
+ *   · `null`:   TERMINAL. Render neither.
+ *
+ * `null` exists for the questions step, which mounts this panel read-only so a
+ * subbie can still see what happened to their documents. The legacy anchor
+ * points at `/questions`, so on that page it renders a control linking to the
+ * page the reader is already on. A button that goes nowhere is the same defect
+ * this journey spent 15 Sep 2026 removing everywhere else, so the mount says
+ * plainly that it is terminal rather than leaving the component to guess from a
+ * URL it cannot see.
  */
 type ParseProgressNext = {
-  nextHref?: string;
+  nextHref?: string | null;
   /**
    * Whether the CIS section renders at all. Defaults to `true`.
    *
@@ -613,21 +626,29 @@ export function ParseProgressList(
           rather than reading it as dead narrowing left over from the leadId
           arm.
 
-          ⛔ `&& !nextHref` — ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE
-          (controller ruling, 15 Sep 2026). A caller that supplies `nextHref`
-          gets the STEP GATE below instead, which points past THIS page
+          ⛔ `nextHref === undefined` — ONE ONWARD CONTROL, NEVER TWO THAT
+          DISAGREE (controller ruling, 15 Sep 2026). A caller that supplies a
+          string gets the STEP GATE below instead, which points past THIS page
           (e.g. to the review step) rather than at this same list again — the
           two must never both render, or a subbie on the bank step would see
           this anchor jump straight past the review step they are meant to
-          see next. */}
-          {progress.categorised === "done" && token && !nextHref && (
-            <a
-              href={`/upload/${encodeURIComponent(token)}/questions`}
-              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
-            >
-              Check what we found
-            </a>
-          )}
+          see next.
+
+          ⚠️ IT TESTS `undefined`, NOT FALSINESS, and that distinction is the
+          whole of the `null` state. `!nextHref` was true for BOTH omitted and
+          `null`, so the questions step — which passes `null` to say it is
+          terminal — rendered this anchor pointing at `/questions`, i.e. at the
+          page the reader was already on. */}
+          {progress.categorised === "done" &&
+            token &&
+            nextHref === undefined && (
+              <a
+                href={`/upload/${encodeURIComponent(token)}/questions`}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+              >
+                Check what we found
+              </a>
+            )}
 
           {/* THE STEP GATE. Only rendered when a caller opts a page into being
           drawn as a step rather than a panel (see `ParseProgressNext` above).

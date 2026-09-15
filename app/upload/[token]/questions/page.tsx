@@ -243,10 +243,17 @@ export default async function TokenQuestionsPage({
         (bank, credit card and, since `showCis` defaults to `true`, CIS
         statements too) without offering a way to send more. The re-upload
         door for a failed parse stays on the review step, where a failure is
-        actually reported next to a "send it again" control. No `nextHref`:
-        there is nothing further this step sends a subbie on to yet. */}
+        actually reported next to a "send it again" control.
+
+        ⛔ `nextHref={null}` MEANS TERMINAL, AND OMITTING IT WOULD NOT. Omitted,
+        the panel falls back to its legacy "Check what we found" anchor, which
+        points at `/questions` — this page. That renders a primary button
+        linking the reader to where they already are, which is the same defect
+        this journey spent 15 Sep 2026 removing from the VAT gate, the returning
+        screen and every expired-link panel. There is nothing further this step
+        sends a subbie on to yet, so it says so explicitly. */}
         <div className="mb-2">
-          <ParseProgressList token={token} />
+          <ParseProgressList token={token} nextHref={null} />
         </div>
 
         {failed ? (
