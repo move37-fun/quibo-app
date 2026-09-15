@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CustomerFileState,
@@ -415,13 +416,35 @@ export function ParseProgressList(
             on your return until you say so.
           </p>
 
+          {/* THE PARTIAL-BATCH DISCLOSURE, ABOVE THE COUNTS ON PURPOSE. Once one
+          document family's own chain joins, the counts just below are computed
+          from that family ALONE — a blocked family no longer discards a usable
+          one (Task 2, 15 Sep 2026) — so without this a subbie with 11 good card
+          statements and 1 bad one would read "17 of 18 statements read" next to
+          a spend total built from 6 bank files, with nothing saying so. Renders
+          nothing when nothing was blocked. Same component and the same
+          `BlockedFamily` shape the dashboard's question doors use, so this
+          screen and those two cannot drift about what "blocked" means. */}
+          <div className="mt-3">
+            {/* `?? []`, not a bare read: a tab left open across a deploy polls the
+            OLD route shape until it next reloads, same as `cis`/`categorised`
+            below tolerate an older response rather than throwing on one. */}
+            <BlockedDocumentsNotice
+              blockedFamilies={progress.blockedFamilies ?? []}
+              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+            />
+          </div>
+
           {progress.read > 0 && (
             <p className="mt-3 text-sm font-medium">
               {progress.read} of {progress.total} statements read
             </p>
           )}
-          {/* Only once there is something to report. Grouping needs the whole batch, so
-          a zero here would read as "we found nothing" rather than "not yet". */}
+          {/* Only once there is something to report. A family's spend reaches this
+          total only once ITS OWN files have all reconciled AND its own chain
+          joins — a blocked family no longer blocks a usable one (Task 2, 15 Sep
+          2026: no gate moved, no tolerance introduced) — so a zero here still
+          reads as "nothing usable yet" rather than "not yet reached". */}
           {progress.merchants > 0 && (
             <p className="text-muted-foreground mt-1 text-sm">
               {progress.spendLines} payments found, grouped into{" "}

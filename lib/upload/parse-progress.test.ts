@@ -207,6 +207,7 @@ describe("buildParseProgress", () => {
     // screens can say we have them instead of showing an empty form to somebody who
     // has just sent twelve. Names and an arrival time only — no path, no token.
     expect(Object.keys(progress).sort()).toEqual([
+      "blockedFamilies",
       "categorised",
       "cis",
       "files",
@@ -333,6 +334,66 @@ describe("buildParseProgress", () => {
       categorised: "unknown",
       // No arrival was supplied, so there is nothing to say about CIS statements.
       cis: null,
+      // Nothing was blocked because nothing was uploaded at all.
+      blockedFamilies: [],
+    });
+  });
+
+  describe("blockedFamilies", () => {
+    it("is empty while no family is usable yet", () => {
+      // `incomplete`/`unchained` carry no `blocked` list at all — the counts stay
+      // 0 in both, so there is nothing PARTIAL to disclose yet.
+      const progress = buildParseProgress(named("a.pdf", "b.pdf"), [
+        APRIL_WITH_SPEND,
+        { kind: "unparsed" },
+      ] as FileParseStatus[]);
+
+      expect(progress.blockedFamilies).toEqual([]);
+    });
+
+    it("names the blocked family straight off the verdict, once a sibling family reconciles and chains", () => {
+      // A bank chain that joins, alongside a card statement that failed outright —
+      // exactly the scenario in FIX 1's scenario: the bank family is usable, the
+      // card family is blocked, and the screen must be able to say so.
+      const cardFailed: FileParseStatus = {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "missing_balances",
+        detail: "new balance 1540.70",
+      };
+      const progress = buildParseProgress(
+        named("april.pdf", "may.pdf", "card.pdf"),
+        [APRIL_WITH_SPEND, MAY_WITH_SPEND, cardFailed],
+      );
+
+      expect(progress.blockedFamilies).toEqual([
+        { source: "credit_card", reason: "unreadable" },
+      ]);
+      // The bank family reconciled and chained, so its spend still counts —
+      // this is the "partial batch" case, not an all-or-nothing one.
+      expect(progress.spendLines).toBe(2);
+      expect(progress.merchants).toBe(1);
+    });
+
+    it("never carries a reconCode, a detail or a storage path for the blocked family", () => {
+      // BlockedFamily's shape (source + a closed-set reason) is the privacy
+      // boundary here, not this module — but pin it anyway, since a widened
+      // BlockedFamily would leak straight through `blockedFamilies` unnoticed.
+      const cardFailed: FileParseStatus = {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "missing_balances",
+        detail: "new balance 1540.70",
+      };
+      const serialized = JSON.stringify(
+        buildParseProgress(named("april.pdf", "card.pdf"), [
+          APRIL_WITH_SPEND,
+          cardFailed,
+        ]),
+      );
+
+      expect(serialized).not.toContain("missing_balances");
+      expect(serialized).not.toContain("1540.70");
     });
   });
 
