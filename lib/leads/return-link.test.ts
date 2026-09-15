@@ -59,7 +59,26 @@ vi.mock("@/lib/whatsapp/opt-in", () => ({
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { maskMobile, sendReturnLink } from "@/lib/leads/return-link";
 
-const MOBILE = "+447700900123";
+/**
+ * ⚠️ THE STORED MOBILE IS FREE TEXT, AND THESE FIXTURES MUST KEEP SAYING SO.
+ *
+ * `leads.mobile` is free-text UK ("07…", "+44 7…", spaced) by design, and
+ * `POST /api/leads` stores `body.mobile.trim()` raw — only the sibling
+ * `from-lead-form` route normalises on write. Giving the existing lead an E.164
+ * number here encoded the OTHER route's normalisation into a test of this one, which
+ * is exactly how the send-to-a-national-number bug survived the suite: Twilio rejects
+ * `07700 900123` with error 21211, and the response deliberately never varies on
+ * `sent`, so the subbie was told their link had gone when nothing went.
+ *
+ * So: `MOBILE` is what is STORED, `DIALABLE` is what must reach Twilio.
+ *
+ * ⚠️ NOT an `07700 900xxx` number, which is Ofcom's range reserved for drama: it is
+ * the obvious fixture, it is what this file used before, and `normalizeE164` rejects
+ * it as invalid — so every send assertion below would pass vacuously on a lead that
+ * can never be texted. `074xx` is a real, dialable mobile range.
+ */
+const MOBILE = "07400 900123";
+const DIALABLE = "+447400900123";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -87,8 +106,9 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: 3000,
     });
 
+    // E.164, NOT the free-text form on the lead: Twilio gets `To` verbatim.
     expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      MOBILE,
+      DIALABLE,
       expect.stringContaining("https://quibo.co.uk/estimate/tok_live"),
     );
     expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
@@ -102,7 +122,7 @@ describe("sendReturnLink", () => {
     });
 
     expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      MOBILE,
+      DIALABLE,
       expect.stringContaining("https://quibo.co.uk/upload/tok_live"),
     );
   });
@@ -131,7 +151,7 @@ describe("sendReturnLink", () => {
 
     expect(h.createUploadLink).toHaveBeenCalledWith("lead-1");
     expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      MOBILE,
+      DIALABLE,
       expect.stringContaining("https://quibo.co.uk/upload/tok_fresh"),
     );
   });
@@ -298,6 +318,53 @@ describe("sendReturnLink", () => {
     expect(result).toEqual({ sent: false, maskedMobile: null });
   });
 
+  it("normalises the stored free-text mobile to E.164 before sending", async () => {
+    // `leads.mobile` is free text BY DESIGN and /api/leads stores it raw, so every
+    // spelling a subbie can type in the capture form has to reach Twilio dialable.
+    // Twilio posts `To` verbatim and rejects anything else with error 21211.
+    for (const stored of [
+      "07400 900123",
+      "07400900123",
+      "(07400) 900123",
+      "+44 7400 900123",
+    ]) {
+      vi.clearAllMocks();
+      h.lastReturnLinkSentAt.mockResolvedValue(null);
+      h.findActiveTokenForLead.mockResolvedValue("tok_live");
+      h.sendSmsMessage.mockResolvedValue({ ok: true });
+
+      const result = await sendReturnLink({
+        leadId: "lead-1",
+        mobile: stored,
+        declaredMonthlyPay: null,
+      });
+
+      expect(h.sendSmsMessage).toHaveBeenCalledWith(
+        DIALABLE,
+        expect.any(String),
+      );
+      expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+    }
+  });
+
+  it("sends nothing, and names no digits, for a mobile it cannot normalise", async () => {
+    // A stored number that will not parse is unusable, and the honest answer is the
+    // same as having none: no Twilio call, no credential minted, and a NULL mask so
+    // the screen says "to the mobile we have on file" rather than reading back three
+    // digits from a number we could not dial.
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: "not a phone number",
+      declaredMonthlyPay: 3000,
+    });
+
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.findActiveTokenForLead).not.toHaveBeenCalled();
+    expect(h.createUploadLink).not.toHaveBeenCalled();
+    expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, maskedMobile: null });
+  });
+
   it("refuses to send a base-less link when BASE_URL is unset", async () => {
     // NO LOCALHOST FALLBACK and no relative path: this link goes to a real phone,
     // and a broken URL delivered to a subbie is worse than no message at all.
@@ -340,9 +407,10 @@ describe("sendReturnLink", () => {
     // below, an Error — an interpolated Error is the vector, and it is the one a
     // JSON.stringify-based assertion would miss, because JSON.stringify drops an
     // Error's `message` and prints `{}`. Hence `inspect` rather than stringify.
+    // Quotes the E.164 form, because that is the `To` we actually send.
     h.sendSmsMessage.mockResolvedValue({
       ok: false,
-      error: `The 'To' number ${MOBILE} is not a valid phone number.`,
+      error: `The 'To' number ${DIALABLE} is not a valid phone number.`,
     });
 
     await sendReturnLink({
@@ -364,7 +432,10 @@ describe("sendReturnLink", () => {
     const written = inspect(calls, { depth: null });
     expect(written).not.toContain("tok_live");
     expect(written).not.toContain("/estimate/");
+    // BOTH spellings: the number is PII whether it is the free text we hold or the
+    // E.164 we dialled, and the normalisation must not become a laundering step.
     expect(written).not.toContain(MOBILE);
+    expect(written).not.toContain(DIALABLE);
     // The lead id is the one thing the failure path may name.
     expect(written).toContain("lead-1");
     errors.mockRestore();
@@ -379,7 +450,7 @@ describe("sendReturnLink", () => {
     // Today nothing catches it, and this test is what keeps that true.
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     h.sendSmsMessage.mockRejectedValue(
-      new Error(`Twilio refused ${MOBILE} for tok_live`),
+      new Error(`Twilio refused ${DIALABLE} for tok_live`),
     );
 
     await expect(
@@ -393,6 +464,7 @@ describe("sendReturnLink", () => {
     expect(errors).not.toHaveBeenCalled();
     const written = inspect(errors.mock.calls, { depth: null });
     expect(written).not.toContain(MOBILE);
+    expect(written).not.toContain(DIALABLE);
     expect(written).not.toContain("tok_live");
     errors.mockRestore();
   });

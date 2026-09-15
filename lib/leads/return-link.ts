@@ -34,6 +34,7 @@
 import "server-only";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
+import { normalizeE164 } from "@/lib/admin/phone";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { readEnv } from "@/lib/env";
 import { estimateLinkFor } from "@/lib/estimate/link";
@@ -55,7 +56,11 @@ const RETURN_LINK_THROTTLE_MS = 10 * 60 * 1000;
 
 export interface SendReturnLinkInput {
   leadId: string;
-  /** The mobile on the existing lead. Null for a lead captured without one. */
+  /**
+   * The mobile on the existing lead, FREE TEXT AS STORED ("07…", "+44 7…", spaced).
+   * Null for a lead captured without one. Normalised to E.164 inside `sendReturnLink`
+   * before it reaches Twilio; callers pass the stored value unchanged.
+   */
   mobile: string | null;
   /** `leads.declared_monthly_pay`, or null when the calculator never asked. */
   declaredMonthlyPay: number | null;
@@ -109,6 +114,10 @@ function returnLinkBody(link: string): string {
 /**
  * The single send point. Today an SMS; the seam exists so an approved WhatsApp
  * template can replace it without the caller learning about channels.
+ *
+ * `mobile` MUST already be E.164: `sendSmsMessage` posts it to Twilio verbatim, and
+ * Twilio rejects anything else (error 21211). `sendReturnLink` is the one caller and
+ * normalises before calling.
  */
 async function deliver(
   leadId: string,
@@ -140,11 +149,28 @@ export async function sendReturnLink({
   mobile,
   declaredMonthlyPay,
 }: SendReturnLinkInput): Promise<SendReturnLinkResult> {
-  // Nothing to text. Returns before touching the token store so a lead with no
-  // mobile never causes a credential to be minted for a message that cannot go.
-  if (!mobile) return { sent: false, maskedMobile: null };
+  // NORMALISED AT THE POINT OF USE, because `leads.mobile` is free text BY DESIGN
+  // (lib/admin/phone.ts's header: "07…", "+44 7…", with spaces) and `/api/leads`
+  // stores `body.mobile.trim()` raw. Twilio needs E.164 and rejects anything else
+  // with error 21211, so passing the stored value straight through failed for every
+  // web-captured lead while the response still said the link had gone.
+  //
+  // FIXED HERE RATHER THAN AT THE WRITE deliberately: storage stays free text, which
+  // is the documented design, and normalising at the send also repairs every lead
+  // already in the database, which a write-time fix could not.
+  const dialable = normalizeE164(mobile);
 
-  const maskedMobile = maskMobile(mobile);
+  // Nothing we can text. Covers a lead with no mobile AND one whose stored number
+  // cannot be parsed, which are the same fact from this module's point of view.
+  // Returns before touching the token store so neither causes a credential to be
+  // minted for a message that cannot go, and returns a NULL mask: naming digits from
+  // a number we could not dial would be a claim we cannot stand behind, so the caller
+  // falls back to "to the mobile we have on file".
+  if (!dialable) return { sent: false, maskedMobile: null };
+
+  // Masked from the NORMALISED number, so the three digits shown are the three
+  // digits we dialled.
+  const maskedMobile = maskMobile(dialable);
 
   // 1. THROTTLE. `sent: true` here is not a white lie: this branch is only
   // reachable when a link genuinely went out inside the window, and the upload
@@ -202,8 +228,9 @@ export async function sendReturnLink({
   // chasing it.
   if (!link) return { sent: false, maskedMobile };
 
-  // 5. SEND, then 6. AUDIT AND STAMP — and only on success.
-  if (!(await deliver(leadId, mobile, link)))
+  // 5. SEND — to the E.164 form, never the free-text one Twilio would reject — then
+  // 6. AUDIT AND STAMP, and only on success.
+  if (!(await deliver(leadId, dialable, link)))
     return { sent: false, maskedMobile };
 
   // ONLY WHEN THIS CALL MINTED ONE. Reusing a live token generates nothing, and

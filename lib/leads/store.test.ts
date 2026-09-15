@@ -282,13 +282,19 @@ describe("memoryLeadStore return-link throttle", () => {
  * lib/leads/store.ts's interface doc comment for the full reasoning:
  *  - casing must be folded (only the cohort importer lower-cases on write);
  *  - `%`/`_` in a POSTed address must never widen an `ilike` match to someone else's
- *    lead (this lookup is reachable by anyone who can POST an email);
- *  - duplicates already in live data must resolve deterministically, newest first.
+ *    lead, and `*` must be DROPPED rather than escaped, because PostgREST rewrites it
+ *    into `%` before Postgres sees the pattern (this lookup is reachable by anyone who
+ *    can POST an email);
+ *  - duplicates already in live data must resolve deterministically, newest first;
+ *  - `declared_monthly_pay` must be PARSED, since a `numeric` column arrives as a
+ *    string or a number depending on driver and precision.
  */
 type EmailLookupRow = {
   id: string;
   mobile: string | null;
-  declared_monthly_pay: number | null;
+  // `unknown`, mirroring the store: a `numeric` column is not a `number` at runtime,
+  // and typing this fixture as one is precisely how the unparsed cast stayed invisible.
+  declared_monthly_pay: unknown;
 };
 
 /**
@@ -356,6 +362,28 @@ describe("SupabaseLeadStore.findLeadByEmail", () => {
     expect(spy.ilikePattern).toBe("\\%@example.com");
   });
 
+  // ⚠️ `*` IS DROPPED, NOT ESCAPED, and that is the whole point of this test.
+  // PostgREST rewrites `*` to `%` BEFORE Postgres sees the pattern, so `\*` would be
+  // rewritten too; only removing it closes the hole. `looksLikeEmail` accepts `*`, so
+  // `POST {email: "*@*.*"}` would otherwise become `ilike '%@%.%'` and, with
+  // `order created_at desc limit 1`, resolve to the newest lead in the table — the
+  // POSTer would learn a stranger's masked mobile and have that stranger's journey
+  // link texted to them, and prefixing (`a*@*.*`, `b*@*.*`) would walk the whole table.
+  //
+  // ASSERTS THE PATTERN SENT, NOT THE RESULT: this fake resolves to null whatever it
+  // is given, so a result-only assertion would pass against the unfixed code.
+  it("strips `*`, which PostgREST would otherwise rewrite into a wildcard", async () => {
+    const spy: { ilikePattern?: string } = {};
+    const store = new SupabaseLeadStore(emailLookupClient(null, null, spy));
+
+    await store.findLeadByEmail("*@*.*");
+
+    // Not "\\*@\\*.\\*", and emphatically not "*@*.*": the characters are gone, so
+    // the pattern matches the literal address "@." and therefore nothing.
+    expect(spy.ilikePattern).toBe("@.");
+    expect(spy.ilikePattern).not.toContain("*");
+  });
+
   // Live data already has duplicates from the imported cohorts, so the query must be
   // deterministic: newest created_at, exactly one row.
   it("orders by created_at descending and takes exactly one row", async () => {
@@ -372,6 +400,44 @@ describe("SupabaseLeadStore.findLeadByEmail", () => {
 
     expect(spy.orderArgs).toEqual(["created_at", { ascending: false }]);
     expect(spy.limitArg).toBe(1);
+  });
+
+  // PostgREST returns `numeric` as a STRING whenever the driver or the precision says
+  // so, and the caller picks the estimate link over the upload link on
+  // `typeof === "number"`. An unparsed cast therefore sends every returning subbie to
+  // the upload page instead of their estimate: wrong, working, and silent.
+  it("parses a string-valued declared_monthly_pay rather than trusting the cast", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-1", mobile: null, declared_monthly_pay: "2500.00" },
+        null,
+      ),
+    );
+
+    await expect(store.findLeadByEmail("dave@example.com")).resolves.toEqual({
+      id: "lead-1",
+      mobile: null,
+      declaredMonthlyPay: 2500,
+    });
+  });
+
+  // Null rather than NaN or a confident £0: the estimate page's rule, applied at the
+  // one other place that reads this column.
+  it("reports an unparsable or non-positive declared_monthly_pay as null", async () => {
+    for (const raw of ["", "not a number", "0", "-100"]) {
+      const store = new SupabaseLeadStore(
+        emailLookupClient(
+          { id: "lead-1", mobile: null, declared_monthly_pay: raw },
+          null,
+        ),
+      );
+
+      await expect(store.findLeadByEmail("dave@example.com")).resolves.toEqual({
+        id: "lead-1",
+        mobile: null,
+        declaredMonthlyPay: null,
+      });
+    }
   });
 
   // A read failure routes the caller to the insert branch rather than refusing

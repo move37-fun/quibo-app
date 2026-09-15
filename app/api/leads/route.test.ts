@@ -450,6 +450,19 @@ describe("POST /api/leads — provisioning the account and token", () => {
  * because one journey continues and the other begins. The spec records that the
  * deduplication reveals whether an address is known to Quibo. Do not widen it.
  */
+/**
+ * What `leads.mobile` ACTUALLY HOLDS for a web capture: free text, exactly as typed,
+ * because this route stores `body.mobile.trim()` raw and only the sibling
+ * `from-lead-form` route normalises on write (lib/admin/phone.ts documents the design).
+ *
+ * ⚠️ DO NOT "TIDY" THIS BACK TO E.164. These fixtures used to hold `+447700900123`,
+ * which quietly encoded the other route's normalisation into a test of this one and hid
+ * a send that Twilio rejected for every web-captured lead. The route's job is to hand
+ * `sendReturnLink` the stored value UNCHANGED; making it dialable is that module's job,
+ * and its own tests pin it.
+ */
+const STORED_MOBILE = "07400 900123";
+
 describe("POST /api/leads — a returning address is not captured twice", () => {
   beforeEach(() => {
     provisioning.calls = [];
@@ -461,7 +474,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
   it("creates no second lead for an address already on file", async () => {
     lookup.existing = {
       id: "lead-1",
-      mobile: "+447700900123",
+      mobile: STORED_MOBILE,
       declaredMonthlyPay: null,
     };
 
@@ -501,7 +514,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     // number against a known address; the link must go to the number already on file.
     lookup.existing = {
       id: "lead-1",
-      mobile: "+447700900123",
+      mobile: STORED_MOBILE,
       declaredMonthlyPay: 3000,
     };
 
@@ -510,7 +523,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     expect(returnLink.calls).toEqual([
       {
         leadId: "lead-1",
-        mobile: "+447700900123",
+        mobile: STORED_MOBILE,
         declaredMonthlyPay: 3000,
       },
     ]);
@@ -519,7 +532,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
   it("answers identically whether or not a message actually went", async () => {
     lookup.existing = {
       id: "lead-1",
-      mobile: "+447700900123",
+      mobile: STORED_MOBILE,
       declaredMonthlyPay: null,
     };
 
@@ -537,7 +550,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     // already hold, and must never reach whoever typed the address into the form.
     lookup.existing = {
       id: "lead-1",
-      mobile: "+447700900123",
+      mobile: STORED_MOBILE,
       declaredMonthlyPay: null,
     };
 

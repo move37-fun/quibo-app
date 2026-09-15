@@ -8,6 +8,10 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+// One definition of how `leads.declared_monthly_pay` is read: the column is
+// `numeric`, so PostgREST hands it back as a string or a number, and both this
+// store and the estimate page choose what a subbie sees on that value.
+import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
 // Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
 // same reason: a caller-supplied email, matched case-insensitively, must not be
@@ -756,8 +760,11 @@ export class SupabaseLeadStore implements LeadStore {
    * inconsistent by construction. `escapeForIlike` (imported from
    * lib/live-questions/adopt.ts, which uses the identical pair for the same reason in
    * `findAdoptableCases`) escapes `%`/`_` so a POSTed address containing either — both
-   * valid in an RFC 5321 local part — cannot widen the match to someone else's leads;
-   * this lookup is reachable by anyone who can POST an email address.
+   * valid in an RFC 5321 local part — cannot widen the match to someone else's leads,
+   * and DROPS `*`, which PostgREST rewrites to `%` before Postgres ever sees the
+   * pattern (so escaping it would not work). That strip matters most here of anywhere:
+   * `looksLikeEmail` accepts `*`, this lookup is reachable by anyone who can POST an
+   * email address, and an unescaped `*@*.*` resolves to the newest lead in the table.
    *
    * `order` + `limit(1)` make the result deterministic against the duplicates already
    * in live data from the imported cohorts: newest `created_at` wins.
@@ -787,15 +794,22 @@ export class SupabaseLeadStore implements LeadStore {
     }
     if (!data) return null;
 
+    // `declared_monthly_pay` is deliberately left `unknown` rather than asserted to
+    // `number | null`: it is a `numeric` column, which PostgREST hands back as a
+    // string or a number depending on driver and precision. `parseDeclaredMonthlyPay`
+    // (lib/estimate/store.ts, which owns this rule) settles it, because the caller
+    // picks the estimate link over the upload link on `typeof === "number"` — so a
+    // cast that happened to be wrong would send every returning subbie to the wrong
+    // page, working perfectly and looking right.
     const row = data as {
       id: string;
       mobile: string | null;
-      declared_monthly_pay: number | null;
+      declared_monthly_pay: unknown;
     };
     return {
       id: String(row.id),
       mobile: row.mobile ?? null,
-      declaredMonthlyPay: row.declared_monthly_pay ?? null,
+      declaredMonthlyPay: parseDeclaredMonthlyPay(row.declared_monthly_pay),
     };
   }
 
