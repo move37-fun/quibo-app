@@ -743,7 +743,11 @@ describe("SupabaseCisDocumentStore.recordCisSkip (write shape)", () => {
   function fakeSkipClient() {
     const updateCalls: {
       payload: Record<string, unknown>;
-      token: string;
+      // The COLUMN as well as the value: a fake that captured only the value
+      // would pass `.eq("lead_id", token)`, which stamps every row the lead
+      // holds rather than the one this token names, and per-row stamping is
+      // what makes "first stamp wins" mean anything.
+      scope: { column: string; value: string };
       guard: { column: string; value: unknown };
     }[] = [];
     const client = {
@@ -763,9 +767,13 @@ describe("SupabaseCisDocumentStore.recordCisSkip (write shape)", () => {
           }),
         }),
         update: (payload: Record<string, unknown>) => ({
-          eq: (_col: string, token: string) => ({
+          eq: (scopeColumn: string, token: string) => ({
             is: async (column: string, value: unknown) => {
-              updateCalls.push({ payload, token, guard: { column, value } });
+              updateCalls.push({
+                payload,
+                scope: { column: scopeColumn, value: token },
+                guard: { column, value },
+              });
               return { error: null };
             },
           }),
@@ -783,7 +791,10 @@ describe("SupabaseCisDocumentStore.recordCisSkip (write shape)", () => {
 
     expect(result).toBe(true);
     expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0].token).toBe("tok-live");
+    expect(updateCalls[0].scope).toEqual({
+      column: "upload_token",
+      value: "tok-live",
+    });
     expect(updateCalls[0].payload.cis_skipped_at).toEqual(expect.any(String));
     expect(updateCalls[0].guard).toEqual({
       column: "cis_skipped_at",
@@ -805,9 +816,13 @@ describe("cisSkippedAt — earliest stamp across multiple rows", () => {
   it("returns the earliest skip for a lead holding two links, on both implementations", async () => {
     const leadId = "lead-1";
 
-    // Memory double: skip on the SECOND-minted link first, then the FIRST —
-    // this rules out both "most recently stamped wins" and "Map insertion
-    // order wins" as accidental explanations for a correct-looking answer.
+    // ⛔ THE STAMP ORDER HERE IS THE WHOLE TEST, AND IT WAS WRONG ONCE.
+    // The earliest stamp must land on the SECOND-minted token. Put it on the
+    // first-minted one and "Map insertion order wins" — the implementation this
+    // test exists to rule out — returns the same answer as "earliest wins", so
+    // the test passes against the code it is meant to reject. Verified: with
+    // the stamps this way round, insertion-order and newest-stamp BOTH answer
+    // 09-12 against an expectation of 09-10, so each is killed deterministically.
     vi.useFakeTimers();
     let earliestMemory: string | null;
     try {
@@ -817,10 +832,12 @@ describe("cisSkippedAt — earliest stamp across multiple rows", () => {
       const tokenB = (await memoryStore.createUploadLink(leadId))
         .token as string;
 
-      vi.setSystemTime(new Date("2026-09-12T09:00:00.000Z"));
+      // Earlier stamp, second-minted token.
+      vi.setSystemTime(new Date("2026-09-10T09:00:00.000Z"));
       await memoryStore.recordCisSkip(tokenB);
 
-      vi.setSystemTime(new Date("2026-09-10T09:00:00.000Z"));
+      // Later stamp, first-minted token.
+      vi.setSystemTime(new Date("2026-09-12T09:00:00.000Z"));
       await memoryStore.recordCisSkip(tokenA);
 
       earliestMemory = await memoryStore.cisSkippedAt(leadId);
@@ -837,23 +854,32 @@ describe("cisSkippedAt — earliest stamp across multiple rows", () => {
       { cis_skipped_at: "2026-09-12T09:00:00.000Z" },
       { cis_skipped_at: "2026-09-10T09:00:00.000Z" },
     ];
+    // ⛔ CAPTURE THE ORDER COLUMN, because the column IS the fix. The change
+    // this test guards was `created_at` -> `cis_skipped_at`; a fake that sorts
+    // by the right column regardless of what it was asked for cannot see that,
+    // so a half-revert to `.order("created_at", { ascending: true })` would
+    // sort correctly here and pass. Same blind spot as the `.eq()` below.
+    let orderCall: { column: string; ascending: boolean } | null = null;
     const client = {
       from: () => ({
         select: () => ({
           eq: () => ({
             not: () => ({
-              order: (_col: string, opts: { ascending: boolean }) => ({
-                limit: () => ({
-                  maybeSingle: async () => {
-                    const sorted = [...rows].sort((a, b) =>
-                      opts.ascending
-                        ? a.cis_skipped_at.localeCompare(b.cis_skipped_at)
-                        : b.cis_skipped_at.localeCompare(a.cis_skipped_at),
-                    );
-                    return { data: sorted[0] ?? null, error: null };
-                  },
-                }),
-              }),
+              order: (column: string, opts: { ascending: boolean }) => {
+                orderCall = { column, ascending: opts.ascending };
+                return {
+                  limit: () => ({
+                    maybeSingle: async () => {
+                      const sorted = [...rows].sort((a, b) =>
+                        opts.ascending
+                          ? a.cis_skipped_at.localeCompare(b.cis_skipped_at)
+                          : b.cis_skipped_at.localeCompare(a.cis_skipped_at),
+                      );
+                      return { data: sorted[0] ?? null, error: null };
+                    },
+                  }),
+                };
+              },
             }),
           }),
         }),
@@ -864,6 +890,9 @@ describe("cisSkippedAt — earliest stamp across multiple rows", () => {
     expect(await supabaseStore.cisSkippedAt(leadId)).toBe(
       "2026-09-10T09:00:00.000Z",
     );
+    // The column, not just the direction. Sorting by `created_at` ascending
+    // would return the right row from THIS fixture and prove nothing.
+    expect(orderCall).toEqual({ column: "cis_skipped_at", ascending: true });
   });
 });
 

@@ -327,7 +327,11 @@ export interface CisDocumentStore {
    * stamp wins", which is the property `recordCisSkip`'s own write already has.
    * Both implementations must order/compare on `cis_skipped_at` ascending and
    * take the minimum, never "the most recently created row" (that reading
-   * would let re-minting a link after a skip silently un-skip the lead).
+   * returns the LATER of two recorded skips once a lead holds more than one
+   * stamped row). It could never report "not skipped": the query filters
+   * `cis_skipped_at is not null` before ordering, so a freshly minted row is
+   * out of the running before the sort runs, and re-minting a link therefore
+   * cannot un-skip anyone.
    *
    * ⛔ THIS IS NOT AN ARRIVAL MARKER. `submitted_at` and `statements_received_at`
    * both mean documents are here; this means they never will be. Any "have we
