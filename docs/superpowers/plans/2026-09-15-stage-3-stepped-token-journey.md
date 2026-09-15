@@ -10,6 +10,21 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-14-token-journey-flow-redesign-design.md`: Stage 3 in "Delivery order", detailed in "The stepped tokenised journey" and "AI review".
 
+## ⛔ Sequencing: this plan runs SECOND
+
+`docs/superpowers/plans/2026-09-15-partial-categorisation-and-review-position.md` ships first, and this plan depends on two things it delivers:
+
+- **`CustomerFileView.reason` and the closed `ParseFailureReason` set.** The failure-reason mapping was Task 7 of this plan and moved there, because a subbie needs to be told why a document failed whether or not the stepped journey is switched on.
+- **`ai_review` keying on proposals rather than on any parsed row.** Without it the position jumps past the review step the instant one file fails, so the redirector built here would send a subbie straight past the step this plan exists to build.
+
+Running these the other way round produces a review step that nobody's position ever lands on.
+
+## Where the tasks came from
+
+Tasks 1 to 6, 8 and 9 implement the spec's Stage 3. Task 7 is new, and every part of it comes from Gabriel's staging test of 2026-09-15: hide the CIS statements on the bank step and show them again on review and questions, stop offering an upload form on the questions step, group each document family into a collapsible section, and show a spinner per file being read with a tick when it is done.
+
+Two further points from that test are already answered by the spec's own design and are called out so they are not read as unaddressed: being unable to reach the AI review step is what Task 6 builds, and having to click the rail to continue is what Task 6's Next replaces.
+
 ## Global Constraints
 
 - **British English** in prose, comments, commit messages and our own identifiers. Never respell an external name (the `authorization` header, Biome's `organizeImports`, `next/image`'s `unoptimized`).
@@ -47,6 +62,7 @@ Recorded so they are reviewable rather than buried in a task.
 - **`/upload/[token]` keeps serving the CIS page while the flag is off.** The redirect and the new `/cis` and `/review` routes are all gated, so an unset flag leaves production byte-for-byte as it is today.
 - **The spec's second position addition, a payment artefact, is Stage 4's.** "Position" lists two additions: the recorded skip and "a payment artefact for the final station, so a paid return is not offered for payment again". Payment behind the token does not exist until `/upload/[token]/return` is built, so there is nothing yet to record. Stage 3 builds the skip and leaves `form` with no page, which is the same statement one layer down.
 - **Nothing that already links to `/upload/<token>` needs changing.** The estimate page's onward button, `lib/leads/return-link.ts`'s SMS and every WhatsApp message to an imported lead all point at the index, which becomes the redirector. That is why the redirector goes there rather than at a new path: the links are already in people's phones and cannot be reissued.
+- **A primary Continue button, not an automatic jump.** Gabriel asked for "automatically move to the Questions step once AI has finished, or at least a primary button to continue". The spec chose the button, and the reason is in the current code: `autoAdvance` exists, defaults to true, and **both** production mounters disable it with a comment saying the default would navigate away on mount for the whole of the common returning state. An automatic jump also takes the screen away from someone still reading which of their documents failed. So the button is prominent and primary, sitting directly under the file list, and it enables the moment categorisation reports done. Having to click the rail, which is what Gabriel hit, stops happening either way.
 
 ---
 
@@ -63,7 +79,7 @@ Recorded so they are reviewable rather than buried in a task.
 - `components/upload/CisStepBody.tsx`: today's CIS page body, extracted so two routes can mount one definition
 - `app/upload/[token]/cis/page.tsx` + `page.test.tsx`: the CIS step
 - `app/upload/[token]/review/page.tsx` + `page.test.tsx`: the AI review step
-- `lib/upload/parse-failure-reason.ts` + test: recon code to a closed set of customer-safe reasons
+- `components/upload/DocumentFamilyGroup.tsx` + test: a collapsible group per document family
 - `lib/journey/step-guard.ts` + test: the ahead/behind rule, pure
 
 **Modified**
@@ -71,11 +87,11 @@ Recorded so they are reviewable rather than buried in a task.
 - `lib/journey/stations.ts`: `stepPathFor`, `JourneyArtifacts.cisSkipped`, `stationPassed`, `navFor` and `journeyStationsFrom` taking `stepped`
 - `lib/case-status/store.ts`: `loadCaseArtefacts` reads `cis_skipped_at`
 - `lib/cis-documents/store.ts`: `recordCisSkip`
-- `lib/upload/parse-progress.ts`: `CustomerFileView.reason`
-- `components/upload/ParseProgressList.tsx`: `autoAdvance` and its effect deleted; `nextHref` gate; the failure sentence
+- `lib/upload/parse-progress.ts`: `CustomerFileView.family`, for grouping only
+- `components/upload/ParseProgressList.tsx`: `autoAdvance` and its effect deleted; `nextHref` gate; family grouping; per-file spinner and tick; `showCis`
 - `app/upload/[token]/page.tsx`: redirect when stepped, today's page when not
-- `app/upload/[token]/bank/page.tsx`: the step guard and a Next to `/review`
-- `app/upload/[token]/questions/page.tsx`: the step guard
+- `app/upload/[token]/bank/page.tsx`: the step guard, a Next to `/review`, and no CIS list
+- `app/upload/[token]/questions/page.tsx`: the step guard, and no upload form
 - `CLAUDE.md`, `.claude/rules/document-intake.md`, `.claude/rules/calculator.md`
 
 ---
@@ -1056,205 +1072,130 @@ npm test -- "app/upload" components/upload && npm run typecheck && ./node_module
 
 ---
 
-### Task 7: Telling a subbie why a document could not be read
+### Task 7: The right documents on the right step, grouped and legible
 
 **Files:**
-- Create: `lib/upload/parse-failure-reason.ts`, `lib/upload/parse-failure-reason.test.ts`
-- Modify: `lib/upload/parse-progress.ts`, `lib/upload/parse-progress.test.ts`
-- Modify: `components/upload/ParseProgressList.tsx`, `components/upload/ParseProgressList.test.tsx`
+- Create: `components/upload/DocumentFamilyGroup.tsx` + test: a collapsible group with a count and a per-file state
+- Modify: `components/upload/ParseProgressList.tsx` + test: group by family, per-file spinner and tick
+- Modify: `lib/upload/parse-progress.ts` + test: carry each file's family so the client can group without guessing
+- Modify: `app/upload/[token]/bank/page.tsx` + test: no CIS section here
+- Modify: `app/upload/[token]/questions/page.tsx` + test: no upload form here
 
 **Interfaces:**
-- Consumes: `FileParseStatus` from `@/lib/bank-statements/parsed-status`.
-- Produces:
-  - `ParseFailureReason = "unreadable_pages" | "figures_missing" | "does_not_add_up" | "wrong_document" | "generic"`
-  - `failureReasonFor(reconCode: string | null): ParseFailureReason`
-  - `CustomerFileView` gains `reason: ParseFailureReason | null`
+- Consumes: `CustomerFileView.reason` and `ParseFailureReason` from the partial-categorisation plan, which ships first.
+- Produces: `CustomerFileView` gains `family: "cis" | "bank" | "credit_card"`; `<DocumentFamilyGroup title count defaultOpen>`.
 
-**The complete set of recon codes a failed file can carry**, read off the producers in `lib/bank-statements/pipeline.ts` and the gate unions in `lib/statement-parse/types.ts`:
+**All five parts of this task come from Gabriel's staging test on 15 Sep 2026.** Each is quoted with its symptom so the reason survives the implementation.
 
-| `reconCode` | Produced by | Maps to |
-| --- | --- | --- |
-| `balance_mismatch` | the balance gate: the statement does not add up | `does_not_add_up` |
-| `declared_unreadable` | the model declared a gap it could not read | `unreadable_pages` |
-| `missing_balances` | no opening/closing (or previous/new) balance printed | `figures_missing` |
-| `invalid_response` | the model's answer failed validation, `source_mismatch` included | `wrong_document` |
-| `file_unavailable` | the stored file could not be read back | `generic` |
-| `transport_failed` | the call to the model failed | `generic` |
-| `null`, or anything unrecognised | a failed row with no code, or a code added later | `generic` |
+**⛔ `family` is a presentation grouping and carries no new information across the privacy boundary.** The batch already knows each file's `sourceType`, and the CIS arrivals already cross as their own `cis` field. This only makes the grouping explicit rather than leaving the client to infer it. No path, no recon code, no figure.
 
-- [ ] **Step 1: Write the failing mapping test**
+- [ ] **Step 1: Take the CIS statements off the bank step**
 
-Create `lib/upload/parse-failure-reason.test.ts`:
+*"On the Bank documents page, please hide the CIS statements that were sent in the previous step."*
 
-```ts
-describe("failureReasonFor", () => {
-  it.each([
-    ["balance_mismatch", "does_not_add_up"],
-    ["declared_unreadable", "unreadable_pages"],
-    ["missing_balances", "figures_missing"],
-    ["invalid_response", "wrong_document"],
-    ["file_unavailable", "generic"],
-    ["transport_failed", "generic"],
-  ])("maps %s to %s", (code, expected) => {
-    expect(failureReasonFor(code)).toBe(expected);
-  });
+`ParseProgressList` renders `progress.cis` on every page that mounts it. On `/upload/[token]/bank` that repeats a list the subbie completed on the step before, above the form they are trying to use. Add a `showCis` prop, default `true`, and pass `showCis={false}` from the bank page only.
 
-  it("falls back to generic for null", () => {
-    expect(failureReasonFor(null)).toBe("generic");
-  });
+Not removed from the component and not removed from the payload: the same list is wanted on the review and questions steps, where the subbie is looking at everything we hold.
 
-  it("falls back to generic for a code nobody has seen before", () => {
-    // ⛔ THE POINT OF THE WHOLE MODULE. A recon code added upstream must reach
-    // the customer as the safe sentence, never as itself.
-    expect(failureReasonFor("liable_mismatch_v2_internal")).toBe("generic");
-  });
+Test: the bank page renders no CIS filename; the review page renders it.
 
-  it("never returns the code it was given", () => {
-    const reasons = new Set(["unreadable_pages", "figures_missing", "does_not_add_up", "wrong_document", "generic"]);
-    for (const code of ["balance_mismatch", "secret_internal_code", ""]) {
-      expect(reasons.has(failureReasonFor(code))).toBe(true);
-    }
-  });
-});
-```
+- [ ] **Step 2: Carry each file's family**
 
-- [ ] **Step 2: Run it and watch it fail**
-
-Run: `npx vitest run lib/upload/parse-failure-reason.test.ts`
-Expected: FAIL, module not found.
-
-- [ ] **Step 3: Write the mapping**
+Add to `CustomerFileView`:
 
 ```ts
-/**
- * Why a document could not be read, in terms a subbie can act on.
- *
- * ---------------------------------------------------------------------------
- * A CLOSED SET, MAPPED FROM A CODE THAT NEVER CROSSES THE BOUNDARY ITSELF.
- * ---------------------------------------------------------------------------
- * `FileParseStatus` carries `{ reconCode, detail }` and BOTH stay server-side.
- * `detail` in particular can quote transcribed statement content: the sibling
- * `parsed_statements.detail` demonstrably holds a balance despite an old comment
- * swearing it never would. So `detail` is never echoed and `reconCode` is never
- * echoed either. This maps one to the other.
- *
- * ⛔ AN UNRECOGNISED CODE FALLS BACK TO `generic`, WHICH IS THE WHOLE DESIGN.
- * The gate unions upstream grow: a new code that fell through to a default of
- * "show the code" would leak by default the day it was added. Defaulting closed
- * means a new code is merely vague until someone maps it.
- */
-export type ParseFailureReason =
-  | "unreadable_pages"
-  | "figures_missing"
-  | "does_not_add_up"
-  | "wrong_document"
-  | "generic";
-
-const REASON_FOR: Record<string, ParseFailureReason> = {
-  balance_mismatch: "does_not_add_up",
-  declared_unreadable: "unreadable_pages",
-  missing_balances: "figures_missing",
-  invalid_response: "wrong_document",
-  file_unavailable: "generic",
-  transport_failed: "generic",
-};
-
-export function failureReasonFor(reconCode: string | null): ParseFailureReason {
-  if (!reconCode) return "generic";
-  return REASON_FOR[reconCode] ?? "generic";
-}
+  /**
+   * Which document family this file belongs to, for grouping only.
+   *
+   * The batch already records `sourceType` per file at upload, so this asserts
+   * nothing new. It exists so the screen can group without inferring a family
+   * from a filename, which would be wrong the first time someone calls a bank
+   * statement "card-jan.pdf".
+   */
+  family: "bank" | "credit_card";
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+`buildParseProgress` reads it from the same per-file metadata the batch already holds. If `files` does not currently carry `sourceType`, widen its parameter type to `readonly { name?: string; sourceType?: StatementSourceType }[]` and default a missing value to `"bank"`, which is what every pre-card row is.
 
-Run: `npx vitest run lib/upload/parse-failure-reason.test.ts`
-Expected: PASS.
-
-- [ ] **Step 5: Write the failing boundary test**
-
-Append to `lib/upload/parse-progress.test.ts`:
-
-```ts
-it("carries a mapped reason on an unreadable file and null on every other state", () => {
-  const progress = buildParseProgress(
-    [{ name: "jan.pdf" }, { name: "feb.pdf" }],
-    [
-      { kind: "failed", reconCode: "missing_balances", detail: "closing balance 1234.56 not printed" },
-      { kind: "reconciled", statement: reconciledFixture },
-    ],
-  );
-  expect(progress.files[0]).toEqual({
-    name: "jan.pdf",
-    state: "unreadable",
-    reason: "figures_missing",
-  });
-  expect(progress.files[1].reason).toBeNull();
-});
-
-it("never lets a recon code or a detail cross the boundary", () => {
-  const progress = buildParseProgress(
-    [{ name: "jan.pdf" }],
-    [{ kind: "failed", reconCode: "missing_balances", detail: "closing balance 1234.56 not printed" }],
-  );
-  const serialised = JSON.stringify(progress);
-  expect(serialised).not.toContain("missing_balances");
-  expect(serialised).not.toContain("1234.56");
-});
-```
-
-- [ ] **Step 6: Run it, watch it fail, then widen `CustomerFileView`**
-
-Run: `npx vitest run lib/upload/parse-progress.test.ts`
-Expected: FAIL, `reason` is not a property.
-
-Add `reason: ParseFailureReason | null` to `CustomerFileView` with a comment saying it is a mapped code and never the recon code, then compute it in `buildParseProgress`:
-
-```ts
-  const views = files.map((file, i) => {
-    const status = statuses[i];
-    const state = STATE_FOR[status?.kind ?? "no_file"];
-    return {
-      name: file.name ?? `File ${i + 1}`,
-      state,
-      // Only a failure has a reason. `missing` means the file never arrived, so
-      // there is nothing to explain about reading it.
-      reason:
-        status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
-    };
-  });
-```
-
-- [ ] **Step 7: Run it and watch it pass**
-
-Run: `npx vitest run lib/upload/parse-progress.test.ts`
-Expected: PASS.
-
-- [ ] **Step 8: Render the sentence**
-
-In `ParseProgressList.tsx`, add a `REASON_COPY: Record<ParseFailureReason, string>`. Keep each sentence short, plain and actionable, and keep the existing "Send it again below" call to action alongside it rather than replacing it:
+- [ ] **Step 3: Write the failing test for the collapsible group**
 
 ```tsx
-const REASON_COPY: Record<ParseFailureReason, string> = {
-  unreadable_pages:
-    "Some of the pages were too blurry to read. A clear PDF from your banking app works best.",
-  figures_missing:
-    "We could not find the opening and closing balances on this one. Please send the full statement, including the summary page.",
-  does_not_add_up:
-    "The payments on this one do not add up to the balances shown, so a page may be missing.",
-  wrong_document:
-    "This does not look like a bank or credit card statement.",
-  generic: "We could not read this one.",
-};
+it("starts open and can be collapsed", async () => {
+  render(<DocumentFamilyGroup title="Bank statements" count={6}>{children}</DocumentFamilyGroup>);
+  expect(screen.getByText("jan.pdf")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /bank statements/i }));
+  expect(screen.queryByText("jan.pdf")).toBeNull();
+});
+
+it("shows how many files it holds, so a collapsed group still says something", () => {
+  render(<DocumentFamilyGroup title="Bank statements" count={6}>{children}</DocumentFamilyGroup>);
+  expect(screen.getByRole("button", { name: /bank statements/i })).toHaveTextContent("6");
+});
 ```
 
-Add a test that an `unreadable` row renders its mapped sentence and that a `read` row renders none. Copy check: no em dashes.
+- [ ] **Step 4: Build the group and use it**
 
-- [ ] **Step 9: Run everything touched, typecheck, lint, commit**
+*"Please also make each document type collapsible, such as bank statements and credit card statements, so users do not need to scroll too much."*
+
+A `<details>`/`<summary>` pair or a Base UI disclosure, whichever matches the existing components. Header carries the family's title and its file count. Group `ParseProgressList` into up to three: CIS statements, Bank statements, Credit card statements. A family with no files renders no group at all rather than an empty one.
+
+⚠️ **Default open, not closed.** The point of the step is to show the subbie their documents being read. Collapsing is a relief valve for a long list, not the resting state.
+
+- [ ] **Step 5: Write the failing test for the per-file state**
+
+```tsx
+it("shows a spinner beside a file still being read", async () => {
+  progress({ files: [{ name: "jan.pdf", state: "waiting", reason: null, family: "bank" }] });
+  render(<ParseProgressList token="tok" />);
+  expect(await screen.findByLabelText(/reading jan.pdf/i)).toBeVisible();
+});
+
+it("shows a tick beside a file that has been read", async () => {
+  progress({ files: [{ name: "jan.pdf", state: "read", reason: null, family: "bank" }] });
+  render(<ParseProgressList token="tok" />);
+  expect(await screen.findByLabelText(/jan.pdf has been read/i)).toBeVisible();
+});
+
+it("shows neither on a file that could not be used", async () => {
+  progress({ files: [{ name: "jan.pdf", state: "unreadable", reason: "figures_missing", family: "credit_card" }] });
+  render(<ParseProgressList token="tok" />);
+  expect(screen.queryByLabelText(/reading jan.pdf/i)).toBeNull();
+});
+```
+
+- [ ] **Step 6: Add the spinner and the tick**
+
+*"There should be a small loading animation next to each file being analyzed by AI. Once it has been analyzed, a checkmark or something similar can be shown."*
+
+Per-file state marks, one per `CustomerFileState`:
+
+| State | Mark |
+| --- | --- |
+| `waiting` | an animated spinner, `aria-label="Reading <name>"` |
+| `read` | a tick, `aria-label="<name> has been read"` |
+| `unreadable` | a warning mark plus the mapped sentence |
+| `missing` | a warning mark plus the existing copy |
+
+Use a CSS-animated SVG or a bordered `animate-spin` div in the Tailwind idiom this repo already uses. Do not add a dependency for it.
+
+⚠️ **`prefers-reduced-motion` must stop the animation.** Tailwind's `motion-reduce:animate-none` is the existing convention; grep for it before inventing another.
+
+⛔ **The spinner is per FILE and the reading is per file, so this claims nothing the pipeline cannot support.** Do not add a percentage or a progress fraction inside a file: `parse-progress.ts`'s header forbids it, and there is no fraction to report.
+
+- [ ] **Step 7: Take the upload form off the questions step**
+
+*"I should not be able to add documents at this stage. Right now, it has the same upload form as the Bank documents step."*
+
+Remove the statement upload form from `app/upload/[token]/questions/page.tsx`. The document list stays, so the subbie can still see what we hold, and the re-upload door stays on the review step where a failure is actually reported.
+
+Test: the questions page renders no file input, and still renders the document names.
+
+- [ ] **Step 8: Run everything touched, typecheck, lint, commit**
 
 ```bash
-npm test -- lib/upload components/upload && npm run typecheck && ./node_modules/.bin/biome check . && npm run check:no-em-dash
-/usr/bin/git -C "$PWD" add lib/upload components/upload
-/usr/bin/git -C "$PWD" commit -m "feat(upload): explain why a document could not be read, from a closed set"
+npm test -- lib/upload components/upload "app/upload" && npm run typecheck && ./node_modules/.bin/biome check . && npm run check:no-em-dash
+/usr/bin/git -C "$PWD" add lib/upload components/upload "app/upload"
+/usr/bin/git -C "$PWD" commit -m "feat(upload): group documents by family, show per-file progress, and put each list on the right step"
 ```
 
 ---
@@ -1437,7 +1378,8 @@ Run all of these before opening the PR.
 2. **Position survives a skip and a return.** With the flag on: skip CIS, close the tab, open `/upload/<token>` again, and land on `/bank` rather than back on `/cis`.
 3. **The rail does not lie about the skip.** On that same case the CIS station reads `passed_without_sending` and its caption does not claim we hold anything.
 4. **Ahead redirects, behind serves.** With no statements uploaded, `/upload/<token>/questions` redirects to `/upload/<token>/cis`. With questions answered, `/upload/<token>/cis` serves.
-5. **No recon code reaches the browser.** Fail a parse, open `/review`, and search the page source for every code in the table in Task 7. None may appear, and neither may any figure from `detail`.
+5. **Each list is on the right step.** `/bank` shows no CIS statements, `/review` and `/questions` show all three families, and `/questions` offers no file input.
 6. **Next waits.** On `/review` with categorisation `running`, Next is disabled; once proposals exist it becomes a link to `/questions`.
-7. **Full gauntlet.** `npm test`, `npm run typecheck`, `./node_modules/.bin/biome check .`, `npm run check:no-em-dash`, `npm run build`. Judge the test run by `numFailedTestSuites` via `--reporter=json`, not by the printed pass count.
-8. **The migration is NOT applied from this branch.** Confirm with `mcp__supabase__list_migrations` that `20260915150000` is absent from quibo-test before merging, and present after the `develop` deploy.
+7. **The wait is legible.** With one file read and one still going, `/review` shows a tick beside the first and a spinner beside the second, both families are collapsible, and the animation stops under `prefers-reduced-motion`.
+8. **Full gauntlet.** `npm test`, `npm run typecheck`, `./node_modules/.bin/biome check .`, `npm run check:no-em-dash`, `npm run build`. Judge the test run by `numFailedTestSuites` via `--reporter=json`, not by the printed pass count.
+9. **The migration is NOT applied from this branch.** Confirm with `mcp__supabase__list_migrations` that `20260915150000` is absent from quibo-test before merging, and present after the `develop` deploy.
