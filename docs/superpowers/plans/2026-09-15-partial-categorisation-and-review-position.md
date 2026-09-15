@@ -381,6 +381,8 @@ npm test -- lib/bank-statements && npm run typecheck && ./node_modules/.bin/biom
 - **`lib/admin/lead-detail.ts` constructs a `JourneyArtifacts`**, so it must supply `proposalCount` too. Find its source for the count rather than defaulting it to 0, which would silently report every lead as stuck before AI review on the admin screen.
 - Run `npm test -- lib/admin lib/journey lib/case-status components/admin` rather than just the two suites this task names.
 
+**Also in this task, from the Task 2 review: the admin "held" label.** `lib/admin/lead-detail.ts:194` now reports `chain: "held"` for a batch where one family categorised and another was blocked, where it previously said `broken`. Admin behaviour changed with no admin code change. It is mitigated, because `toBankParseFiles` still lists the failed file per row, but it is inaccurate and this file is already open in this task. Correct it so a partially usable batch is distinguishable from a wholly held one, and add a test that actually exercises a partial verdict: the existing `lead-detail.test.ts` cases **mock `assessBatchForGrouping`**, so they assert nothing about partial verdicts in either direction.
+
 **The defect.** `loadCaseArtefacts` counts `parsed_statements` by lead with no filter on `outcome`, and `recordParsedStatement` writes a row for a failure too. So `hasArtifact("ai_review")` goes true on the first failed parse, `positionFromArtifacts` returns the station after it, and the subbie is reported as being on `questions` while their documents are still being read. That is exactly the rail Gabriel saw on `/upload/<token>/bank`.
 
 **Why proposals and not "reconciled rows".** The station is called AI review and its caption describes work we are doing. It is finished when the reading has produced something to ask about, which is a `categorize_proposals` row. Counting reconciled parses instead would advance the position while categorisation was still running, which is the same bug one step to the right.
@@ -570,11 +572,26 @@ Keep the existing "Send it again below" call to action alongside the sentence ra
 
 ⚠️ Copy check: no em dashes, and `npm run check:no-em-dash` covers `components/`.
 
-- [ ] **Step 6: Run everything touched, typecheck, lint, commit**
+- [ ] **Step 6: Say so on any surface that asks the subbie to confirm figures**
+
+⛔ **This step is the reason Task 2 was allowed to ship partial proposals at all, and it is not optional.**
+
+`lib/live-questions/case-proposals.ts` used to refuse a partial set outright, and its comment gave the reason: showing a customer merchant totals from an incomplete batch "would ask them to confirm spend that is understated ... **with nothing on the screen to say so**". Task 2 deliberately removed the refusal. This step removes the second half, so the sentence stops being true in the dangerous direction.
+
+A subbie with good bank statements and failed card statements is now asked to confirm expenses with every card purchase missing. They must be told, on the screen where they are being asked, not only back on the review step.
+
+- Surface a notice wherever proposals are confirmed while any family was blocked: it names how many documents could not be used, links back to the review step to send them again, and says plainly that the figures shown do not include them.
+- Derive it from the verdict's `blocked` families, never from a count of failed files, so it cannot disagree with what was actually excluded.
+- ⚠️ It must NOT state or imply a figure, an amount, or a shortfall. It says some documents are missing from the total, never how much. The privacy boundary and the "no money on this surface" rule both still hold.
+- Copy must be plain and non-alarming: this is a recoverable state, and the subbie can still proceed if they choose.
+
+Test: with one blocked family, the confirmation surface renders the notice and names the right count; with none, it renders nothing at all.
+
+- [ ] **Step 7: Run everything touched, typecheck, lint, commit**
 
 ```bash
-npm test -- lib/upload components/upload && npm run typecheck && ./node_modules/.bin/biome check . && npm run check:no-em-dash
-/usr/bin/git -C "$PWD" add lib/upload components/upload
+npm test -- lib/upload components/upload lib/live-questions && npm run typecheck && ./node_modules/.bin/biome check . && npm run check:no-em-dash
+/usr/bin/git -C "$PWD" add lib/upload components/upload lib/live-questions
 /usr/bin/git -C "$PWD" commit -m "feat(upload): tell a subbie why a document could not be used"
 ```
 
