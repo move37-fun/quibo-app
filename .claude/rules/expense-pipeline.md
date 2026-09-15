@@ -392,6 +392,24 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Reading `loadCaseProposals`'s `ready` as "the whole batch was used"** — since 15 Sep 2026 it
+  returns a **partial** set, deliberately. `assessBatchForGrouping` now decides usability per
+  document family, so a subbie whose bank statements reconciled and whose credit-card statements
+  did not gets proposals built from the bank family alone. This file's own comment used to swear
+  the opposite ("never a partial set of proposals: showing a customer merchant totals derived from
+  it would ask them to confirm spend that is understated ... with nothing on the screen to say
+  so"), and that comment was RIGHT about the danger while being wrong about the behaviour. The
+  error direction is an **under**-claim, never a fabricated figure, which is exactly why nobody
+  notices it: the subbie simply gets less back than they are owed. **Do instead:** treat
+  `blockedFamilies` on the `ready` variant as part of the contract, not as decoration. It rides
+  the verdict already in hand and must never be re-derived from a count of failed files, because
+  the two can disagree about what was actually excluded from a customer's claim. And if you add a
+  surface that asks a subbie to confirm figures, mount `BlockedDocumentsNotice`
+  ([components/dashboard/BlockedDocumentsNotice.tsx](../../components/dashboard/BlockedDocumentsNotice.tsx))
+  on it: that notice is the entire compensating control for the refusal that was removed, and both
+  question doors carry it precisely so the signed-in and tokenised journeys cannot drift about what
+  a subbie is told about their own evidence.
+
 - **Describing the deny list (`matchNeverAllowable` / `matchCardBillPayment`) as saving a
   model call, or short-circuiting before one runs** — it does not, and code that reasons
   as though it does will misjudge cost and latency. `categorizeGroups(groups,
