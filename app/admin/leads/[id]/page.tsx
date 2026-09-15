@@ -25,6 +25,7 @@ import { notFound } from "next/navigation";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { ParseRunner } from "@/components/admin/ParseRunner";
@@ -43,8 +44,10 @@ import {
   categorizeDisabledReason,
   getLeadDetail,
 } from "@/lib/admin/lead-detail";
+import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
+import { leadJourneyFrom } from "@/lib/journey/lead-journey";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
@@ -134,6 +137,7 @@ export default async function LeadDetailPage({
     waContact,
     waWindowOpen,
     importBatch,
+    artifacts,
   } = detail;
 
   // Resolve owner ids to display names once, server-side.
@@ -188,6 +192,15 @@ export default async function LeadDetailPage({
           owners={owners}
           notes={notes}
           noteMaxLength={MAX_NOTE_LENGTH}
+        />
+
+        {/* Journey — how far this lead got, including a step opened but not
+            completed, which no artefact-based card below can show. */}
+        <LeadJourneyCard
+          stations={leadJourneyFrom(
+            artifacts ? { kind: "known", artifacts } : { kind: "unreadable" },
+            visitedStationsFrom(events),
+          )}
         />
 
         {/* Contact & capture — full width, the primary summary. */}
