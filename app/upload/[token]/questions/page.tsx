@@ -54,6 +54,7 @@ import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -148,6 +149,7 @@ export default async function TokenQuestionsPage({
         furthestPosition("questions", positionFromArtifacts(artifacts)),
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: TOKEN_JOURNEY_STEPPED,
           nav: { kind: "token", token, here: "questions" },
         },
       )

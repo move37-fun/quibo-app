@@ -7,6 +7,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
@@ -127,6 +128,7 @@ export default async function EstimatePage({
   const stations = artifacts
     ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
         formReachable: PAPER_POST_FLOW_ENABLED,
+        stepped: TOKEN_JOURNEY_STEPPED,
         nav: { kind: "token", token, here: "estimate" },
       })
     : null;

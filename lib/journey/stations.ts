@@ -272,26 +272,43 @@ export function hasArtifact(
 }
 
 /**
- * The three stations with a page of their own, and how to reach each.
+ * Where one station's page lives, or null when it has none.
  *
- * `estimate`, `ai_review` and `form` are absent DELIBERATELY, and each for its
- * own reason: the estimate is where the subbie already is, `ai_review` is a
- * wait with nothing to open, and the form lives behind the dashboard and
- * payment. A station missing from this map is never linked.
+ * ⛔ THE ONE DEFINITION, called by BOTH the rail's `navFor` and the
+ * `/upload/[token]` redirector. A second map would drift, and what it would
+ * drift about is where a paying customer is sent.
+ *
+ * `estimate` has no page here because it is where the subbie came from, and
+ * `form` has none because it is Stage 4's `/upload/<token>/return`. Both return
+ * null rather than a best guess: a caller that cannot be answered should say so.
+ *
+ * ⚠️ `cis_documents` MOVES. It is the index page while the stepped journey is
+ * off and its own segment while it is on, which is why this takes the flag as an
+ * argument rather than importing it: the module stays pure and every caller has
+ * to say which world it is in.
  */
-const STATION_PAGES: Partial<
-  Record<JourneyStation, { path: (token: string) => string }>
-> = {
-  cis_documents: {
-    path: (token) => `/upload/${encodeURIComponent(token)}`,
-  },
-  bank_documents: {
-    path: (token) => `/upload/${encodeURIComponent(token)}/bank`,
-  },
-  questions: {
-    path: (token) => `/upload/${encodeURIComponent(token)}/questions`,
-  },
-};
+export function stepPathFor(
+  station: JourneyStation,
+  token: string,
+  options: { stepped: boolean },
+): string | null {
+  const t = encodeURIComponent(token);
+  switch (station) {
+    case "estimate":
+      return null;
+    case "cis_documents":
+      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
+    case "bank_documents":
+      return `/upload/${t}/bank`;
+    case "ai_review":
+      // A wait with nothing to open until the stepped journey gives it a page.
+      return options.stepped ? `/upload/${t}/review` : null;
+    case "questions":
+      return `/upload/${t}/questions`;
+    case "form":
+      return null;
+  }
+}
 
 /**
  * How to open one station, or undefined when it must not be offered.
@@ -307,10 +324,11 @@ function navFor(
   station: JourneyStation,
   position: JourneyStation,
   source: JourneyNavSource | undefined,
+  stepped: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
-  const page = STATION_PAGES[station];
-  if (!page) return undefined;
+  const href = stepPathFor(station, source.token, { stepped });
+  if (!href) return undefined;
   if (
     station === "questions" &&
     JOURNEY_STATIONS.indexOf(position) < JOURNEY_STATIONS.indexOf("questions")
@@ -319,7 +337,7 @@ function navFor(
   }
   // No self-link: this is the page being drawn.
   if (source.here === station) return undefined;
-  return { kind: "href", href: page.path(source.token) };
+  return { kind: "href", href };
 }
 
 /**
@@ -331,7 +349,13 @@ function navFor(
 export function journeyStationsFrom(
   knowledge: JourneyKnowledge,
   position: JourneyStation | null,
-  options: { formReachable: boolean; nav?: JourneyNavSource },
+  options: {
+    formReachable: boolean;
+    // Required, not optional with a default: a caller that forgets it is a
+    // compile error, not a silently unstepped rail.
+    stepped: boolean;
+    nav?: JourneyNavSource;
+  },
 ): JourneyRailModel[] | null {
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
@@ -362,7 +386,7 @@ export function journeyStationsFrom(
     artifactPresent: hasArtifact(station, knowledge),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
-    nav: navFor(station, position, options.nav),
+    nav: navFor(station, position, options.nav, options.stepped),
   }));
 }
 

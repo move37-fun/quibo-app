@@ -12,6 +12,7 @@ import {
   journeyStationsFrom,
   positionFromArtifacts,
   positionFromStep,
+  stepPathFor,
 } from "./stations";
 
 function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
@@ -30,7 +31,7 @@ const known = (over: Partial<JourneyArtifacts> = {}): JourneyKnowledge => ({
   artifacts: artifacts(over),
 });
 
-const OPEN = { formReachable: true };
+const OPEN = { formReachable: true, stepped: false };
 
 function stateOf(
   rail: ReturnType<typeof journeyStationsFrom>,
@@ -79,12 +80,16 @@ describe("journeyStationsFrom", () => {
   it("omits the form station entirely when it cannot be reached", () => {
     const rail = journeyStationsFrom(known(), "questions", {
       formReachable: false,
+      stepped: false,
     });
     expect(rail?.some((s) => s.station === "form")).toBe(false);
   });
 
   it("clamps a form position to the last station when the form is closed", () => {
-    const rail = journeyStationsFrom(known(), "form", { formReachable: false });
+    const rail = journeyStationsFrom(known(), "form", {
+      formReachable: false,
+      stepped: false,
+    });
     expect(stateOf(rail, "questions")).toBe("current");
   });
 
@@ -403,6 +408,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("links the three stations that have a page of their own", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok 1", here: "cis_documents" },
     });
     expect(navOf(rail, "bank_documents")).toEqual({
@@ -420,6 +426,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("never links estimate, ai_review or form", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "cis_documents" },
     });
     expect(navOf(rail, "estimate")).toBeUndefined();
@@ -431,6 +438,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("does not link the station whose page is being drawn", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "bank_documents" },
     });
     expect(navOf(rail, "bank_documents")).toBeUndefined();
@@ -447,8 +455,45 @@ describe("journeyStationsFrom — navigation", () => {
   it("withholds the questions link until the position reaches it", () => {
     const rail = journeyStationsFrom(known(), "cis_documents", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "cis_documents" },
     });
     expect(navOf(rail, "questions")).toBeUndefined();
+  });
+});
+
+describe("stepPathFor", () => {
+  it("puts CIS on the index page while the stepped journey is off", () => {
+    expect(stepPathFor("cis_documents", "tok", { stepped: false })).toBe(
+      "/upload/tok",
+    );
+  });
+
+  it("puts CIS on its own segment once the stepped journey is on", () => {
+    expect(stepPathFor("cis_documents", "tok", { stepped: true })).toBe(
+      "/upload/tok/cis",
+    );
+  });
+
+  it("offers the AI review step only while the stepped journey is on", () => {
+    expect(stepPathFor("ai_review", "tok", { stepped: false })).toBeNull();
+    expect(stepPathFor("ai_review", "tok", { stepped: true })).toBe(
+      "/upload/tok/review",
+    );
+  });
+
+  it("has no page for the estimate or the form in either world", () => {
+    for (const stepped of [true, false]) {
+      expect(stepPathFor("estimate", "tok", { stepped })).toBeNull();
+      // `form` is Stage 4's /upload/<token>/return. Until it exists there is no
+      // page, and the redirector falls back rather than inventing one.
+      expect(stepPathFor("form", "tok", { stepped })).toBeNull();
+    }
+  });
+
+  it("percent-encodes the token in every path it returns", () => {
+    expect(stepPathFor("bank_documents", "a/b", { stepped: true })).toBe(
+      "/upload/a%2Fb/bank",
+    );
   });
 });
