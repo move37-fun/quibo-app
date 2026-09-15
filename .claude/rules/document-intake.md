@@ -206,11 +206,18 @@ admin fallback, which was never lease-gated.
 say "what is still not built: automatic retry — a dropped or failed automatic step ends
 that run, and nothing retries it on its own". Half of that is now false, and the halves
 must not be collapsed:
-- **A FAILED PARSE IS STILL NEVER RE-RUN.** `nextStep` is unchanged: a terminal file
-  (`failed`, `no_file`) ends the run, because re-sending is a fresh, irreversible
-  disclosure of a customer's document to a third-party processor and a
-  password-protected PDF fails identically every time. That rule was **right about
-  parses**.
+- **A FAILED PARSE IS STILL NEVER RE-RUN, BUT `nextStep` IS NO LONGER "UNCHANGED" (15
+  Sep 2026).** The retry rule was and is right: a `failed` file's parse is never
+  automatically resent, because re-sending is a fresh, irreversible disclosure of a
+  customer's document to a third-party processor and a password-protected PDF fails
+  identically every time — that half still holds exactly as written. What changed is
+  whether a `failed` file stops the RUN rather than just its own re-send: `nextStep`
+  used to check `statuses.some(kind === "failed")` and stop the whole batch on any hit;
+  that check is gone, and a `failed` file now only blocks its own document family (see
+  "An unreconciled statement…" above), so a sibling family that reconciled and chains
+  still runs through to categorise. `no_file` is the one status that stays
+  unconditionally terminal — it carries no `source`, so it can never be a per-family
+  question.
 - **A DROPPED HOP IS NOW RECOVERED.** It was over-broad about *transport*: nothing about
   the batch changes when a dispatch is lost, so `resumeBatch`
   ([lib/bank-statements/pipeline-resume.ts](../../lib/bank-statements/pipeline-resume.ts))
@@ -288,7 +295,17 @@ imply a return figure is blocked on it.
 
 **Four gates.** A bank statement reconciles on its running balance (tolerance zero): `opening + moneyIn − moneyOut = closing`. A card statement reconciles the same way structurally but on its **inverted** identity: `previous + purchases − payments = new` — a separate gate (`reconcileCardStatement`), never the bank one fed card figures. Both kinds additionally **chain** as a batch: each statement's closing/new balance must be the next one's opening/previous balance, *and* the periods must join up — the two are complementary, because a missing month whose transactions net to zero leaves the balances matching and only the dates reveal it (`reconcileBankBatch` / `reconcileCardBatch`). A CIS statement has no running balance, so it checks the two identities printed on its face: `liable === gross − materials` (exact) and `deducted === liable × rate` (±1p for contractors' rounding conventions). The CIS gate is a **misread detector, not a recomputation** — the contractor's printed figure is what they reported to HMRC and is never overwritten.
 
-An unreconciled statement cannot reach a downstream step: `reconcile*()` is the only thing that can mint a `Reconciled<T>`, so passing raw parse output to a function that demands one is a **compile error**.
+An unreconciled statement cannot reach a downstream step: `reconcile*()` is the only thing that can mint a `Reconciled<T>`, so passing raw parse output to a function that demands one is a **compile error** — that has not moved, and cannot: it is enforced at compile time, not by convention.
+
+⚠️ **What DID move, 15 Sep 2026, is the unit this used to also protect at the batch level — read the difference precisely, because it is the whole of the "partial categorisation" plan.** Before, `assessBatchForGrouping` computed ONE verdict over the whole batch, so one unreconciled statement anywhere in it meant nothing in the batch reached categorisation: an unreconciled bank statement blocked a perfectly good credit-card chain sitting right next to it. It now computes a **per-family** verdict (`BatchGroupingVerdict`, carrying `chains` and `blocked`, in [parsed-status.ts](../../lib/bank-statements/parsed-status.ts)): a family — bank or credit card, keyed on `FileParseStatus.source` — is usable only when every one of ITS OWN files reconciled and ITS OWN chain joins, and a blocked family no longer discards a family that did. Categorisation runs on the usable chains alone; a blocked family's statements never enter a `chains` array (`BlockedFamily` carries no statements at all, so the compile-time guarantee above still holds one layer in — a blocked family cannot leak by construction, only by a classification mistake one step earlier). **Two statuses stay batch-wide blockers, unchanged:** `unparsed` and `no_file` still block the whole batch, because neither carries a `sourceType`, so there is no family to attribute either to — guessing one from a filename or a file's position is exactly the shortcut this plan's Ruling 3 forbade.
+
+⚠️ **Do not read any of this as a gate moving.** No tolerance was introduced anywhere in this change (`git diff origin/develop -- lib/statement-parse/` is empty for the whole branch that produced it — the reconciliation library itself is untouched), and no figure is derived differently: a blocked family is simply absent from what reaches categorisation, an under-claim, never the over-claim or double-count the per-statement gate exists to catch.
+
+**A partial verdict now reaches the customer, deliberately — never silently.** `loadCaseProposals` ([lib/live-questions/case-proposals.ts](../../lib/live-questions/case-proposals.ts)) gates on this same verdict and used to refuse to return anything unless every family was usable, because showing a partial set "with nothing on the screen to say so" would ask a subbie to confirm an understated spend without knowing it was understated. That refusal is gone: a lead with good bank statements and failed card statements is now asked to confirm expenses with their card materials and fuel missing — the behaviour this plan exists to deliver, not a regression of it. The clause the old refusal protected has not been dropped, only relocated: `BlockedDocumentsNotice` ([components/dashboard/BlockedDocumentsNotice.tsx](../../components/dashboard/BlockedDocumentsNotice.tsx)) is mounted on **both** question doors (`/dashboard/questions` and `/upload/[token]/questions`) and names the excluded family whenever `verdict.blocked` is non-empty. Describe the two together, never one without the other — a partial set with no notice mounted is the exact failure the old refusal existed to prevent.
+
+**The admin lead page now distinguishes a partial categorisation from a fully held one.** `lib/admin/lead-detail.ts`'s `chain` field gained a `"partial"` member alongside the existing `"held"` — both are categorisable states (`parse.chain !== "held" && parse.chain !== "partial"` is the one guard that treats them alike), but `"partial"` means `verdict.blocked` named at least one excluded family while another family still produced proposals, so an operator reading "held" can no longer mean "produced nothing".
+
+**The ops stall alert no longer means "stopped", by construction, for every reason.** `notifyOpsPipelineStalled` ([lib/ops/notify.ts](../../lib/ops/notify.ts)) branches its SMS body on `reason`: every other reason still reads "pipeline stopped … run parse + categorise from /admin", but `"batch_partially_blocked"` is the ONE reason that does **not** precede a stop — categorisation already ran (or is running) on the families that reconciled, and its message says so and names what was excluded via `detail`, rather than instructing a manual re-run that would either duplicate an irreversible transmission or send an operator hunting a stall that never happened.
 
 CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
@@ -349,6 +366,36 @@ belongs to this area.
   bank side never needed before credit-card intake existed. Tightening the bank side to
   match breaks a working path to guard against a risk the card side, not the bank side,
   actually carries.
+
+- **Reading "a failed file blocks the batch" as still true** — it stopped being true on
+  15 Sep 2026. A family is usable when every one of ITS files reconciled and ITS chain
+  joins, and a blocked family no longer discards a usable one. What did NOT change: no
+  tolerance was introduced, no figure is derived, and `unparsed`/`no_file` still block
+  batch-wide, because neither carries a `sourceType` to name a family with. **Do
+  instead:** read `assessBatchForGrouping`'s verdict, which now carries both the usable
+  `chains` and the `blocked` families.
+
+- **Counting `parsed_statements` to answer "has the AI finished?"** — the table carries a
+  row for a FAILED parse too, so the count goes up when a document could not be read.
+  That is what reported a subbie as being on the questions step while their statements
+  were still being processed, with nothing to ask them. **Do instead:** count
+  `categorize_proposals`, which exists only when the reading produced something, and keep
+  `hasArtifact("ai_review")` pointed at it.
+
+- **Writing copy, for a customer or for an operator, that asserts more than the code
+  established** — this branch produced four separate instances in six tasks, so it is the
+  trap of this area rather than a one-off: a failed row's headline said "we couldn't read
+  this one" above a sentence explaining we had read it fine and only needed the summary
+  page; the `generic` reason blamed the document for `transport_failed` and
+  `file_unavailable`, which are our own failures; `wrong_document` said "this is not a
+  statement" when its recon code also fires on a malformed model response about a
+  perfectly good one; the ops SMS said the pipeline had stopped for the one reason that
+  does not precede a stop. Each reads as harmless wording, and each sends a real person to
+  do the wrong thing — the customer-facing ones send them to re-upload a document that
+  was never the problem. **Do instead:** for every sentence, name the exact state that
+  produces it and check the sentence is true in ALL of them, not just the one you had in
+  mind. Where a code covers several causes, say the narrower true thing ("we could not
+  tell what this is") rather than the wider likely one.
 
 > The categorisation, live-questions, recompute and second-check traps moved to
 > [expense-pipeline.md](expense-pipeline.md) on 7 Sep 2026 — they load with that code instead.
