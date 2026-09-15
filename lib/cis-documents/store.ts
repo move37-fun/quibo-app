@@ -299,6 +299,25 @@ export interface CisDocumentStore {
    * open would give false assurance.
    */
   revokeUploadLink(leadId: string): Promise<{ ok: boolean; revoked: number }>;
+
+  /**
+   * Record that this token's subbie has no CIS statements to send.
+   *
+   * ⛔ RESOLVES THE LEAD FROM THE TOKEN, exactly as `findLeadForUnexpiredToken`
+   * does, and takes no lead id from any caller: this is written from an
+   * unauthenticated POST, and a body-supplied lead id would let anyone mark a
+   * stranger's case as skipped.
+   *
+   * Idempotent: a row already carrying a timestamp keeps it, so a double-tap or a
+   * retried request does not move the recorded moment.
+   *
+   * Returns false for an unknown, expired or revoked token AND for a write error.
+   * The caller must answer identically either way.
+   */
+  recordCisSkip(token: string): Promise<boolean>;
+
+  /** When this lead said they have no CIS statements, or null if they have not said. */
+  cisSkippedAt(leadId: string): Promise<string | null>;
 }
 
 /** Friendly, non-revealing message for any invalid/expired/used token on submit. */
@@ -343,9 +362,9 @@ function validateStatementsOnly(input: RecordStatementsInput): string | null {
  * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
  */
 export class MemoryCisDocumentStore implements CisDocumentStore {
-  // token -> { used, revoked, leadId, statementsReceivedAt } so resolveToken/submit/
-  // recordStatements behave during a dev session. leadId is held so
-  // findLeadForUnexpiredToken can answer without a database.
+  // token -> { used, revoked, leadId, statementsReceivedAt, cisSkippedAt } so
+  // resolveToken/submit/recordStatements/recordCisSkip behave during a dev session.
+  // leadId is held so findLeadForUnexpiredToken can answer without a database.
   private tokens = new Map<
     string,
     {
@@ -353,6 +372,7 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       revoked: boolean;
       leadId: string;
       statementsReceivedAt?: string;
+      cisSkippedAt?: string;
     }
   >();
 
@@ -424,6 +444,27 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       }
     }
     return { ok: true, revoked };
+  }
+
+  /**
+   * Stamp the skip against whichever token is found — mirrors the Supabase
+   * implementation's predicate: unknown or revoked tokens report false, and a row
+   * already carrying a timestamp keeps it (first stamp wins).
+   */
+  async recordCisSkip(token: string): Promise<boolean> {
+    const entry = this.tokens.get(token);
+    if (!entry || entry.revoked) return false;
+    entry.cisSkippedAt = entry.cisSkippedAt ?? new Date().toISOString();
+    return true;
+  }
+
+  /** ⛔ ORPHANED, NOT DEAD — see the interface doc comment; no production caller yet. */
+  async cisSkippedAt(leadId: string): Promise<string | null> {
+    for (const entry of this.tokens.values()) {
+      if (entry.leadId === leadId && entry.cisSkippedAt)
+        return entry.cisSkippedAt;
+    }
+    return null;
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
@@ -695,6 +736,53 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return { ok: false, revoked: 0 };
     }
     return { ok: true, revoked: data?.length ?? 0 };
+  }
+
+  /**
+   * Validity is the SAME predicate `findLeadForUnexpiredToken` applies (row
+   * exists, lead_id set, unrevoked, unexpired) — reused rather than re-derived, so
+   * the two cannot drift on what makes a token live. The write is additionally
+   * guarded by `.is("cis_skipped_at", null)` so a second call cannot move an
+   * already-recorded moment; a valid token that is already stamped still reports
+   * true, because the row IS stamped, just not by this call.
+   */
+  async recordCisSkip(token: string): Promise<boolean> {
+    const leadId = await this.findLeadForUnexpiredToken(token);
+    if (!leadId) return false;
+
+    const { error } = await this.client
+      .from("cis_documents")
+      .update({ cis_skipped_at: new Date().toISOString() })
+      .eq("upload_token", token)
+      .is("cis_skipped_at", null);
+    if (error) {
+      // Message only, never the token.
+      console.error("[cis] record skip failed", error.message);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * ⛔ ORPHANED, NOT DEAD. No production caller today — `loadCaseArtefacts` (a
+   * later task) will read this column inside its own batched query instead of
+   * calling this method. It exists here so `recordCisSkip`'s write has a
+   * read-back to prove it in tests; do not delete it as unused.
+   */
+  async cisSkippedAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("cis_skipped_at")
+      .eq("lead_id", leadId)
+      .not("cis_skipped_at", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error("[cis] cis skipped lookup failed", error.message);
+      return null;
+    }
+    return data?.cis_skipped_at ? String(data.cis_skipped_at) : null;
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {

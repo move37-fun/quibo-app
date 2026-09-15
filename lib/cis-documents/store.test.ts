@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_STATEMENT_FILES } from "@/config/uploads";
@@ -585,6 +586,99 @@ describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-clai
     } finally {
       if (originalBaseUrl === undefined) delete process.env.BASE_URL;
       else process.env.BASE_URL = originalBaseUrl;
+    }
+  });
+});
+
+describe("recordCisSkip", () => {
+  it("stamps the row a live token resolves to, and reads back", async () => {
+    const store = new MemoryCisDocumentStore();
+    const leadId = "lead-1";
+    const minted = await store.createUploadLink(leadId);
+    expect(minted.ok).toBe(true);
+    const token = minted.token as string;
+    expect(await store.cisSkippedAt(leadId)).toBeNull();
+
+    expect(await store.recordCisSkip(token)).toBe(true);
+
+    expect(await store.cisSkippedAt(leadId)).not.toBeNull();
+  });
+
+  it("reports false for an unknown token and stamps nothing", async () => {
+    const store = new MemoryCisDocumentStore();
+    expect(await store.recordCisSkip("nope")).toBe(false);
+  });
+
+  it("reports false for a revoked token", async () => {
+    const store = new MemoryCisDocumentStore();
+    const leadId = "lead-1";
+    const minted = await store.createUploadLink(leadId);
+    const token = minted.token as string;
+    await store.revokeUploadLink(leadId);
+    expect(await store.recordCisSkip(token)).toBe(false);
+  });
+
+  it("is idempotent: a second skip keeps the first timestamp", async () => {
+    const store = new MemoryCisDocumentStore();
+    const leadId = "lead-1";
+    const minted = await store.createUploadLink(leadId);
+    const token = minted.token as string;
+    await store.recordCisSkip(token);
+    const first = await store.cisSkippedAt(leadId);
+    await store.recordCisSkip(token);
+    expect(await store.cisSkippedAt(leadId)).toBe(first);
+  });
+
+  /**
+   * The token is the credential (see the interface's `token?` doc comment on
+   * `CreateLinkResult`), so a write-error log line naming it would be a leak, not
+   * just an ugly log. Exercises SupabaseCisDocumentStore directly (the memory
+   * stub has no write path to fail) with a fake client whose `.update()` errors.
+   *
+   * Uses `inspect()`, never `JSON.stringify` — the latter drops an `Error`'s
+   * `message` property, which is exactly how a credential slipped a similar test
+   * in Stage 2. Asserts something WAS logged, so this test cannot pass by
+   * logging nothing at all.
+   */
+  it("logs nothing containing the token on a write error", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const token = "super-secret-upload-token";
+      const client = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  lead_id: "lead-1",
+                  token_expires_at: new Date(
+                    Date.now() + 86_400_000,
+                  ).toISOString(),
+                  revoked_at: null,
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: () => ({
+              is: async () => ({ error: { message: "update failed" } }),
+            }),
+          }),
+        }),
+      } as unknown as SupabaseClient;
+      const store = new SupabaseCisDocumentStore(client);
+
+      const result = await store.recordCisSkip(token);
+      expect(result).toBe(false);
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+
+      const logged = spy.mock.calls
+        .map((args) => args.map((a) => inspect(a)).join(" "))
+        .join(" ");
+      expect(logged).not.toContain(token);
+    } finally {
+      spy.mockRestore();
     }
   });
 });
