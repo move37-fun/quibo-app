@@ -138,10 +138,11 @@ describe("CisStatementUploadForm", () => {
   /**
    * The tokenised page renders this form with NO callbacks — it is a Server
    * Component, and passing one would throw at render (see the props' own doc,
-   * and test/no-function-props-from-server-components.test.ts). That surface
-   * shows both uploads at once, so there is nowhere to advance to and nothing
-   * to skip past: the acknowledgement panel is the only feedback the subbie
-   * gets, and it must survive the interstitial's removal from the calculator.
+   * and test/no-function-props-from-server-components.test.ts). Since 14 Sep
+   * 2026 that surface is CIS-only, and the way onward is the page's own
+   * "Next: send your bank statements" control rather than a skip inside this
+   * form: the acknowledgement panel is the only feedback the subbie gets, and
+   * it must survive the interstitial's removal from the calculator.
    */
   describe("with no callbacks — the tokenised page's surface", () => {
     function renderTokenForm() {

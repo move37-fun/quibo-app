@@ -1,17 +1,18 @@
 import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import {
+  furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
@@ -21,8 +22,11 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Upload your CIS documents | Quibo",
+  // CIS statements only. The identity questions (UTR, NI number) left this page
+  // on 10 Sep 2026 and the bank statements left it on 14 Sep 2026, so the old
+  // wording described a page that no longer exists.
   description:
-    "Securely send Quibo your UTR, National Insurance number and CIS statements.",
+    "Securely send Quibo your CIS statements on your own private link.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
@@ -77,10 +81,19 @@ export default async function UploadPage({
       ? ({ kind: "known", artifacts } as const)
       : ({ kind: "unreadable" } as const)
     : ({ kind: "no_lead" } as const);
+  // THE PAGE PARTICIPATES, exactly as the calculator's rail already does, so
+  // standing on the CIS step lights that station even before anything arrives.
+  // `furthestPosition` takes the later of the two, so the rail still never
+  // walks backwards for a subbie whose artefacts are already ahead.
   const stations = artifacts
-    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
-        formReachable: PAPER_POST_FLOW_ENABLED,
-      })
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("cis_documents", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          nav: { kind: "token", token, here: "cis_documents" },
+        },
+      )
     : null;
 
   return (
@@ -104,12 +117,13 @@ export default async function UploadPage({
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
             Send us your CIS documents
           </h1>
-          {/* NB "one-time" was true when the page only carried the single-use CIS
-              submission; the bank-statement section below is repeatable, so the copy
-              now promises privacy rather than a single use it no longer has. */}
+          {/* ONE FAMILY PER PAGE since 14 Sep 2026. The bank statements moved to
+              /upload/[token]/bank so the rail's two document stations each have
+              a page of their own; the link itself is unchanged and still
+              repeatable for the bank half. */}
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            This is your own private link. Add your details, your CIS statements
-            and your bank statements below, and we&apos;ll check your refund.
+            This is your own private link. Start with your CIS statements: we
+            ask for your bank statements on the next step.
           </p>
         </div>
       </section>
@@ -143,10 +157,17 @@ export default async function UploadPage({
 
           It renders nothing at all until it has something true to say — including
           when no batch has been uploaded yet — so it needs no second state check.
+
+          ⛔ `autoAdvance={false}` IS LOAD-BEARING, NOT A PREFERENCE.
+          Categorisation reads `done` for the whole of the common returning
+          state, so the default would navigate to /questions on mount: the rail's
+          own "CIS documents" link would bounce straight back out, and so would
+          the "Next: send your bank statements" button below. A plain boolean,
+          never a callback: this is a Server Component.
         */}
         {result.status !== "expired" && (
           <div className="mb-10">
-            <ParseProgressList token={token} />
+            <ParseProgressList token={token} autoAdvance={false} />
           </div>
         )}
 
@@ -196,24 +217,25 @@ export default async function UploadPage({
           />
         )}
 
-        {/*
-          Bank statements — the SAME link, a second and independent submission.
+        {/* ⚠️ ALWAYS PRESENT, NEVER GATED ON A SUCCESSFUL UPLOAD. A subbie with
+            no CIS statements to hand still has to reach the bank step, and this
+            is what makes "I submitted and there was no way onward" (James, 14
+            Sep 2026) unreachable rather than merely fixed.
 
-          Shown for `valid` AND `used`, and deliberately not for `expired`. Single-use
-          is a property of the CIS submission (it carries UTR/NI/DOB and is claimed
-          atomically), not of the link: bank statements are explicitly repeatable, one
-          batch per account. So a subbie who has already sent their CIS documents must
-          still be able to send statements through the link they were given, rather
-          than being told the door is shut and needing a fresh one nobody knows to mint.
-          Expiry is what bounds this, and it applies to both halves.
+            Withheld only on an expired link, where the next page would refuse
+            them too.
 
-          This is why it lives on the existing link rather than a second one: on live,
-          46 of 47 minted links expired unused, so asking this cohort to complete two
-          separate web journeys would multiply the drop-off rather than fix the gap.
-        */}
+            A plain anchor through Base UI's `render` prop, never a <Link>:
+            /upload paths are credentials and only a document navigation drops a
+            resident fbevents.js. */}
         {result.status !== "expired" && (
-          <div className="border-border mt-10 border-t pt-10">
-            <StatementUploadForm ownership={{ kind: "token", token }} />
+          <div className="mt-10 text-center">
+            <Button
+              className="w-full sm:w-auto"
+              render={<a href={`/upload/${encodeURIComponent(token)}/bank`} />}
+            >
+              Next: send your bank statements
+            </Button>
           </div>
         )}
 

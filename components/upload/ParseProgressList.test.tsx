@@ -261,45 +261,6 @@ describe("ParseProgressList", () => {
     vi.useRealTimers();
   });
 
-  describe("driven by a lead id instead of a token", () => {
-    it("posts the lead id in the body, never in the URL", async () => {
-      answer(progress());
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("/api/upload/parse-status");
-      expect(url).not.toContain("lead-1234");
-      expect(JSON.parse(String(init.body))).toEqual({ leadId: "lead-1234" });
-    });
-
-    it("never sends a token field alongside it", async () => {
-      // Only ever ONE credential leaves the browser. The route prefers the token
-      // when both arrive; this makes sure it is never asked to choose.
-      answer(progress());
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(JSON.parse(String(init.body))).not.toHaveProperty("token");
-    });
-
-    it("renders the same file list it renders for a token", async () => {
-      // THE RELOAD CASE, which is the whole reason the lead id is accepted: the
-      // done screen has no token after a refresh and this list is its main content.
-      answer(
-        progress({ files: [{ name: "march.pdf", state: "read" }], read: 1 }),
-      );
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
-      expect(screen.getByText(/read and checked/i)).toBeTruthy();
-    });
-  });
-
   describe("the categorise line", () => {
     // ⚠️ Scoped to THIS LINE's own copy, never to the panel's whole text. The AI
     // disclosure above the list already says "suggests a category for each one" and
@@ -543,22 +504,6 @@ describe("ParseProgressList — the link onward", () => {
     ).toBeNull();
   });
 
-  it("offers NO link on the lead-id credential", async () => {
-    // ⛔ The destination proves ownership by the TOKEN. A bare lead id is not
-    // an ownership proof and must never be put in a URL, so the calculator's
-    // done screen — which only has one — keeps the sign-in route instead.
-    answer(done());
-
-    render(<ParseProgressList leadId="lead-1234" />);
-
-    await waitFor(() =>
-      expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
-    );
-    expect(
-      screen.queryByRole("link", { name: /check what we found/i }),
-    ).toBeNull();
-  });
-
   it("uses a plain anchor, never a client-side navigation", async () => {
     // ⛔ fbevents.js has no uninstall API, so a SOFT navigation would carry a
     // resident pixel onto a destination whose URL IS the credential — undoing
@@ -702,16 +647,29 @@ describe("auto-advance", () => {
     expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
   });
 
-  it("does not announce a handover without a token, since there is nowhere to go", async () => {
-    // The calculator's ending passes a leadId and never a token; DoneStep owns
-    // that route, via the resume form.
+  /**
+   * The opt-out the two document pages pass. Its sibling above ("announces the
+   * handover once categorisation is done") is the control: same body, same
+   * token, and the only difference is the prop — so a default that stopped
+   * advancing would fail there rather than pass here vacuously.
+   *
+   * The link onward must SURVIVE the opt-out: the point is to offer the
+   * questions page rather than throw the subbie at it.
+   */
+  it("performs no navigation when auto-advance is switched off", async () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
-    render(<ParseProgressList leadId="lead-1234" />);
+    render(<ParseProgressList token="tok" autoAdvance={false} />);
 
     await waitFor(() =>
-      expect(screen.getByText(/statements read/i)).toBeDefined(),
+      expect(screen.getByText(/sorted into categories/i)).toBeDefined(),
     );
+    // Settled first: the hand-off is a SECOND effect reacting to the state the
+    // first render committed, so asserting its absence the instant the
+    // categorise line appears would pass whether or not the prop was honoured.
     await new Promise((r) => setTimeout(r, 10));
     expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /check what we found/i }),
+    ).toBeDefined();
   });
 });

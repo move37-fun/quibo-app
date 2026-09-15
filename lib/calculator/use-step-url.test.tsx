@@ -18,7 +18,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumeContext } from "@/lib/calculator/resume";
-import type { Step } from "@/lib/calculator/steps";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import type { RefundEstimate } from "@/lib/engine/types";
 
@@ -47,12 +46,11 @@ const ESTIMATE = {
   disclaimer: "Estimate: confirm before you file.",
 } satisfies RefundEstimate;
 
+/** ResumeContext is now just `{ outcome }` — Stage 1 dropped `captured`,
+ * `hasLeadId` and `paperPostEnabled`, none of which clampStep reads any more. */
 function context(overrides: Partial<ResumeContext> = {}): ResumeContext {
   return {
     outcome: { kind: "none" },
-    captured: false,
-    hasLeadId: false,
-    paperPostEnabled: false,
     ...overrides,
   };
 }
@@ -62,33 +60,22 @@ const ESTIMATED: ResumeContext = context({
   outcome: { kind: "estimate", estimate: ESTIMATE },
 });
 
-/** Exposes the hook's step and lets a test drive setStep/setPane/restore. */
-function Probe({
-  ctx,
-  canLeave,
-}: {
-  ctx: ResumeContext;
-  canLeave?: (from: Step) => boolean;
-}) {
-  const { step, pane, setStep, setPane, restore } = useStepUrl(
-    () => ctx,
-    canLeave,
-  );
+/** A context whose stored region has no signed-off band table. */
+const REGION_GATED: ResumeContext = context({
+  outcome: { kind: "region", region: "scotland" },
+});
+
+/** Exposes the hook's step and lets a test drive setStep/restore. */
+function Probe({ ctx }: { ctx: ResumeContext }) {
+  const { step, setStep, restore } = useStepUrl(() => ctx);
   return (
     <div>
       <output data-testid="step">{step}</output>
-      <output data-testid="pane">{pane ?? "none"}</output>
       <button type="button" onClick={() => setStep("result")}>
         to result
       </button>
       <button type="button" onClick={() => setStep("input")}>
         to input
-      </button>
-      <button type="button" onClick={() => setStep("prepare_return")}>
-        to prepare
-      </button>
-      <button type="button" onClick={() => setPane("ready")}>
-        to ready
       </button>
       <button type="button" onClick={() => restore(ctx)}>
         restore
@@ -103,11 +90,6 @@ function currentUrl(): string {
 
 function step(): string {
   return screen.getByTestId("step").textContent ?? "";
-}
-
-/** The active pane, or "none" for the step's ground state. */
-function pane(): string {
-  return screen.getByTestId("pane").textContent ?? "";
 }
 
 /** Click one of the probe's buttons inside act() so React flushes. */
@@ -176,27 +158,14 @@ describe("useStepUrl", () => {
 
   it("corrects the URL when the requested step is clamped", async () => {
     // The address bar must never advertise a step we refused to show, or the next
-    // refresh asks for it all over again.
-    window.history.replaceState(
-      null,
-      "",
-      "/plumber-tax-calculator?step=prepare_return",
-    );
-    render(
-      <Probe
-        ctx={context({
-          outcome: { kind: "estimate", estimate: ESTIMATE },
-          captured: true,
-          hasLeadId: true,
-          paperPostEnabled: true,
-        })}
-      />,
-    );
+    // refresh asks for it all over again. A stale "vat" token in a region-gated
+    // context is dishonest in the other direction (estimateFrom checks region
+    // FIRST), so clampStep floors it to "region" rather than honouring it.
+    window.history.replaceState(null, "", "/plumber-tax-calculator?step=vat");
+    render(<Probe ctx={REGION_GATED} />);
     await click("restore");
-    // file_help, not declaration: the self-reported filing branch is closed
-    // (SELF_REPORTED_FILING_OPEN), so clampStep floors both of its steps.
-    expect(step()).toBe("file_help");
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
+    expect(step()).toBe("region");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=region");
   });
 
   it("strips a step parameter it cannot honour", async () => {
@@ -271,111 +240,9 @@ describe("useStepUrl", () => {
   });
 
   it("re-clamps a popstate into a step the context no longer supports", async () => {
+    // "result" needs a rebuildable estimate; EMPTY holds none, so a Back landing
+    // on it must be floored straight back to "input".
     render(<Probe ctx={context()} />);
-    await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=done",
-      );
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(step()).toBe("input");
-  });
-
-  it("KEEPS the step when a Back only leaves the pane", async () => {
-    // The bug this exists to prevent, and it is invisible from the URL alone:
-    // clampStep NEVER returns "prepare_return" (a URL must not mount a form that
-    // hard-codes the four declaration confirmations), so re-clamping on a
-    // within-step Back ejected the subbie to the declaration gate — taking every
-    // typed field with it — on a gesture that never left the step.
-    //
-    // This walked choice → boxes → form until 9 Sep 2026, when the filing-route fork
-    // was collapsed into one "ready" pane. One hop instead of two; the invariant is
-    // the same, and it is the hop that used to eject the subbie.
-    render(<Probe ctx={ESTIMATED} />);
-    await click("to prepare");
-    await click("to ready");
-    expect(currentUrl()).toBe(
-      "/plumber-tax-calculator?step=prepare_return&pane=ready",
-    );
-
-    // Back to the form itself — still inside the step.
-    await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=prepare_return",
-      );
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(step()).toBe("prepare_return");
-    expect(pane()).toBe("none");
-  });
-
-  it("still REFUSES a cold load of prepare_return", async () => {
-    // The within-step rule above trusts the token only because the step is already
-    // live in memory. A restore starts from "input", so the trap in
-    // .claude/rules/calculator.md is untouched — including when a pane is present.
-    window.history.replaceState(
-      null,
-      "",
-      "/plumber-tax-calculator?step=prepare_return&pane=ready",
-    );
-    render(
-      <Probe
-        ctx={context({
-          outcome: { kind: "estimate", estimate: ESTIMATE },
-          captured: true,
-          hasLeadId: true,
-          paperPostEnabled: true,
-        })}
-      />,
-    );
-    await click("restore");
-    // Floors past declaration to file_help now the branch is closed; the point of
-    // the test is unchanged — a cold load never mounts the PII form.
-    expect(step()).toBe("file_help");
-    expect(pane()).toBe("none");
-    // The pane must not survive either — it would be a pane of a step nobody is on.
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=file_help");
-  });
-
-  it("drops the pane when the step changes", async () => {
-    render(<Probe ctx={ESTIMATED} />);
-    await click("to prepare");
-    await click("to ready");
-    await click("to result");
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
-    expect(pane()).toBe("none");
-  });
-
-  it("CANCELS a Back the caller vetoes, and stays put", async () => {
-    // `prepare_return` holds PII that resume.ts forbids storing, so a Back out of a
-    // half-typed form destroys work with no way to recover it.
-    render(<Probe ctx={ESTIMATED} canLeave={() => false} />);
-    await click("to prepare");
-
-    await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=declaration",
-      );
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-
-    expect(step()).toBe("prepare_return");
-    // The browser's move is undone, so the address bar agrees with the screen —
-    // otherwise a refresh would complete the navigation the subbie just declined.
-    expect(currentUrl()).toBe("/plumber-tax-calculator?step=prepare_return");
-  });
-
-  it("lets the Back through when the caller allows it", async () => {
-    const canLeave = vi.fn(() => true);
-    render(<Probe ctx={ESTIMATED} canLeave={canLeave} />);
-    await click("to prepare");
-
     await act(async () => {
       window.history.replaceState(
         null,
@@ -384,30 +251,7 @@ describe("useStepUrl", () => {
       );
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-
-    expect(step()).toBe("result");
-    expect(canLeave).toHaveBeenCalledWith("prepare_return");
-  });
-
-  it("never asks the veto for a move WITHIN the step", async () => {
-    // A pane change loses nothing, so prompting there would train the subbie to
-    // dismiss the one prompt that matters.
-    const canLeave = vi.fn(() => false);
-    render(<Probe ctx={ESTIMATED} canLeave={canLeave} />);
-    await click("to prepare");
-    await click("to ready");
-
-    await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=prepare_return",
-      );
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-
-    expect(canLeave).not.toHaveBeenCalled();
-    expect(step()).toBe("prepare_return");
+    expect(step()).toBe("input");
   });
 
   it("removes its popstate listener on unmount", async () => {

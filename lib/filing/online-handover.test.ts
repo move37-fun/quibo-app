@@ -70,10 +70,9 @@ describe("onlineHandoverFrom — the figure rows", () => {
 
   it("carries each box's plain-English hint, not just the bare form label", () => {
     // Boxes 21 and 28/31 relate on this route — box 28/31 = box 21 minus any capital
-    // allowance in box 25. The hint is the only thing on screen that says so — HmrcBoxGuide
-    // has always shown it, and the online surface (the one the subbie actually types from)
-    // showed identical-looking amounts under bare labels, which reads as separate amounts
-    // to add up.
+    // allowance in box 25. The hint is the only thing on screen that says so: the online
+    // surface (the one the subbie actually types from) used to show identical-looking
+    // amounts under bare labels, which reads as separate amounts to add up.
     const rows = handover().figures;
     for (const entry of SA103S_BOX_MAP) {
       expect(rows.find((r) => r.box === entry.box)?.hint).toBe(entry.hint);

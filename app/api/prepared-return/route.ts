@@ -3,12 +3,20 @@
  * details + the figures already in their calculator state, and return the HTML they
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
- * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
- * estimate. The dashboard posts `authorizedCase: { leadId }` and no figures, and the
- * money is then loaded SERVER-SIDE from the `return_authorizations` snapshot they
- * already authorised, so an evidence-backed box 20 reaches the form instead of a
- * self-reported one. See the note above the branch for why the body is ignored rather
+ * TWO FIGURE SOURCES, one output. The DASHBOARD posts `authorizedCase: { leadId }` and no
+ * figures, and the money is then loaded SERVER-SIDE from the `return_authorizations`
+ * snapshot they already authorised, so an evidence-backed box 20 reaches the form instead
+ * of a self-reported one. See the note above the branch for why the body is ignored rather
  * than preferred in that mode.
+ *
+ * The route also still accepts a self-supplied `figures` + `personal` body with neither a
+ * session nor a token — call it the ANONYMOUS mode. That is not a leak: every field comes
+ * from the caller and no server state is read on this path. But Stage 1 (14 Sep 2026)
+ * deleted its only caller — the calculator no longer renders `PrepareReturnForm` at all —
+ * so this mode is currently ORPHANED rather than live: nothing in the app posts a bare
+ * `figures` body today. It is kept because a later stage is expected to build a new caller
+ * on it; do not remove it, and do not read its continued presence as evidence of a live
+ * calculator path.
  *
  * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
  * flow through this request only — they are used to render the return and are NEVER
@@ -183,9 +191,10 @@ export async function POST(request: Request) {
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
   //
-  //   - the CALCULATOR posts `figures` — the subbie's own estimate, typed by
-  //     them into the expenses field. Their assertion to make on their own
-  //     return, and the only source this route had until now.
+  //   - the ANONYMOUS mode posts `figures` directly — the caller's own assertion,
+  //     with no session and no token. This was the calculator's mode until Stage
+  //     1 (14 Sep 2026) deleted the calculator step that posted it; nothing in
+  //     the app calls it today, but a later stage is expected to.
   //   - the DASHBOARD posts `authorizedCase: { leadId }` and no figures — the
   //     evidence-backed total that categorisation, the live questions and
   //     recompute produced from real bank statements, which the customer has
@@ -244,14 +253,15 @@ export async function POST(request: Request) {
 
   // Which lead a REFUSAL is attributed to, if any. Prefers the authorised case,
   // whose ownership this request has already verified; otherwise it takes the
-  // calculator's own `leadId`, which is unverified — the same latitude
+  // ANONYMOUS mode's own `leadId`, which is unverified — the same latitude
   // /api/return-declaration already takes with the same field.
   //
   // Unverified is acceptable HERE and nowhere else on this route: the only
   // thing it can affect is which lead one of our own build-priority rows is
   // filed against. It reaches no figure, no document and no customer-facing
-  // response. Null is an ordinary outcome, not a fault — the calculator can
-  // reach this step without ever capturing a lead.
+  // response. Null is an ordinary outcome, not a fault — a caller on the
+  // anonymous path (there is none today; see the header comment) need not
+  // have captured a lead at all.
   const refusalLeadId = authorizedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
@@ -259,8 +269,8 @@ export async function POST(request: Request) {
   if (
     typeof rawPersonal !== "object" ||
     rawPersonal === null ||
-    // Figures are required ONLY in calculator mode — the dashboard has none to
-    // send, which is the point.
+    // Figures are required ONLY in the anonymous mode — the dashboard has none
+    // to send, which is the point.
     (authorized === null &&
       (typeof rawFigures !== "object" || rawFigures === null))
   ) {
@@ -579,7 +589,7 @@ export async function POST(request: Request) {
     bankDetails = { bankName, accountHolder, sortCode, accountNumber };
   }
 
-  // Figures. In CALCULATOR mode they are client-supplied (the estimate is computed
+  // Figures. In ANONYMOUS mode they are client-supplied (the estimate is computed
   // client-side, like the box guide), so we don't recompute them here, but we DO
   // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
   // mode they come from the snapshot the customer signed off and the body is not read

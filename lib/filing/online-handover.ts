@@ -87,7 +87,7 @@ export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
   // return quietly missing a box the paper subbie gets. Box 25 (a car claimed on actual costs)
   // is exactly that case, and it needed no change here — it arrived through the map.
   //
-  // The HINT is carried for the same reason it exists on HmrcBoxGuide's rows: boxes 21, 28 and
+  // The HINT is carried because boxes 21, 28 and
   // 31 are the SAME figure on this route, and the hint ("the same figure as box 21…") is the
   // only thing on screen saying so. Without it a subbie reads three identical amounts under
   // three bare form labels and can add them up into a wrong return.

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The per-box clipboard chip, shared by HmrcBoxGuide and the online handover.
+ * The per-box clipboard chip, used by the online handover (ReturnReady.tsx).
  *
  * Copies the BARE numeric value — no "£", no thousands separator — so it pastes straight into
  * an HMRC form box. Extracted from HmrcBoxGuide when the online handover needed the same

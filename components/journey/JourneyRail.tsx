@@ -1,5 +1,9 @@
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
-import { type JourneyRailModel, journeyCaption } from "@/lib/journey/stations";
+import {
+  type JourneyRailModel,
+  type JourneyStationNav,
+  journeyCaption,
+} from "@/lib/journey/stations";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,9 +18,46 @@ import { cn } from "@/lib/utils";
  *
  * Plain function component: no hooks, no data access, no `server-only` in its
  * graph, so a Server Component page and the client calculator can both render
- * it. Props stay serialisable, which is also why stations are not clickable:
- * a handler would trip `test/no-function-props-from-server-components.test.ts`.
+ * it. Props stay serialisable: a station's destination (`nav`) is plain data,
+ * opened as a document navigation rather than a function prop, which would trip
+ * `test/no-function-props-from-server-components.test.ts`.
  */
+/**
+ * A station label that can be opened.
+ *
+ * ⛔ A PLAIN ANCHOR, NEVER A `<Link>` OR A `router.push`. Every destination
+ * here is under /upload, whose paths ARE credentials
+ * (CONSENT.CREDENTIAL_ROUTE_PREFIXES): a soft navigation would carry a resident
+ * fbevents.js onto one, which is exactly what
+ * test/no-soft-nav-into-internal-routes.test.ts exists to prevent. An anchor is
+ * a document navigation.
+ *
+ * There was a second shape: a form POST to /upload/resume, for a rail drawn on
+ * the calculator where the token was deliberately absent. Stage 1 removed the
+ * lead id it posted, and the route it posted to, so every rail now draws on a
+ * page that already holds the token.
+ */
+function StationLabel({
+  nav,
+  label,
+  className,
+}: {
+  nav: JourneyStationNav | undefined;
+  label: string;
+  className: string;
+}) {
+  if (!nav) return <span className={className}>{label}</span>;
+
+  return (
+    <a
+      href={nav.href}
+      className={cn(className, "underline underline-offset-2")}
+    >
+      {label}
+    </a>
+  );
+}
+
 export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
   if (stations.length === 0) return null;
 
@@ -52,7 +93,9 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
                   "border-dashed border-primary/50 bg-transparent",
               )}
             />
-            <span
+            <StationLabel
+              nav={entry.nav}
+              label={entry.label}
               className={cn(
                 "text-[11px] leading-tight sm:text-xs",
                 entry.state === "current" && "font-semibold",
@@ -61,9 +104,7 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
                   ? "text-muted-foreground"
                   : "text-foreground",
               )}
-            >
-              {entry.label}
-            </span>
+            />
           </li>
         ))}
       </ol>
