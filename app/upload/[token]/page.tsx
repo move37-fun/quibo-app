@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -34,6 +35,13 @@ export const metadata: Metadata = {
 
 // Friendly, reassuring panel for an expired or already-used link (not a 404 — the link
 // was real, so we explain rather than alarm). A genuinely unknown token 404s instead.
+//
+// ⛔ BOTH PANELS ASK THE SUBBIE TO CONTACT US, SO BOTH MUST GIVE THEM A WAY TO.
+// "Ask Quibo for a fresh one" and "just message Quibo" were the only instructions on
+// these screens and there was nothing to press, on the two states a subbie reaches
+// precisely when they are trying to get back into a claim that already holds their
+// documents. The link is built in here rather than passed in, so a third panel added
+// later cannot forget it.
 function MessagePanel({ title, body }: { title: string; body: string }) {
   return (
     <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
@@ -44,6 +52,16 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
       <h2 className="mt-4 text-xl font-bold">{title}</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
         {body}
+      </p>
+      {/* A PLAIN ANCHOR, NEVER <Link>, for the same reason every other navigation on
+          this page is one: the /upload path IS a credential, and only a document
+          navigation guarantees a resident fbevents.js does not carry it onward as a
+          referrer. */}
+      <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
+        <a href="/contact" className="underline">
+          Get in touch
+        </a>{" "}
+        and we will sort it out.
       </p>
     </div>
   );
@@ -215,12 +233,12 @@ export default async function UploadPage({
         ) : result.status === "expired" ? (
           <MessagePanel
             title="This link has expired"
-            body="For your security, upload links only last a few days. Ask Quibo for a fresh one and we'll sort it."
+            body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
         ) : (
           <MessagePanel
             title="Thanks. We've already got your documents"
-            body="This link has already been used. If you think something's missing, just message Quibo."
+            body="This link has already been used. If you think something is missing, tell us and we will take another look."
           />
         )}
 

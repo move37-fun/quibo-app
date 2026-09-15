@@ -7,6 +7,7 @@ import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -155,8 +156,16 @@ export default async function BankUploadPage({
           <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
             <h2 className="text-xl font-bold">This link has expired</h2>
             <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-              For your security, upload links only last a few days. Ask Quibo
-              for a fresh one and we&apos;ll sort it.
+              For your security, upload links last {UPLOAD_TOKEN_TTL_DAYS} days.
+            </p>
+            {/* Asking them to contact us is only useful with something to press,
+                and a plain anchor rather than <Link> for the same reason as every
+                other navigation off a token page: the path is a credential. */}
+            <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
+              <a href="/contact" className="underline">
+                Get in touch
+              </a>{" "}
+              and we will sort it out.
             </p>
           </div>
         ) : (
