@@ -639,6 +639,27 @@
         // is a separate switch for the Google button). That is intended: a customer
         // needs an account before any of the above is reachable by anyone but staff.
         "CUSTOMER_DASHBOARD_ENABLED": "true",
+        // The stepped tokenised journey, ON FOR STAGING ONLY (config/token-journey.ts).
+        //
+        // ⛔ DELIBERATELY ABSENT FROM THE PRODUCTION BLOCK ABOVE, and that asymmetry is
+        // the point of the flag. With it unset, /upload/[token] serves today's CIS page
+        // exactly as it does now and the new /cis and /review routes 404, so production
+        // is byte-for-byte unchanged while this is exercised on staging. Every task in
+        // Stage 3 carries a test for BOTH worlds for that reason.
+        //
+        // What it turns on: /upload/[token] stops being the CIS page and becomes a
+        // redirector to whichever step the subbie's artefacts say they are on; the CIS
+        // form moves to /upload/[token]/cis and gains a control for "I have no CIS
+        // statements", which is recorded durably so it survives a return visit; and
+        // /upload/[token]/review becomes a step of its own, with a Next that waits for
+        // categorisation rather than a rail link the subbie has to discover.
+        //
+        // ⚠️ MOVE IT TO PRODUCTION ONLY AFTER A REAL WALK-THROUGH ON STAGING. The
+        // redirector decides where every arriving subbie lands, and the links already in
+        // people's phones point at the route it now governs, so a wrong answer here does
+        // not degrade gracefully: it sends a paying customer to the wrong step, or to a
+        // 404, on the one link they have.
+        "TOKEN_JOURNEY_STEPPED": "true",
         // "Continue with Google" ON for staging — config/google-auth.ts. Same reasoning
         // as the production block above; verified against quibo-test on 17 Aug 2026:
         // provider enabled with client id 917257362462-… (a DIFFERENT client from
