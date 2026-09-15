@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -754,84 +753,54 @@ describe("ParseProgressList — the link onward", () => {
   });
 });
 
-describe("auto-advance", () => {
-  it("announces the handover once categorisation is done", async () => {
+/**
+ * THE NEXT GATE — added 15 Sep 2026 when the auto-advance effect above was
+ * deleted (both production mounters already passed `autoAdvance={false}`, so
+ * its removal changed no live behaviour; see the deleted "auto-advance"
+ * describe block this replaces). "The subbie should press Next" is now
+ * delivered by this prop instead of by a navigation fired on mount.
+ */
+describe("the Next gate (nextHref)", () => {
+  it("renders no Next at all without a nextHref", async () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
     render(<ParseProgressList token="tok" />);
 
-    await waitFor(() =>
-      expect(screen.getByText(/taking you to your questions/i)).toBeDefined(),
-    );
+    expect(await screen.findByText(/payments/i)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    // A plausible wrong implementation renders Next unconditionally once
+    // categorisation is done, ignoring the prop entirely — that mutant would
+    // still pass the line above, so it must also render no disabled Next.
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
   });
 
-  it("stops polling once it has advanced, so it cannot fire twice", async () => {
-    vi.useFakeTimers();
-    // The default file list still reads "waiting" (progress()'s default), so
-    // `outstanding()` alone would keep wanting to poll even though categorising
-    // is done. That is deliberate: it isolates the advanced-guard this test
-    // pins, rather than the natural stop a fully-read batch already gets.
+  it("disables Next until categorisation reports done", async () => {
+    answer(progress({ categorised: "running" }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+
+    const next = await screen.findByRole("button", { name: /next/i });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    // A plausible wrong implementation renders the enabled <a> regardless of
+    // the gate — this rules that mutant out from the other side.
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+  });
+
+  it("enables Next once categorisation reports done", async () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
 
-    render(<ParseProgressList token="tok" />);
-
-    // Well past POLL_MS (4s) twice over, in 1s chunks each flushed through its
-    // own `act`. The chunking matters, not just the total: the guard is set by
-    // a React effect reacting to the first tick's state update, and that effect
-    // only commits when its `act` call resolves — advancing the whole 10s in
-    // one `act` would let the SECOND poll's `setTimeout` fire (at t=4000) before
-    // that flush ever happens, since fake timers do not drive React's own
-    // scheduler. A chunk shorter than POLL_MS guarantees at least one flush
-    // lands before the next scheduled tick, exactly as a real 4s wait would.
-    for (let elapsed = 0; elapsed < 10_000; elapsed += 1_000) {
-      // Sequential and awaited on purpose: each chunk's flush must land before
-      // the next chunk advances the clock further.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000);
-      });
-    }
-
-    expect(screen.getByText(/taking you to your questions/i)).toBeDefined();
-    // A live poll would have fired again at t=4000 and t=8000, adding calls and
-    // re-triggering the navigation effect on each one.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    vi.useRealTimers();
+    const next = await screen.findByRole("link", { name: /next/i });
+    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    // The disabled button must be GONE, not merely enabled: a mutant that
+    // renders both would still pass a bare "link exists" assertion.
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
   });
 
-  it("does not announce a handover while work is still running", async () => {
-    answer(progress({ categorised: "pending" }));
-    render(<ParseProgressList token="tok" />);
+  it("keeps Next disabled on `unknown`, which is a failed read and not a finished one", async () => {
+    answer(progress({ categorised: "unknown" }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
 
-    // progress()'s default `read` is 0, so "N of M statements read" never
-    // renders here; wait on the fetch instead, the way the sibling
-    // "categorise line" tests above wait for a pending/unknown stage.
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
-  });
-
-  /**
-   * The opt-out the two document pages pass. Its sibling above ("announces the
-   * handover once categorisation is done") is the control: same body, same
-   * token, and the only difference is the prop — so a default that stopped
-   * advancing would fail there rather than pass here vacuously.
-   *
-   * The link onward must SURVIVE the opt-out: the point is to offer the
-   * questions page rather than throw the subbie at it.
-   */
-  it("performs no navigation when auto-advance is switched off", async () => {
-    answer(progress({ categorised: "done", read: 1, total: 1 }));
-    render(<ParseProgressList token="tok" autoAdvance={false} />);
-
-    await waitFor(() =>
-      expect(screen.getByText(/sorted into categories/i)).toBeDefined(),
-    );
-    // Settled first: the hand-off is a SECOND effect reacting to the state the
-    // first render committed, so asserting its absence the instant the
-    // categorise line appears would pass whether or not the prop was honoured.
-    await new Promise((r) => setTimeout(r, 10));
-    expect(screen.queryByText(/taking you to your questions/i)).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /check what we found/i }),
-    ).toBeDefined();
+    const next = await screen.findByRole("button", { name: /next/i });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
   });
 });

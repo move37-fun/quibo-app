@@ -1,0 +1,192 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { JourneyRail } from "@/components/journey/JourneyRail";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { Badge } from "@/components/ui/badge";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
+import {
+  furthestPosition,
+  journeyStationsFrom,
+  positionFromArtifacts,
+  stepPathFor,
+} from "@/lib/journey/stations";
+
+// Per-token live state (validity / parse progress) — must never be cached.
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Reading your statements | Quibo",
+  description:
+    "We're reading the statements you sent and sorting them into categories.",
+  // The URL IS the credential. No public/shared link should be indexed.
+  robots: { index: false, follow: false },
+};
+
+/**
+ * The AI review station of the STEPPED tokenised journey.
+ *
+ * TASK 6, 15 SEP 2026. Before this route existed, "N places ready for you to
+ * check" — the categorise line inside `ParseProgressList` — was the last thing
+ * that ever happened on this screen while a subbie waited: nothing told them to
+ * press on, and the auto-advance effect that used to send them to /questions on
+ * its own read `done` for the whole of the common returning state, which made
+ * both document steps' own onward links visible no-ops (see the removal note
+ * on `ParseProgressList.tsx`). This page is the wait itself, made into a place,
+ * with its own explicit Next.
+ *
+ * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly, not
+ * only via the redirector at `/upload/[token]`, so it must 404 the same way its
+ * sibling stations already do while the flag is off — the route exists in the
+ * tree either way, and only the flag decides whether it answers.
+ */
+export default async function ReviewStepPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  if (!TOKEN_JOURNEY_STEPPED) notFound();
+
+  const { token } = await params;
+  const result = await getCisDocumentStore().resolveToken(token);
+
+  // A guessed/bogus token should look like a page that doesn't exist.
+  if (result.status === "not_found") notFound();
+
+  // "Where is my case?" — resolved through `findLeadForUnexpiredToken`, which
+  // deliberately ignores `submitted_at`: a subbie reaching the review step has
+  // almost always already spent the CIS half.
+  const progressLeadId =
+    result.status === "expired"
+      ? null
+      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  // Records that the step was opened, which no artefact can show. Before the
+  // artefact load, exactly as the other step pages do.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "ai_review");
+
+  const artifacts = progressLeadId
+    ? await loadCaseArtefacts(progressLeadId)
+    : null;
+  const knowledge = progressLeadId
+    ? artifacts
+      ? ({ kind: "known", artifacts } as const)
+      : ({ kind: "unreadable" } as const)
+    : ({ kind: "no_lead" } as const);
+  // THE PAGE PARTICIPATES, exactly as the document station pages do.
+  // `furthestPosition` takes the later of the two, so the rail never walks
+  // backwards for a subbie whose artefacts are already ahead.
+  const stations = artifacts
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("ai_review", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: true,
+          nav: { kind: "token", token, here: "ai_review" },
+        },
+      )
+    : null;
+
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow — anchored to the very top, behind the navbar. */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
+      <Navbar />
+
+      <section className="relative">
+        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
+          <Badge
+            variant="outline"
+            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+          >
+            Secure upload
+          </Badge>
+          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
+            We&apos;re reading your statements
+          </h1>
+          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
+            Our AI reads what you sent and works out which payments count
+            towards your refund. You check them before anything goes on your
+            return.
+          </p>
+        </div>
+      </section>
+
+      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+        {stations && (
+          <div className="mb-10">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
+
+        {result.status === "expired" ? (
+          <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
+            <h2 className="text-xl font-bold">This link has expired</h2>
+            <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
+              For your security, upload links last {UPLOAD_TOKEN_TTL_DAYS} days.
+            </p>
+            {/* A plain anchor, never <Link>: the path is a credential. */}
+            <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
+              <a href="/contact" className="underline">
+                Get in touch
+              </a>{" "}
+              and we will sort it out.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* THE WAIT ITSELF, made into a place. Its own "Next" gate (added
+                Task 6) is what stops this from being the dead end the auto-advance
+                effect's removal would otherwise have left behind: it stays
+                disabled until categorisation reports `done`, and `done` here
+                means proposals exist, never that anything has been agreed. */}
+            <div className="mb-10">
+              <ParseProgressList
+                token={token}
+                nextHref={stepPathFor("questions", token, { stepped: true })!}
+              />
+            </div>
+
+            {/*
+              ⛔ THE RE-UPLOAD IS A NEW FILE, NEVER A RETRY. This repository holds a
+              deliberate rule that a failed parse is never re-run: re-sending is a
+              fresh, irreversible disclosure of a customer's document to a
+              third-party processor, and a password-protected PDF fails identically
+              every time. What this control does is open a NEW batch with a NEW
+              file, exactly as the bank step does, which is why it is the same
+              form and not a button beside the failed row.
+            */}
+            <StatementUploadForm ownership={{ kind: "token", token }} />
+          </>
+        )}
+
+        {/*
+          ⛔ THE "CLOSE THIS PAGE" LINE IS LOAD-BEARING COPY, NOT REASSURANCE
+          FILLER. The decision not to email a subbie when their parse finishes
+          (spec, "Decisions taken") is only defensible because this page tells
+          them plainly that leaving is safe and that their link brings them
+          back to the same place. As body copy, not a footnote: it is the one
+          thing standing in for the email that was deliberately not sent.
+        */}
+        <p className="text-muted-foreground mt-5 text-center text-sm leading-relaxed">
+          You can close this page and come back whenever you like: just open
+          your link again and you&apos;ll land right back here.
+        </p>
+      </section>
+
+      <Footer />
+    </main>
+  );
+}

@@ -16,6 +16,7 @@ import {
   furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
+  stepPathFor,
 } from "@/lib/journey/stations";
 
 // Per-token live state (validity / expiry) — must never be cached.
@@ -37,11 +38,13 @@ export const metadata: Metadata = {
  * was wrong about where a subbie stood and the CIS half ended with no route
  * onward. One page per station is what makes the rail literally true.
  *
- * ⚠️ NO ONWARD CONTROL, DELIBERATELY, and this is the asymmetry with the CIS
- * page. The next station is `ai_review`, which is a wait rather than a task,
- * and ParseProgressList below already surfaces the questions CTA at the moment
- * that becomes true. A second route onward would repeat the mistake the
- * footnote sign-in line made before NextStepsPanel replaced it.
+ * ⚠️ NO ONWARD CONTROL OF THE PAGE'S OWN, and this is still the asymmetry
+ * with the CIS page: the next station is `ai_review`, which is a wait rather
+ * than a task. ParseProgressList carries the onward route instead, gated on
+ * its own `nextHref` prop (added 15 Sep 2026) so it can send a subbie to the
+ * review step, when the stepped journey is on, rather than straight past it
+ * to /questions. A second, independent route onward here would repeat the
+ * mistake the footnote sign-in line made before NextStepsPanel replaced it.
  *
  * ⚠️ RENDERS FOR `used` AS WELL AS `valid`. Single use is a property of the CIS
  * submission, which carries UTR, NI number and date of birth and is claimed
@@ -143,14 +146,30 @@ export default async function BankUploadPage({
             person watching this. It renders nothing until it has something true
             to say, so it needs no second state check. */}
         {result.status !== "expired" && (
-          // ⛔ `autoAdvance={false}` IS LOAD-BEARING, NOT A PREFERENCE.
-          // Categorisation reads `done` for the whole of the common returning
-          // state, so the default would navigate to /questions on mount: the
-          // rail's own "Bank documents" link would bounce straight back out and
-          // the form below — credit-card zone included — would be unreachable.
-          // A plain boolean, never a callback: this is a Server Component.
+          // `nextHref` POINTS PAST THIS PAGE, NEVER AT IT: it is what lets the
+          // subbie leave once categorisation is done, and it is safe to hand
+          // over unconditionally because the auto-advance effect that used to
+          // navigate on mount is gone (removed 15 Sep 2026 — both production
+          // mounters already passed `autoAdvance={false}`, so removing it
+          // changed nothing live; see ParseProgressList.tsx).
+          //
+          // `stepPathFor("ai_review", …)` is the review step while the
+          // stepped journey is on and `null` while it is off, so the fallback
+          // to `stepPathFor("questions", …)` (never null) is what keeps this
+          // page's onward destination exactly what it is today whenever the
+          // flag is unset.
           <div className="mb-10">
-            <ParseProgressList token={token} autoAdvance={false} />
+            <ParseProgressList
+              token={token}
+              nextHref={
+                stepPathFor("ai_review", token, {
+                  stepped: TOKEN_JOURNEY_STEPPED,
+                }) ??
+                stepPathFor("questions", token, {
+                  stepped: TOKEN_JOURNEY_STEPPED,
+                })!
+              }
+            />
           </div>
         )}
 

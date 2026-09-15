@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
+import { Button } from "@/components/ui/button";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CustomerFileState,
@@ -136,33 +137,25 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
 export type ParseProgressCredential = { token: string };
 
 /**
- * Whether this instance may send the subbie onward on its own.
+ * Where Next goes, when this list is being drawn as a step rather than a panel.
  *
- * ⛔ THE OPT-OUT IS A PLAIN BOOLEAN, NOT A CALLBACK. Both pages that pass it
- * are SERVER COMPONENTS, and any function crossing that boundary throws at
- * render as the masked React error #441, invisible to both tsc and the jsdom
- * suite.
+ * ⛔ GATED ON `categorised === "done"` AND NOTHING ELSE. `done` means proposal
+ * rows exist; `pending`, `running` and `unknown` all mean we cannot yet say the
+ * reading is finished, and `unknown` in particular is a FAILED READ, not a
+ * finished one, so it must gate exactly as hard as `pending`.
  *
- * ⚠️ IT DEFAULTS TO `true` AND NOTHING IN PRODUCTION TAKES THAT DEFAULT ANY MORE.
- * The default was written for the calculator's done screen, which Stage 1
- * deleted along with every other calculator step past capture, so both
- * remaining mounters (`/upload/[token]` and `/upload/[token]/bank`) pass
- * `false`. It is kept rather than flipped because auto-advance is the behaviour
- * a subbie asked for and the next non-station mounter should get it without
- * remembering to opt in. Read a bare `<ParseProgressList token=… />` as a
- * deliberate request to hand the subbie onward, not as an oversight.
+ * ⚠️ `done` MEANS PROPOSED, NEVER CONFIRMED. Categorisation emits `Proposal`
+ * values; only the questions step produces `Confirmed`. The button says "Next",
+ * never anything implying we have agreed a figure with anyone.
  *
- * ⚠️ WHY EITHER PAGE WANTS IT OFF. Categorisation reads `done` for the whole of
- * the common returning state, so a page that auto-advances on mount bounces
- * straight back out to /questions the moment it loads. That made both of the
- * rail's new document links visible no-ops and put the bank upload form —
- * credit-card drop zone included — out of reach for every returning subbie.
- * Nothing is lost by switching it off there: the explicit "Check what we found"
- * anchor below still offers the questions page, and the rail's own `questions`
- * station is a second, consistent route to it.
+ * Absent on the CIS panel mount (`/cis`), where the onward control is the
+ * existing hard-coded "Check what we found" anchor below and is deliberately
+ * never gated on an upload succeeding. The bank step passes it too (as of this
+ * change) precisely so it can point past the review step once the stepped
+ * journey is on, rather than at the questions page directly.
  */
-type ParseProgressAutoAdvance = {
-  autoAdvance?: boolean;
+type ParseProgressNext = {
+  nextHref?: string;
 };
 
 /**
@@ -195,11 +188,8 @@ function outstanding(p: WatchedProgress | null): boolean {
 }
 
 export function ParseProgressList(
-  props: ParseProgressCredential & ParseProgressAutoAdvance,
+  props: ParseProgressCredential & ParseProgressNext,
 ) {
-  // Destructured with its default here, so the flag is read once and every
-  // existing call site keeps auto-advancing without passing anything.
-  const { autoAdvance = true } = props;
   const [progress, setProgress] = useState<WatchedProgress | null>(null);
   /** True between pressing "Check again" and that request answering. */
   const [checking, setChecking] = useState(false);
@@ -214,19 +204,10 @@ export function ParseProgressList(
    */
   const restartRef = useRef<(() => void) | null>(null);
 
-  /**
-   * Sent forward exactly once. The poll keeps returning "done", so without this
-   * ref every subsequent tick would re-trigger the navigation below. `handingOver`
-   * is the rendered half of the same fact: it is what the tests can see, since
-   * jsdom will not let them observe the navigation itself (see the effect below).
-   */
-  const advanced = useRef(false);
-  const [handingOver, setHandingOver] = useState(false);
-
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token } = props;
+  const { token, nextHref } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -234,10 +215,6 @@ export function ParseProgressList(
     let polls = 0;
 
     const tick = async () => {
-      // Once the auto-advance effect below has requested navigation, further
-      // polling only wastes requests and, on a slow navigation, keeps
-      // re-rendering a screen the subbie is already leaving.
-      if (advanced.current) return;
       polls += 1;
       try {
         const response = await fetch("/api/upload/parse-status", {
@@ -293,27 +270,6 @@ export function ParseProgressList(
     // unnecessary dependency. The token is the only thing that may restart this
     // loop.
   }, [token]);
-
-  useEffect(() => {
-    if (advanced.current) return;
-    // A station page opts out: it IS the destination the subbie chose, so
-    // sending them on would make its own link a no-op and its form unreachable.
-    // See ParseProgressAutoAdvance above.
-    if (!autoAdvance) return;
-    // Guards an empty token. TypeScript forecloses every OTHER way to reach
-    // this line without one now that `ParseProgressCredential` is token-only,
-    // so this is defensive against an empty string rather than a reachable
-    // no-token case: do not delete it as dead, and there is no test that can
-    // exercise it, because the type gives no way to construct one.
-    if (!token) return;
-    if (progress?.categorised !== "done") return;
-    advanced.current = true;
-    setHandingOver(true);
-    // A DOCUMENT navigation, for the same reason the CTA below is an <a> and not
-    // a <Link>: this URL is the credential, and a soft navigation would carry a
-    // resident Meta Pixel onto it (see the CTA's own comment further down).
-    window.location.assign(`/upload/${encodeURIComponent(token)}/questions`);
-  }, [progress?.categorised, token, autoAdvance]);
 
   if (!progress) return null;
 
@@ -508,18 +464,6 @@ export function ParseProgressList(
             </p>
           )}
 
-          {/* THE AUTO-ADVANCE HANDOVER. A subbie who waited said "if it just
-          automatically sends you to that page once they have been analysed
-          that would prevent people thinking 'what am I meant to do now'" — this
-          is that. jsdom cannot observe the `window.location.assign` call above,
-          so this line is the observable half of the same event: it renders in
-          lockstep with the navigation request, sent only once via `advanced`. */}
-          {handingOver && (
-            <p className="mt-4 text-sm font-medium" role="status">
-              Ready. Taking you to your questions.
-            </p>
-          )}
-
           {/* THE ENDING — the answer to "nothing happened".
           Until this link existed, the line above was the last thing that ever
           happened to a subbie on this screen: they were told N places were
@@ -553,6 +497,24 @@ export function ParseProgressList(
               Check what we found
             </a>
           )}
+
+          {/* THE STEP GATE. Only rendered when a caller opts a page into being
+          drawn as a step rather than a panel (see `ParseProgressNext` above).
+          Disabled while categorisation is anything but `done` — including
+          `unknown`, a FAILED READ rather than a finished one — and a document
+          navigation once it opens, for the same credential-in-the-URL reason
+          the "Check what we found" anchor above is a plain `<a>` and not a
+          `<Link>`. */}
+          {nextHref &&
+            (progress.categorised === "done" ? (
+              <Button className="mt-4" render={<a href={nextHref} />}>
+                Next
+              </Button>
+            ) : (
+              <Button className="mt-4" disabled>
+                Next
+              </Button>
+            ))}
 
           {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
           A file that failed to parse fails identically on a second run, and

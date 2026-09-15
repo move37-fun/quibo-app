@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+
+/**
+ * The AI review station of the STEPPED tokenised journey.
+ *
+ * This is the new route Task 6 adds, so the cases that matter are the ones
+ * that distinguish it from a plain 404 or from a page that merely LOOKS like
+ * it offers a way on: it must stay dark while `TOKEN_JOURNEY_STEPPED` is off,
+ * and once on, it must actually wire the Next control to `/questions` (not
+ * just render text that happens to share a word with "Next"), offer the
+ * re-upload form as the answer to a failed parse, and tell the subbie their
+ * link is safe to leave and come back to.
+ */
+import { cleanup, render, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  stepped: false,
+  status: "valid" as "valid" | "expired" | "used" | "not_found",
+  leadId: "lead-1" as string | null,
+  artefacts: {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    proposalCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  } as {
+    cisDocumentsReceived: boolean;
+    statementBatchCount: number;
+    proposalCount: number;
+    answerCount: number;
+    declarationCount: number;
+  } | null,
+}));
+
+/** Sets the flag the way every sibling step-page test does. */
+function setFlag(on: boolean) {
+  state.stepped = on;
+}
+
+const notFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound }));
+
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
+
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    resolveToken: async () => ({ status: state.status }),
+    // The rail resolves the lead through THIS method rather than resolveToken,
+    // because it must work for a `used` token too.
+    findLeadForUnexpiredToken: async () => state.leadId,
+  }),
+}));
+
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
+}));
+
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
+// The page's chrome is irrelevant here; stub it out so the test speaks only to
+// the review step's own content.
+vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
+vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+// The re-upload control: rendered as a stub, the way every other step page
+// stubs the heavy upload forms it merely mounts. What this file actually
+// tests is what `ParseProgressList` (rendered for real below) says about a
+// failed file, not this form's own behaviour.
+vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
+  StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
+    <div data-testid="bank-form" data-kind={ownership.kind} />
+  ),
+}));
+
+import ReviewStepPage from "./page";
+
+async function renderPage(token: string) {
+  const ui = await ReviewStepPage({ params: Promise.resolve({ token }) });
+  return render(ui).container;
+}
+
+/**
+ * `ParseProgressList` is rendered for real, not mocked: it is this page's
+ * whole reason for existing, and the four tests below speak to what IT says,
+ * not to a stand-in. It polls `/api/upload/parse-status` on mount, so every
+ * test needs a stubbed `fetch`.
+ *
+ * ONE FILE, MARKED `unreadable`, AND `categorised: "done"` TOGETHER — not
+ * because that combination is the realistic common case, but because it is
+ * the one payload that makes all four tests true at once without needing four
+ * separate fixtures: the file's own row is what renders "Send it again below"
+ * (the re-upload disclosure), and `categorised: "done"` is what opens the new
+ * Next gate this task adds.
+ */
+const readingWithAFailedFile = {
+  progress: {
+    files: [
+      { name: "march.pdf", state: "unreadable", reason: "figures_missing" },
+    ],
+    read: 0,
+    total: 1,
+    spendLines: 0,
+    merchants: 0,
+    categorised: "done",
+    restarted: false,
+  },
+};
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => readingWithAFailedFile,
+  } as Response);
+  vi.stubGlobal("fetch", fetchMock);
+
+  state.stepped = false;
+  state.status = "valid";
+  state.leadId = "lead-1";
+  state.artefacts = {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    proposalCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  };
+  notFound.mockClear();
+});
+
+afterEach(cleanup);
+
+describe("/upload/[token]/review", () => {
+  it("404s while the stepped journey is off", async () => {
+    setFlag(false);
+    await expect(renderPage("tok")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(notFound).toHaveBeenCalled();
+  });
+
+  it("renders the progress list with a Next pointing at the questions step", async () => {
+    setFlag(true);
+    const ui = await renderPage("tok");
+
+    expect(
+      await within(ui).findByText(/reading your statements/i),
+    ).toBeTruthy();
+    // ⛔ THE ASSERTION THIS TEST'S OWN NAME PROMISES AND A BARE HEADING CHECK
+    // WOULD NOT PROVE: a plausible wrong implementation renders the heading
+    // with no working Next at all (or a Next pointing somewhere else,
+    // e.g. back at itself), and would still pass a check on the heading
+    // alone.
+    const next = await within(ui).findByRole("link", { name: /next/i });
+    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+  });
+
+  it("offers a re-upload, because a failed parse is answered with a new file", async () => {
+    setFlag(true);
+    const ui = await renderPage("tok");
+    expect(await within(ui).findByText(/send it again/i)).toBeTruthy();
+    // The control that answers it is mounted too, not merely described.
+    expect(within(ui).getByTestId("bank-form")).toBeTruthy();
+  });
+
+  it("tells the subbie they can close the tab and come back on their link", async () => {
+    setFlag(true);
+    const ui = await renderPage("tok");
+    expect(within(ui).getByText(/close this page/i)).toBeTruthy();
+  });
+});

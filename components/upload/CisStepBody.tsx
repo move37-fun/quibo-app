@@ -121,16 +121,17 @@ export function CisStepBody({
           It renders nothing at all until it has something true to say — including
           when no batch has been uploaded yet — so it needs no second state check.
 
-          ⛔ `autoAdvance={false}` IS LOAD-BEARING, NOT A PREFERENCE.
-          Categorisation reads `done` for the whole of the common returning
-          state, so the default would navigate to /questions on mount: the rail's
-          own "CIS documents" link would bounce straight back out, and so would
-          the "Next: send your bank statements" button below. A plain boolean,
-          never a callback: this is a Server Component.
+          NO `nextHref`, DELIBERATELY: this mount is a panel, not a step. The rail's
+          own "CIS documents" link and the "Next: send your bank statements" button
+          below are this page's own onward routes, and the auto-advance effect
+          `ParseProgressList` used to run on mount (removed 15 Sep 2026 — both
+          production mounters already passed `autoAdvance={false}`, so its removal
+          changed nothing live) would have bounced straight back out to /questions
+          before either was ever seen.
         */}
         {status !== "expired" && (
           <div className="mb-10">
-            <ParseProgressList token={token} autoAdvance={false} />
+            <ParseProgressList token={token} />
           </div>
         )}
 
