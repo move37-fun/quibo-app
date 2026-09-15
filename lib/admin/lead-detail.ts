@@ -195,8 +195,12 @@ export async function summarizeBatchParse(
       // family that could not be used alongside the usable ones (Task 2/3 of the
       // partial-categorisation plan taught `assessBatchForGrouping` to return
       // `ready` even when only some families chain), so a batch with one good
-      // family and one blocked one must not report the same label as a batch
-      // where nothing is blocked at all — see the comment on `BankBatchParse.chain`.
+      // family and one blocked one carries a DIFFERENT label IN THE DATA than a
+      // batch where nothing is blocked at all — see the comment on
+      // `BankBatchParse.chain`. ⚠️ That distinction governs `categorizeDisabledReason`
+      // only (both labels return `null`, opening the button the same way); no admin
+      // screen prints either label today, so this is not yet something an operator
+      // can see.
       chain:
         verdict.kind === "ready"
           ? verdict.blocked.length > 0

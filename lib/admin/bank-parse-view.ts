@@ -59,15 +59,20 @@ export interface BankBatchParse {
    * `unknown` whenever the state could not be read, so a batch of unknown shape never
    * offers the categorise button.
    *
-   * ⚠️ `partial` IS DISTINCT FROM `held` (Task 4 of the partial-categorisation plan,
-   * 15 Sep 2026). Once `assessBatchForGrouping` started returning `ready` for a batch
-   * where only SOME families chain (Task 2/3 of the same plan), `held` silently started
-   * covering both "every family usable" and "one family usable, another blocked" — an
-   * admin behaviour change with no code change here, since `summarizeBatchParse` never
-   * moved. The two are still equally categorisable (categorizeDisabledReason treats
-   * them alike), so this split is a LABEL correction, not a new gate: it exists so the
-   * admin view can tell a fully clean batch from one that is still missing a family,
-   * rather than reporting "held" for both.
+   * ⚠️ `partial` IS DISTINCT FROM `held` IN THE DATA, NOT ON SCREEN (Task 4 of the
+   * partial-categorisation plan, 15 Sep 2026). Once `assessBatchForGrouping` started
+   * returning `ready` for a batch where only SOME families chain (Task 2/3 of the same
+   * plan), `held` silently started covering both "every family usable" and "one family
+   * usable, another blocked" — an admin behaviour change with no code change here, since
+   * `summarizeBatchParse` never moved. The two are still equally categorisable
+   * (`categorizeDisabledReason` returns `null` for both, opening the button the same
+   * way), so this split is a LABEL correction, not a new gate — it exists so THE DATA can
+   * tell a fully clean batch from one still missing a family, rather than collapsing both
+   * into "held". ⛔ **No screen prints `partial` today**: `app/admin/leads/[id]/page.tsx`
+   * reads `parse.chain` only through `categorizeDisabledReason`, which returns the same
+   * `null` for `partial` as for `held` and therefore renders nothing different for
+   * either. Do not build an admin UI for this distinction on the strength of this
+   * comment — if an operator needs to see it, that is new work, not already-shipped work.
    */
   chain: "held" | "partial" | "broken" | "period_unreadable" | "unknown";
   /**
