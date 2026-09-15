@@ -131,11 +131,14 @@ export interface JourneyRailModel {
    * including the current one.
    *
    * ⚠️ THE CURRENT STATION IS THE POINT. A position can run ahead of the
-   * artefacts in two reachable ways — the `done` step maps to `ai_review`
-   * whatever was skipped, and `positionFromArtifacts` returns the station AFTER
-   * the furthest artefact, so one answered question lands on `form` — and the
-   * caption must describe what we actually hold rather than where the subbie
-   * has got to. Without this the rail told a subbie who skipped every upload
+   * artefacts in three reachable ways — `positionFromArtifacts` returns the
+   * station AFTER the furthest one passed, so one answered question lands on
+   * `form`; a RECORDED CIS SKIP passes the CIS station with nothing to show for
+   * it; and the `done` step used to map to `ai_review` whatever was skipped
+   * (that third one is now historical: Stage 1 removed the calculator's `done`
+   * step, so no arm of `positionFromStep` reaches `ai_review` any more) — and
+   * the caption must describe what we actually hold rather than where the
+   * subbie has got to. Without this the rail told a subbie who skipped every upload
    * that their documents were "safe with us", and told one who answered a
    * single card that their return was ready to print.
    */
@@ -416,9 +419,16 @@ export function journeyStationsFrom(
 }
 
 /**
- * Where the artefacts say they are: the station AFTER the furthest one with an
- * artefact, clamped to the last. This is the direct generalisation of
+ * Where the artefacts say they are: the station AFTER the furthest one the
+ * subbie has PASSED, clamped to the last. This is the direct generalisation of
  * `caseStageFrom`.
+ *
+ * ⚠️ "Passed" is deliberately WIDER than "holds an artefact", and the gap is
+ * the whole of the recorded CIS skip: a subbie who told us they have no CIS
+ * statements has passed that station without producing anything. That is why
+ * this reads `stationPassed` and `journeyStationsFrom` still reads
+ * `hasArtifact` — the position may advance on a decision, but nothing may claim
+ * we hold a document on the strength of one.
  */
 export function positionFromArtifacts(
   artifacts: JourneyArtifacts,

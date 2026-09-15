@@ -491,7 +491,14 @@ describe("a recorded CIS skip", () => {
     expect(cis?.artifactPresent).toBe(false);
   });
 
-  it("is outranked by real documents arriving later", () => {
+  it("is outranked by real documents arriving later, in the RAIL", () => {
+    // ⚠️ THIS ASSERTION DOES NOT REACH `stationPassed`. Its path is
+    // `journeyStationsFrom` -> `state` -> `hasArtifact`, so it pins the rail's
+    // behaviour (a real document still reads "done" even when a skip was also
+    // recorded) and NOT the predicate's internal ordering. Review round 1
+    // established that by mutation: flipping `stationPassed` to check the skip
+    // first and return early leaves this test green. The ordering is pinned
+    // directly below instead, in the block that owns the behaviour.
     const stations = journeyStationsFrom(
       {
         kind: "known",
@@ -502,6 +509,18 @@ describe("a recorded CIS skip", () => {
     );
     expect(stations?.find((s) => s.station === "cis_documents")?.state).toBe(
       "done",
+    );
+  });
+
+  it("consults the artefact BEFORE the skip, so a real document still ranks", () => {
+    // The ordering inside `stationPassed`, pinned where it lives. A mutant that
+    // checks `cisSkipped` first and returns it for the CIS station answers
+    // `bank_documents` here too, so the discriminating case is the one where the
+    // two rules DISAGREE: a subbie who sent CIS statements and never skipped.
+    // Checking the skip first would ignore the artefact and hold them at
+    // `cis_documents`.
+    expect(positionFromArtifacts({ ...base, cisDocumentsReceived: true })).toBe(
+      "bank_documents",
     );
   });
 
