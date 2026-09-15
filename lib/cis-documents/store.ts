@@ -316,7 +316,30 @@ export interface CisDocumentStore {
    */
   recordCisSkip(token: string): Promise<boolean>;
 
-  /** When this lead said they have no CIS statements, or null if they have not said. */
+  /**
+   * When this lead FIRST said they have no CIS statements to send, or null if
+   * they have not said.
+   *
+   * A lead can hold several `cis_documents` rows — admin re-mints links, and
+   * `revokeUploadLink` is scoped to the LEAD rather than to one token for
+   * exactly that reason — so more than one row can carry a stamp. This returns
+   * the EARLIEST stamp across all of them, the reading consistent with "first
+   * stamp wins", which is the property `recordCisSkip`'s own write already has.
+   * Both implementations must order/compare on `cis_skipped_at` ascending and
+   * take the minimum, never "the most recently created row" (that reading
+   * would let re-minting a link after a skip silently un-skip the lead).
+   *
+   * ⛔ THIS IS NOT AN ARRIVAL MARKER. `submitted_at` and `statements_received_at`
+   * both mean documents are here; this means they never will be. Any "have we
+   * got their CIS documents?" reader must keep consulting those two and must
+   * NOT consult this one — see the migration's column comment for the full
+   * warning this is copied from.
+   *
+   * ⛔ ORPHANED, NOT DEAD. No production caller today — `loadCaseArtefacts` (a
+   * later task) will read the column directly inside its own batched query
+   * instead of calling this method. It exists here so `recordCisSkip`'s write
+   * has a read-back to prove it in tests. Do not delete it as unused.
+   */
   cisSkippedAt(leadId: string): Promise<string | null>;
 }
 
@@ -447,24 +470,33 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
   }
 
   /**
-   * Stamp the skip against whichever token is found — mirrors the Supabase
-   * implementation's predicate: unknown or revoked tokens report false, and a row
-   * already carrying a timestamp keeps it (first stamp wins).
+   * Delegates validity to `findLeadForUnexpiredToken` (rather than re-deriving
+   * "unrevoked" inline) so the two cannot drift — the memory double models no
+   * expiry, but revocation gates this exactly as it gates the Supabase sibling.
+   * A row already carrying a timestamp keeps it (first stamp wins).
    */
   async recordCisSkip(token: string): Promise<boolean> {
+    const leadId = await this.findLeadForUnexpiredToken(token);
+    if (!leadId) return false;
     const entry = this.tokens.get(token);
-    if (!entry || entry.revoked) return false;
+    if (!entry) return false;
     entry.cisSkippedAt = entry.cisSkippedAt ?? new Date().toISOString();
     return true;
   }
 
-  /** ⛔ ORPHANED, NOT DEAD — see the interface doc comment; no production caller yet. */
+  /** See the interface doc comment: returns the EARLIEST stamp across every row this lead holds. */
   async cisSkippedAt(leadId: string): Promise<string | null> {
+    let earliest: string | null = null;
     for (const entry of this.tokens.values()) {
-      if (entry.leadId === leadId && entry.cisSkippedAt)
-        return entry.cisSkippedAt;
+      if (
+        entry.leadId === leadId &&
+        entry.cisSkippedAt &&
+        (!earliest || entry.cisSkippedAt < earliest)
+      ) {
+        earliest = entry.cisSkippedAt;
+      }
     }
-    return null;
+    return earliest;
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
@@ -764,18 +796,21 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
   }
 
   /**
-   * ⛔ ORPHANED, NOT DEAD. No production caller today — `loadCaseArtefacts` (a
-   * later task) will read this column inside its own batched query instead of
-   * calling this method. It exists here so `recordCisSkip`'s write has a
-   * read-back to prove it in tests; do not delete it as unused.
+   * See the interface doc comment: returns the EARLIEST stamp across every row
+   * this lead holds. Orders ascending on `cis_skipped_at` itself (NOT
+   * `created_at` — a lead's oldest ROW is not necessarily the one holding the
+   * oldest skip) and takes the first, so a lead re-minted a link after already
+   * skipping still reads as skipped at the original moment.
    */
   async cisSkippedAt(leadId: string): Promise<string | null> {
+    if (!leadId) return null;
+
     const { data, error } = await this.client
       .from("cis_documents")
       .select("cis_skipped_at")
       .eq("lead_id", leadId)
       .not("cis_skipped_at", "is", null)
-      .order("created_at", { ascending: false })
+      .order("cis_skipped_at", { ascending: true })
       .limit(1)
       .maybeSingle();
     if (error) {

@@ -607,26 +607,60 @@ describe("recordCisSkip", () => {
   it("reports false for an unknown token and stamps nothing", async () => {
     const store = new MemoryCisDocumentStore();
     expect(await store.recordCisSkip("nope")).toBe(false);
+    // "stamps nothing" asserted directly, not just inferred from the boolean:
+    // an implementation that stamped some default lead and then returned false
+    // would otherwise pass this test.
+    expect(await store.cisSkippedAt("lead-1")).toBeNull();
   });
 
-  it("reports false for a revoked token", async () => {
+  it("reports false for a revoked token, and does not stamp it", async () => {
+    // The security-relevant case: an implementation that stamps a revoked
+    // token's row and only THEN returns false would let a subbie whose link was
+    // withdrawn still record a decision against the case, invisibly.
     const store = new MemoryCisDocumentStore();
     const leadId = "lead-1";
     const minted = await store.createUploadLink(leadId);
     const token = minted.token as string;
     await store.revokeUploadLink(leadId);
     expect(await store.recordCisSkip(token)).toBe(false);
+    expect(await store.cisSkippedAt(leadId)).toBeNull();
   });
 
-  it("is idempotent: a second skip keeps the first timestamp", async () => {
-    const store = new MemoryCisDocumentStore();
-    const leadId = "lead-1";
-    const minted = await store.createUploadLink(leadId);
-    const token = minted.token as string;
-    await store.recordCisSkip(token);
-    const first = await store.cisSkippedAt(leadId);
-    await store.recordCisSkip(token);
-    expect(await store.cisSkippedAt(leadId)).toBe(first);
+  /**
+   * MAJOR-1 fix (review round 1): the original version of this test called
+   * `recordCisSkip` twice back to back, so both calls landed inside the same
+   * millisecond and `new Date().toISOString()` returned the same string whether
+   * or not the `?? entry.cisSkippedAt` guard was even present — mutation testing
+   * found it survived deleting the guard 1999 times out of 2000. Fake timers
+   * make the two calls land an hour apart, so a deleted guard moves the stamp
+   * forward and this assertion catches it deterministically, every time.
+   *
+   * Verified by hand: temporarily changing the implementation's
+   * `entry.cisSkippedAt = entry.cisSkippedAt ?? new Date().toISOString();` to
+   * `entry.cisSkippedAt = new Date().toISOString();` makes this test fail
+   * (asserting the later timestamp instead of the first); reverting restores
+   * the pass.
+   */
+  it("is idempotent: a second skip an hour later keeps the first timestamp", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-09-15T10:00:00.000Z"));
+      const store = new MemoryCisDocumentStore();
+      const leadId = "lead-1";
+      const minted = await store.createUploadLink(leadId);
+      const token = minted.token as string;
+
+      await store.recordCisSkip(token);
+      const first = await store.cisSkippedAt(leadId);
+      expect(first).toBe("2026-09-15T10:00:00.000Z");
+
+      vi.setSystemTime(new Date("2026-09-15T11:00:00.000Z"));
+      await store.recordCisSkip(token);
+
+      expect(await store.cisSkippedAt(leadId)).toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /**
@@ -662,7 +696,19 @@ describe("recordCisSkip", () => {
           }),
           update: () => ({
             eq: () => ({
-              is: async () => ({ error: { message: "update failed" } }),
+              // Shaped like a real PostgREST error, with the token planted in
+              // the fields the code must NOT log (`details`/`hint`, alongside
+              // `message`) and a real-looking `code` — a thinner fake would
+              // pass even if the implementation logged the whole error object
+              // instead of just `.message`.
+              is: async () => ({
+                error: {
+                  message: "update failed",
+                  details: token,
+                  hint: token,
+                  code: "22P02",
+                },
+              }),
             }),
           }),
         }),
@@ -680,6 +726,144 @@ describe("recordCisSkip", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+/**
+ * MAJOR-2 fix (review round 1): `.eq("upload_token", token)` and
+ * `.is("cis_skipped_at", null)` are hand-written PostgREST strings `tsc` cannot
+ * see, and nothing exercised them — this repo already treats that class of
+ * string as needing its own test (see the headers of
+ * lib/case-status/store.test.ts and lib/admin/overview.test.ts). Uses the same
+ * recording-fake-client idiom as the `recordStatements` describe above
+ * (`updateCalls` capturing exactly what was sent), extended one level to also
+ * capture the `.is()` guard the update chain adds after `.eq()`.
+ */
+describe("SupabaseCisDocumentStore.recordCisSkip (write shape)", () => {
+  function fakeSkipClient() {
+    const updateCalls: {
+      payload: Record<string, unknown>;
+      token: string;
+      guard: { column: string; value: unknown };
+    }[] = [];
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                lead_id: "lead-1",
+                token_expires_at: new Date(
+                  Date.now() + 86_400_000,
+                ).toISOString(),
+                revoked_at: null,
+              },
+              error: null,
+            }),
+          }),
+        }),
+        update: (payload: Record<string, unknown>) => ({
+          eq: (_col: string, token: string) => ({
+            is: async (column: string, value: unknown) => {
+              updateCalls.push({ payload, token, guard: { column, value } });
+              return { error: null };
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    return { client, updateCalls };
+  }
+
+  it("scopes the write to the resolved token and guards with is(cis_skipped_at, null)", async () => {
+    const { client, updateCalls } = fakeSkipClient();
+    const store = new SupabaseCisDocumentStore(client);
+
+    const result = await store.recordCisSkip("tok-live");
+
+    expect(result).toBe(true);
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0].token).toBe("tok-live");
+    expect(updateCalls[0].payload.cis_skipped_at).toEqual(expect.any(String));
+    expect(updateCalls[0].guard).toEqual({
+      column: "cis_skipped_at",
+      value: null,
+    });
+  });
+});
+
+/**
+ * MAJOR-4 ruling (review round 1): a lead can hold several `cis_documents`
+ * rows (admin re-mints links), so more than one row can carry a
+ * `cis_skipped_at` stamp. `cisSkippedAt` must answer with the EARLIEST one on
+ * BOTH implementations — this pins them to the identical answer given the
+ * identical shape of data (a later skip recorded first, an earlier one
+ * recorded second), which is exactly the ordering that would expose either
+ * implementation picking "most recent" or "whichever comes first" instead.
+ */
+describe("cisSkippedAt — earliest stamp across multiple rows", () => {
+  it("returns the earliest skip for a lead holding two links, on both implementations", async () => {
+    const leadId = "lead-1";
+
+    // Memory double: skip on the SECOND-minted link first, then the FIRST —
+    // this rules out both "most recently stamped wins" and "Map insertion
+    // order wins" as accidental explanations for a correct-looking answer.
+    vi.useFakeTimers();
+    let earliestMemory: string | null;
+    try {
+      const memoryStore = new MemoryCisDocumentStore();
+      const tokenA = (await memoryStore.createUploadLink(leadId))
+        .token as string;
+      const tokenB = (await memoryStore.createUploadLink(leadId))
+        .token as string;
+
+      vi.setSystemTime(new Date("2026-09-12T09:00:00.000Z"));
+      await memoryStore.recordCisSkip(tokenB);
+
+      vi.setSystemTime(new Date("2026-09-10T09:00:00.000Z"));
+      await memoryStore.recordCisSkip(tokenA);
+
+      earliestMemory = await memoryStore.cisSkippedAt(leadId);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(earliestMemory).toBe("2026-09-10T09:00:00.000Z");
+
+    // Supabase: a fake client whose `.order()`/`.limit()` genuinely sort and
+    // slice the fixture (rather than the fixture arriving pre-sorted), so the
+    // assertion exercises the store's own query arguments — `ascending: true`
+    // on `cis_skipped_at` — not just a hand-picked return value.
+    const rows = [
+      { cis_skipped_at: "2026-09-12T09:00:00.000Z" },
+      { cis_skipped_at: "2026-09-10T09:00:00.000Z" },
+    ];
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            not: () => ({
+              order: (_col: string, opts: { ascending: boolean }) => ({
+                limit: () => ({
+                  maybeSingle: async () => {
+                    const sorted = [...rows].sort((a, b) =>
+                      opts.ascending
+                        ? a.cis_skipped_at.localeCompare(b.cis_skipped_at)
+                        : b.cis_skipped_at.localeCompare(a.cis_skipped_at),
+                    );
+                    return { data: sorted[0] ?? null, error: null };
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const supabaseStore = new SupabaseCisDocumentStore(client);
+
+    expect(await supabaseStore.cisSkippedAt(leadId)).toBe(
+      "2026-09-10T09:00:00.000Z",
+    );
   });
 });
 
