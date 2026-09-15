@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
@@ -602,10 +603,30 @@ function ReturningAcknowledgement({
   return (
     <Card className="p-6">
       <h2 className="text-xl font-semibold">You have already started</h2>
+      {/* ⛔ A NULL MASK MEANS NOTHING WAS SENT, SO DO NOT SAY IT WAS.
+          `sendReturnLink` returns `{ sent: false, maskedMobile: null }` from its
+          "nothing we can text" branch, which covers a lead with no mobile and one
+          whose stored free-text number cannot be normalised to E.164. This screen
+          used to answer that with "We have sent your link to the mobile we have on
+          file", which asserts both a send that was declined and a number we do not
+          hold, to someone who would then wait for a text that was never going to
+          arrive. The mask is already null-or-present in the response, so wording
+          the two cases differently discloses nothing new. */}
       <p className="mt-2 text-muted-foreground">
         {lastDigits
           ? `We have sent your link to the mobile ending ${lastDigits}.`
-          : "We have sent your link to the mobile we have on file."}
+          : "We do not have a mobile number we can text, so we have not been able to send your link."}
+      </p>
+      {/* NEVER TERMINAL. Even when the text did go, it can fail after we hand it to
+          Twilio, and BASE_URL being unset sends nothing while still returning a
+          mask. This screen held no control at all, so any of those left the subbie
+          with their claim on file and no way to reach it. */}
+      <p className="mt-3 text-sm text-muted-foreground">
+        {lastDigits ? "Not received it? " : ""}
+        <Link href="/contact" className="underline">
+          Get in touch
+        </Link>{" "}
+        and we will get it to you.
       </p>
     </Card>
   );
