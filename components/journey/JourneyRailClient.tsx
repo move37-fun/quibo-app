@@ -29,6 +29,11 @@ export function JourneyRailClient({
   const position = positionFromStep(step);
   const stations = journeyStationsFrom({ kind: "no_lead" }, position, {
     formReachable,
+    // Literal `false`, never imported: `readEnv` reaches
+    // `getCloudflareContext()`, which does not exist in the browser. This
+    // component carries no `nav` source either, so the value never actually
+    // reaches `navFor`.
+    stepped: false,
   });
   if (!stations) return null;
 

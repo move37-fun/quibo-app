@@ -34,6 +34,7 @@ import {
   type BlockedFamily,
   type FileParseStatus,
 } from "@/lib/bank-statements/parsed-status";
+import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import {
@@ -63,6 +64,15 @@ export interface CustomerFileView {
    * statement content and must not cross this boundary (see the module doc).
    */
   reason: ParseFailureReason | null;
+  /**
+   * Which document family this file belongs to, for grouping only.
+   *
+   * The batch already records `sourceType` per file at upload, so this asserts
+   * nothing new. It exists so the screen can group without inferring a family
+   * from a filename, which would be wrong the first time someone calls a bank
+   * statement "card-jan.pdf".
+   */
+  family: "bank" | "credit_card";
 }
 
 /**
@@ -207,7 +217,10 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
  * index and pairs a name with a different file's state.
  */
 export function buildParseProgress(
-  files: readonly { name?: string }[],
+  // `sourceType` is optional: it is read from the same per-file metadata the
+  // batch already holds (StatementSourceType, "bank" | "credit_card"), and a
+  // row written before that field existed carries none.
+  files: readonly { name?: string; sourceType?: StatementSourceType }[],
   statuses: readonly FileParseStatus[],
   /**
    * Whether any proposal row exists for this batch, as `proposalsAttempted` reads it
@@ -240,6 +253,10 @@ export function buildParseProgress(
       // never the raw reconCode/detail, which can quote transcribed content.
       reason:
         status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+      // Defaulted to "bank", which is what every pre-card row is: `sourceType`
+      // did not exist before credit-card intake, so an older upload carries
+      // none.
+      family: file.sourceType ?? "bank",
     };
   });
 

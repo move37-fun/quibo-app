@@ -244,6 +244,10 @@ export default async function QuestionsPage({
   const stations = artifacts
     ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
         formReachable: PAPER_POST_FLOW_ENABLED,
+        // No `nav` is passed here, so `stepped` never actually reaches
+        // `navFor` — the dashboard is session-gated and has no token to build
+        // a path from.
+        stepped: false,
       })
     : null;
 

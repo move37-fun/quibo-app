@@ -11,8 +11,9 @@
  * speak only to what this page decides.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
 const state = vi.hoisted(() => ({
@@ -23,6 +24,11 @@ const state = vi.hoisted(() => ({
     string | null
   > | null,
   taxonomySignedOff: true,
+  stepped: false,
+  // Annotated with the real type rather than a hand-kept copy of its fields:
+  // a structural cast cannot drift loudly, which is how three sibling files
+  // silently lost the ability to represent a subbie who skipped the CIS step.
+  artefacts: null as JourneyArtifacts | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -30,7 +36,15 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
-vi.mock("next/navigation", () => ({ notFound }));
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/expense-categories", async (importOriginal) => {
   const actual =
@@ -42,6 +56,25 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
     },
   };
 });
+
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
+
+// The rail's own artefact read: distinct from every other store this page
+// consults, and defaults to `null` so the pre-existing tests below (which
+// never set it) see exactly the same `unreadable`-rail behaviour they always
+// have, with the Task 8 guard doing nothing for a null read.
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
+}));
 
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
@@ -148,12 +181,26 @@ async function renderPage(token = "tok-good") {
   );
 }
 
+/**
+ * Task 7, 15 Sep 2026, added `ParseProgressList` to this page for the first
+ * time — see the module doc note on that mount. It polls
+ * `/api/upload/parse-status` on mount, so every test now needs a stubbed
+ * `fetch`, the same pattern `app/upload/[token]/bank/page.test.tsx` already
+ * uses. Defaulting to a rejection keeps every PRE-EXISTING test in this file
+ * seeing exactly the page it saw before that mount: the list renders nothing
+ * on a failed fetch.
+ */
+const fetchMock = vi.fn();
+
 beforeEach(() => {
   state.leadId = "lead-from-token";
   state.taxYear = "2025/26";
   state.scopes = new Map();
   state.taxonomySignedOff = true;
+  state.stepped = false;
+  state.artefacts = null;
   notFound.mockClear();
+  redirectMock.mockClear();
   findLeadForUnexpiredToken
     .mockReset()
     .mockImplementation(async () => state.leadId);
@@ -162,6 +209,9 @@ beforeEach(() => {
   listVehicles.mockClear();
   loadCaseProposals.mockReset().mockResolvedValue({ kind: "none" as const });
   vi.mocked(recordStationVisit).mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(cleanup);
@@ -327,6 +377,48 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(link.getAttribute("href")).toBe("/upload/tok-good/bank");
   });
 
+  /**
+   * FIX 3, 15 Sep 2026. `ParseProgressList`'s own `BlockedDocumentsNotice`
+   * mount reads a DIFFERENT source (`progress.blockedFamilies`, off this
+   * page's own poll) than the page's own mount (`loaded.blockedFamilies`,
+   * off `loadCaseProposals`) — deliberately given a DIFFERENT blocked family
+   * here, so a duplicate notice would also disagree with the page's own one,
+   * not merely repeat it.
+   */
+  it("renders exactly one blocked-documents notice, even though ParseProgressList's own poll could disagree", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+          blockedFamilies: [{ source: "bank", reason: "broken" }],
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(
+      screen.getAllByText(/some of your documents could not be used/i),
+    ).toHaveLength(1);
+  });
+
   it("renders no blocked-documents notice when nothing was blocked", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
@@ -343,5 +435,119 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(
       screen.queryByText(/some of your documents could not be used/i),
     ).toBeNull();
+  });
+
+  /**
+   * Task 7, 15 Sep 2026: *"I should not be able to add documents at this
+   * stage. Right now, it has the same upload form as the Bank documents
+   * step."* (Gabriel, staging.) `StatementUploadForm` is not even imported
+   * by this page, so the file-input check is the assertion that actually
+   * matters — a page that merely lacked the mocked form component could
+   * still smuggle in a raw `<input type="file">`.
+   */
+  it("renders no file input", async () => {
+    await renderPage();
+
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it("still shows the document names it holds, via the read-only progress list", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+  });
+
+  /**
+   * Task 8 navigation rule, on this page's own station (`questions`) — the
+   * LAST built station, so this is the one page the guard can actually send a
+   * subbie AWAY FROM (a request for `questions` while the position has not
+   * reached it yet), never one it redirects INTO wrongly: the target is
+   * always the real position, never a hardcoded later station.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    it("redirects to the review step when the position has not reached questions yet", async () => {
+      state.stepped = true;
+      // Nothing categorised yet, so the position stays at `ai_review` — one
+      // station behind this page's own `questions`.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-good/review",
+      );
+    });
+
+    /**
+     * FIX 2, 15 Sep 2026. `recordStationVisit` moved BELOW the redirect check
+     * in page.tsx: `redirect()` throws, so recording first (as this page used
+     * to) still wrote a `questions` visit for a request the guard bounced
+     * away — inflating the drop-off metric this call exists to produce, in
+     * the direction that looks like success. Mutation-checked: reverting the
+     * call to above the redirect in page.tsx makes this test fail.
+     */
+    it("records no questions station visit when the guard redirects the request away", async () => {
+      state.stepped = true;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+      expect(recordStationVisit).not.toHaveBeenCalled();
+    });
+
+    it("serves the questions step when the position has already moved past it", async () => {
+      state.stepped = true;
+      // A recorded declaration puts the position at `form`, past `questions` —
+      // going back to check an earlier answer is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 1,
+        cisSkipped: false,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("expense-form")).toBeTruthy();
+    });
+
+    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+      state.stepped = false;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
   });
 });

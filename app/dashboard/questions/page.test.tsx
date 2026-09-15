@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { AdoptableCase } from "@/lib/live-questions/adopt";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
@@ -203,19 +204,21 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
  * same dependency.
  */
 const journeyState = vi.hoisted(() => ({
+  // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS. This
+  // used to carry an inline `as { ...five fields }` cast plus a comment saying
+  // the shape matched `JourneyArtifacts`. The cast is structural, so when the
+  // interface gained `cisSkipped` on 15 Sep 2026 `tsc` could not see the drift:
+  // the comment went quietly false and this mock lost the ability to represent
+  // a subbie who skipped the CIS step at all. Naming the type makes the next
+  // field a compile error here instead of a silent gap.
   artifacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
-  } as {
-    cisDocumentsReceived: boolean;
-    statementBatchCount: number;
-    proposalCount: number;
-    answerCount: number;
-    declarationCount: number;
-  } | null,
+    cisSkipped: false,
+  } as JourneyArtifacts | null,
 }));
 vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => journeyState.artifacts,
@@ -282,6 +285,7 @@ beforeEach(() => {
     proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
+    cisSkipped: false,
   };
   vi.mocked(recordStationVisit).mockClear();
 });

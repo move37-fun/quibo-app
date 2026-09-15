@@ -69,7 +69,9 @@ Recorded so they are reviewable rather than buried in a task.
 - **The questions step keeps `NextStepsPanel` and gains no Next.** The spec's sentence about a Next that enables once no questions are outstanding sits in the section describing `/upload/[token]/return`, which is Stage 4. Wiring a Next here in Stage 3 would point at a route that does not exist.
 - **Position `form` has no page in Stage 3.** `stepPathFor` returns `null` for it, and the redirector falls back to `questions`, whose terminal panel is today's honest end of the journey. Stage 4 replaces the fallback with `/upload/[token]/return`.
 - **`ParseProgressList` stays on `/cis` and `/bank`.** It renders nothing until it has something true to say, and removing it would take away the "we are reading them" feedback in the seconds after an upload, which is the moment it was built for. What moves to `/review` is the **Next gate**, not the panel.
-- **`/upload/[token]` keeps serving the CIS page while the flag is off.** The redirect and the new `/cis` and `/review` routes are all gated, so an unset flag leaves production byte-for-byte as it is today.
+- **`/upload/[token]` keeps serving the CIS page while the flag is off.** The redirect and the new `/cis` and `/review` routes are all gated, so an unset flag leaves the ROUTE SHAPE exactly as it is today.
+
+  ⚠️ **CORRECTED 15 Sep 2026, by the whole-branch review.** This bullet used to end "leaves production byte-for-byte as it is today", and that was false: Task 7 answers Gabriel's staging report rather than the stepped route shape, so its changes ship **unflagged** (the collapsible per-family grouping with spinners and ticks, the bank step hiding the CIS section and swapping its onward anchor for a disabled-until-ready Next, the questions step's read-only documents panel, and one extra head count in `loadCaseArtefacts`). All of that is wanted. The claim was not, because a deployer reads a sentence like that as a guarantee about the blast radius. The honest version is: the flag gates the route shape, not the whole diff. See `wrangler.jsonc`'s `env.preview.vars` comment, which now lists the four.
 - **The spec's second position addition, a payment artefact, is Stage 4's.** "Position" lists two additions: the recorded skip and "a payment artefact for the final station, so a paid return is not offered for payment again". Payment behind the token does not exist until `/upload/[token]/return` is built, so there is nothing yet to record. Stage 3 builds the skip and leaves `form` with no page, which is the same statement one layer down.
 - **Nothing that already links to `/upload/<token>` needs changing.** The estimate page's onward button, `lib/leads/return-link.ts`'s SMS and every WhatsApp message to an imported lead all point at the index, which becomes the redirector. That is why the redirector goes there rather than at a new path: the links are already in people's phones and cannot be reissued.
 - **A primary Continue button, not an automatic jump.** Gabriel asked for "automatically move to the Questions step once AI has finished, or at least a primary button to continue". The spec chose the button, and the reason is in the current code: `autoAdvance` exists, defaults to true, and **both** production mounters disable it with a comment saying the default would navigate away on mount for the whole of the common returning state. An automatic jump also takes the screen away from someone still reading which of their documents failed. So the button is prominent and primary, sitting directly under the file list, and it enables the moment categorisation reports done. Having to click the rail, which is what Gabriel hit, stops happening either way.
@@ -511,7 +513,7 @@ describe("a recorded CIS skip", () => {
     cisDocumentsReceived: false,
     cisSkipped: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -606,7 +608,11 @@ Expected: PASS. Fix the `JourneyArtifacts` literals in existing tests by adding 
 
 - [ ] **Step 5: Read the column in `loadCaseArtefacts`**
 
-In `lib/case-status/store.ts`, add `cis_skipped_at` to the `cis_documents` select and set `cisSkipped: Boolean(row?.cis_skipped_at)`. Add a test that a row carrying a timestamp produces `cisSkipped: true` and a null one produces `false`.
+⚠️ **CORRECTED 15 Sep 2026 (controller Ruling 3), after this step's original wording was followed and found to fight the file.** It used to say "add `cis_skipped_at` to the `cis_documents` select and set `cisSkipped: Boolean(row?.cis_skipped_at)`", which contradicts `loadCaseArtefacts`'s own COUNTS ONLY design: that function is a single `Promise.all` of `counted()` head-count queries sharing one error-aggregation block, and it selects no rows at all.
+
+Add the skip as a **sixth `counted()` query in the same `Promise.all`**: `counted("cis_documents").eq("lead_id", leadId)` filtered on `cis_skipped_at` not null, with its error joined to the same aggregation as the other five. Do NOT call `CisDocumentStore.cisSkippedAt` here either: that would open a second client outside the aggregation for a value this batch already fetches in one round trip. `cisSkippedAt` exists as the store's tested read-back accessor and is labelled `⛔ ORPHANED, NOT DEAD` for exactly that reason.
+
+Add a test that a lead with a stamped row produces `cisSkipped: true` and one without produces `false`.
 
 Note in a comment that a read failure must leave `cisSkipped` false, matching the file's existing posture: an unreadable count set already produces `unreadable` knowledge, and a defaulted-true skip would assert a decision we could not see.
 
@@ -863,7 +869,7 @@ it("redirects to the CIS step when the artefacts say that is where they are", as
 
 it("redirects a returning subbie straight to the step their artefacts imply", async () => {
   setFlag(true);
-  artefacts({ statementBatchCount: 2, parsedStatementCount: 2 });
+  artefacts({ statementBatchCount: 2, proposalCount: 2 });
   await expect(renderPage("tok")).rejects.toThrow("NEXT_REDIRECT");
   expect(redirectSpy).toHaveBeenCalledWith("/upload/tok/questions");
 });

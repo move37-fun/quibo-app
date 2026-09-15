@@ -1,24 +1,32 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 
 const state = vi.hoisted(() => ({
+  stepped: false,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS. An
+  // inline structural cast listing the fields cannot drift loudly: when
+  // `JourneyArtifacts` gained `cisSkipped` on 15 Sep 2026, `tsc` saw nothing,
+  // and this mock quietly lost the ability to represent a subbie who skipped
+  // the CIS step. Naming the type makes the next field a compile error here.
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-  } as {
-    cisDocumentsReceived: boolean;
-    statementBatchCount: number;
-    proposalCount: number;
-    answerCount: number;
-    declarationCount: number;
-  } | null,
+    cisSkipped: false,
+  } as JourneyArtifacts | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -26,8 +34,27 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
 
-vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
+
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
 
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
@@ -95,6 +122,7 @@ beforeEach(() => {
   // below see exactly the page they saw before it was mounted here.
   fetchMock.mockRejectedValue(new Error("offline"));
   vi.stubGlobal("fetch", fetchMock);
+  state.stepped = false;
   state.leadId = "lead-1";
   state.artefacts = {
     cisDocumentsReceived: false,
@@ -102,9 +130,11 @@ beforeEach(() => {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    cisSkipped: false,
   };
   state.status = "valid";
   notFound.mockClear();
+  redirectMock.mockClear();
   vi.mocked(recordStationVisit).mockClear();
 });
 
@@ -124,6 +154,39 @@ describe("/upload/[token]/bank", () => {
   it("offers no CIS form", async () => {
     await renderPage();
     expect(screen.queryByTestId("cis-form")).toBeNull();
+  });
+
+  /**
+   * Task 7, 15 Sep 2026: *"On the Bank documents page, please hide the CIS
+   * statements that were sent in the previous step."* (Gabriel, staging.)
+   * `ParseProgressList` is rendered for real here (see the note above), so
+   * this exercises the `showCis={false}` wiring rather than a stand-in.
+   */
+  it("renders no CIS filename, even though the batch response carries one", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [],
+          read: 0,
+          total: 0,
+          spendLines: 0,
+          merchants: 0,
+          categorised: "pending",
+          restarted: false,
+          cis: {
+            files: [{ name: "cis-april.pdf" }],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText("cis-april.pdf")).toBeNull();
+    expect(screen.queryByText(/cis statements/i)).toBeNull();
   });
 
   // ⚠️ THE ONE THAT MATTERS MOST. Single use belongs to the CIS submission, not
@@ -246,5 +309,111 @@ describe("/upload/[token]/bank", () => {
     await renderPage();
 
     expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Task 6, 15 Sep 2026: the Next control's destination now depends on the
+   * stepped flag. Both worlds are tested against the SAME fixture
+   * (`parsedAndCategorized`) so the only variable is the flag itself — a
+   * fixture difference between the two cases would let a hard-coded
+   * `/questions` href pass the "off" case and a hard-coded `/review` href
+   * pass the "on" case without either actually reading the flag.
+   */
+  /**
+   * Task 8 navigation rule, on this page's own station (`bank_documents`).
+   * Off by default in `beforeEach` (`state.stepped = false`), which is what
+   * every test above this block already exercises without setting it — proof
+   * that the guard does nothing in the unstepped world, since the default
+   * artefacts fixture (nothing sent yet, position `cis_documents`) is AHEAD of
+   * `bank_documents` and would redirect if the flag check were dropped.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    /**
+     * FIX 1, 15 Sep 2026. This used to redirect back to the CIS step here —
+     * the exact trap that trapped a subbie on the CIS station with no working
+     * control forward, because every one of their escape routes (this page's
+     * own rail link, the CIS step's Next button, its skip button) pointed
+     * here and bounced. `bank_documents` is now ALWAYS servable, whatever the
+     * position: its input is the subbie's own files, exactly like
+     * `cis_documents`'s.
+     */
+    it("serves the bank step even when the position has not reached it yet", async () => {
+      state.stepped = true;
+      // Default fixture: nothing sent, so `positionFromArtifacts` resolves to
+      // `cis_documents` — one station behind this page's own `bank_documents`.
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("bank-form")).toBeTruthy();
+    });
+
+    it("serves the bank step when the position has already moved past it", async () => {
+      state.stepped = true;
+      // `answerCount > 0` puts the position at `questions`, well past
+      // `bank_documents` — going back to resend a statement is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("bank-form")).toBeTruthy();
+    });
+
+    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+      state.stepped = false;
+      // Default fixture already places the position behind `bank_documents`;
+      // the flag being off is what must suppress the redirect here.
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the Next control's destination", () => {
+    it("points at /questions while the stepped journey is off", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => parsedAndCategorized,
+      } as Response);
+
+      const { container } = await renderPage();
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      const next = within(container).getByRole("link", { name: /next/i });
+      expect(next.getAttribute("href")).toBe("/upload/tok-1/questions");
+    });
+
+    it("points at /review once the stepped journey is on", async () => {
+      state.stepped = true;
+      // Task 8's navigation guard now redirects a request for `bank_documents`
+      // away when the position has not reached it yet (the default fixture's
+      // position is `cis_documents`), so this must reflect the CIS station
+      // already passed for the page to render at all.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+        cisSkipped: false,
+      };
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => parsedAndCategorized,
+      } as Response);
+
+      const { container } = await renderPage();
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      const next = within(container).getByRole("link", { name: /next/i });
+      expect(next.getAttribute("href")).toBe("/upload/tok-1/review");
+    });
   });
 });

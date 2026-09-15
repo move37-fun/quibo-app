@@ -279,6 +279,12 @@ export interface AppEnv {
    * from stdin, uploads an EMPTY STRING and still prints success.
    */
   PIPELINE_TOKEN?: string;
+  /**
+   * `"true"` serves the stepped tokenised journey: `/upload/[token]` redirects
+   * to the subbie's current step, and `/upload/[token]/cis` and
+   * `/upload/[token]/review` exist. Anything else keeps the single CIS page.
+   */
+  TOKEN_JOURNEY_STEPPED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

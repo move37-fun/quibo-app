@@ -4,6 +4,7 @@ import type { JourneyArtifacts, JourneyStation } from "@/lib/journey/stations";
 
 const artifacts = (over: Partial<JourneyArtifacts> = {}): JourneyArtifacts => ({
   cisDocumentsReceived: false,
+  cisSkipped: false,
   statementBatchCount: 0,
   proposalCount: 0,
   answerCount: 0,

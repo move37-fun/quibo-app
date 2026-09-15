@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  // Whether the stepped journey is on — false is the shipped default, so
+  // every existing test above runs against exactly that world unless a test
+  // below opts in.
+  stepped: false,
   // Shape matches `JourneyArtifacts` (lib/journey/stations.ts) — the six-station
   // rail's own counts, superseding the narrower three-field `CaseArtefacts`.
   artefacts: {
@@ -14,12 +18,18 @@ const state = vi.hoisted(() => ({
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    cisSkipped: false,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
     proposalCount: number;
     answerCount: number;
     declarationCount: number;
+    // Optional so the pre-existing fixtures elsewhere in this file (written
+    // before the recorded-skip field existed) don't all need touching just to
+    // add `cisSkipped: false` — `positionFromArtifacts` reads it as falsy
+    // either way.
+    cisSkipped?: boolean;
   } | null,
 }));
 
@@ -28,8 +38,31 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
+// `redirect()` throws in real Next, exactly like `notFound()`, so the test can
+// tell "redirected" apart from "rendered" the same way it already does for
+// not-found — and the spy lets a test assert WHERE it redirected to, not just
+// that it did.
+const redirectSpy = vi.hoisted(() =>
+  vi.fn((_href: string) => {
+    throw new Error("NEXT_REDIRECT");
+  }),
+);
 
-vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectSpy }));
+
+// The flag itself: a getter so a test can flip it with `state.stepped = true`
+// after this module has already been imported, the same pattern used for
+// EXPENSE_TAXONOMY_SIGNED_OFF in app/upload/[token]/questions/page.test.tsx.
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
 
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
@@ -93,7 +126,9 @@ beforeEach(() => {
     declarationCount: 0,
   };
   state.status = "valid";
+  state.stepped = false;
   notFound.mockClear();
+  redirectSpy.mockClear();
   vi.mocked(recordStationVisit).mockClear();
 });
 
@@ -332,5 +367,87 @@ describe("/upload/[token] — the journey rail", () => {
     expect(rail?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
     // And never a figure — this surface has no account behind it.
     expect(rail?.textContent).not.toContain("£");
+  });
+});
+
+/**
+ * The redirector — the whole point of the stepped journey. `/upload/[token]`
+ * stops being a screen and becomes the one door that knows where a subbie
+ * actually is, but ONLY while `TOKEN_JOURNEY_STEPPED` is on: flag off must
+ * still serve today's CIS page exactly as it does above, unchanged.
+ */
+describe("/upload/[token] — the redirector", () => {
+  it("still renders the CIS page while the stepped journey is off", async () => {
+    state.stepped = false;
+    const { container } = await renderPage();
+    expect(
+      within(container).getByText(/Send us your CIS documents/i),
+    ).toBeTruthy();
+    expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
+  it("redirects to the CIS step when the artefacts say that is where they are", async () => {
+    state.stepped = true;
+    // Nothing has arrived yet: the furthest artefact is the lead itself
+    // (`estimate`), so the next station in line is `cis_documents` — its OWN
+    // page under the stepped journey, not the index the subbie is standing on.
+    state.artefacts = {
+      cisDocumentsReceived: false,
+      statementBatchCount: 0,
+      proposalCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
+    };
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/cis");
+    // ⛔ THE REDIRECTOR MUST RECORD NO STATION VISIT. A wrong implementation
+    // that still redirects correctly but records the visit BEFORE the
+    // redirect (or unconditionally) would pass the assertion above and only
+    // show up here.
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  it("redirects a returning subbie straight to the step their artefacts imply", async () => {
+    state.stepped = true;
+    // Both document stations are in and categorisation has produced
+    // proposals, so the furthest artefact is `ai_review` and the next station
+    // in line is `questions`.
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 2,
+      proposalCount: 2,
+      answerCount: 0,
+      declarationCount: 0,
+    };
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the questions step when the position is `form`", async () => {
+    state.stepped = true;
+    // Every artefact including the declaration is in, so `positionFromArtifacts`
+    // clamps at `form` — which has no page of its own (Stage 4's
+    // /upload/<token>/return). `stepPathFor("form", …)` is null, so the
+    // redirector must fall back to `questions` rather than throwing or
+    // rendering nothing.
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 1,
+      answerCount: 4,
+      declarationCount: 1,
+    };
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  it("does NOT redirect an expired token, which has no step to go to", async () => {
+    state.stepped = true;
+    state.status = "expired";
+    const { container } = await renderPage();
+    expect(within(container).getByText(/This link has expired/i)).toBeTruthy();
+    expect(redirectSpy).not.toHaveBeenCalled();
   });
 });

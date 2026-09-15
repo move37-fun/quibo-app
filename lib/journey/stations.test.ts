@@ -12,11 +12,13 @@ import {
   journeyStationsFrom,
   positionFromArtifacts,
   positionFromStep,
+  stepPathFor,
 } from "./stations";
 
 function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
+    cisSkipped: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
@@ -30,7 +32,7 @@ const known = (over: Partial<JourneyArtifacts> = {}): JourneyKnowledge => ({
   artifacts: artifacts(over),
 });
 
-const OPEN = { formReachable: true };
+const OPEN = { formReachable: true, stepped: false };
 
 function stateOf(
   rail: ReturnType<typeof journeyStationsFrom>,
@@ -79,12 +81,16 @@ describe("journeyStationsFrom", () => {
   it("omits the form station entirely when it cannot be reached", () => {
     const rail = journeyStationsFrom(known(), "questions", {
       formReachable: false,
+      stepped: false,
     });
     expect(rail?.some((s) => s.station === "form")).toBe(false);
   });
 
   it("clamps a form position to the last station when the form is closed", () => {
-    const rail = journeyStationsFrom(known(), "form", { formReachable: false });
+    const rail = journeyStationsFrom(known(), "form", {
+      formReachable: false,
+      stepped: false,
+    });
     expect(stateOf(rail, "questions")).toBe("current");
   });
 
@@ -403,6 +409,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("links the three stations that have a page of their own", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok 1", here: "cis_documents" },
     });
     expect(navOf(rail, "bank_documents")).toEqual({
@@ -420,6 +427,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("never links estimate, ai_review or form", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "cis_documents" },
     });
     expect(navOf(rail, "estimate")).toBeUndefined();
@@ -431,6 +439,7 @@ describe("journeyStationsFrom — navigation", () => {
   it("does not link the station whose page is being drawn", () => {
     const rail = journeyStationsFrom(known({ answerCount: 1 }), "questions", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "bank_documents" },
     });
     expect(navOf(rail, "bank_documents")).toBeUndefined();
@@ -447,8 +456,131 @@ describe("journeyStationsFrom — navigation", () => {
   it("withholds the questions link until the position reaches it", () => {
     const rail = journeyStationsFrom(known(), "cis_documents", {
       formReachable: true,
+      stepped: false,
       nav: { kind: "token", token: "tok-1", here: "cis_documents" },
     });
     expect(navOf(rail, "questions")).toBeUndefined();
+  });
+
+  /**
+   * FIX 1, 15 Sep 2026. This used to be special-cased to `questions` alone;
+   * it is now a general rule, so a station with no special 404 reason of its
+   * own — `bank_documents` and `ai_review` here — is withheld too, whenever
+   * it sits ahead of the position. `bank_documents` is servable REGARDLESS of
+   * position since this same fix (see step-guard.test.ts), but the rail still
+   * does not advertise it ahead of where the subbie has got to.
+   */
+  it("withholds a link for ANY station ahead of the position, not just questions", () => {
+    const rail = journeyStationsFrom(known(), "cis_documents", {
+      formReachable: true,
+      stepped: true,
+      nav: { kind: "token", token: "tok-1", here: "cis_documents" },
+    });
+    expect(navOf(rail, "bank_documents")).toBeUndefined();
+    expect(navOf(rail, "ai_review")).toBeUndefined();
+  });
+});
+
+describe("a recorded CIS skip", () => {
+  const base = {
+    cisDocumentsReceived: false,
+    cisSkipped: false,
+    statementBatchCount: 0,
+    proposalCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  };
+
+  it("moves the position past the CIS station", () => {
+    expect(positionFromArtifacts(base)).toBe("cis_documents");
+    expect(positionFromArtifacts({ ...base, cisSkipped: true })).toBe(
+      "bank_documents",
+    );
+  });
+
+  it("does NOT mark the CIS station as done", () => {
+    const stations = journeyStationsFrom(
+      { kind: "known", artifacts: { ...base, cisSkipped: true } },
+      "bank_documents",
+      { formReachable: false, stepped: true },
+    );
+    const cis = stations?.find((s) => s.station === "cis_documents");
+    expect(cis?.state).toBe("passed_without_sending");
+    expect(cis?.artifactPresent).toBe(false);
+  });
+
+  it("is outranked by real documents arriving later, in the RAIL", () => {
+    // ⚠️ THIS ASSERTION DOES NOT REACH `stationPassed`. Its path is
+    // `journeyStationsFrom` -> `state` -> `hasArtifact`, so it pins the rail's
+    // behaviour (a real document still reads "done" even when a skip was also
+    // recorded) and NOT the predicate's internal ordering. Review round 1
+    // established that by mutation: flipping `stationPassed` to check the skip
+    // first and return early leaves this test green. The ordering is pinned
+    // directly below instead, in the block that owns the behaviour.
+    const stations = journeyStationsFrom(
+      {
+        kind: "known",
+        artifacts: { ...base, cisSkipped: true, cisDocumentsReceived: true },
+      },
+      "bank_documents",
+      { formReachable: false, stepped: true },
+    );
+    expect(stations?.find((s) => s.station === "cis_documents")?.state).toBe(
+      "done",
+    );
+  });
+
+  it("consults the artefact BEFORE the skip, so a real document still ranks", () => {
+    // The ordering inside `stationPassed`, pinned where it lives. A mutant that
+    // checks `cisSkipped` first and returns it for the CIS station answers
+    // `bank_documents` here too, so the discriminating case is the one where the
+    // two rules DISAGREE: a subbie who sent CIS statements and never skipped.
+    // Checking the skip first would ignore the artefact and hold them at
+    // `cis_documents`.
+    expect(positionFromArtifacts({ ...base, cisDocumentsReceived: true })).toBe(
+      "bank_documents",
+    );
+  });
+
+  it("never moves the position backwards when a later artefact exists", () => {
+    expect(
+      positionFromArtifacts({ ...base, cisSkipped: true, answerCount: 3 }),
+    ).toBe("form");
+  });
+});
+
+describe("stepPathFor", () => {
+  it("puts CIS on the index page while the stepped journey is off", () => {
+    expect(stepPathFor("cis_documents", "tok", { stepped: false })).toBe(
+      "/upload/tok",
+    );
+  });
+
+  it("puts CIS on its own segment once the stepped journey is on", () => {
+    expect(stepPathFor("cis_documents", "tok", { stepped: true })).toBe(
+      "/upload/tok/cis",
+    );
+  });
+
+  it("offers the AI review step only while the stepped journey is on", () => {
+    expect(stepPathFor("ai_review", "tok", { stepped: false })).toBeNull();
+    expect(stepPathFor("ai_review", "tok", { stepped: true })).toBe(
+      "/upload/tok/review",
+    );
+  });
+
+  it("has no page for the estimate or the form in either world", () => {
+    for (const stepped of [true, false]) {
+      expect(stepPathFor("estimate", "tok", { stepped })).toBeNull();
+      // `form` is Stage 4's /upload/<token>/return. Until it exists there is no
+      // page, and the redirector falls back rather than inventing one.
+      expect(stepPathFor("form", "tok", { stepped })).toBeNull();
+    }
+  });
+
+  it("percent-encodes the token in every path it returns", () => {
+    expect(stepPathFor("bank_documents", "a/b", { stepped: true })).toBe(
+      "/upload/a%2Fb/bank",
+    );
   });
 });

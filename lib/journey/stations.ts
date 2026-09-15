@@ -93,6 +93,16 @@ export interface JourneyArtifacts {
   proposalCount: number;
   answerCount: number;
   declarationCount: number;
+  /**
+   * The subbie said they have no CIS statements to send.
+   *
+   * ⛔ NOT AN ARTEFACT, AND DELIBERATELY NOT READ BY `hasArtifact`. It advances
+   * the POSITION so a skip is durable across visits, while the rail still draws
+   * `passed_without_sending` rather than `done`, because claiming we hold
+   * statements the subbie told us do not exist is the one thing the four-state
+   * rail was built to prevent.
+   */
+  cisSkipped: boolean;
 }
 
 /**
@@ -121,11 +131,14 @@ export interface JourneyRailModel {
    * including the current one.
    *
    * ⚠️ THE CURRENT STATION IS THE POINT. A position can run ahead of the
-   * artefacts in two reachable ways — the `done` step maps to `ai_review`
-   * whatever was skipped, and `positionFromArtifacts` returns the station AFTER
-   * the furthest artefact, so one answered question lands on `form` — and the
-   * caption must describe what we actually hold rather than where the subbie
-   * has got to. Without this the rail told a subbie who skipped every upload
+   * artefacts in three reachable ways — `positionFromArtifacts` returns the
+   * station AFTER the furthest one passed, so one answered question lands on
+   * `form`; a RECORDED CIS SKIP passes the CIS station with nothing to show for
+   * it; and the `done` step used to map to `ai_review` whatever was skipped
+   * (that third one is now historical: Stage 1 removed the calculator's `done`
+   * step, so no arm of `positionFromStep` reaches `ai_review` any more) — and
+   * the caption must describe what we actually hold rather than where the
+   * subbie has got to. Without this the rail told a subbie who skipped every upload
    * that their documents were "safe with us", and told one who answered a
    * single card that their return was ready to print.
    */
@@ -272,54 +285,109 @@ export function hasArtifact(
 }
 
 /**
- * The three stations with a page of their own, and how to reach each.
+ * Whether the subbie is PAST this station, which is wider than holding its artefact.
  *
- * `estimate`, `ai_review` and `form` are absent DELIBERATELY, and each for its
- * own reason: the estimate is where the subbie already is, `ai_review` is a
- * wait with nothing to open, and the form lives behind the dashboard and
- * payment. A station missing from this map is never linked.
+ * The only station where the two differ is `cis_documents`, and the difference is
+ * the recorded skip. Everything else delegates, so a new station cannot forget to.
  */
-const STATION_PAGES: Partial<
-  Record<JourneyStation, { path: (token: string) => string }>
-> = {
-  cis_documents: {
-    path: (token) => `/upload/${encodeURIComponent(token)}`,
-  },
-  bank_documents: {
-    path: (token) => `/upload/${encodeURIComponent(token)}/bank`,
-  },
-  questions: {
-    path: (token) => `/upload/${encodeURIComponent(token)}/questions`,
-  },
-};
+function stationPassed(
+  station: JourneyStation,
+  knowledge: JourneyKnowledge,
+): boolean {
+  if (hasArtifact(station, knowledge)) return true;
+  if (station !== "cis_documents") return false;
+  return knowledge.kind === "known" && knowledge.artifacts.cisSkipped;
+}
+
+/**
+ * Where one station's page lives, or null when it has none.
+ *
+ * ⛔ THE ONE DEFINITION, called by BOTH the rail's `navFor` and the
+ * `/upload/[token]` redirector. A second map would drift, and what it would
+ * drift about is where a paying customer is sent.
+ *
+ * `estimate` has no page here because it is where the subbie came from, and
+ * `form` has none because it is Stage 4's `/upload/<token>/return`. Both return
+ * null rather than a best guess: a caller that cannot be answered should say so.
+ *
+ * ⚠️ `cis_documents` MOVES. It is the index page while the stepped journey is
+ * off and its own segment while it is on, which is why this takes the flag as an
+ * argument rather than importing it: the module stays pure and every caller has
+ * to say which world it is in.
+ */
+export function stepPathFor(
+  station: JourneyStation,
+  token: string,
+  options: { stepped: boolean },
+): string | null {
+  const t = encodeURIComponent(token);
+  switch (station) {
+    case "estimate":
+      return null;
+    case "cis_documents":
+      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
+    case "bank_documents":
+      return `/upload/${t}/bank`;
+    case "ai_review":
+      // A wait with nothing to open until the stepped journey gives it a page.
+      return options.stepped ? `/upload/${t}/review` : null;
+    case "questions":
+      return `/upload/${t}/questions`;
+    case "form":
+      return null;
+  }
+}
 
 /**
  * How to open one station, or undefined when it must not be offered.
  *
- * ⚠️ THE `questions` GUARD IS NOT COSMETIC. /upload/[token]/questions 404s
- * while EXPENSE_TAXONOMY_SIGNED_OFF is false, and again while nothing has been
- * derived to ask, so linking it from a rail whose position has not reached it
- * sends a subbie into a 404 from the one surface that is meant to reassure
- * them. Withhold the link instead: a station with no link still shows its
- * label and its state.
+ * ⚠️ GENERALISED 15 SEP 2026 (FIX 1), BUT NOT UNCONDITIONALLY. This used to
+ * withhold a link only for `questions` specifically, reasoning that
+ * /upload/[token]/questions 404s while EXPENSE_TAXONOMY_SIGNED_OFF is false,
+ * and again while nothing has been derived to ask — so linking it from a rail
+ * whose position has not reached it sent a subbie into a 404 from the one
+ * surface that is meant to reassure them. That reason is UNCONDITIONAL on
+ * `stepped`: the taxonomy gate 404s regardless of the journey flag, so
+ * `questions` withholds its ahead-link in both worlds, exactly as before.
+ *
+ * The new, wider reason is different: `step-guard.ts`'s
+ * `redirectTargetForStep` bounces a request for a station ahead of the
+ * position straight back to it, so advertising ANY such station in the rail
+ * offers a destination the guard refuses. But that guard is only ever
+ * INVOKED while `stepped` is true — every page that calls it gates on
+ * `TOKEN_JOURNEY_STEPPED` first (`cis` and `review` 404 outright otherwise;
+ * `bank` and `questions` check the flag alongside `artifacts`). While
+ * unstepped, no page redirects on position at all, so there is nothing here
+ * for the rail to be advertising falsely, and withholding the link anyway
+ * would silently regress the one-page (flag-off) journey's own working rail
+ * for no protective reason. So the general rule is gated on `stepped`;
+ * `questions`'s own 404 reason is not, because it is independent of it.
+ *
+ * `bank_documents` is the one station the guard never bounces even while
+ * stepped (it is always servable — see `redirectTargetForStep`'s own doc
+ * comment), but the rail still withholds its link when it is ahead of the
+ * position: this rule is about what the rail ADVERTISES, not about what the
+ * guard would do if followed, and a subbie's own primary control (the page's
+ * "Next" button, or the CIS step's skip button) is what carries them there
+ * instead.
  */
 function navFor(
   station: JourneyStation,
   position: JourneyStation,
   source: JourneyNavSource | undefined,
+  stepped: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
-  const page = STATION_PAGES[station];
-  if (!page) return undefined;
-  if (
-    station === "questions" &&
-    JOURNEY_STATIONS.indexOf(position) < JOURNEY_STATIONS.indexOf("questions")
-  ) {
+  const href = stepPathFor(station, source.token, { stepped });
+  if (!href) return undefined;
+  const ahead =
+    JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
+  if (ahead && (stepped || station === "questions")) {
     return undefined;
   }
   // No self-link: this is the page being drawn.
   if (source.here === station) return undefined;
-  return { kind: "href", href: page.path(source.token) };
+  return { kind: "href", href };
 }
 
 /**
@@ -331,7 +399,13 @@ function navFor(
 export function journeyStationsFrom(
   knowledge: JourneyKnowledge,
   position: JourneyStation | null,
-  options: { formReachable: boolean; nav?: JourneyNavSource },
+  options: {
+    formReachable: boolean;
+    // Required, not optional with a default: a caller that forgets it is a
+    // compile error, not a silently unstepped rail.
+    stepped: boolean;
+    nav?: JourneyNavSource;
+  },
 ): JourneyRailModel[] | null {
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
@@ -362,14 +436,21 @@ export function journeyStationsFrom(
     artifactPresent: hasArtifact(station, knowledge),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
-    nav: navFor(station, position, options.nav),
+    nav: navFor(station, position, options.nav, options.stepped),
   }));
 }
 
 /**
- * Where the artefacts say they are: the station AFTER the furthest one with an
- * artefact, clamped to the last. This is the direct generalisation of
+ * Where the artefacts say they are: the station AFTER the furthest one the
+ * subbie has PASSED, clamped to the last. This is the direct generalisation of
  * `caseStageFrom`.
+ *
+ * ⚠️ "Passed" is deliberately WIDER than "holds an artefact", and the gap is
+ * the whole of the recorded CIS skip: a subbie who told us they have no CIS
+ * statements has passed that station without producing anything. That is why
+ * this reads `stationPassed` and `journeyStationsFrom` still reads
+ * `hasArtifact` — the position may advance on a decision, but nothing may claim
+ * we hold a document on the strength of one.
  */
 export function positionFromArtifacts(
   artifacts: JourneyArtifacts,
@@ -380,7 +461,11 @@ export function positionFromArtifacts(
   // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (hasArtifact(station, knowledge)) {
+    // `stationPassed`, not `hasArtifact`: a recorded CIS skip is wider than the
+    // station's own artefact, and it must still move the position on so a
+    // subbie who said "no CIS documents" is not stuck showing as current on the
+    // CIS station forever.
+    if (stationPassed(station, knowledge)) {
       furthest = i;
     }
   });

@@ -1,0 +1,130 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { CisStepBody } from "@/components/upload/CisStepBody";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
+import {
+  furthestPosition,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
+
+// Per-token live state (validity / single-use) — must never be cached.
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Upload your CIS documents | Quibo",
+  description:
+    "Securely send Quibo your CIS statements on your own private link.",
+  // No public/shared link should be indexed.
+  robots: { index: false, follow: false },
+};
+
+/**
+ * The CIS documents station of the STEPPED tokenised journey.
+ *
+ * SPLIT OFF `/upload/[token]` ON 15 SEP 2026 so the index route can become a
+ * pure redirector: while `TOKEN_JOURNEY_STEPPED` is off, `/upload/[token]`
+ * itself stays this station (see components/upload/CisStepBody.tsx, the
+ * definition both routes share); once it is on, this segment is where the
+ * redirector sends a subbie whose artefacts put them here.
+ *
+ * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly (not
+ * only via redirect) whenever the flag is on, so it must 404 the same way the
+ * redirector's other targets already do while the flag is off — the route
+ * exists in the tree either way, and only the flag decides whether it answers.
+ */
+export default async function CisStepPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  if (!TOKEN_JOURNEY_STEPPED) notFound();
+
+  const { token } = await params;
+  const result = await getCisDocumentStore().resolveToken(token);
+
+  // A guessed/bogus token should look like a page that doesn't exist (no info leak).
+  if (result.status === "not_found") notFound();
+
+  // "Where is my case?" — resolved through `findLeadForUnexpiredToken`, which
+  // deliberately ignores `submitted_at`: the subbie most in need of this rail
+  // is the one who has ALREADY submitted, and resolveToken reports them as
+  // `used`.
+  const progressLeadId =
+    result.status === "expired"
+      ? null
+      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  // Records that the step was opened, which no artefact can show.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
+
+  const artifacts = progressLeadId
+    ? await loadCaseArtefacts(progressLeadId)
+    : null;
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back (sending another CIS statement later) is legitimate.
+  // `TOKEN_JOURNEY_STEPPED` is already guaranteed true here (the guard at the
+  // top of this function already 404s otherwise), so only `artifacts` gates
+  // this. `redirect()` throws `NEXT_REDIRECT` and must stay outside any
+  // try/catch — there is none here.
+  if (artifacts) {
+    const target = redirectTargetForStep(
+      "cis_documents",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
+  // `unreadable` when a lead exists but the counts failed, so the rail draws
+  // nothing rather than claiming we are still waiting for documents.
+  const knowledge = progressLeadId
+    ? artifacts
+      ? ({ kind: "known", artifacts } as const)
+      : ({ kind: "unreadable" } as const)
+    : ({ kind: "no_lead" } as const);
+  // THE PAGE PARTICIPATES, exactly as the index page's own rail did.
+  // `furthestPosition` takes the later of the two, so the rail never walks
+  // backwards for a subbie whose artefacts are already ahead.
+  const stations = artifacts
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("cis_documents", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: true,
+          nav: { kind: "token", token, here: "cis_documents" },
+        },
+      )
+    : null;
+
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow — anchored to the very top, behind the navbar. */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
+      <Navbar />
+
+      <CisStepBody
+        token={token}
+        status={result.status}
+        stations={stations}
+        stepped
+      />
+
+      <Footer />
+    </main>
+  );
+}

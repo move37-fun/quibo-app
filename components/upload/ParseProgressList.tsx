@@ -1,10 +1,14 @@
 "use client";
 
+import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
+import { Button } from "@/components/ui/button";
+import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CustomerFileState,
+  CustomerFileView,
   ParseProgress,
 } from "@/lib/upload/parse-progress";
 import { cn } from "@/lib/utils";
@@ -101,6 +105,97 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
 };
 
 /**
+ * The per-file mark beside a filename: a spinner while it is still being
+ * read, a tick once it has been, a warning for the two terminal failure
+ * states.
+ *
+ * *"There should be a small loading animation next to each file being
+ * analyzed by AI. Once it has been analyzed, a checkmark or something
+ * similar can be shown, similar to websites like TinyPNG."* (Gabriel,
+ * staging, 15 Sep 2026.)
+ *
+ * ⛔ THE SPINNER IS PER FILE, because reading is per file — there is no
+ * fraction inside one file to report (see the module doc's "NO PERCENTAGE,
+ * EVER" above), so this claims nothing the pipeline cannot support.
+ *
+ * `waiting` and `read` carry an `aria-label` naming the file, because that
+ * is the one thing STATE_COPY's own text does not repeat per row (its
+ * "Waiting to be read" / "Read and checked" say the state, not which file).
+ * `unreadable` and `missing` render no label of their own: the mapped
+ * sentence beside the mark already carries the meaning, so the icon here is
+ * `aria-hidden` rather than a second announcement of the same fact.
+ *
+ * ⚠️ `motion-reduce:animate-none` on the spinner, because an animation with
+ * no way to turn it off is an accessibility defect on its own, independent
+ * of anything this task changes elsewhere.
+ */
+function FileStateMark({
+  state,
+  name,
+}: {
+  state: CustomerFileState;
+  name: string;
+}) {
+  switch (state) {
+    case "waiting":
+      return (
+        <Loader2
+          aria-label={`Reading ${name}`}
+          className="text-muted-foreground size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        />
+      );
+    case "read":
+      return (
+        <Check
+          aria-label={`${name} has been read`}
+          className="text-primary size-4 shrink-0"
+        />
+      );
+    case "unreadable":
+    case "missing":
+      return (
+        <TriangleAlert
+          aria-hidden
+          className="text-destructive size-4 shrink-0"
+        />
+      );
+  }
+}
+
+/**
+ * One file's row, shared by the bank and credit-card groups below so the two
+ * cannot drift in markup — only which files reach each is different.
+ */
+function FileRow({ file }: { file: CustomerFileView & { key: string } }) {
+  return (
+    <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
+      <span className="flex items-center gap-2">
+        <FileStateMark state={file.state} name={file.name} />
+        <span className="text-sm font-medium">{file.name}</span>
+      </span>
+      <span
+        className={cn(
+          "text-xs",
+          file.state === "read" || file.state === "waiting"
+            ? "text-muted-foreground"
+            : "text-destructive",
+        )}
+      >
+        {STATE_COPY[file.state]}
+      </span>
+      {/* WHY, alongside the "send it again" call to action above — never in
+      place of it. Only a `failed` file carries a reason; `missing` never
+      does, since nothing was ever read to have a reason about. */}
+      {file.reason && (
+        <span className="text-muted-foreground text-xs">
+          {REASON_COPY[file.reason]}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/**
  * "How far have you got with my statements?" — the watched per-file list.
  *
  * ---------------------------------------------------------------------------
@@ -136,33 +231,73 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
 export type ParseProgressCredential = { token: string };
 
 /**
- * Whether this instance may send the subbie onward on its own.
+ * Where Next goes, when this list is being drawn as a step rather than a panel.
  *
- * ⛔ THE OPT-OUT IS A PLAIN BOOLEAN, NOT A CALLBACK. Both pages that pass it
- * are SERVER COMPONENTS, and any function crossing that boundary throws at
- * render as the masked React error #441, invisible to both tsc and the jsdom
- * suite.
+ * ⛔ GATED ON `categorised === "done"` AND NOTHING ELSE. `done` means proposal
+ * rows exist; `pending`, `running` and `unknown` all mean we cannot yet say the
+ * reading is finished, and `unknown` in particular is a FAILED READ, not a
+ * finished one, so it must gate exactly as hard as `pending`.
  *
- * ⚠️ IT DEFAULTS TO `true` AND NOTHING IN PRODUCTION TAKES THAT DEFAULT ANY MORE.
- * The default was written for the calculator's done screen, which Stage 1
- * deleted along with every other calculator step past capture, so both
- * remaining mounters (`/upload/[token]` and `/upload/[token]/bank`) pass
- * `false`. It is kept rather than flipped because auto-advance is the behaviour
- * a subbie asked for and the next non-station mounter should get it without
- * remembering to opt in. Read a bare `<ParseProgressList token=… />` as a
- * deliberate request to hand the subbie onward, not as an oversight.
+ * ⚠️ `done` MEANS PROPOSED, NEVER CONFIRMED. Categorisation emits `Proposal`
+ * values; only the questions step produces `Confirmed`. The button says "Next",
+ * never anything implying we have agreed a figure with anyone.
  *
- * ⚠️ WHY EITHER PAGE WANTS IT OFF. Categorisation reads `done` for the whole of
- * the common returning state, so a page that auto-advances on mount bounces
- * straight back out to /questions the moment it loads. That made both of the
- * rail's new document links visible no-ops and put the bank upload form —
- * credit-card drop zone included — out of reach for every returning subbie.
- * Nothing is lost by switching it off there: the explicit "Check what we found"
- * anchor below still offers the questions page, and the rail's own `questions`
- * station is a second, consistent route to it.
+ * Absent on the CIS panel mount (`/cis`), where the onward control is the
+ * existing hard-coded "Check what we found" anchor below — which IS gated on
+ * `categorised === "done"`, same as every Next control in this file. The
+ * control that is genuinely NEVER gated on an upload succeeding is a
+ * different one entirely: the CIS step's own "Next: send your bank
+ * statements" button, in `CisStepBody.tsx`, which this component does not
+ * render. The bank step passes `nextHref` too (as of this change) precisely
+ * so it can point past the review step once the stepped journey is on,
+ * rather than at the questions page directly.
+ *
+ * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
+ *   · a string: render the Next button, and suppress the legacy anchor.
+ *   · omitted:  legacy behaviour, the "Check what we found" anchor.
+ *   · `null`:   TERMINAL. Render neither.
+ *
+ * `null` exists for the questions step, which mounts this panel read-only so a
+ * subbie can still see what happened to their documents. The legacy anchor
+ * points at `/questions`, so on that page it renders a control linking to the
+ * page the reader is already on. A button that goes nowhere is the same defect
+ * this journey spent 15 Sep 2026 removing everywhere else, so the mount says
+ * plainly that it is terminal rather than leaving the component to guess from a
+ * URL it cannot see.
  */
-type ParseProgressAutoAdvance = {
-  autoAdvance?: boolean;
+type ParseProgressNext = {
+  nextHref?: string | null;
+  /**
+   * Whether the CIS section renders at all. Defaults to `true`.
+   *
+   * *"On the Bank documents page, please hide the CIS statements that were
+   * sent in the previous step. These should appear again in the AI Review
+   * and Questions steps."* (Gabriel, staging, 15 Sep 2026.)
+   *
+   * `false` on the bank-documents mount ONLY: the CIS section repeats a list
+   * the subbie already completed on the step before, above the very form
+   * they are trying to use there. Every other mount wants it, because those
+   * are the steps where the subbie is looking at everything we hold —
+   * neither the component's own CIS rendering nor `progress.cis` itself
+   * changes; this only decides whether that section is drawn HERE.
+   */
+  showCis?: boolean;
+  /**
+   * Whether this list's own `BlockedDocumentsNotice` mount renders. Defaults
+   * to `true`.
+   *
+   * `false` on the questions-step mount ONLY (FIX 3, 15 Sep 2026): that page
+   * already renders its OWN copy of this notice, built from
+   * `loaded.blockedFamilies` — the same `assessBatchForGrouping` verdict the
+   * confirmation cards themselves are built from. This mount's own notice
+   * would instead read `progress.blockedFamilies` off a SEPARATE poll
+   * response, so the two could name a different blocked family on the same
+   * screen — worse than either notice alone, since the whole point of the
+   * disclosure is to be trusted. One notice, one source of truth; every
+   * other mount (cis, bank, review) has no sibling notice of its own, so they
+   * keep the default.
+   */
+  showBlocked?: boolean;
 };
 
 /**
@@ -195,11 +330,8 @@ function outstanding(p: WatchedProgress | null): boolean {
 }
 
 export function ParseProgressList(
-  props: ParseProgressCredential & ParseProgressAutoAdvance,
+  props: ParseProgressCredential & ParseProgressNext,
 ) {
-  // Destructured with its default here, so the flag is read once and every
-  // existing call site keeps auto-advancing without passing anything.
-  const { autoAdvance = true } = props;
   const [progress, setProgress] = useState<WatchedProgress | null>(null);
   /** True between pressing "Check again" and that request answering. */
   const [checking, setChecking] = useState(false);
@@ -214,19 +346,10 @@ export function ParseProgressList(
    */
   const restartRef = useRef<(() => void) | null>(null);
 
-  /**
-   * Sent forward exactly once. The poll keeps returning "done", so without this
-   * ref every subsequent tick would re-trigger the navigation below. `handingOver`
-   * is the rendered half of the same fact: it is what the tests can see, since
-   * jsdom will not let them observe the navigation itself (see the effect below).
-   */
-  const advanced = useRef(false);
-  const [handingOver, setHandingOver] = useState(false);
-
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token } = props;
+  const { token, nextHref, showCis = true, showBlocked = true } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -234,10 +357,6 @@ export function ParseProgressList(
     let polls = 0;
 
     const tick = async () => {
-      // Once the auto-advance effect below has requested navigation, further
-      // polling only wastes requests and, on a slow navigation, keeps
-      // re-rendering a screen the subbie is already leaving.
-      if (advanced.current) return;
       polls += 1;
       try {
         const response = await fetch("/api/upload/parse-status", {
@@ -294,27 +413,6 @@ export function ParseProgressList(
     // loop.
   }, [token]);
 
-  useEffect(() => {
-    if (advanced.current) return;
-    // A station page opts out: it IS the destination the subbie chose, so
-    // sending them on would make its own link a no-op and its form unreachable.
-    // See ParseProgressAutoAdvance above.
-    if (!autoAdvance) return;
-    // Guards an empty token. TypeScript forecloses every OTHER way to reach
-    // this line without one now that `ParseProgressCredential` is token-only,
-    // so this is defensive against an empty string rather than a reachable
-    // no-token case: do not delete it as dead, and there is no test that can
-    // exercise it, because the type gives no way to construct one.
-    if (!token) return;
-    if (progress?.categorised !== "done") return;
-    advanced.current = true;
-    setHandingOver(true);
-    // A DOCUMENT navigation, for the same reason the CTA below is an <a> and not
-    // a <Link>: this URL is the credential, and a soft navigation would carry a
-    // resident Meta Pixel onto it (see the CTA's own comment further down).
-    window.location.assign(`/upload/${encodeURIComponent(token)}/questions`);
-  }, [progress?.categorised, token, autoAdvance]);
-
   if (!progress) return null;
 
   /**
@@ -327,7 +425,10 @@ export function ParseProgressList(
    * about reading, so showing them over an empty list would promise work that is not
    * happening.
    */
-  const cis = progress.cis;
+  // `showCis` suppresses the section HERE only — `progress.cis` itself is
+  // untouched, so a caller that hides it on one mount (the bank step) still
+  // gets it on another (review, questions) from the very same poll response.
+  const cis = showCis ? progress.cis : null;
   const hasBank = progress.files.length > 0;
 
   // Absent is strictly better than an empty card, the rule this component already
@@ -351,6 +452,14 @@ export function ParseProgressList(
     key: `${i}-${file.name}`,
   }));
 
+  // Grouped by family for DocumentFamilyGroup, below. `?? "bank"` tolerates an
+  // OLDER response with no `family` at all — a tab left open across a deploy
+  // — exactly as `blockedFamilies ?? []` already does a few lines down: it
+  // must degrade to "every file is a bank file", never to dropping files out
+  // of every group.
+  const bankRows = rows.filter((f) => (f.family ?? "bank") === "bank");
+  const cardRows = rows.filter((f) => f.family === "credit_card");
+
   const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
   // Keyed outside the JSX, for the reason the bank rows are: position is the
   // identity, because two statements in one submission can share a name.
@@ -367,33 +476,46 @@ export function ParseProgressList(
           aria-label="CIS statements we have"
           className="border-border bg-card rounded-xl border p-5"
         >
-          {/* The same heading the signed-in dashboard uses, so the two surfaces
-              cannot describe the same documents differently. */}
-          <h2 className="text-lg font-semibold">CIS statements</h2>
-          {cis.files.length > 0 ? (
-            <>
-              {cisSent && (
-                <p className="text-muted-foreground mt-2 text-sm">{cisSent}</p>
-              )}
-              <ul className="mt-4 space-y-2">
-                {cisRows.map((file) => (
-                  <li
-                    key={file.key}
-                    className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
-                  >
-                    {file.name}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            // The row proved the arrival and the storage listing did not answer.
-            // Naming nothing is right; saying nothing would read as "we never got
-            // them", which is the failure this whole section exists to remove.
-            <p className="text-muted-foreground mt-2 text-sm">
-              We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
-            </p>
-          )}
+          {/* The trigger names the same "CIS statements" the signed-in
+              dashboard uses, so the two surfaces cannot describe the same
+              documents differently — see DocumentFamilyGroup.tsx.
+
+              ⚠️ `|| undefined`, NOT the bare count (FIX 4, 15 Sep 2026).
+              `cis.files.length` is exactly `0` in the state right below,
+              where the row proved the arrival but the storage listing did
+              not answer — the reassurance "We've got your CIS statements"
+              would sit directly under a heading reading "CIS statements
+              (0)", contradicting it. */}
+          <DocumentFamilyGroup
+            title="CIS statements"
+            count={cis.files.length || undefined}
+          >
+            {cis.files.length > 0 ? (
+              <>
+                {cisSent && (
+                  <p className="text-muted-foreground text-sm">{cisSent}</p>
+                )}
+                <ul className="mt-2 space-y-2">
+                  {cisRows.map((file) => (
+                    <li
+                      key={file.key}
+                      className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
+                    >
+                      {file.name}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              // The row proved the arrival and the storage listing did not
+              // answer. Naming nothing is right; saying nothing would read as
+              // "we never got them", which is the failure this whole section
+              // exists to remove.
+              <p className="text-muted-foreground text-sm">
+                We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
+              </p>
+            )}
+          </DocumentFamilyGroup>
         </section>
       )}
 
@@ -425,15 +547,23 @@ export function ParseProgressList(
           nothing when nothing was blocked. Same component and the same
           `BlockedFamily` shape the dashboard's question doors use, so this
           screen and those two cannot drift about what "blocked" means. */}
-          <div className="mt-3">
-            {/* `?? []`, not a bare read: a tab left open across a deploy polls the
-            OLD route shape until it next reloads, same as `cis`/`categorised`
-            below tolerate an older response rather than throwing on one. */}
-            <BlockedDocumentsNotice
-              blockedFamilies={progress.blockedFamilies ?? []}
-              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
-            />
-          </div>
+          {/* GATED ON `showBlocked` (FIX 3, 15 Sep 2026): the questions step
+          mounts its OWN copy of this notice from `loaded.blockedFamilies` —
+          the very verdict its confirmation cards are built from — and passes
+          `showBlocked={false}` here so the two cannot disagree about which
+          family was blocked. Every other mount has no sibling notice, so it
+          keeps the default. */}
+          {showBlocked && (
+            <div className="mt-3">
+              {/* `?? []`, not a bare read: a tab left open across a deploy polls the
+              OLD route shape until it next reloads, same as `cis`/`categorised`
+              below tolerate an older response rather than throwing on one. */}
+              <BlockedDocumentsNotice
+                blockedFamilies={progress.blockedFamilies ?? []}
+                reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+              />
+            </div>
+          )}
 
           {progress.read > 0 && (
             <p className="mt-3 text-sm font-medium">
@@ -452,35 +582,35 @@ export function ParseProgressList(
             </p>
           )}
 
-          <ul className="mt-4 space-y-2">
-            {rows.map((file) => (
-              <li
-                key={file.key}
-                className="border-border flex flex-col gap-0.5 border-b pb-2 last:border-b-0 last:pb-0"
+          {/* GROUPED BY FAMILY, so a long list does not push the rest of the
+          page down — see DocumentFamilyGroup.tsx. A family with no files
+          renders no group at all, rather than an empty one. */}
+          <div className="mt-4 space-y-4">
+            {bankRows.length > 0 && (
+              <DocumentFamilyGroup
+                title="Bank statements"
+                count={bankRows.length}
               >
-                <span className="text-sm font-medium">{file.name}</span>
-                <span
-                  className={cn(
-                    "text-xs",
-                    file.state === "read" || file.state === "waiting"
-                      ? "text-muted-foreground"
-                      : "text-destructive",
-                  )}
-                >
-                  {STATE_COPY[file.state]}
-                </span>
-                {/* WHY, alongside the "send it again" call to action above —
-                never in place of it. Only a `failed` file carries a reason;
-                `missing` never does, since nothing was ever read to have a
-                reason about. */}
-                {file.reason && (
-                  <span className="text-muted-foreground text-xs">
-                    {REASON_COPY[file.reason]}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+                <ul className="space-y-2">
+                  {bankRows.map((file) => (
+                    <FileRow key={file.key} file={file} />
+                  ))}
+                </ul>
+              </DocumentFamilyGroup>
+            )}
+            {cardRows.length > 0 && (
+              <DocumentFamilyGroup
+                title="Credit card statements"
+                count={cardRows.length}
+              >
+                <ul className="space-y-2">
+                  {cardRows.map((file) => (
+                    <FileRow key={file.key} file={file} />
+                  ))}
+                </ul>
+              </DocumentFamilyGroup>
+            )}
+          </div>
 
           {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
@@ -508,18 +638,6 @@ export function ParseProgressList(
             </p>
           )}
 
-          {/* THE AUTO-ADVANCE HANDOVER. A subbie who waited said "if it just
-          automatically sends you to that page once they have been analysed
-          that would prevent people thinking 'what am I meant to do now'" — this
-          is that. jsdom cannot observe the `window.location.assign` call above,
-          so this line is the observable half of the same event: it renders in
-          lockstep with the navigation request, sent only once via `advanced`. */}
-          {handingOver && (
-            <p className="mt-4 text-sm font-medium" role="status">
-              Ready. Taking you to your questions.
-            </p>
-          )}
-
           {/* THE ENDING — the answer to "nothing happened".
           Until this link existed, the line above was the last thing that ever
           happened to a subbie on this screen: they were told N places were
@@ -544,15 +662,49 @@ export function ParseProgressList(
           ⚠️ `&& token` GUARDS AN EMPTY STRING, NOT A MISSING CREDENTIAL. The
           type forecloses every other way to reach a falsy token here — keep it
           rather than reading it as dead narrowing left over from the leadId
-          arm. */}
-          {progress.categorised === "done" && token && (
-            <a
-              href={`/upload/${encodeURIComponent(token)}/questions`}
-              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
-            >
-              Check what we found
-            </a>
-          )}
+          arm.
+
+          ⛔ `nextHref === undefined` — ONE ONWARD CONTROL, NEVER TWO THAT
+          DISAGREE (controller ruling, 15 Sep 2026). A caller that supplies a
+          string gets the STEP GATE below instead, which points past THIS page
+          (e.g. to the review step) rather than at this same list again — the
+          two must never both render, or a subbie on the bank step would see
+          this anchor jump straight past the review step they are meant to
+          see next.
+
+          ⚠️ IT TESTS `undefined`, NOT FALSINESS, and that distinction is the
+          whole of the `null` state. `!nextHref` was true for BOTH omitted and
+          `null`, so the questions step — which passes `null` to say it is
+          terminal — rendered this anchor pointing at `/questions`, i.e. at the
+          page the reader was already on. */}
+          {progress.categorised === "done" &&
+            token &&
+            nextHref === undefined && (
+              <a
+                href={`/upload/${encodeURIComponent(token)}/questions`}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+              >
+                Check what we found
+              </a>
+            )}
+
+          {/* THE STEP GATE. Only rendered when a caller opts a page into being
+          drawn as a step rather than a panel (see `ParseProgressNext` above).
+          Disabled while categorisation is anything but `done` — including
+          `unknown`, a FAILED READ rather than a finished one — and a document
+          navigation once it opens, for the same credential-in-the-URL reason
+          the "Check what we found" anchor above is a plain `<a>` and not a
+          `<Link>`. */}
+          {nextHref &&
+            (progress.categorised === "done" ? (
+              <Button className="mt-4" render={<a href={nextHref} />}>
+                Next
+              </Button>
+            ) : (
+              <Button className="mt-4" disabled>
+                Next
+              </Button>
+            ))}
 
           {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
           A file that failed to parse fails identically on a second run, and

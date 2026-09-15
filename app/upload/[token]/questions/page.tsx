@@ -40,7 +40,7 @@
  */
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
@@ -51,9 +51,11 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -64,6 +66,7 @@ import {
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -127,15 +130,40 @@ export default async function TokenQuestionsPage({
   // them indistinguishable here.
   if (!leadId) notFound();
 
-  // Records that the step was opened, which no artefact can show.
-  if (leadId) await recordStationVisit(leadId, "questions");
-
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
   const artifacts = await loadCaseArtefacts(leadId);
-  // `leadId` is guaranteed non-null here (the notFound() above already refused
-  // a missing one), so knowledge is always `known` or `unreadable`, never
-  // `no_lead`.
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back is legitimate. This page has no top-of-function flag
+  // gate, so both `TOKEN_JOURNEY_STEPPED` and `artifacts` gate it here.
+  // Being the last built station, this is the one page that can actually be
+  // redirected AWAY FROM by this guard (a subbie whose artefacts have not yet
+  // reached `questions` deep-linking straight to it) — never redirected INTO
+  // wrongly, because the target is always the real position, never a
+  // hardcoded later station. `redirect()` throws `NEXT_REDIRECT` and must
+  // stay outside any try/catch — there is none here.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const target = redirectTargetForStep(
+      "questions",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
+  // Records that the step was opened, which no artefact can show. BELOW the
+  // redirect check (FIX 2, 15 Sep 2026), not before it as this used to be:
+  // `redirect()` throws, so recording first would still have written a
+  // `questions` visit for a request the guard immediately bounced away,
+  // inflating the drop-off metric this call exists to produce in the
+  // direction that looks like success.
+  if (leadId) await recordStationVisit(leadId, "questions");
+
+  // `leadId` is guaranteed non-null here (the notFound() above already
+  // refused a missing one), so knowledge is always `known` or `unreadable`,
+  // never `no_lead`.
   const knowledge: JourneyKnowledge = artifacts
     ? { kind: "known", artifacts }
     : { kind: "unreadable" };
@@ -148,6 +176,7 @@ export default async function TokenQuestionsPage({
         furthestPosition("questions", positionFromArtifacts(artifacts)),
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: TOKEN_JOURNEY_STEPPED,
           nav: { kind: "token", token, here: "questions" },
         },
       )
@@ -231,6 +260,38 @@ export default async function TokenQuestionsPage({
             .
           </p>
         ) : null}
+
+        {/* THE DOCUMENT LIST, WITH NO WAY TO ADD TO IT.
+        *"I should not be able to add documents at this stage. Right now, it
+        has the same upload form as the Bank documents step."* (Gabriel,
+        staging, 15 Sep 2026.) `ParseProgressList` carries no upload form of
+        its own — it never has — so mounting it here shows what we hold
+        (bank, credit card and, since `showCis` defaults to `true`, CIS
+        statements too) without offering a way to send more. The re-upload
+        door for a failed parse stays on the review step, where a failure is
+        actually reported next to a "send it again" control.
+
+        ⛔ `nextHref={null}` MEANS TERMINAL, AND OMITTING IT WOULD NOT. Omitted,
+        the panel falls back to its legacy "Check what we found" anchor, which
+        points at `/questions` — this page. That renders a primary button
+        linking the reader to where they already are, which is the same defect
+        this journey spent 15 Sep 2026 removing from the VAT gate, the returning
+        screen and every expired-link panel. There is nothing further this step
+        sends a subbie on to yet, so it says so explicitly.
+
+        `showBlocked={false}` (FIX 3, 15 Sep 2026): this page mounts its OWN
+        `BlockedDocumentsNotice` below, from `loaded.blockedFamilies` — the
+        same verdict its confirmation cards are built from. Leaving this
+        mount's own copy on would read a SEPARATE poll response
+        (`progress.blockedFamilies`) and could name a different blocked
+        family on the same screen. */}
+        <div className="mb-2">
+          <ParseProgressList
+            token={token}
+            nextHref={null}
+            showBlocked={false}
+          />
+        </div>
 
         {failed ? (
           <LoadFailureNotice />

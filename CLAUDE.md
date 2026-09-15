@@ -96,6 +96,45 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   **Do instead:** grep for `beforeunload` as well as the in-app veto before claiming a warning is
   gone entirely.
 
+- **Quoting the tokenised journey's route shape without checking `TOKEN_JOURNEY_STEPPED`** —
+  there are two shapes in the tree at once, deliberately, and which one is live is per
+  environment. Off (production, and code by default): `/upload/[token]` is the CIS page and
+  `/cis` and `/review` 404. On (staging only, since 15 Sep 2026): `/upload/[token]` is a
+  redirector to the step the subbie's artefacts imply, `/upload/[token]/cis` is the CIS page,
+  and `/upload/[token]/review` is a new AI-review step. Every doc sentence naming an `/upload`
+  path is true in only one of the two worlds. **Do instead:** read `config/token-journey.ts` and
+  the `wrangler.jsonc` `env.preview.vars` / `env.production.vars` blocks before quoting a path,
+  and say which world you mean.
+
+- **Copy that instructs the reader to do something the screen gives them no way to do** — five
+  instances shipped this way in one day (15 Sep 2026) before being caught, all the same shape: a
+  sentence asserts or instructs, and the state that produces it makes the sentence false or
+  unactionable. The VAT gate said "get in touch" and rendered no link, on a screen while
+  `/contact` had a working form all along (#564). The returning-subbie screen said "we have sent
+  your link to the mobile we have on file" on the one branch of `sendReturnLink` that sends
+  nothing (#565). Every expired-link screen said "ask Quibo for a fresh one" with nothing to
+  press, and dated the link at "a few days" when the TTL has been 90 days (`UPLOAD_TOKEN_TTL_DAYS`,
+  `config/uploads.ts`) since 28 Aug (#566). The MFA challenge told a locked-out customer to get
+  in touch with no link anywhere in the file (#567). **Do instead:** for every sentence that
+  instructs or asserts, name the exact state that produces it and check the sentence is true and
+  actionable in ALL of them, not just the one you had in mind while writing it.
+
+- **A test whose NAME carries the requirement and whose BODY does not** — this shape passed
+  review seven times on one plan (Stage 3, 15 Sep 2026) before mutation testing caught it: the
+  test's title states the constraint, but the assertions inside it hold under the wrong
+  implementation too. Instances: an MFA test asserted the words "get in touch" appeared while
+  nothing on the page was clickable; an idempotency test compared two timestamps written in the
+  same millisecond, so it passed against an unconditional overwrite 1999 times in 2000; an
+  "earliest stamp" test used a fixture where the correct rule and the wrong rule gave the same
+  answer; a redirector test asserted where it redirected but never asserted the constraint the
+  task existed to enforce; a review-step test named for a Next button's destination never
+  checked its `href`; a guard tested falsiness where it needed `=== undefined`, which every other
+  test in its own block happened to pass under regardless; and a loop test written into Task 8's
+  own brief FAILS against a correct implementation. **Do instead:** for each load-bearing
+  assertion, construct the plausible wrong implementation in your head and confirm the test
+  would fail against it before trusting it passes against the right one — report mutation
+  results, not a reading of the test file.
+
 ## Project Overview
 
 **TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, answers **one question — their average MONTHLY pay, NET of CIS** ("What actually lands in your bank, after CIS comes off") — and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
@@ -246,7 +285,7 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 ## Document Intake
 
-Three upload doors have a **mounted UI** handing documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form on `/upload/[token]` (files-only CIS statements, no identity, repeatable — the token is NOT spent), its bank-statement form on `/upload/[token]/bank` (**a separate page since #557, 14 Sep 2026** — one family per page, so the rail's two document stations each have something to open), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. The calculator had its own bank-statement and `"cis"` steps; Stage 1 (14 Sep 2026) removed them along with every other calculator step past `capture`, so both file kinds are now reachable only through the token page. ⚠️ **Count doors from routes, not from mounted forms** (the mistake this section itself made until 14 Sep 2026): `POST /api/cis-documents/submit` (identity-bearing, claims the token, stamps `submitted_at`) still exists and is fully functional — it is `CisUploadForm`, its only UI, that has no production mounter today, not the route (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)). Bank statements' ownership type still carries **three** proofs (`session` / `token` / `case`), but `session` is now unconstructed in production — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
+Three upload doors have a **mounted UI** handing documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form (files-only CIS statements, no identity, repeatable — the token is NOT spent), its bank-statement form on `/upload/[token]/bank` (**a separate page since #557, 14 Sep 2026** — one family per page, so the rail's two document stations each have something to open), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. ⚠️ **The CIS form's route depends on `TOKEN_JOURNEY_STEPPED` (`config/token-journey.ts`), default-closed and set on staging only, absent from production (`wrangler.jsonc`'s `env.preview.vars`)**: off, it lives at `/upload/[token]` itself; on, `/upload/[token]` stops rendering a form at all and becomes a redirector to whichever step the subbie's artefacts imply, and the CIS form moves to `/upload/[token]/cis`. Never quote either path without saying which world you mean — see the corrections-list entry below. The calculator had its own bank-statement and `"cis"` steps; Stage 1 (14 Sep 2026) removed them along with every other calculator step past `capture`, so both file kinds are now reachable only through the token page. ⚠️ **Count doors from routes, not from mounted forms** (the mistake this section itself made until 14 Sep 2026): `POST /api/cis-documents/submit` (identity-bearing, claims the token, stamps `submitted_at`) still exists and is fully functional — it is `CisUploadForm`, its only UI, that has no production mounter today, not the route (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)). Bank statements' ownership type still carries **three** proofs (`session` / `token` / `case`), but `session` is now unconstructed in production — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
 
 ⚠️ **The bank-statement form's second drop zone for credit-card statements ships on the tokenised `/upload/[token]/bank` page.** The signed-in **dashboard** stays bank-only, and only because its route reads no `cardFiles`. Do not increment a door count when a file family is added; re-derive it from routes, not from documents.
 
@@ -278,6 +317,7 @@ The return-declaration gate **is mounted** in the dashboard's `PreparedReturnFlo
 | Recompute | — | — | built, pure |
 | Auto second-check | `SECOND_CHECK_SIGNED_OFF` | **`true`** | open — 30% of turnover, £5,000 single claim |
 | Export to Aaron | — | — | **Not built.** |
+| Stepped tokenised journey | `TOKEN_JOURNEY_STEPPED` | off | **staging only** — deliberately absent from production (`wrangler.jsonc`); redirector + `/cis`/`/review` routes only exist in that world, see the corrections-list entry above |
 
 Admin routes **remain as the fallback** wherever the auto pipeline is off — bypassed when on, never removed. `ANTHROPIC_API_KEY` is proven **non-empty in both** environments (18 Aug 2026), which proves **length, not validity**; quibo-live has run **zero** parses, so **the first real parse is still the first proof the key works**.
 
