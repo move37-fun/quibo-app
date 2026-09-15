@@ -112,9 +112,9 @@ describe("buildParseProgress", () => {
       },
     ] as FileParseStatus[]);
 
-    const serialised = JSON.stringify(progress);
-    expect(serialised).not.toContain("missing_balances");
-    expect(serialised).not.toContain("1540.70");
+    const serialized = JSON.stringify(progress);
+    expect(serialized).not.toContain("missing_balances");
+    expect(serialized).not.toContain("1540.70");
     expect(progress.files[0]?.reason).toBe("figures_missing");
   });
 
