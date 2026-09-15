@@ -296,7 +296,12 @@ describe("loadCaseProposals", () => {
     // unreconciled batch, not a partial one.
     summarizeParsedFiles.mockReturnValue([
       { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
-      { kind: "failed", reconCode: "balance_mismatch", detail: null },
+      {
+        kind: "failed",
+        source: "bank",
+        reconCode: "balance_mismatch",
+        detail: null,
+      },
     ]);
     assessBatchForGrouping.mockReturnValue({
       kind: "incomplete",

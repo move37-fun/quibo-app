@@ -77,7 +77,12 @@ describe("nextStep", () => {
       nextStep(
         [
           reconciled(),
-          { kind: "failed", reconCode: "balance_mismatch", detail: null },
+          {
+            kind: "failed",
+            source: "bank",
+            reconCode: "balance_mismatch",
+            detail: null,
+          },
         ],
         untouched,
       ),
@@ -92,7 +97,7 @@ describe("nextStep", () => {
       nextStep(
         [
           { kind: "unparsed" },
-          { kind: "failed", reconCode: "x", detail: null },
+          { kind: "failed", source: "bank", reconCode: "x", detail: null },
         ],
         untouched,
       ),

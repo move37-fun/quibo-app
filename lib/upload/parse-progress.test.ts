@@ -81,6 +81,7 @@ describe("buildParseProgress", () => {
       { kind: "unparsed" },
       {
         kind: "failed",
+        source: "bank",
         reconCode: "opening_mismatch",
         detail: "opening 1234 vs 5678",
       },
@@ -106,6 +107,7 @@ describe("buildParseProgress", () => {
     const statuses = [
       {
         kind: "failed",
+        source: "bank",
         reconCode: "closing_mismatch",
         detail: "closing 918342 vs 918000",
       },

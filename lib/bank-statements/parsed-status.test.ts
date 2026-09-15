@@ -33,7 +33,10 @@ import {
   type FileParseStatus,
   summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
-import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
+import type {
+  ParsedStatementRecord,
+  StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -63,6 +66,26 @@ function row(over: Partial<ParsedStatementRecord>): ParsedStatementRecord {
 /** A fake statement the mocked gate will accept or reject. */
 function stmt(good: boolean) {
   return { good } as unknown as ParsedStatementRecord["parsed"];
+}
+
+/**
+ * A row that was attempted but never produced a transcription (`parsed: null`) —
+ * the "attempted, nothing parsed" failure path in `summarizeFiles`, which reports
+ * the row's OWN stored `reconCode`/`detail` rather than re-deriving from a gate.
+ * Used below to prove `summarizeParsedFiles` stamps the family from the row's
+ * PERSISTED `sourceType` onto that failure, the same way it already does for
+ * `reconciled`.
+ */
+function failedRow(
+  over: Partial<ParsedStatementRecord> & { sourceType: StatementSourceType },
+): ParsedStatementRecord {
+  return row({
+    outcome: "failed",
+    parsed: null,
+    reconCode: "transport_failed",
+    detail: "upstream 529",
+    ...over,
+  });
 }
 
 /**
@@ -116,6 +139,7 @@ describe("summarizeParsedFiles", () => {
     );
     expect(statuses[0]).toEqual({
       kind: "failed",
+      source: "bank",
       reconCode: "balance_mismatch",
       detail: "live detail",
     });
@@ -156,6 +180,7 @@ describe("summarizeParsedFiles", () => {
     );
     expect(statuses[0]).toEqual({
       kind: "failed",
+      source: "bank",
       reconCode: "transport_failed",
       detail: "upstream 529",
     });
@@ -231,6 +256,43 @@ describe("summarizeParsedFiles", () => {
       kind: "reconciled",
       source: "credit_card",
     });
+  });
+
+  it("stamps a failed bank row with its family", () => {
+    const statuses = summarizeParsedFiles(
+      ["a.pdf"],
+      [
+        failedRow({
+          filePath: "a.pdf",
+          sourceType: "bank",
+          reconCode: "balance_mismatch",
+        }),
+      ],
+    );
+    expect(statuses[0]).toMatchObject({ kind: "failed", source: "bank" });
+  });
+
+  it("stamps a failed credit card row with its family", () => {
+    const statuses = summarizeParsedFiles(
+      ["a.pdf"],
+      [
+        failedRow({
+          filePath: "a.pdf",
+          sourceType: "credit_card",
+          reconCode: "missing_balances",
+        }),
+      ],
+    );
+    expect(statuses[0]).toMatchObject({
+      kind: "failed",
+      source: "credit_card",
+    });
+  });
+
+  it("leaves unparsed and no_file without a family, because no row exists to name one", () => {
+    const statuses = summarizeParsedFiles(["a.pdf", "b.pdf"], []);
+    expect(statuses[0]).not.toHaveProperty("source");
+    expect(statuses[1]).not.toHaveProperty("source");
   });
 });
 
@@ -339,7 +401,12 @@ describe("assessBatchForGrouping", () => {
     for (const other of [
       { kind: "unparsed" } as const,
       { kind: "no_file" } as const,
-      { kind: "failed", reconCode: "balance_mismatch", detail: null } as const,
+      {
+        kind: "failed",
+        source: "bank",
+        reconCode: "balance_mismatch",
+        detail: null,
+      } as const,
     ]) {
       expect(assessBatchForGrouping([bankStatus(APRIL), other])).toEqual({
         kind: "incomplete",

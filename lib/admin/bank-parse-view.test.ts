@@ -39,6 +39,7 @@ describe("toBankParseFiles", () => {
     const statuses: FileParseStatus[] = [
       {
         kind: "failed",
+        source: "bank",
         reconCode: "balance_mismatch",
         detail: "does not add up",
       },

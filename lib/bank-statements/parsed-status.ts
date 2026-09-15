@@ -8,7 +8,10 @@
  * `ReconciledChain`.
  */
 
-import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
+import type {
+  ParsedStatementRecord,
+  StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
 import {
   reconcileBankBatch,
   reconcileBankStatement,
@@ -31,14 +34,16 @@ import type {
 } from "@/lib/statement-parse/types";
 
 /**
- * One file's state. `no_file`/`unparsed`/`failed` carry no family — a file we
- * could not transcribe has no distinguishing document to read a family off. The
- * `reconciled` case is tagged with the PERSISTED `source` (see
- * `summarizeParsedFiles` below), never sniffed from which balance fields the
- * parsed statement happens to carry: a family's own distinguishing field can
- * itself be the thing that failed to parse, and sniffing on it would silently
- * misfile a card statement as a bank one — the exact inversion this whole
- * document family exists to prevent.
+ * One file's state. `no_file`/`unparsed` carry no family — neither has a
+ * `parsed_statements` row, so neither has a persisted `sourceType` to name a
+ * family with, and inventing one (from a filename, from position, from the
+ * sibling pass) would let a batch categorise while one of its files was still
+ * in flight. `reconciled` and `failed` ARE tagged with the PERSISTED `source`
+ * (see `summarizeParsedFiles` below), never sniffed from which balance fields
+ * the parsed statement happens to carry: a family's own distinguishing field
+ * can itself be the thing that failed to parse, and sniffing on it would
+ * silently misfile a card statement as a bank one — the exact inversion this
+ * whole document family exists to prevent.
  */
 export type FileParseStatus =
   | { kind: "no_file" }
@@ -53,7 +58,21 @@ export type FileParseStatus =
       source: "credit_card";
       statement: Reconciled<ParsedCardStatement>;
     }
-  | { kind: "failed"; reconCode: string | null; detail: string | null };
+  | {
+      kind: "failed";
+      /**
+       * Which family this file was parsed as, from the row's PERSISTED
+       * `sourceType`, never sniffed.
+       *
+       * ⛔ PRESENT ON `failed` AND DELIBERATELY ABSENT ON `unparsed`/`no_file`.
+       * A failed file has a `parsed_statements` row, so its family is a fact. An
+       * unparsed one has no row at all, and inventing a family for it would let a
+       * batch categorise while one of its files was still in flight.
+       */
+      source: StatementSourceType;
+      reconCode: string | null;
+      detail: string | null;
+    };
 
 /**
  * Reshape one stored row for the generic per-family summariser, narrowed to the
@@ -161,8 +180,8 @@ export function summarizeParsedFiles(
     // actually attempted the file (a `failed` row is more informative than a
     // sibling pass's `unparsed`/`no_file`), falling back to the bank pass's
     // answer when both agree — which they always do for `no_file`/`unparsed`.
-    if (bank.kind === "failed") return bank;
-    if (card.kind === "failed") return card;
+    if (bank.kind === "failed") return { ...bank, source: "bank" };
+    if (card.kind === "failed") return { ...card, source: "credit_card" };
     return bank;
   });
 }
