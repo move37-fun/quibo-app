@@ -34,6 +34,14 @@ const MAX_POLLS = 150;
  * message. The bank-statement form below this list is the answer, and it already
  * exists.
  *
+ * ⛔ `unreadable`'S ENTRY MAKES NO DIAGNOSIS — the action alone. It used to open
+ * with "We couldn't read this one", which is FALSE for a `figures_missing` row:
+ * every one of a customer's card statements can hit that code while having been
+ * transcribed perfectly, so the row told a subbie skimming on a phone that a
+ * fine document was unreadable, they re-scanned it, and never sent the summary
+ * page that would actually fix it. `REASON_COPY` below is now the ONLY place a
+ * failed row diagnoses anything; this Record only ever says what to DO.
+ *
  * APOSTROPHES ARE THE LITERAL ’ THROUGHOUT, never `&apos;` — an entity in a JSX text
  * node that opens with a space after an expression and wraps onto a second line
  * makes Turbopack drop the leading space and weld two words together in live copy,
@@ -42,22 +50,41 @@ const MAX_POLLS = 150;
 const STATE_COPY: Record<CustomerFileState, string> = {
   waiting: "Waiting to be read",
   read: "Read and checked",
-  unreadable:
-    "We couldn’t read this one. Send it again below and we’ll try the new copy",
+  unreadable: "Send it again below and we’ll try the new copy",
   missing: "This one didn’t reach us. Send it again below",
 };
 
 /**
- * WHY a `failed` file couldn’t be used, shown alongside — never instead of —
- * `STATE_COPY.unreadable`'s "send it again" call to action. Mapped server-side
- * by `failureReasonFor` (lib/upload/parse-failure-reason.ts) from a closed set
- * of recon codes, so this Record can never render a raw internal code: an
- * unrecognised one always arrives here as `generic`.
+ * WHY a `failed` file couldn’t be used — the ONE place a failed row makes a
+ * diagnosis (see the warning on `STATE_COPY` above, which deliberately makes
+ * none). Mapped server-side by `failureReasonFor`
+ * (lib/upload/parse-failure-reason.ts) from a closed set of recon codes, so
+ * this Record can never render a raw internal code: an unrecognised one always
+ * arrives here as `generic`. Every `failed` row carries a `reason` by
+ * construction, so no row loses its explanation by this Record existing
+ * separately from `STATE_COPY`.
  *
  * ⚠️ `figures_missing` reads "we could not CHECK it", not "we could not read
  * it" — that distinction is the whole reason this Record exists. It is the
  * case every one of a customer's card statements can hit: transcribed fine,
  * simply missing the balance the reconciliation check needs.
+ *
+ * ⚠️ `generic` covers `transport_failed` and `file_unavailable` too — both
+ * failures at OUR end (the model call failed; we could not read the file back
+ * out of storage), never evidence the document itself was unreadable. Its
+ * copy must not assert anything about the document or imply the subbie did
+ * anything wrong.
+ *
+ * ⚠️ `wrong_document` is mapped from `invalid_response`, which fires BOTH on a
+ * genuine document-kind mismatch AND when the model returns a malformed
+ * response about a perfectly good statement — `ParseResult` carries only a
+ * free-text `error` with a `source_mismatch:` prefix convention, so this
+ * boundary cannot currently tell the two apart (and this module must not
+ * change lib/statement-parse/ to make it able to). The copy below asserts only
+ * what we actually know — that we could not tell what the document is — which
+ * is true under both causes. A distinct `source_mismatch` recon code would let
+ * this go back to asserting the mismatch directly; that is a deliberate
+ * follow-up, not an oversight.
  */
 const REASON_COPY: Record<ParseFailureReason, string> = {
   figures_missing:
@@ -66,8 +93,10 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
     "The payments on this one do not add up to the balances shown, so a page may be missing.",
   unreadable_pages:
     "Some of the pages were too blurry to read. A clear PDF from your banking app works best.",
-  wrong_document: "This does not look like a bank or credit card statement.",
-  generic: "We could not read this one.",
+  wrong_document:
+    "We could not tell what kind of document this is. Please check it is a bank or credit card statement and send it again.",
+  generic:
+    "Something went wrong on our end while we were checking this one. Please send it again and we will take another look.",
 };
 
 /**

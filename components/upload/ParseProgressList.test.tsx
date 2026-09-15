@@ -72,7 +72,9 @@ describe("ParseProgressList", () => {
     expect(screen.getByText("april.pdf")).toBeTruthy();
     expect(screen.getByText(/read and checked/i)).toBeTruthy();
     expect(screen.getByText(/waiting to be read/i)).toBeTruthy();
-    expect(screen.getByText(/couldn’t read this one/i)).toBeTruthy();
+    // The unreadable row's own line is the action, not a diagnosis (see the
+    // "the failure reason" tests below for that).
+    expect(screen.getByText(/we’ll try the new copy/i)).toBeTruthy();
     expect(screen.getByText(/didn’t reach us/i)).toBeTruthy();
   });
 
@@ -127,6 +129,35 @@ describe("ParseProgressList", () => {
       );
       expect(screen.queryByText(/we could not/i)).toBeNull();
       expect(screen.queryByText(/too blurry/i)).toBeNull();
+    });
+
+    it("never claims a figures_missing row could not be read — it WAS read fine", async () => {
+      // ⛔ THE CRITICAL REGRESSION. `missing_balances` — every one of a
+      // customer's card statements can hit this — means the document was
+      // transcribed perfectly and simply lacks the balance the check needs.
+      // The row must never contradict that by also saying it couldn't be
+      // read, or a subbie re-scans an already-fine document instead of
+      // sending the summary page that would actually fix it.
+      answer(
+        progress({
+          files: [
+            {
+              name: "visa.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/could not check it adds up/i)).toBeTruthy(),
+      );
+      const text = container.textContent ?? "";
+      expect(text).not.toMatch(/could not read/i);
+      expect(text).not.toMatch(/couldn.t read/i);
     });
   });
 
