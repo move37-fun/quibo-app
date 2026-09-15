@@ -98,7 +98,17 @@ describe("POST /api/upload/parse-status", () => {
     await expect(res.json()).resolves.toEqual({
       ok: true,
       progress: {
-        files: [{ name: "march.pdf", state: "waiting", reason: null }],
+        // `family` crosses too, added 15 Sep 2026 so the client can GROUP the
+        // list by document type instead of inferring it from a filename. This
+        // assertion stays exact rather than becoming a subset match: it is the
+        // privacy boundary, so a new key appearing here must be a conscious act
+        // rather than something a loosened test absorbs. It carries no new
+        // information (the batch already knew each file's `sourceType`) and it
+        // is still names and states only, never a path, a recon code, a figure
+        // or `detail`.
+        files: [
+          { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
         read: 0,
         total: 1,
         spendLines: 0,
@@ -272,7 +282,7 @@ describe("POST /api/upload/parse-status", () => {
       };
 
       expect(body.progress?.files).toEqual([
-        { name: "march.pdf", state: "waiting", reason: null },
+        { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
       ]);
     });
   });
