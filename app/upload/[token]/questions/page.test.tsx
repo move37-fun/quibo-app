@@ -13,6 +13,7 @@
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
 const state = vi.hoisted(() => ({
@@ -24,13 +25,10 @@ const state = vi.hoisted(() => ({
   > | null,
   taxonomySignedOff: true,
   stepped: false,
-  artefacts: null as {
-    cisDocumentsReceived: boolean;
-    statementBatchCount: number;
-    proposalCount: number;
-    answerCount: number;
-    declarationCount: number;
-  } | null,
+  // Annotated with the real type rather than a hand-kept copy of its fields:
+  // a structural cast cannot drift loudly, which is how three sibling files
+  // silently lost the ability to represent a subbie who skipped the CIS step.
+  artefacts: null as JourneyArtifacts | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -492,6 +490,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
+        cisSkipped: false,
       };
       await expect(renderPage()).rejects.toThrow(
         "NEXT_REDIRECT:/upload/tok-good/review",
@@ -514,6 +513,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
+        cisSkipped: false,
       };
       await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
       expect(recordStationVisit).not.toHaveBeenCalled();
@@ -529,6 +529,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 1,
         answerCount: 1,
         declarationCount: 1,
+        cisSkipped: false,
       };
       await renderPage();
       expect(redirectMock).not.toHaveBeenCalled();
@@ -543,6 +544,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
+        cisSkipped: false,
       };
       await renderPage();
       expect(redirectMock).not.toHaveBeenCalled();

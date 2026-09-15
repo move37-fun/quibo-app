@@ -30,6 +30,15 @@ describe("redirectTargetForStep", () => {
   it("serves rather than redirects when the position has no page of its own", () => {
     // `form` is Stage 4's route. Redirecting to nowhere would be a 404 for a
     // subbie whose case is further along than any page we have built.
+    //
+    // ⚠️ THIS CASE DOES NOT REACH THE NULL-PATH BRANCH, and an earlier comment
+    // here claimed it did. `form` is the LAST station, so it is never ahead of
+    // anything: this returns null at the behind-is-served check, before
+    // `stepPathFor` is ever consulted. The branch is unreachable by
+    // construction rather than merely untested (the only other pathless
+    // station, `estimate`, is never returned by `positionFromArtifacts`), and
+    // the module doc now proves that. The case is kept because the OUTCOME it
+    // asserts is the one that matters to a subbie.
     expect(redirectTargetForStep("questions", "form", "tok")).toBeNull();
   });
 

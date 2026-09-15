@@ -79,13 +79,25 @@ export default async function BankUploadPage({
     ? await loadCaseArtefacts(progressLeadId)
     : null;
 
-  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
-  // position redirects to where they really are; one BEHIND it is served,
-  // because going back (sending another statement later) is legitimate. This
-  // page has no top-of-function flag gate (unlike `cis` and `review`, it
-  // renders in both journey worlds), so both `TOKEN_JOURNEY_STEPPED` and
-  // `artifacts` gate it here. `redirect()` throws `NEXT_REDIRECT` and must
-  // stay outside any try/catch — there is none here.
+  // ⚠️ CURRENTLY UNREACHABLE, ON PURPOSE, AND KEPT ANYWAY.
+  //
+  // `redirectTargetForStep` always SERVES `bank_documents`, at every position,
+  // because this station's input is the subbie's own files: they may come here
+  // whenever they like, exactly as they may go back to the CIS step. So this
+  // branch cannot fire today and there is no test for it, because there is
+  // nothing to provoke.
+  //
+  // It stays because `redirectTargetForStep` is the ONE definition of where a
+  // request belongs. Calling it means this page follows that rule wherever it
+  // goes next; deleting the call would bake today's exemption into a second
+  // place, which is the drift the single definition exists to prevent.
+  //
+  // (An earlier version of this comment described the ahead-redirect as live
+  // behaviour here. It never was, after the exemption landed, and a comment
+  // asserting a guard that cannot run is worse than no comment.)
+  //
+  // `redirect()` throws `NEXT_REDIRECT` and must stay outside any try/catch;
+  // there is none here.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
     const target = redirectTargetForStep(
       "bank_documents",

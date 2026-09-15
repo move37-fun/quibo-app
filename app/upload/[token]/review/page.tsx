@@ -135,15 +135,23 @@ export default async function ReviewStepPage({
           >
             Secure upload
           </Badge>
-          {/* FIX 6, 15 Sep 2026: "We're reading your statements" was false in
-              a state this page is reachable in — a returning subbie whose
-              statements are already read and sorted (going back to check the
-              review step is legitimate; see the step-guard's behind-is-
-              served rule). This heading makes no claim about WHERE the
-              reading has got to, so it stays true whether it is still
-              running or long finished. */}
+          {/* ⛔ THIS HEADING MUST BE TRUE IN ALL THREE STATES, AND IT TOOK TWO
+              GOES. The page is reachable while nothing has been read yet (the
+              common case, straight off the bank step), while reading is under
+              way, and long after everything is read and sorted — a subbie
+              going back to check is legitimate, see the step-guard's
+              behind-is-served rule.
+
+              "We're reading your statements" was false in the third.
+              "What we found in your statements" was false in the FIRST, which
+              is the primary one: it promised findings directly above
+              ParseProgressList's own rows reading "Waiting to be read".
+
+              A bare noun phrase claims nothing about progress, so it survives
+              all three. The per-file rows below say where the reading has
+              actually got to, which is the honest place for that. */}
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            What we found in your statements
+            Your statements
           </h1>
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
             Our AI reads what you sent and works out which payments count
