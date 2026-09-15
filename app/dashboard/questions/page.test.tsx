@@ -118,6 +118,12 @@ vi.mock("@/lib/live-questions/store", () => ({
   }),
 }));
 
+// The station-visit door: records that this case's lead opened this page,
+// independent of any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
 const loadCaseProposals = vi.fn();
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
@@ -221,6 +227,7 @@ vi.mock("@/components/journey/JourneyRail", () => ({
   JourneyRail: () => <div data-testid="journey-rail" />,
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
@@ -276,6 +283,7 @@ beforeEach(() => {
     answerCount: 0,
     declarationCount: 0,
   };
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 afterEach(cleanup);
@@ -1090,5 +1098,16 @@ describe("an answer a later upload has outgrown", () => {
     // above — a failed answer-scopes read is a different failure from an
     // unreadable journey-artefact count, so the rail must still show.
     expect(screen.getByTestId("journey-rail")).toBeTruthy();
+  });
+
+  it("records a questions station visit for the resolved case", async () => {
+    // No null-lead case exists on this page: the redirect above already sent
+    // away a session with no matched case, so only the positive call is
+    // assertable here.
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+
+    await QuestionsPage({ searchParams: Promise.resolve({ case: "lead-1" }) });
+
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "questions");
   });
 });

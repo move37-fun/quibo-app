@@ -22,6 +22,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
@@ -62,6 +63,10 @@ export default async function PreparedReturnPage({
   // No case, or one this session didn't actually match: back to the overview,
   // which owns picking one.
   if (!selectedCase) redirect("/dashboard");
+
+  // Records that the step was opened, which no artefact can show. No guard: the
+  // redirect above already sent away a session with no matched case.
+  await recordStationVisit(selectedCase.leadId, "form");
 
   const authorized = await getAuthorizationStore().latestForLead(
     selectedCase.leadId,

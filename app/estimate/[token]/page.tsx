@@ -10,6 +10,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   journeyStationsFrom,
@@ -95,6 +96,9 @@ export default async function EstimatePage({
     resolved.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  // Records that the step was opened, which no artefact can show.
+  if (leadId) await recordStationVisit(leadId, "estimate");
 
   // A NULL FIGURE IS NOT AN ERROR AND MUST NOT RENDER AS ZERO. It means the lead form
   // never asked (every lead captured before the earnings question), or the read failed.

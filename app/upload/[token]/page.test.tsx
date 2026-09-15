@@ -46,6 +46,12 @@ vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
 
+// The station-visit door: records that a lead opened this page, independent of
+// any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
 // The page's chrome is irrelevant here and drags in fonts/links; stub it out so the
 // test speaks only to which upload surfaces are offered.
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
@@ -65,6 +71,7 @@ vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
   ),
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import UploadPage from "./page";
 
 async function renderPage() {
@@ -86,6 +93,7 @@ beforeEach(() => {
   };
   state.status = "valid";
   notFound.mockClear();
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 // Each case renders the page fresh; without this the previous render's DOM is still
@@ -179,6 +187,22 @@ describe("/upload/[token] — both halves of one link", () => {
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
     expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeTruthy();
+  });
+
+  it("records a cis_documents station visit for the resolved lead", async () => {
+    // The page resolves the lead server-side from the token; the visit must
+    // carry that id, never one supplied by the browser.
+    await renderPage();
+
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "cis_documents");
+  });
+
+  it("records nothing when the token resolves no lead", async () => {
+    state.leadId = null;
+
+    await renderPage();
+
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 });
 

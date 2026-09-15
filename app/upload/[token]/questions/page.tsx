@@ -55,6 +55,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -124,6 +125,9 @@ export default async function TokenQuestionsPage({
   // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
   // them indistinguishable here.
   if (!leadId) notFound();
+
+  // Records that the step was opened, which no artefact can show.
+  if (leadId) await recordStationVisit(leadId, "questions");
 
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
