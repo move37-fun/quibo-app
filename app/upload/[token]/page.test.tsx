@@ -400,6 +400,11 @@ describe("/upload/[token] — the redirector", () => {
     };
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/cis");
+    // ⛔ THE REDIRECTOR MUST RECORD NO STATION VISIT. A wrong implementation
+    // that still redirects correctly but records the visit BEFORE the
+    // redirect (or unconditionally) would pass the assertion above and only
+    // show up here.
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 
   it("redirects a returning subbie straight to the step their artefacts imply", async () => {
@@ -416,6 +421,7 @@ describe("/upload/[token] — the redirector", () => {
     };
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 
   it("falls back to the questions step when the position is `form`", async () => {
@@ -434,6 +440,7 @@ describe("/upload/[token] — the redirector", () => {
     };
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
+    expect(recordStationVisit).not.toHaveBeenCalled();
   });
 
   it("does NOT redirect an expired token, which has no step to go to", async () => {
