@@ -174,7 +174,9 @@ npm run typecheck && ./node_modules/.bin/biome check .
 2. Otherwise every status is `reconciled` or `failed`, and each carries a `source`. Partition by it.
 3. A family is **usable** when it has at least one reconciled statement, no failed statement, and its own chain reconciles. Otherwise it is **blocked**, with `unreadable` when it holds a failure and the chain's own reason when it does not.
 4. At least one usable chain gives `ready`, carrying the usable chains and the blocked families.
-5. No usable chain gives `unchained`, with `broken` winning over `period_unreadable` exactly as today.
+5. No usable chain gives `incomplete` when any status is `failed`, and `unchained` otherwise, with `broken` winning over `period_unreadable` exactly as today.
+
+⚠️ **Rule 5's two branches are not interchangeable, and collapsing them changes an operator-facing code.** `incomplete` means we could not read everything; `unchained` means we read it all and it does not join. `runCategorize` renders them as `batch_incomplete` and `batch_unchained`, so a batch holding a failed file must keep reporting `incomplete` even though the reason it has no usable chain is now computed per family.
 
 ⚠️ **Rule 5 preserves today's behaviour for the case Gabriel actually hit.** His bank chain is broken too, so his batch still produces nothing. That is correct: this plan does not invent a chain that does not join.
 
@@ -211,10 +213,20 @@ describe("a batch with one good family and one bad", () => {
     expect(verdict.blocked).toEqual([{ source: "bank", reason: "broken" }]);
   });
 
-  it("is unchained when NO family is usable, exactly as before", () => {
+  it("is INCOMPLETE when no family is usable and something failed to parse", () => {
+    // Not `unchained`: a failure means we could not read everything, which is a
+    // different operator-facing code from "we read it all and it does not join".
     const verdict = assessBatchForGrouping([
       reconciledBank(jan), reconciledBank(marchWithAGap),
       { kind: "failed", source: "credit_card", reconCode: "missing_balances", detail: null },
+    ]);
+    expect(verdict.kind).toBe("incomplete");
+  });
+
+  it("is unchained when no family is usable and every file DID parse", () => {
+    const verdict = assessBatchForGrouping([
+      reconciledBank(jan), reconciledBank(marchWithAGap),
+      reconciledCard(cardJan), reconciledCard(cardMarchWithAGap),
     ]);
     expect(verdict.kind).toBe("unchained");
   });
