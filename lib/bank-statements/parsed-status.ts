@@ -19,7 +19,7 @@ import {
 } from "@/lib/statement-parse/card-statement";
 import {
   type ParsedFileRecord,
-  summariseFiles,
+  summarizeFiles,
 } from "@/lib/statement-parse/file-status";
 import type {
   BatchReconCode,
@@ -34,7 +34,7 @@ import type {
  * One file's state. `no_file`/`unparsed`/`failed` carry no family — a file we
  * could not transcribe has no distinguishing document to read a family off. The
  * `reconciled` case is tagged with the PERSISTED `source` (see
- * `summariseParsedFiles` below), never sniffed from which balance fields the
+ * `summarizeParsedFiles` below), never sniffed from which balance fields the
  * parsed statement happens to carry: a family's own distinguishing field can
  * itself be the thing that failed to parse, and sniffing on it would silently
  * misfile a card statement as a bank one — the exact inversion this whole
@@ -105,7 +105,7 @@ function toCardRecord(
 /**
  * Summarise every file in a batch, index-aligned with `filePaths`.
  *
- * The generic engine (`summariseFiles`) takes ONE `reconcile` function for its
+ * The generic engine (`summarizeFiles`) takes ONE `reconcile` function for its
  * whole call, so a single mixed-family batch cannot be summarised in one pass.
  * Instead every row is routed to its own pass by its PERSISTED `sourceType`
  * (never sniffed — see the note on `FileParseStatus` above), and a file's rows
@@ -113,7 +113,7 @@ function toCardRecord(
  * or the other, never both, so at most one pass reports anything but
  * `unparsed`/`no_file` for a given index.
  */
-export function summariseParsedFiles(
+export function summarizeParsedFiles(
   filePaths: readonly (string | null)[],
   rows: readonly ParsedStatementRecord[],
 ): FileParseStatus[] {
@@ -124,12 +124,12 @@ export function summariseParsedFiles(
     .filter((row) => row.sourceType === "credit_card")
     .map(toCardRecord);
 
-  const bankStatuses = summariseFiles(
+  const bankStatuses = summarizeFiles(
     filePaths,
     bankRows,
     reconcileBankStatement,
   );
-  const cardStatuses = summariseFiles(
+  const cardStatuses = summarizeFiles(
     filePaths,
     cardRows,
     reconcileCardStatement,
@@ -195,12 +195,12 @@ export type ReconciledChain =
  * twice. One is an UNDER-claim, the other an OVER-claim, and neither leaves
  * anything on screen looking wrong.
  *
- * Shared for the same reason `summariseParsedFiles` above is shared: FIVE
+ * Shared for the same reason `summarizeParsedFiles` above is shared: FIVE
  * surfaces must reach the same verdict — the admin categorise route (which
- * transmits, `lib/bank-statements/pipeline.ts`'s `runCategorise`), the admin
- * batch-review reader (`loadBatchReview`, `lib/categorise-review/load.ts`),
- * `loadCaseProposals` (which shows a customer the totals), `summariseBatchParse`
- * (`lib/admin/lead-detail.ts`, which feeds `categoriseDisabledReason` its
+ * transmits, `lib/bank-statements/pipeline.ts`'s `runCategorize`), the admin
+ * batch-review reader (`loadBatchReview`, `lib/categorize-review/load.ts`),
+ * `loadCaseProposals` (which shows a customer the totals), `summarizeBatchParse`
+ * (`lib/admin/lead-detail.ts`, which feeds `categorizeDisabledReason` its
  * `chain` label rather than calling this function itself), and the automatic
  * pipeline's own step decider (`nextStep`, `lib/bank-statements/pipeline-steps.ts`).
  * (This used to say three, from before the automatic pipeline and the batch
@@ -209,7 +209,7 @@ export type ReconciledChain =
  * spend figures are complete, so there is exactly one copy.
  *
  * `statuses` is index-aligned with the batch's own file list (that is what
- * `summariseParsedFiles` returns), so its length IS the batch's file count — a
+ * `summarizeParsedFiles` returns), so its length IS the batch's file count — a
  * zero-length batch is reported `incomplete`, never vacuously ready.
  *
  * Costs no model call and no read: it is arithmetic over statements already in

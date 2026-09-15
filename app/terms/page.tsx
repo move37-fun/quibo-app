@@ -120,7 +120,7 @@ export default function Terms() {
           no fee" heading and claim are gone deliberately: nothing in the
           codebase can tell whether HMRC has paid (we are not the subbie's
           agent, so HMRC tells us nothing), so the previous wording promised a
-          condition we cannot observe. Mirrors app/api/dashboard/authorise. */}
+          condition we cannot observe. Mirrors app/api/dashboard/authorize. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">

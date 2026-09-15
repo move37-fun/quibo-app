@@ -92,10 +92,10 @@ describe("POST /api/admin/login-link", () => {
     await POST(post({ id: TARGET }));
 
     const entry = logAdminAction.mock.calls[0]?.[0] as { metadata: unknown };
-    const serialised = JSON.stringify(entry.metadata);
-    expect(serialised).not.toContain("token_hash");
-    expect(serialised).not.toContain("abc");
-    expect(serialised).not.toContain("aaron@example.com");
+    const serialized = JSON.stringify(entry.metadata);
+    expect(serialized).not.toContain("token_hash");
+    expect(serialized).not.toContain("abc");
+    expect(serialized).not.toContain("aaron@example.com");
   });
 
   it("withholds the link when the audit row could not be written", async () => {

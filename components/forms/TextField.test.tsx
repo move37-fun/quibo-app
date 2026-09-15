@@ -41,7 +41,7 @@ function Harness({
 }
 
 /** The <label> element itself, and the input its `for` points at. */
-function labelled(text: string) {
+function labeled(text: string) {
   const label = screen.getByText(text, { selector: "label" });
   const input = document.getElementById(label.getAttribute("for") ?? "");
   return { label, input };
@@ -52,7 +52,7 @@ afterEach(cleanup);
 describe("TextField", () => {
   it("renders a real <label> wired to the input", () => {
     render(<Harness />);
-    const { input } = labelled("Postcode");
+    const { input } = labeled("Postcode");
     expect(input?.tagName).toBe("INPUT");
   });
 
@@ -62,7 +62,7 @@ describe("TextField", () => {
     // re-introducing a size prop is precisely the change that made `lg` mean 36px
     // on a Button and 44px on an Input.
     render(<Harness />);
-    expect(labelled("Postcode").input?.getAttribute("data-size")).toBeNull();
+    expect(labeled("Postcode").input?.getAttribute("data-size")).toBeNull();
   });
 
   it("writes what is typed into the form", () => {
@@ -74,7 +74,7 @@ describe("TextField", () => {
         }}
       />,
     );
-    fireEvent.change(labelled("Postcode").input as HTMLInputElement, {
+    fireEvent.change(labeled("Postcode").input as HTMLInputElement, {
       target: { value: "NE1 4ST" },
     });
     expect(latest).toBe("NE1 4ST");
@@ -82,7 +82,7 @@ describe("TextField", () => {
 
   it("passes a caller's own input props through", () => {
     render(<Harness placeholder="e.g. NE1 4ST" inputMode="numeric" />);
-    const input = labelled("Postcode").input as HTMLInputElement;
+    const input = labeled("Postcode").input as HTMLInputElement;
     expect(input.getAttribute("placeholder")).toBe("e.g. NE1 4ST");
     expect(input.getAttribute("inputmode")).toBe("numeric");
   });

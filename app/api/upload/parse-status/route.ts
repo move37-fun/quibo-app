@@ -56,7 +56,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
@@ -160,7 +160,7 @@ export async function POST(request: Request) {
   // would let one table's failure hide a document we are holding.
   if (parsedRows === null) return cisOnly();
 
-  const statuses = summariseParsedFiles(
+  const statuses = summarizeParsedFiles(
     // Index-aligned, keeping a pathless file as null rather than dropping it: the
     // list rendered from this pairs a name with a state by index.
     batch.files.map((f) => f.path ?? null),

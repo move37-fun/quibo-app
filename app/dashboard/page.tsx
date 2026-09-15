@@ -34,7 +34,7 @@ import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
 export const dynamic = "force-dynamic";
 
@@ -157,7 +157,7 @@ export default async function DashboardPage({
     answerScopes,
     locks,
     knownVehicles,
-    authorisation,
+    authorization,
     documents,
   ] = await Promise.all([
     loadCaseProposals(selectedCase.leadId),
@@ -177,7 +177,7 @@ export default async function DashboardPage({
     // The ARTEFACT that says this case has been authorised. Batched into the
     // same round-trip as the four above, so the overview costs no extra
     // latency for knowing where the customer actually is.
-    getAuthorisationStore().latestForLead(selectedCase.leadId),
+    getAuthorizationStore().latestForLead(selectedCase.leadId),
     // What they have already sent us. In the same round-trip as the rest, so the
     // list costs no extra latency, and it never throws — a failed read renders as
     // "we couldn't load these", never as "you have sent us nothing".
@@ -229,7 +229,7 @@ export default async function DashboardPage({
         outstanding={outstanding}
         // From the artefact, never from client state — this is what makes the
         // prepared return survive a reload. See lib/case-status/next-step.ts.
-        authorised={authorisation !== null}
+        authorized={authorization !== null}
         // The flag is read HERE, server-side, exactly as the questions page
         // does it; CaseOverview never reads one.
         preparedReturnHref={

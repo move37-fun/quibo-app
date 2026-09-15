@@ -734,7 +734,7 @@ claims that went stale went stale because they were inferred from release histor
 
 ```sql
 -- served clients (the counter), plus the two things that used to be the other brakes
-select (select count(distinct lead_id) from return_authorisations)      as served,
+select (select count(distinct lead_id) from return_authorizations)      as served,
        (select count(*) from payments)                                  as payments,
        -- chargeable at £10. CLOSED to new leads since 29 Aug 2026, so this should now
        -- only ever SHRINK (by re-labelling rehearsals); a rise means the offer reopened

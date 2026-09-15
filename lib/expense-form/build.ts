@@ -8,7 +8,7 @@
  * `buildQuestions` instead of reconstructing question shapes, and a parameter
  * would let a caller hand in an outstanding set inconsistent with the answers.
  */
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { isCashWithdrawal } from "@/lib/live-questions/cash";
 import {
@@ -54,8 +54,8 @@ export interface BuildExpenseFormInput {
    * split used to live here, and that placement was the defect: the questions
    * page derives its own `buildQuestions`/`applyAnswers` calls (and its
    * all-answered branch never reaches this function at all), and
-   * `POST /api/dashboard/authorise` snapshots `applyAnswers` into
-   * `return_authorisations`, so a filter that only ran here was skipped by
+   * `POST /api/dashboard/authorize` snapshots `applyAnswers` into
+   * `return_authorizations`, so a filter that only ran here was skipped by
    * every surface that turns an answer into a figure. See that module's doc.
    */
   answers: readonly Answer[];

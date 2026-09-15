@@ -20,7 +20,7 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
 import {
   type MethodLock,

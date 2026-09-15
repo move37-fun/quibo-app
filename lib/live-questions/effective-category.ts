@@ -11,7 +11,7 @@
  * how that happened; do not "simplify" this back into two.
  */
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import { type Answer, questionId } from "./types";
 
 /**

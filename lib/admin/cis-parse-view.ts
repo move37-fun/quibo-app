@@ -16,7 +16,7 @@ import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-st
 import { reconcileCisStatement } from "@/lib/statement-parse/cis-statement";
 import {
   type FileParseStatus,
-  summariseFiles,
+  summarizeFiles,
 } from "@/lib/statement-parse/file-status";
 import type { ParsedCisStatement } from "@/lib/statement-parse/types";
 
@@ -72,7 +72,7 @@ export async function loadCisDocumentParse(
     return { documentId, files: [], readFailed: true };
   }
 
-  const statuses = summariseFiles(
+  const statuses = summarizeFiles(
     resolved.target.files.map((f) => f.path || null),
     rows,
     reconcileCisStatement,

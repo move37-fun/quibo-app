@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
-import { asProposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import type { ExcludedGroup } from "@/lib/live-questions/apply";
 import type { Question } from "@/lib/live-questions/types";
 import { asConfirmed, type ConfirmedClaim } from "@/lib/live-questions/types";

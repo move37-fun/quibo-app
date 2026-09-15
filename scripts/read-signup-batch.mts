@@ -22,7 +22,7 @@
  *      passed through the calculator, and so were never OFFERED an account.
  *      Counting them produces a fake 0%.
  *   3. INTERNAL ROWS ARE EXCLUDED. Our own walk-throughs and the 21 Aug rehearsal
- *      are not customers. `payments` and `return_authorisations` likewise do not
+ *      are not customers. `payments` and `return_authorizations` likewise do not
  *      start at 0 — each holds one rehearsal row — so anyone counting off a raw
  *      count(*) over-reports by one.
  *   4. ⚠️ THE CAPTURE → ACCOUNT RATIO NO LONGER MEASURES INTENT (7 Sep 2026), so

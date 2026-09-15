@@ -102,7 +102,7 @@ const STEPS = [
     title: "Upload your documents",
     // NO "coming soon" hedge, and that is a correction rather than an over-claim.
     // The homepage carried one because AI_PARSE_ENABLED and
-    // EXPENSE_CATEGORISE_ENABLED shipped off; both have been SET in staging and
+    // EXPENSE_CATEGORIZE_ENABLED shipped off; both have been SET in staging and
     // production since 12 Aug 2026, so the AI review is live. The hedge that is
     // still true covers the one-tap UK Open Banking connection (BANK_FEED_ENABLED
     // is false and stays false until the provider confirms in writing) — and this

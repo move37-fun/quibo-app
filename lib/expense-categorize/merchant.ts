@@ -1,0 +1,118 @@
+/**
+ * Narrative normalisation and merchant grouping.
+ *
+ * PURE and model-free — this is the stage that decides what gets classified,
+ * and doing it in code rather than asking a model is what makes the grouping
+ * deterministic. Two runs over the same lines produce the same groups.
+ */
+
+import { sumPence } from "@/lib/statement-parse/money";
+import type { CandidateLine, MerchantGroup } from "./types";
+
+/** Payment-method noise banks prepend. Matched only as a leading prefix. */
+const LEADING_NOISE = [
+  "card payment to",
+  "card payment",
+  "direct debit",
+  "standing order",
+  "faster payment",
+  "bank transfer",
+  "contactless",
+  "payment to",
+  "pos",
+];
+
+const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+
+/**
+ * Reduce a printed narrative to a stable merchant key.
+ *
+ * The judgement call here is how aggressive to be. Stripping every digit run
+ * would merge "APEX 1 LTD" with "APEX 2 LTD" — different companies, one key,
+ * and a private-use percentage answered for one silently applied to the other.
+ * So only runs of FOUR OR MORE digits are treated as references; shorter ones
+ * are assumed to be part of the name. That errs toward too many groups rather
+ * than too few, which costs a few extra questions instead of mis-grouping spend.
+ *
+ * Returns the trimmed, lowercased original if normalisation would empty the
+ * string, so a narrative that is nothing but a reference still groups somewhere
+ * instead of vanishing.
+ */
+export function normalizeNarrative(description: string): string {
+  const original = description.trim().toLowerCase();
+  let text = original;
+
+  for (const prefix of LEADING_NOISE) {
+    if (text.startsWith(`${prefix} `)) {
+      text = text.slice(prefix.length + 1);
+      break;
+    }
+  }
+
+  text = text
+    // Dates: 12/06/25, 12-06-2025, 12/06
+    .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, " ")
+    // Day-month and month-day: "12 jun", "jun 12"
+    .replace(new RegExp(`\\b\\d{1,2}\\s+(?:${MONTHS})\\b`, "g"), " ")
+    .replace(new RegExp(`\\b(?:${MONTHS})\\s+\\d{1,2}\\b`, "g"), " ")
+    // Bare "on" left behind once a trailing date is stripped (e.g. "screwfix on
+    // 12/06/25" -> "screwfix on"). Anchored to end-of-string only, so merchant
+    // names that legitimately start with "on" are untouched.
+    .replace(/\bon\b\s*$/, " ")
+    // Card masks: xxxx1234, ****5678
+    .replace(/\b[x*]{2,}\s*\d+\b/g, " ")
+    // Explicit reference markers, with or without the number attached
+    .replace(/\bref(?:erence)?\b\s*\d*/g, " ")
+    // Long digit runs — card suffixes and transaction references
+    .replace(/\b\d{4,}\b/g, " ")
+    // Everything that is not a letter, digit or space becomes a separator
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return text.length > 0 ? text : original;
+}
+
+/**
+ * Group normalised spend lines by merchant key.
+ *
+ * Renamed from `groupMoneyOut` when credit-card statements arrived: it no
+ * longer knows what a "money out" column is, because the two document
+ * families disagree about which of their columns is a cost (see the warning
+ * on `ParsedCardTransaction`). It receives lines that are already spend and
+ * already stamped with their source file index — see
+ * lib/expense-categorize/candidate-lines.ts, which does both per family
+ * before a line ever reaches here.
+ *
+ * Groups come back ordered by total spend, largest first: that is where a wrong
+ * category costs the most, so it is what belongs at the top of a question list.
+ */
+export function groupCandidates(
+  lines: readonly CandidateLine[],
+): readonly MerchantGroup[] {
+  const byKey = new Map<string, { example: string; lines: CandidateLine[] }>();
+
+  for (const line of lines) {
+    const key = normalizeNarrative(line.description);
+    const existing = byKey.get(key);
+    if (existing) existing.lines.push(line);
+    else byKey.set(key, { example: line.description, lines: [line] });
+  }
+
+  const groups: MerchantGroup[] = [];
+  for (const [merchantKey, { example, lines: grouped }] of byKey) {
+    groups.push({
+      merchantKey,
+      exampleDescription: example,
+      lines: grouped,
+      totalPence: sumPence(grouped.map((line) => line.moneyOutPence)),
+    });
+  }
+
+  // Largest spend first. Tie-break on the key so the order is fully determined
+  // rather than depending on Map insertion order for equal totals.
+  return groups.sort(
+    (a, b) =>
+      b.totalPence - a.totalPence || a.merchantKey.localeCompare(b.merchantKey),
+  );
+}

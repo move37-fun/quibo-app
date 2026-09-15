@@ -44,7 +44,7 @@ vi.mock("@/config/ai-parse", () => ({
  * over a plain `const` hits its temporal dead zone the moment anything in the graph
  * calls the real `readEnv` at import time. Nothing here used to: every config module
  * that reads env at import was mocked in this file. lib/bank-statements/pipeline.ts
- * now also imports `@/config/expense-categorise` (for `runCategorise`), which this
+ * now also imports `@/config/expense-categorize` (for `runCategorize`), which this
  * file does NOT mock, so its real body runs and calls this mock. Same shape as
  * lib/bank-statements/pipeline.test.ts's env mock.
  */
@@ -83,7 +83,7 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
 const recordParsedStatement = vi.fn(async (_row: unknown) => true);
 // A sentinel distinct from `[]` — asserting the route forwards THIS reference (not an
 // empty array it invented) is what catches an argument swap like
-// `summariseParsedFiles([], rows)`, which `[]` as a default would silently pass.
+// `summarizeParsedFiles([], rows)`, which `[]` as a default would silently pass.
 const ROWS_FIXTURE = [{ sentinel: "rows-fixture" }] as unknown[];
 const getParsedStatementsForBatch = vi.fn(async (_id: string) => ROWS_FIXTURE);
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
@@ -111,12 +111,12 @@ vi.mock("@/lib/statement-parse/bank-statement", () => ({
 
 // Mocked directly so the re-transmission-guard tests can drive file state ("this file
 // is reconciled already") without constructing a real reconciled statement.
-const summariseParsedFiles = vi.fn((_paths?: unknown, _rows?: unknown) => [
+const summarizeParsedFiles = vi.fn((_paths?: unknown, _rows?: unknown) => [
   { kind: "unparsed" },
 ]);
 vi.mock("@/lib/bank-statements/parsed-status", () => ({
-  summariseParsedFiles: (paths: unknown, rows: unknown) =>
-    summariseParsedFiles(paths as never, rows as never),
+  summarizeParsedFiles: (paths: unknown, rows: unknown) =>
+    summarizeParsedFiles(paths as never, rows as never),
 }));
 
 import { POST } from "@/app/api/admin/bank-statements/[batchId]/parse/route";
@@ -192,8 +192,8 @@ beforeEach(() => {
   createSignedUrl.mockReset();
   getParsedStatementsForBatch.mockReset();
   getParsedStatementsForBatch.mockImplementation(async () => ROWS_FIXTURE);
-  summariseParsedFiles.mockReset();
-  summariseParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
+  summarizeParsedFiles.mockReset();
+  summarizeParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
   parseBankStatementResponse.mockReset();
   parseBankStatementResponse.mockImplementation((raw: string) => ({
     ok: true,
@@ -448,7 +448,7 @@ describe("re-transmission guard and reporting", () => {
       leadId: "lead-1",
       files: [file],
     });
-    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    summarizeParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
 
     const res = await callPost(0);
 
@@ -458,11 +458,11 @@ describe("re-transmission guard and reporting", () => {
     expect(sendStatementForParse).not.toHaveBeenCalled();
     expect(createSignedUrl).not.toHaveBeenCalled();
     // Pin the guard's OWN arguments, not just its mocked return value. Without this,
-    // a route that passed `summariseParsedFiles([], rows)` (dropping the batch's real
+    // a route that passed `summarizeParsedFiles([], rows)` (dropping the batch's real
     // file paths) would still make statuses[index] undefined, fall through the
     // optional-chain check, and transmit — while every test here stayed green, because
     // the 409 above is driven by the mock's return value, not by what was passed in.
-    expect(summariseParsedFiles).toHaveBeenCalledWith(
+    expect(summarizeParsedFiles).toHaveBeenCalledWith(
       [file.path],
       ROWS_FIXTURE,
     );
@@ -475,7 +475,7 @@ describe("re-transmission guard and reporting", () => {
       leadId: "lead-1",
       files: [file],
     });
-    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    summarizeParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
 
     await callPost(0);
 
@@ -496,7 +496,7 @@ describe("re-transmission guard and reporting", () => {
       leadId: "lead-1",
       files: [file],
     });
-    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    summarizeParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
     state.recorded = false;
 
     const res = await callPost(0);
@@ -511,7 +511,7 @@ describe("re-transmission guard and reporting", () => {
       leadId: "lead-1",
       files: [file],
     });
-    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    summarizeParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
     createSignedUrl.mockResolvedValue("https://signed/a.pdf");
     stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
     sendStatementForParse.mockResolvedValue({
@@ -589,7 +589,7 @@ describe("re-transmission guard and reporting", () => {
       leadId: "lead-1",
       files: [fileA, fileB, fileC],
     });
-    summariseParsedFiles.mockReturnValue([
+    summarizeParsedFiles.mockReturnValue([
       { kind: "unparsed" },
       { kind: "unparsed" },
       { kind: "reconciled" },

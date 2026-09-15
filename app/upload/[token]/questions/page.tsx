@@ -273,7 +273,7 @@ export default async function TokenQuestionsPage({
 
               ⚠️ THE FIGURE AND THE AUTHORISE CONTROL ARE NOT HERE. Producing a
               refund figure runs recompute and the second check, and authorising
-              it snapshots `return_authorisations` and takes a payment — none of
+              it snapshots `return_authorizations` and takes a payment — none of
               which this surface builds yet. Rather than imply otherwise, the
               panel offers the one-tap sign-in that already exists, which is the
               SAME panel this journey lost when the identity form left the

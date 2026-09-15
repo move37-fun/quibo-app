@@ -304,7 +304,7 @@ type PrepareValues = z.infer<typeof prepareSchema>;
 
 export function PrepareReturnForm({
   figures,
-  authorisedCase,
+  authorizedCase,
   leadId,
   taxYear,
   region,
@@ -319,7 +319,7 @@ export function PrepareReturnForm({
    * The filing figures to SHOW. From the calculator's estimate on the calculator
    * route, and from the authorised snapshot on the dashboard route.
    *
-   * Display only when `authorisedCase` is set: the route re-reads the money
+   * Display only when `authorizedCase` is set: the route re-reads the money
    * server-side in that mode and ignores whatever this posts, so these two can
    * never disagree on the printed return even though both travel in the body.
    */
@@ -332,13 +332,13 @@ export function PrepareReturnForm({
    * exists. Absent in the calculator, whose estimate is the subbie's own
    * assertion and has no authorisation behind it.
    */
-  authorisedCase?: { leadId: string };
+  authorizedCase?: { leadId: string };
   /**
    * The calculator's captured lead, when there is one.
    *
    * Used for ONE thing: attributing a TR2 refusal, so a return we could not
    * prepare becomes a lead somebody can follow up rather than a dead end. Not
-   * needed on the dashboard route, where `authorisedCase` already carries a
+   * needed on the dashboard route, where `authorizedCase` already carries a
    * verified lead. Undefined is ordinary — this step is reachable without
    * capture.
    */
@@ -561,7 +561,7 @@ export function PrepareReturnForm({
       // neither — it ignores the body's figures entirely whenever this is
       // present. Keeping both in one shape means the request is identical on
       // both routes apart from this key.
-      ...(authorisedCase ? { authorisedCase } : {}),
+      ...(authorizedCase ? { authorizedCase } : {}),
       // Only so a refusal can be attributed to a lead — the route reads it
       // nowhere else, and prefers the verified authorised case when both exist.
       ...(leadId ? { leadId } : {}),

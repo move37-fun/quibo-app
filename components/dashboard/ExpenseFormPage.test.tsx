@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";

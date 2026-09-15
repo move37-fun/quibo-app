@@ -38,7 +38,7 @@ export type FileParseStatus<T> =
  * a different file's path, which in a parse route means transmitting the WRONG document
  * under the right path.
  */
-export function summariseFiles<T>(
+export function summarizeFiles<T>(
   filePaths: readonly (string | null)[],
   rows: readonly ParsedFileRecord<T>[],
   reconcile: (statement: T) => ReconOutcome<T, string>,

@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   // so the real customer reached the authorise step with a mandate they had
   // never seen and no card step to explain it.
   //
-  // Same shape as POST /api/dashboard/authorise, deliberately: read the
+  // Same shape as POST /api/dashboard/authorize, deliberately: read the
   // profile, then RE-DERIVE which leads it owns rather than trusting the body.
   const profile = await getCurrentProfile();
   if (!profile) {

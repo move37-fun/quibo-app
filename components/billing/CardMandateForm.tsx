@@ -4,7 +4,7 @@
  * Card-mandate form (client island) — saves a card off-session for the paid
  * (test-2) flow, ready to be charged the flat filing fee later.
  *
- * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
+ * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorizationFlow.tsx — it
  * renders immediately BEFORE the authorise step, because the charge fires when the
  * customer authorises, so the mandate has to exist by then. It appears only when
  * the questions page has decided `needsCard` server-side (billing enabled AND a
@@ -19,7 +19,7 @@
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
  * paymentId, amountPence } → render Stripe Elements → present the mandate
  * authorisation text → stripe.confirmSetup to save the card. The later charge is
- * taken server-side at handover, in app/api/dashboard/authorise/route.ts, which
+ * taken server-side at handover, in app/api/dashboard/authorize/route.ts, which
  * finds this payment record from the lead rather than being handed its id.
  */
 
@@ -83,7 +83,7 @@ export function CardMandateForm({
 
   // Mint the SetupIntent on mount and load Stripe.js with the returned key.
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     (async () => {
       try {
         const res = await fetch("/api/billing/setup-intent", {
@@ -97,7 +97,7 @@ export function CardMandateForm({
           body: JSON.stringify({ leadId, claimPence }),
         });
         const data = (await res.json()) as SetupIntentResponse;
-        if (cancelled) return;
+        if (canceled) return;
         // amountPence is checked alongside the rest: without it there is no figure
         // to show, and a mandate form that cannot state its own amount must not
         // render at all.
@@ -116,11 +116,11 @@ export function CardMandateForm({
         setAmountPence(data.amountPence);
         setStripePromise(loadStripe(data.publishableKey));
       } catch {
-        if (!cancelled) setError("Network error. Please try again.");
+        if (!canceled) setError("Network error. Please try again.");
       }
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [leadId, claimPence]);
 

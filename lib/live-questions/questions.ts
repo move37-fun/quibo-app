@@ -26,7 +26,7 @@ import {
   expenseCategoryById,
   useOfHomeMonthlyRate,
 } from "@/config/expense-categories";
-import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
 import {

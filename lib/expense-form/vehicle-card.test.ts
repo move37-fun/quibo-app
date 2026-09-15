@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { hasVehicleEvidence } from "./vehicle-card";
 
 // ⚠️ `hasVehicleEvidence` now takes the caller's ALREADY-SELECTED motor

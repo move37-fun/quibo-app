@@ -12,10 +12,10 @@
  * are not. `claimPipelineStep` has exactly ONE non-test caller — `advancePipeline`
  * (lib/bank-statements/pipeline-runner.ts) — so what the index rules out is two hops
  * of the self-invoking trampoline transmitting the same file. The admin routes call
- * `runParseFile`/`runCategorise` DIRECTLY and take no lease, so:
+ * `runParseFile`/`runCategorize` DIRECTLY and take no lease, so:
  *   - the pre-existing read-then-decide race between two admin tabs is UNCHANGED by
  *     this table (both can still pass `already_reconciled`/`already_categorised` and
- *     both can still transmit — see the KNOWN LIMIT note on `runCategorise`), and
+ *     both can still transmit — see the KNOWN LIMIT note on `runCategorize`), and
  *   - an admin clicking parse DURING an automatic run is NOT excluded.
  * That is deliberate, not an oversight: the admin click is the human fallback this
  * whole design leans on, and making it claim a lease would change it. The design doc's
@@ -415,7 +415,7 @@ export async function readBatchClaimActivity(
       // `finished_at` when the step has ended, `created_at` while it has not: the
       // question is "when did anything last happen", and a released step's release
       // is later than its claim. ISO-8601 UTC from timestamptz, so a lexicographic
-      // comparison is chronological — the property `summariseProposals` also relies
+      // comparison is chronological — the property `summarizeProposals` also relies
       // on.
       const at = row.finished_at ?? row.created_at;
       if (!lastActivityAt || at > lastActivityAt) lastActivityAt = at;

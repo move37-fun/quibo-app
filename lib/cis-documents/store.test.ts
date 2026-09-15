@@ -281,7 +281,7 @@ describe("cisFileMetadata", () => {
       "lead-1/tok-1/whatever.pdf",
     );
 
-    // The upload path is built from sanitiseFilename(file.name), so recording the
+    // The upload path is built from sanitizeFilename(file.name), so recording the
     // RAW name here would put a name in the row that addresses no object.
     expect(meta.name).not.toContain("..");
     expect(meta.name).not.toContain("/");

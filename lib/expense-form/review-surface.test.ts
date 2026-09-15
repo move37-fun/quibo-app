@@ -1,6 +1,6 @@
 // lib/expense-form/review-surface.test.ts
 import { describe, expect, it } from "vitest";
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { questionId } from "@/lib/live-questions/types";
 import { deriveReviewSurface, reachableQuestionIds } from "./review-surface";
 
@@ -9,7 +9,7 @@ const TAX_YEAR = "2025-26";
 /**
  * A merchant the classifier read as the customer's own household spending.
  * `confidence` and `reason` are both REQUIRED on a `personal` outcome
- * (`ProposalOutcome`, lib/expense-categorise/types.ts) — a fixture without
+ * (`ProposalOutcome`, lib/expense-categorize/types.ts) — a fixture without
  * them does not typecheck.
  */
 const personalProposal = asProposal({

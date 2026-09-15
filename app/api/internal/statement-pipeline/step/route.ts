@@ -16,7 +16,7 @@
  * ---------------------------------------------------------------------------
  * IT OWNS ITS OWN AUTHENTICATION, ENTIRELY.
  * ---------------------------------------------------------------------------
- * `runParseFile`/`runCategorise` inherit their flag, credential and re-send guards to
+ * `runParseFile`/`runCategorize` inherit their flag, credential and re-send guards to
  * every caller, but they deliberately do NOT decide who is entitled to run them — so
  * nothing below this line checks. Without the bearer check an unauthenticated caller
  * could drive a named customer's bank statement to a third-party AI model, so the
@@ -58,7 +58,7 @@ import { readEnv } from "@/lib/env";
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
 
-function isAuthorised(request: Request): boolean {
+function isAuthorized(request: Request): boolean {
   const expected = readEnv("PIPELINE_TOKEN");
   if (!expected) return false; // unset => locked, not open
   const header = request.headers.get("authorization") ?? "";
@@ -129,7 +129,7 @@ export async function POST(request: Request) {
   // (bank-feed/link, cis-documents/link, leads/from-lead-form) rather than the
   // session-authenticated dashboard ones: `{ ok, error }`, and a bare-text 404 for
   // the flag so it is indistinguishable from a route that is not deployed.
-  if (!isAuthorised(request)) {
+  if (!isAuthorized(request)) {
     return NextResponse.json(
       { ok: false, error: "Unauthorised." },
       { status: 401 },

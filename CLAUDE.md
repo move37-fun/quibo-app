@@ -69,6 +69,11 @@ hide them exactly when they matter. Rules in [.claude/rules/](.claude/rules/) cu
   Corrected here 9 Sep 2026; `.claude/rules/filing.md`, `.claude/rules/recompute.md` and
   `config/tax-rates.ts`'s comment still describe the removed tax-year selector.
 
+- **Renaming an identifier to match this repo's British prose**: the repo rule used to say
+  British "everywhere we author prose or names", which generated a standing task to rename
+  three correct `normalize*` helpers backwards. Code spelling is American in every repo and
+  a local rule cannot override it, so a British identifier is the bug and the American one
+  is never "inconsistent with our style". **Do instead:** leave `normalize*` alone.
 - **Reading an empty `read:signup-batch` as a broken script** — Stage 1 (14 Sep 2026) deleted
   `DoneStep`, the only producer of `account_prompt_shown`/`account_prompt_clicked`. The event
   names stay defined, unfired, for a later stage to reuse. **Do instead:** treat zero rows as
@@ -261,7 +266,7 @@ The return-declaration gate **is mounted** in the dashboard's `PreparedReturnFlo
 | --- | --- | --- | --- |
 | Statement parsing | `AI_PARSE_ENABLED` | off | **SET in both** |
 | Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **LIVE in both** (staging 9 Sep, production 10 Sep 2026), and the `PIPELINE_TOKEN` secret both environments also need is set in both — so production really does run unattended. ⚠️ **The flag alone is never evidence of that**: `kickOffStatementPipeline` returns early without the secret, so a flag-only environment stays silently manual. Prove it the way production was proven — POST `/api/internal/statement-pipeline/step` with the right bearer and a deliberately invalid body: **400** `batchId must be a uuid` means non-empty *and* correct *and* flag on (order is bearer 401 → flag 404 → body 400), **401** means empty or wrong, and nothing is scheduled or sent either way |
-| Categorisation | `EXPENSE_CATEGORISE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
+| Categorisation | `EXPENSE_CATEGORIZE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` | **SET in both** |
 | Live questions | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | — | built, wired |
 | Recompute | — | — | built, pure |
 | Auto second-check | `SECOND_CHECK_SIGNED_OFF` | **`true`** | open — 30% of turnover, £5,000 single claim |
@@ -359,9 +364,31 @@ OpenNext bundles the app into a Cloudflare Worker ([open-next.config.ts](open-ne
 
 ## Naming
 
-- **Spelling: British English, everywhere we author prose or names** — copy, comments, commits, PR titles and bodies, docs, and our own identifiers: `organise`/`categorise`/`normalise`, `-our` (`behaviour`, `colour`), `analyse`, `licence` (noun) / `license` (verb), `cancelled`. **This deliberately overrides the American-English default in `~/.claude/CLAUDE.md`**, which defers to a repo's own convention — stated explicitly so a session reading the global rule doesn't find this repo silent and switch it.
-  - ⚠️ **Never respell a name we don't own.** External identifiers keep their source spelling: the `authorization` HTTP header, `unauthorized` as a wire-level error code, Biome's `organizeImports`, `next/image`'s `unoptimized`, OAuth's `authorization-code` grant, npm package names, and anything quoted from a third party. The rule governs prose and *our* names — respelling one of those is a bug, not a correction.
-  - ⚠️ **Known legacy, don't "fix" it piecemeal:** `normalizeDisplayName` / `normalizeAvatarUrl` ([lib/admin/profile-fields.ts](lib/admin/profile-fields.ts)) and `normalizeE164` ([lib/admin/phone.ts](lib/admin/phone.ts)) predate this rule and are ours. They're slated for a rename in one pass, so a *new* `normalize*` is wrong while these three stay.
+- **Spelling: British English for PROSE, American English for CODE.** Copy, comments,
+  commits, PR titles and bodies and docs are British: `organise`/`categorise`/`normalise`,
+  `-our` (`behaviour`, `colour`), `analyse`, `licence` (noun) / `license` (verb),
+  `cancelled`. The audience is UK subcontractors, so the words a subbie reads are British.
+  **Identifiers are American, always**: `normalizeAmount`, `categorizeGroups`,
+  `summarizeProposals`, `authorization-store.ts`, `categorize_proposals`. That half is not
+  ours to vary: `~/.claude/CLAUDE.md` makes code spelling the one rule a repo cannot
+  override, because a split symbol table is the confusion the convention exists to prevent.
+  ⚠️ **A comment that NAMES a symbol follows the symbol**, American; the English around it
+  stays British.
+  - ⚠️ **Never respell a name we don't own.** External identifiers keep their source
+    spelling: the `authorization` HTTP header, `unauthorized` as a wire-level error code,
+    Biome's `organizeImports`, `next/image`'s `unoptimized`, OAuth's `authorization-code`
+    grant, npm package names, and anything quoted from a third party.
+  - ⚠️ **`admin_audit_log.action` is a FROZEN wire vocabulary**, so `categorise_proposed`
+    and `categorise_overridden` keep their British spelling for ever. The table carries a
+    `BEFORE DELETE OR UPDATE` append-only trigger and is retained under Art. 17(3)(b), so
+    historical rows physically cannot be rewritten; renaming the vocabulary would force
+    every reader to accept both spellings for ever. We do not own the past. New actions are
+    American.
+  - ⛔ **`npm run check:american-identifiers` enforces this** and is its own CI step, for
+    the same reason `check:no-em-dash` is: CI runs typecheck/test/build but no lint step.
+    It reads declarations, import paths, Supabase table references and filenames only, so
+    British prose passes. The table check is the whole reason Task 7 existed: a table name
+    is code under this rule, so the guard is what stops `categorise_proposals` coming back.
 - ⛔ **No em dashes (`—`) in copy. Enforced, not advisory:** `npm run check:no-em-dash` ([scripts/check-no-em-dash.mjs](scripts/check-no-em-dash.mjs)) fails the build, and it is its own **CI step** because CI runs typecheck/test/build but **no lint step**, so putting it in `npm run lint` would have gated nothing. Replace each with what the sentence needs (colon, comma, semicolon, parentheses, or a full stop); never blanket-swap for a hyphen. Scope is deliberately narrow: strings and JSX prose under `app/ components/ config/ emails/ lib/`, **outside comments**, **excluding test files** — comments and `describe()` titles keep theirs, and the ~5,000 in comments were left alone on purpose.
   - ⚠️ **The en dash (`–`) is untouched and is the right mark in two places:** a date or number range (`6 April 2025 – 5 April 2026`) and an empty-cell placeholder in admin tables, which is what the old `"—"` became. Don't "finish the job" by removing those.
   - ⚠️ **A label we don't own keeps its dash**, as a hyphen: HMRC prints one in SA103S box 38 and in 5Q/6Q ("…after 5 April 2025? - you must put 'X' in one box"), and the box guide asks a subbie to match our label against the form on the desk, so repunctuating it makes it stop matching. `config/hmrc-boxes.test.ts` pins the verbatim wording and will catch it.

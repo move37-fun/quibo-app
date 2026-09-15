@@ -3,8 +3,8 @@
  * details + the figures already in their calculator state, and return the HTML they
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
- * TWO FIGURE SOURCES, one output. The DASHBOARD posts `authorisedCase: { leadId }` and no
- * figures, and the money is then loaded SERVER-SIDE from the `return_authorisations`
+ * TWO FIGURE SOURCES, one output. The DASHBOARD posts `authorizedCase: { leadId }` and no
+ * figures, and the money is then loaded SERVER-SIDE from the `return_authorizations`
  * snapshot they already authorised, so an evidence-backed box 20 reaches the form instead
  * of a self-reported one. See the note above the branch for why the body is ignored rather
  * than preferred in that mode.
@@ -71,9 +71,9 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import {
-  type AuthorisedFigures,
-  getAuthorisationStore,
-} from "@/lib/recompute/authorisation-store";
+  type AuthorizedFigures,
+  getAuthorizationStore,
+} from "@/lib/recompute/authorization-store";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -166,7 +166,7 @@ const asDigits = (v: unknown, length: number): string | null => {
  * Normalise a tax year for comparison: the calculator's Select produces "2025/26" while the
  * form-year constants use "2025-26". Same year, two notations.
  */
-const normaliseTaxYear = (value: string): string =>
+const normalizeTaxYear = (value: string): string =>
   value.trim().replace(/\//g, "-");
 
 export async function POST(request: Request) {
@@ -195,7 +195,7 @@ export async function POST(request: Request) {
   //     with no session and no token. This was the calculator's mode until Stage
   //     1 (14 Sep 2026) deleted the calculator step that posted it; nothing in
   //     the app calls it today, but a later stage is expected to.
-  //   - the DASHBOARD posts `authorisedCase: { leadId }` and no figures — the
+  //   - the DASHBOARD posts `authorizedCase: { leadId }` and no figures — the
   //     evidence-backed total that categorisation, the live questions and
   //     recompute produced from real bank statements, which the customer has
   //     already authorised.
@@ -205,14 +205,22 @@ export async function POST(request: Request) {
   // exists is that the money is NOT client-supplied. The tax year and region
   // come from the same row for the same reason: read separately they could
   // disagree with the figures they were computed against.
-  const rawAuthorised = body.authorisedCase;
-  const authorisedLeadId =
-    typeof rawAuthorised === "object" && rawAuthorised !== null
-      ? asRequired((rawAuthorised as Record<string, unknown>).leadId)
+  // COMPATIBILITY SHIM: accept the old British key alongside the renamed one.
+  // A browser tab already open when this rename deploys still POSTs the old
+  // `authorisedCase` body key (it was loaded before the client's spelling
+  // changed), and this route reading only `authorizedCase` would silently
+  // drop that tab onto the calculator branch mid-flow on the live paper-post
+  // filing path. The client only ever SENDS the new key now; this fallback is
+  // read-only compatibility for a tab that has not reloaded. Remove in the
+  // contract release, alongside the Task 6 route shims.
+  const rawAuthorized = body.authorizedCase ?? body.authorisedCase;
+  const authorizedLeadId =
+    typeof rawAuthorized === "object" && rawAuthorized !== null
+      ? asRequired((rawAuthorized as Record<string, unknown>).leadId)
       : null;
 
-  let authorised: AuthorisedFigures | null = null;
-  if (authorisedLeadId) {
+  let authorized: AuthorizedFigures | null = null;
+  if (authorizedLeadId) {
     // The lead id is client-controlled, so it is checked against THIS session's
     // own lookup rather than trusted — the same discipline as /dashboard's
     // `?case=` re-check. findAdoptableCases has no session of its own and
@@ -221,17 +229,17 @@ export async function POST(request: Request) {
     // not confirm that the lead exists.
     const profile = await getCurrentProfile();
     const cases = profile?.email ? await findAdoptableCases(profile.email) : [];
-    if (!cases.some((c) => c.leadId === authorisedLeadId)) {
+    if (!cases.some((c) => c.leadId === authorizedLeadId)) {
       return NextResponse.json(
         { ok: false, error: "Not found." },
         { status: 404 },
       );
     }
-    authorised = await getAuthorisationStore().latestForLead(authorisedLeadId);
+    authorized = await getAuthorizationStore().latestForLead(authorizedLeadId);
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (!authorised) {
+    if (!authorized) {
       return NextResponse.json(
         {
           ok: false,
@@ -254,7 +262,7 @@ export async function POST(request: Request) {
   // response. Null is an ordinary outcome, not a fault — a caller on the
   // anonymous path (there is none today; see the header comment) need not
   // have captured a lead at all.
-  const refusalLeadId = authorisedLeadId ?? asRequired(body.leadId);
+  const refusalLeadId = authorizedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
@@ -263,7 +271,7 @@ export async function POST(request: Request) {
     rawPersonal === null ||
     // Figures are required ONLY in the anonymous mode — the dashboard has none
     // to send, which is the point.
-    (authorised === null &&
+    (authorized === null &&
       (typeof rawFigures !== "object" || rawFigures === null))
   ) {
     return NextResponse.json(
@@ -292,7 +300,7 @@ export async function POST(request: Request) {
   // table they were computed on. Every existing year refusal below still runs
   // against it — a snapshot from a year we no longer hold a form for must be
   // rejected exactly like a hand-posted one.
-  const taxYear = authorised ? authorised.taxYear : asRequired(p.taxYear);
+  const taxYear = authorized ? authorized.taxYear : asRequired(p.taxYear);
   // Which income tax bands the SA110 figures are computed against. Anything that
   // isn't a region we offer is REJECTED below rather than defaulted: silently
   // falling back to rest-of-UK would print understated tax for a Scottish subbie on
@@ -302,7 +310,7 @@ export async function POST(request: Request) {
   // rather than trusted: the store widens the stored text to `TaxRegion` on the
   // way out without checking it, so an old row holding a region we have since
   // stopped recognising must fail the gate below, not slip past it.
-  const regionSource = authorised ? authorised.taxRegion : p.region;
+  const regionSource = authorized ? authorized.taxRegion : p.region;
   const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
@@ -392,7 +400,7 @@ export async function POST(request: Request) {
   // map (SA_PDF_TEMPLATE_VERSION / SA103S_FORM_VERSION), so any other year would print this
   // year's figures onto this year's form while the subbie believes they're filing for another.
   // A blocked download is recoverable; a wrong-year return posted to HMRC is not.
-  if (normaliseTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
+  if (normalizeTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
     return NextResponse.json(
       {
         ok: false,
@@ -585,16 +593,16 @@ export async function POST(request: Request) {
   // client-side, like the box guide), so we don't recompute them here, but we DO
   // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
   // mode they come from the snapshot the customer signed off and the body is not read
-  // at all — see the note on `authorisedCase` above.
+  // at all — see the note on `authorizedCase` above.
   //
   // The snapshot's boxes are already whole pounds, which is the same unit
   // `FilingFigures` wants, so nothing is re-rounded on the way through.
   const f = (rawFigures ?? {}) as Record<string, unknown>;
-  const turnover = authorised ? authorised.box9 : asMoney(f.turnover);
-  const totalAllowableExpenses = authorised
-    ? authorised.box20
+  const turnover = authorized ? authorized.box9 : asMoney(f.turnover);
+  const totalAllowableExpenses = authorized
+    ? authorized.box20
     : asMoney(f.totalAllowableExpenses);
-  const cisDeducted = authorised ? authorised.box38 : asMoney(f.cisDeducted);
+  const cisDeducted = authorized ? authorized.box38 : asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||
@@ -710,14 +718,14 @@ export async function POST(request: Request) {
   // and accepting a client-supplied figure here would put an unaudited
   // deduction on a return the subbie signs. `?? 0` is safe ONLY here: it is
   // the point where `computeSa103sBoxes` needs a number, not a place that
-  // turns "no car" into "a nil allowance" upstream — `authorised.box25` itself
+  // turns "no car" into "a nil allowance" upstream — `authorized.box25` itself
   // stays `number | null` all the way from the row.
-  const capitalAllowances = authorised ? (authorised.box25 ?? 0) : 0;
+  const capitalAllowances = authorized ? (authorized.box25 ?? 0) : 0;
   // Box 24.1 comes from the snapshot too, never recomputed here — same reason as
   // box 25: the figure must be the one the customer authorised, not one derived
   // from a request body. Zero when there is no authorisation, which is the
   // calculator path, where nothing about a vehicle is ever asked.
-  const zeroEmissionCarAllowance = authorised ? (authorised.box24_1 ?? 0) : 0;
+  const zeroEmissionCarAllowance = authorized ? (authorized.box24_1 ?? 0) : 0;
 
   const figures: FilingFigures = {
     turnover,
@@ -766,7 +774,7 @@ export async function POST(request: Request) {
         "content-type": "application/pdf",
         // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
         // the browser to sanitise or mangle the download name. Use the hyphenated form.
-        "content-disposition": `attachment; filename="prepared-tax-return-${normaliseTaxYear(prepared.sa100.taxYear)}.pdf"`,
+        "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
       },
     });
   }

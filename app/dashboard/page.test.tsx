@@ -118,13 +118,13 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 // The artefact that says the customer has already approved their figure. Null
 // by default — the state every other test in this file is in.
 const latestForLead = vi.fn().mockResolvedValue(null);
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: (leadId: string) => latestForLead(leadId),
   }),
 }));
 
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { scopeDigest } from "@/lib/expense-form/scope";
 import DashboardPage from "./page";
 
@@ -209,7 +209,7 @@ describe("/dashboard", () => {
     // with ZERO proposals (lib/live-questions/questions.ts) — before the fix,
     // CaseOverview hid the CTA whenever proposalCount === 0, so a real
     // customer with an uncategorised (or clean) statement — every customer,
-    // while EXPENSE_CATEGORISE_ENABLED defaults off — was told there was
+    // while EXPENSE_CATEGORIZE_ENABLED defaults off — was told there was
     // nothing to answer while these questions sat unreachable.
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
@@ -542,9 +542,9 @@ describe("/dashboard", () => {
 
   it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
     // The break this closes: /dashboard/return's only link lived in
-    // AuthorisationFlow's in-memory `state === "done"`, so a customer who
+    // AuthorizationFlow's in-memory `state === "done"`, so a customer who
     // authorised and closed the tab could never reach their return again.
-    // Reading `return_authorisations` instead makes it survive a reload.
+    // Reading `return_authorizations` instead makes it survive a reload.
     latestForLead.mockResolvedValue({
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",

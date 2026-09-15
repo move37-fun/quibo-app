@@ -34,6 +34,7 @@
     "probe:stripe": "tsx scripts/stripe-test-probe.mts",
     "probe:truelayer": "tsx scripts/truelayer-sandbox-probe.mts",
     "check:no-em-dash": "node scripts/check-no-em-dash.mjs",
+    "check:american-identifiers": "node scripts/check-american-identifiers.mjs",
     "verify:pseo": "node scripts/verify-pseo-pages.mjs",
     "check:subprocessors": "tsx scripts/snapshot-anthropic-subprocessors.mts",
     "db:push": "supabase db push --linked",

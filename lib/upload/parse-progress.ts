@@ -33,8 +33,8 @@ import {
   assessBatchForGrouping,
   type FileParseStatus,
 } from "@/lib/bank-statements/parsed-status";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 
 /**
  * One file, as its owner sees it.
@@ -82,7 +82,7 @@ export interface CustomerFileView {
  * and never a claim; only the live-questions step produces `Confirmed`. Copy driven
  * by this must not imply anything has been agreed.
  */
-export type CategoriseState = "pending" | "running" | "done" | "unknown";
+export type CategorizeState = "pending" | "running" | "done" | "unknown";
 
 /**
  * The CIS statements we already hold, as the route reads them.
@@ -124,8 +124,21 @@ export interface ParseProgress {
   spendLines: number;
   /** Merchants those lines grouped into. A COUNT. */
   merchants: number;
-  /** How far the categorising has got. See `CategoriseState`. */
-  categorised: CategoriseState;
+  /**
+   * How far the categorising has got. See `CategorizeState`.
+   *
+   * ⚠️ LIVE WIRE CONTRACT, DELIBERATELY LEFT BRITISH. This key is serialised
+   * straight onto `GET /api/upload/parse-status` and read back by
+   * `components/upload/ParseProgressList.tsx`, so renaming it is a breaking
+   * change to a response body, not a local rename: a browser tab already open
+   * when the rename deploys would poll the new route, find no `categorised`,
+   * and sit on a progress list that never advances. Same treatment as the
+   * `authorisedCase` request-body key in `app/api/prepared-return/route.ts`,
+   * which keeps a read-side fallback for the same window. Rename in the
+   * contract release, on both sides at once. See
+   * docs/superpowers/plans/2026-09-14-american-english-code.md, Task 8.
+   */
+  categorised: CategorizeState;
   /**
    * The CIS statements we hold, or null when none arrived and when we could not look.
    *
@@ -151,7 +164,7 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
 /**
  * Project a batch's files and parse statuses into the customer shape.
  *
- * `statuses` is index-aligned with `files` — that is what `summariseParsedFiles`
+ * `statuses` is index-aligned with `files` — that is what `summarizeParsedFiles`
  * returns — and the alignment is preserved rather than compacted, for the same
  * reason the admin projection preserves it: dropping an entry shifts every later
  * index and pairs a name with a different file's state.

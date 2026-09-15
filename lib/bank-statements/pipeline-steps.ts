@@ -3,7 +3,7 @@
  *
  * PURE, so the whole state machine is testable with no network, no clock and no
  * model. It reads the SAME derived predicates the admin routes already use —
- * summariseParsedFiles and assessBatchForGrouping — rather than adding a sixth
+ * summarizeParsedFiles and assessBatchForGrouping — rather than adding a sixth
  * opinion about whether a batch is ready. There is no persisted batch status to
  * consult: bank_statement_uploads has no status column, and state is re-derived on
  * every read by design.

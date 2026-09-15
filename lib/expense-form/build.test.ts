@@ -8,7 +8,7 @@ import {
   type CandidateLine,
   type MerchantGroup,
   type Proposal,
-} from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -203,7 +203,7 @@ describe("buildExpenseForm", () => {
           group: group("tesco", 40_00),
           // ⚠️ `personal` carries `confidence` as well as `reason` —
           // verified against `ProposalOutcome` in
-          // lib/expense-categorise/types.ts. It is there for AUDIT (how
+          // lib/expense-categorize/types.ts. It is there for AUDIT (how
           // often the classifier reaches for this), never for the claim,
           // but it is required and a fixture without it will not
           // typecheck. `unplaceable` likewise requires `reason`.

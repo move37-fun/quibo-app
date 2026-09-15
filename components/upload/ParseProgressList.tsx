@@ -175,7 +175,7 @@ export function ParseProgressList(
   const { token } = props;
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
 
@@ -197,7 +197,7 @@ export function ParseProgressList(
         const body = (await response.json()) as {
           progress?: WatchedProgress | null;
         };
-        if (cancelled) return;
+        if (canceled) return;
 
         const next = body?.progress ?? null;
         setProgress(next);
@@ -213,7 +213,7 @@ export function ParseProgressList(
         // In `finally`, so a non-ok response and a thrown fetch both release the
         // button. Leaving it disabled would strand the one control that recovers
         // this screen exactly when the screen is failing.
-        if (!cancelled) setChecking(false);
+        if (!canceled) setChecking(false);
       }
     };
 
@@ -230,7 +230,7 @@ export function ParseProgressList(
 
     void tick();
     return () => {
-      cancelled = true;
+      canceled = true;
       restartRef.current = null;
       if (timer) clearTimeout(timer);
     };
@@ -285,7 +285,7 @@ export function ParseProgressList(
    *
    * THE POSITION IS THE IDENTITY, and that is a fact about the data rather than a
    * shortcut: `progress.files` is index-aligned with the batch's own file list — the
-   * alignment `summariseParsedFiles` and `buildParseProgress` both preserve
+   * alignment `summarizeParsedFiles` and `buildParseProgress` both preserve
    * deliberately — so it is fixed-length, never reordered and never spliced, and
    * position i is the same document on every poll.
    *
@@ -400,7 +400,7 @@ export function ParseProgressList(
           {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
           "this statement has been categorised" is not a fact that exists; see
-          CategoriseState in lib/upload/parse-progress.ts.
+          CategorizeState in lib/upload/parse-progress.ts.
 
           `pending` and `unknown` both render NOTHING, for different reasons that
           land in the same place: pending has nothing to report yet, and unknown

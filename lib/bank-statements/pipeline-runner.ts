@@ -29,7 +29,7 @@
  * processor and that is a human decision. The last of those is the one that looks like
  * a success — see the two-kinds-of-stop comment below.
  *
- * NO ENTITLEMENT CHECK LIVES HERE OR BELOW. `runParseFile`/`runCategorise` inherit
+ * NO ENTITLEMENT CHECK LIVES HERE OR BELOW. `runParseFile`/`runCategorize` inherit
  * their flag, credential and re-send guards to any caller but deliberately do NOT
  * decide who may run them, so authentication is owned entirely by the internal step
  * route's PIPELINE_TOKEN bearer check. Anything else that ever calls `advancePipeline`
@@ -45,9 +45,9 @@ import {
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { summariseParsedFiles } from "./parsed-status";
+import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
-import { runCategorise, runParseFile } from "./pipeline";
+import { runCategorize, runParseFile } from "./pipeline";
 import {
   BATCH_WIDE_FILE_INDEX,
   claimPipelineStep,
@@ -320,7 +320,7 @@ export async function advancePipeline(input: {
       return;
     }
 
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       // Index-aligned, keeping a pathless file as null rather than dropping it —
       // dropping one shifts every later index and pairs an index with a different
       // file's path, which in the parse step means transmitting the WRONG document.
@@ -329,9 +329,9 @@ export async function advancePipeline(input: {
     );
     // `attempted` is the whole of BatchProposalSummary that nextStep asks for, and
     // `proposalsAttempted` (lib/bank-statements/proposal-status.ts) is its one
-    // definition — shared with `summariseProposals` rather than re-typed here, so
+    // definition — shared with `summarizeProposals` rather than re-typed here, so
     // the two can never disagree about whether a batch was attempted. This still
-    // deliberately does NOT call `summariseProposals` itself, which would need the
+    // deliberately does NOT call `summarizeProposals` itself, which would need the
     // batch's merchant groups rebuilt to answer a question that does not depend on
     // them.
     const decision = nextStep(statuses, {
@@ -388,7 +388,7 @@ export async function advancePipeline(input: {
             actor: null,
             systemActor: true,
           })
-        : await runCategorise({
+        : await runCategorize({
             batchId,
             force: false,
             actor: null,
@@ -404,7 +404,7 @@ export async function advancePipeline(input: {
     // — and the row did not persist (`recordParsedStatement`/`recordProposals`
     // returning false: an insert error, no service client, or a throw). Treating that
     // as success and dispatching is the worst bug this module can have: the next hop
-    // re-derives its state from `parsed_statements` / `categorise_proposals`, where the
+    // re-derives its state from `parsed_statements` / `categorize_proposals`, where the
     // row is ABSENT, so `nextStep` selects the SAME file again and it is transmitted
     // again — once per hop, up to MAX_PIPELINE_STEPS_PER_BATCH, each one a fresh
     // irreversible disclosure of one customer's bank statement and a fresh bill, with

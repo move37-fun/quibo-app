@@ -1,0 +1,334 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { CardMandateForm } from "@/components/billing/CardMandateForm";
+import { Button } from "@/components/ui/button";
+import {
+  QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
+  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
+} from "@/config/billing";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type {
+  SecondCheckCode,
+  SecondCheckFlag,
+} from "@/lib/recompute/second-check";
+import type { RecomputeResult } from "@/lib/recompute/types";
+import { formatPence } from "@/lib/statement-parse/money";
+import { AuthorizationSummary } from "./AuthorizationSummary";
+
+/**
+ * What `POST /api/dashboard/authorize` reports about the fee.
+ *
+ * `"none"` means there was no mandate to charge — the case for any environment with
+ * billing off, or a lead whose cohort we have not priced (a NULL cohort, which 3 of
+ * the 31 live leads carry). `"skipped"` means a mandate existed but the charge gate
+ * refused it. It is no longer the ordinary case for the launch cohort: they are
+ * priced at £10 and do save a card.
+ */
+type AuthorizeOutcome = {
+  charge: "succeeded" | "processing" | "failed" | "skipped" | "none";
+  /** The amount charged, in pence, as stored on the payment row. */
+  feePence: number | null;
+};
+
+/**
+ * The thin client bridge around `AuthorizationSummary` — it owns POSTing the
+ * authorisation and nothing else, exactly as `LiveQuestionsFlow` does for
+ * answers.
+ *
+ * It sends ONLY the lead id. The figure is recomputed server-side; posting the
+ * number back would let a customer authorise any figure they liked, and it
+ * would render perfectly everywhere afterwards.
+ */
+export function AuthorizationFlow({
+  leadId,
+  result,
+  applied,
+  flags,
+  needsCard = false,
+  preparedReturnHref = null,
+  alreadyAuthorized = false,
+  savedFeePence = null,
+}: {
+  leadId: string;
+  result: RecomputeResult;
+  applied: AppliedAnswers;
+  flags: readonly SecondCheckFlag[];
+  /**
+   * Where to go to prepare the printed return, or null when that flow is dark.
+   *
+   * Decided SERVER-side (PAPER_POST_FLOW_ENABLED) and passed in, like
+   * `needsCard` — this component never reads a flag. Offered only AFTER
+   * authorising, because the prepared return is built from the authorised
+   * snapshot and the page refuses without one.
+   */
+  preparedReturnHref?: string | null;
+  /**
+   * Whether a card must be saved before this customer can authorise. Decided
+   * SERVER-side (billing enabled, a priced cohort, no mandate yet) — this component
+   * never works out who is chargeable, it is told. Defaults false, so an existing
+   * call site that passes nothing keeps the no-card screen.
+   */
+  needsCard?: boolean;
+  /**
+   * Whether this lead ALREADY has an authorisation, decided server-side.
+   *
+   * Starts the flow in its "done" state rather than idle. Without it, a reload
+   * re-rendered the authorise button with nothing saying the customer had
+   * already authorised and paid — and clicking it took a second fee. The route
+   * refuses that independently; this is what stops the screen inviting it.
+   *
+   * No receipt line comes with it, and that is correct: `outcome` is null on
+   * this path, so the done branch shows the plain acknowledgement instead of
+   * claiming anything about a card. The charge happened in an earlier request
+   * and this render knows nothing about how it went.
+   */
+  alreadyAuthorized?: boolean;
+  /**
+   * The fee already resolved onto this person's saved mandate, in pence, or null.
+   *
+   * Decided SERVER-side and passed in, exactly like `needsCard` — this component
+   * never works out who is chargeable or what they pay. The caller reads it off the
+   * payment row (`latestMandateForLead(...).amountPence`), which is the SAME row
+   * `chargeFilingFee` bills; see `AuthorizationSummary`'s own prop comment for why it
+   * must never be re-derived from config.
+   *
+   * WHY IT EXISTS AT ALL: a customer who already holds a mandate saw NO price at the
+   * moment they clicked authorise — which is the moment their card is charged.
+   * `CardMandateForm` had shown it when they saved the card, possibly in an earlier
+   * session, and the receipt shows it afterwards; in between, at the click that moves
+   * the money, there was no figure on screen.
+   *
+   * Null (the default) renders today's plain authorise button, so this whole prop is
+   * inert until a caller supplies it.
+   */
+  savedFeePence?: number | null;
+}) {
+  const [state, setState] = useState<
+    "idle" | "saving" | "flagged" | "done" | "failed"
+  >(alreadyAuthorized ? "done" : "idle");
+  /**
+   * The flags the SERVER said fired, when it refused a first attempt.
+   *
+   * Held separately from the `flags` prop even though they are usually the same
+   * list. The prop is what the page rendered; this is what the route recomputed at
+   * the moment of the attempt, and it is the set the customer is being asked to
+   * confirm. If they ever differ, the customer must be shown the server's.
+   */
+  const [serverFlags, setServerFlags] = useState<readonly SecondCheckFlag[]>(
+    [],
+  );
+  // Card capture gates the authorise step rather than following it: the charge
+  // fires when they authorise, so the mandate has to exist by then.
+  const [cardSaved, setCardSaved] = useState(false);
+  // What happened to the money, as reported by the route. Null once authorised
+  // means the response body could not be read — the authorisation still stands
+  // (the route had already committed it), so this must never downgrade `done`.
+  const [outcome, setOutcome] = useState<AuthorizeOutcome | null>(null);
+
+  /**
+   * Authorise, optionally confirming the second-check warnings just shown.
+   *
+   * `acknowledgedFlagCodes` NAMES the codes rather than being a boolean, because the
+   * route validates them against the flags it recomputes on the request — see
+   * `acknowledgesExactly`. Passing the codes the customer actually saw is what makes
+   * their confirmation about THESE figures.
+   */
+  async function authorize(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
+    setState("saving");
+    try {
+      const res = await fetch("/api/dashboard/authorize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId, acknowledgedFlagCodes }),
+      });
+      if (!res.ok) {
+        // A second check fired. Aaron's ruling is that this ASKS rather than
+        // refuses, so show the customer what was flagged and let them confirm —
+        // this is the one non-failure way this request can come back not-ok.
+        const refusal = (await res.json().catch(() => null)) as {
+          error?: string;
+          flags?: readonly SecondCheckFlag[];
+        } | null;
+        if (
+          res.status === 409 &&
+          refusal?.error === "second_check_flags" &&
+          refusal.flags &&
+          refusal.flags.length > 0
+        ) {
+          setServerFlags(refusal.flags);
+          setState("flagged");
+          return;
+        }
+        setState("failed");
+        return;
+      }
+      // Read the fee outcome before settling on "done". A parse failure leaves
+      // `outcome` null and shows the plain acknowledgement rather than claiming
+      // anything about a card.
+      setOutcome(
+        (await res.json().catch(() => null)) as AuthorizeOutcome | null,
+      );
+      setState("done");
+    } catch {
+      setState("failed");
+    }
+  }
+
+  if (state === "done") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p data-slot="authorised-notice" className="text-sm">
+          Thanks. We&apos;ve recorded that you&apos;re happy with this figure.
+          We&apos;ll check it over and be in touch about signing and posting
+          your return.
+        </p>
+
+        {/* THE RECEIPT. Authorising is the moment the fee is taken, so a screen
+            that acknowledges only the figure is a payment with no receipt — and
+            the decline branch below is the only place a customer whose card
+            failed is ever told. Both were previously invisible: the route
+            already reported this and the client discarded it. */}
+        {(outcome?.charge === "succeeded" ||
+          outcome?.charge === "processing") &&
+          outcome.feePence !== null && (
+            <p data-slot="charge-receipt" className="text-sm">
+              We&apos;ve taken the {formatPence(outcome.feePence)} filing fee
+              from your saved card
+              {outcome.charge === "processing"
+                ? ", and your bank is still confirming it"
+                : ""}
+              . It shows on your statement as{" "}
+              {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
+              {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}. The account name is our
+              parent company.
+            </p>
+          )}
+
+        {/* Says plainly that nothing was taken AND that the authorisation is
+            safe. The route saves the authorisation before charging and never
+            makes it conditional on the card, so "we couldn't take payment" must
+            not read as "you need to do this again". */}
+        {outcome?.charge === "failed" && (
+          <p data-slot="charge-failed" className="text-sm text-destructive">
+            We couldn&apos;t take the filing fee from your card, so nothing has
+            been charged. Your figure is authorised either way. We&apos;ll be in
+            touch about payment.
+          </p>
+        )}
+
+        {/* The onward step, and the reason the document pipeline now reaches
+            the return at all: this link carries the AUTHORISED figure into the
+            SA100, where the calculator route could only carry a self-reported
+            one. Rendered only when the paper-post flow is live. */}
+        {preparedReturnHref && (
+          <Button
+            render={<Link href={preparedReturnHref} />}
+            data-slot="prepare-return-cta"
+            // A filled action, so it must NOT be a link-shaped one: `subtle-link`'s
+            // `p-0` would collapse a painted control to the height of its own text.
+            // The default size is the stock height every form control now shares.
+            className="w-full"
+          >
+            Prepare my return to print and post
+          </Button>
+        )}
+
+        {/* Still shown afterwards: the customer has just authorised a number
+            and taking it off screen the moment they do is exactly when they
+            most want to re-read it. */}
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+      </div>
+    );
+  }
+
+  // Card first. The summary and its authorise button only appear once a mandate
+  // exists, so there is no path where authorising charges a card we don't hold.
+  if (needsCard && !cardSaved) {
+    return (
+      <div className="flex flex-col gap-4">
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+        <CardMandateForm
+          leadId={leadId}
+          // The claim is the figure the server just recomputed, so the fee band
+          // is derived from a number the customer cannot influence.
+          claimPence={result.overpaidPence}
+          onSaved={() => setCardSaved(true)}
+        />
+      </div>
+    );
+  }
+
+  // A second check fired and the customer has not confirmed it yet. Aaron,
+  // 2026-08-18: "If one fires — yes, ask them to double-check and confirm it."
+  //
+  // THE COPY MUST NOT NARROW WHAT THEY ARE APPROVING. He has made that point twice
+  // — most recently "the wording on the screen should also make clear that they are
+  // still approving the whole return, not just the items we have highlighted" — so
+  // highlighting some figures must not read as approving only those.
+  if (state === "flagged") {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          data-slot="second-check-prompt"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"
+        >
+          <p className="font-medium">
+            Please double-check these before you confirm
+          </p>
+          <ul className="mt-2 flex list-disc flex-col gap-2 pl-5">
+            {serverFlags.map((f) => (
+              <li key={`${f.code}:${f.merchantKey ?? "case"}`}>{f.message}</li>
+            ))}
+          </ul>
+          <p className="mt-3">
+            These are our own review prompts, not HMRC limits. Being over one
+            does not mean anything is wrong. You are still approving the{" "}
+            <strong>whole return</strong>, not only the points we have
+            highlighted here.
+          </p>
+        </div>
+        <Button
+          // No in-flight guard needed here, unlike the idle button below: clicking
+          // moves state to "saving", which unmounts this whole branch.
+          onClick={() => authorize(serverFlags.map((f) => f.code))}
+          // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
+          // to the height of its own text. See the size's comment in button.tsx.
+          className="w-full"
+        >
+          I&apos;ve checked these, authorise my return
+        </Button>
+        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {state === "failed" && (
+        <p data-slot="authorise-error" className="text-sm text-destructive">
+          We couldn&apos;t record that just now. Please try again. Nothing
+          you&apos;ve answered has been lost.
+        </p>
+      )}
+      <AuthorizationSummary
+        result={result}
+        applied={applied}
+        flags={flags}
+        // Straight through: the summary owns the priced action, this owns the POST.
+        savedFeePence={savedFeePence}
+        // Disabled while in flight by omitting the handler would hide the
+        // button entirely (that is the provisional signal), so the guard is
+        // inside `authorize` instead: a second click while saving re-POSTs,
+        // and the table is append-only, so it would write a duplicate row.
+        // WRAPPED, never passed bare. `onAuthorize` is wired straight to a
+        // Button's onClick, so React would supply the click EVENT as the first
+        // argument — which `authorize` would read as `acknowledgedFlagCodes` and
+        // then try to JSON.stringify, throwing on the event's circular structure
+        // and reporting a failure the server never saw.
+        onAuthorize={state === "saving" ? () => {} : () => authorize()}
+      />
+    </div>
+  );
+}

@@ -115,7 +115,7 @@ function tidy(value: string): string {
  * add-and-remove. A check that cries wolf gets ignored, which is the failure mode this
  * whole control exists to avoid.
  */
-export function normaliseEntries(
+export function normalizeEntries(
   entries: readonly SubprocessorEntry[],
 ): SubprocessorEntry[] {
   return entries

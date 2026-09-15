@@ -217,7 +217,7 @@ describe("getProposalsForBatch", () => {
     mockGetClient.mockReturnValue(
       fakeClient({
         data: null,
-        error: { message: "permission denied for table categorise_proposals" },
+        error: { message: "permission denied for table categorize_proposals" },
       }),
     );
 

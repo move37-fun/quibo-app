@@ -51,13 +51,13 @@ function renderStep(
 
 /** Fill every required field and tick consent, ready to submit. */
 function fillTheForm() {
-  fireEvent.change(labelled("Full name") as HTMLInputElement, {
+  fireEvent.change(labeled("Full name") as HTMLInputElement, {
     target: { value: "Dave Smith" },
   });
-  fireEvent.change(labelled("Mobile number") as HTMLInputElement, {
+  fireEvent.change(labeled("Mobile number") as HTMLInputElement, {
     target: { value: "07700900123" },
   });
-  fireEvent.change(labelled("Email") as HTMLInputElement, {
+  fireEvent.change(labeled("Email") as HTMLInputElement, {
     target: { value: "dave@example.com" },
   });
   fireEvent.click(
@@ -71,7 +71,7 @@ const submit = () =>
   }) as HTMLButtonElement;
 
 /** The input a field's visible <label> points at. */
-function labelled(text: string | RegExp) {
+function labeled(text: string | RegExp) {
   const label = screen.getByText(text, { selector: "label" });
   return document.getElementById(label.getAttribute("for") ?? "");
 }
@@ -139,7 +139,7 @@ describe("CaptureStep", () => {
   it("gives every input a visible label", () => {
     renderStep();
     for (const text of ["Full name", "Mobile number", "Email"]) {
-      expect(labelled(text)?.tagName).toBe("INPUT");
+      expect(labeled(text)?.tagName).toBe("INPUT");
     }
   });
 
@@ -154,7 +154,7 @@ describe("CaptureStep", () => {
   it("gives every input a format-example placeholder, never its label", () => {
     renderStep();
     for (const text of ["Full name", "Mobile number", "Email"]) {
-      const placeholder = labelled(text)?.getAttribute("placeholder");
+      const placeholder = labeled(text)?.getAttribute("placeholder");
       expect(placeholder).toMatch(/^e\.g\. /);
       expect(placeholder?.toLowerCase()).not.toContain(text.toLowerCase());
     }
@@ -170,7 +170,7 @@ describe("CaptureStep", () => {
     ).toBe(null);
     cleanup();
     renderStep({ trade: other });
-    expect(labelled(/what.s your trade/i)?.tagName).toBe("INPUT");
+    expect(labeled(/what.s your trade/i)?.tagName).toBe("INPUT");
   });
 
   /**

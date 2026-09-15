@@ -1,4 +1,4 @@
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { replaceability } from "./describe-answer";
 import type { MethodLock } from "./method-lock";

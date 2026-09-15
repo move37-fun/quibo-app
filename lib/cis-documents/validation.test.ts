@@ -14,9 +14,9 @@ import {
   isValidPostcode,
   isValidUkPhone,
   isValidUtr,
-  normaliseNino,
-  normalisePostcode,
-  sanitiseFilename,
+  normalizeNino,
+  normalizePostcode,
+  sanitizeFilename,
   validateStatementFiles,
 } from "./validation";
 
@@ -50,11 +50,11 @@ describe("isValidUtr", () => {
   });
 });
 
-describe("isValidNino / normaliseNino", () => {
+describe("isValidNino / normalizeNino", () => {
   it("accepts a well-formed NINO regardless of spacing/case", () => {
     expect(isValidNino("QQ123456C")).toBe(true);
     expect(isValidNino("qq 12 34 56 c")).toBe(true);
-    expect(normaliseNino("qq 12 34 56 c")).toBe("QQ123456C");
+    expect(normalizeNino("qq 12 34 56 c")).toBe("QQ123456C");
   });
   it("rejects a bad suffix or shape", () => {
     expect(isValidNino("QQ123456E")).toBe(false); // suffix must be A–D
@@ -63,20 +63,20 @@ describe("isValidNino / normaliseNino", () => {
   });
 });
 
-describe("sanitiseFilename", () => {
+describe("sanitizeFilename", () => {
   it("strips directory components and path traversal", () => {
-    expect(sanitiseFilename("../../etc/passwd")).toBe("passwd");
-    expect(sanitiseFilename("a/b/c/statement.pdf")).toBe("statement.pdf");
-    expect(sanitiseFilename("..")).toBe("statement"); // nothing usable left
+    expect(sanitizeFilename("../../etc/passwd")).toBe("passwd");
+    expect(sanitizeFilename("a/b/c/statement.pdf")).toBe("statement.pdf");
+    expect(sanitizeFilename("..")).toBe("statement"); // nothing usable left
   });
   it("collapses spaces and exotic chars to dashes", () => {
-    expect(sanitiseFilename("my statement (final).pdf")).toBe(
+    expect(sanitizeFilename("my statement (final).pdf")).toBe(
       "my-statement-final-.pdf",
     );
   });
   it("never returns an empty string", () => {
-    expect(sanitiseFilename("")).toBe("statement");
-    expect(sanitiseFilename("///")).toBe("statement");
+    expect(sanitizeFilename("")).toBe("statement");
+    expect(sanitizeFilename("///")).toBe("statement");
   });
 });
 
@@ -141,12 +141,12 @@ describe("isNonEmptyText", () => {
   });
 });
 
-describe("isValidPostcode / normalisePostcode", () => {
+describe("isValidPostcode / normalizePostcode", () => {
   it("accepts UK postcodes regardless of spacing/case", () => {
     expect(isValidPostcode("SW1A 1AA")).toBe(true);
     expect(isValidPostcode("m1 1aa")).toBe(true);
     expect(isValidPostcode("ec1a1bb")).toBe(true);
-    expect(normalisePostcode("sw1a 1aa")).toBe("SW1A1AA");
+    expect(normalizePostcode("sw1a 1aa")).toBe("SW1A1AA");
   });
   it("rejects things that aren't postcode-shaped", () => {
     expect(isValidPostcode("")).toBe(false);

@@ -22,9 +22,9 @@ import {
   isValidPostcode,
   isValidUkPhone,
   isValidUtr,
-  normaliseNino,
-  normalisePostcode,
-  sanitiseFilename,
+  normalizeNino,
+  normalizePostcode,
+  sanitizeFilename,
   validateStatementFiles,
 } from "@/lib/cis-documents/validation";
 import { readEnv } from "@/lib/env";
@@ -42,7 +42,7 @@ const BUCKET = "cis-statements";
  */
 export function cisFileMetadata(file: UploadFile, path: string) {
   return {
-    name: sanitiseFilename(file.name),
+    name: sanitizeFilename(file.name),
     type: file.type,
     size: file.size,
     path,
@@ -441,7 +441,7 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
     console.info("[cis] submission received (stub, not persisted)", {
       token: input.token,
       files: input.files.map((f) => ({
-        name: sanitiseFilename(f.name),
+        name: sanitizeFilename(f.name),
         size: f.size,
       })),
     });
@@ -742,7 +742,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // fails the token stays unburned, so the subbie can resubmit the whole form.
     const stored: StoredFile[] = [];
     for (const file of input.files) {
-      const path = `${row.lead_id}/${input.token}/${sanitiseFilename(file.name)}`;
+      const path = `${row.lead_id}/${input.token}/${sanitizeFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -802,11 +802,11 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       {
         p_token: input.token,
         p_utr: input.utr.trim(),
-        p_ni: normaliseNino(input.ni),
+        p_ni: normalizeNino(input.ni),
         p_full_name: input.fullName.trim(),
         p_date_of_birth: input.dateOfBirth.trim(),
         p_address: input.address.trim(),
-        p_postcode: normalisePostcode(input.postcode),
+        p_postcode: normalizePostcode(input.postcode),
         p_phone: input.phone.trim(),
         p_employer_ref: null,
         p_key: key,
@@ -1006,7 +1006,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // idempotent per filename, which is why the metadata below dedupes by path.
     const uploaded: StoredFile[] = [];
     for (const file of args.files) {
-      const path = `${leadId}/${token}/${sanitiseFilename(file.name)}`;
+      const path = `${leadId}/${token}/${sanitizeFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -1042,7 +1042,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // evidence of consent.
     //
     // KNOWN LIMIT: the read (`existingFiles` above) and this write are not atomic, same
-    // shape as runCategorise's already-attempted race (see .claude/rules/document-intake.md).
+    // shape as runCategorize's already-attempted race (see .claude/rules/document-intake.md).
     // Two concurrent calls for the same lead can both read the same `existingFiles`, both
     // append locally, and whichever `.update()` lands last silently drops the OTHER
     // call's metadata ENTRY from this array. The FILE itself is not lost — the object is

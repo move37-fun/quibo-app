@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { formatPence, sumPence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
 import { StatementOpenerProvider } from "./StatementOpener";

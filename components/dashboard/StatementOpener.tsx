@@ -16,7 +16,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
  *
  * A CONTEXT RATHER THAN A PROP, and not to save typing. Every payment list on this
  * surface is rendered by `GroupLines`, which is mounted at eight call sites spread
- * across `QuestionRunner`'s question components and `AuthorisationSummary` — none of
+ * across `QuestionRunner`'s question components and `AuthorizationSummary` — none of
  * which have anything to do with documents. Threading an opener through them would put
  * file access into the signature of every question type in the flow, and the next
  * question type added would silently render payments with no link. Which case and

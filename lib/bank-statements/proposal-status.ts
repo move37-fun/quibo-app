@@ -1,6 +1,6 @@
 /**
  * The single definition of "what proposals does this batch have", derived from the
- * append-only `categorise_proposals` rows.
+ * append-only `categorize_proposals` rows.
  *
  * PURE: no database, no network. Three callers share it — the categorise route's
  * re-send guard, the customer questions page, and the admin lead detail — so they
@@ -33,7 +33,7 @@ import {
   type ConfidenceBand,
   type MerchantGroup,
   type Proposal,
-} from "@/lib/expense-categorise/types";
+} from "@/lib/expense-categorize/types";
 import type { ProposalRecord } from "./proposal-store";
 
 /**
@@ -62,7 +62,7 @@ export interface BatchProposalSummary {
  * happened", independent of whether the rows rebuild into something usable.
  *
  * Extracted so there is ONE definition: the background runner (pipeline-runner.ts)
- * needs this same predicate but must not call `summariseProposals`, which would
+ * needs this same predicate but must not call `summarizeProposals`, which would
  * force it to rebuild the batch's `MerchantGroup[]` — regrouping every reconciled
  * statement — to answer a question that provably does not depend on them. A second,
  * inline copy of `rows.length > 0` would drift from this one silently; if `attempted`
@@ -83,7 +83,7 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
     // The stored id may be stale — e.g. `capital_item`, deleted when Aaron chose
     // the cash basis (7 Aug 2026) — or `confidence` may not be one of the three
     // known bands. Either way, drop rather than mint: the producer already fails
-    // toward `unplaceable` for an unrecognised category (categoriseGroups), and a
+    // toward `unplaceable` for an unrecognised category (categorizeGroups), and a
     // STORED row is less trustworthy than a fresh model response, not more.
     // Downstream, an unknown category silently reads as
     // `needsCustomerApportionment: false` (questions.ts), which would skip the
@@ -150,7 +150,7 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
  * duplicate key would collide on `questionId` downstream and double-count that
  * merchant's spend.
  */
-export function summariseProposals(
+export function summarizeProposals(
   groups: readonly MerchantGroup[],
   rows: readonly ProposalRecord[],
 ): BatchProposalSummary {

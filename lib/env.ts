@@ -237,17 +237,17 @@ export interface AppEnv {
    */
   AI_PARSE_ENABLED?: string;
   /**
-   * Gate for the admin categorise route (config/expense-categorise.ts). Unset/absent ⇒
+   * Gate for the admin categorise route (config/expense-categorize.ts). Unset/absent ⇒
    * off. NON-secret. DELIBERATELY SEPARATE from AI_PARSE_ENABLED — parsing and
    * categorising are two distinct disclosures with two distinct go-live decisions.
    */
-  EXPENSE_CATEGORISE_ENABLED?: string;
+  EXPENSE_CATEGORIZE_ENABLED?: string;
   /**
    * Shared secret gating POST /api/leads/from-lead-form — the unattended n8n webhook
    * that turns a Facebook lead-ads sheet row into a captured lead. SERVER-ONLY,
    * DELIBERATELY SEPARATE from CIS_OPS_TOKEN: revoking one door must never close the
    * other. Without this gate the route would be an open lead-insertion (and
-   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
+   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorized in the route.
    */
   LEAD_FORM_TOKEN?: string;
   /**
@@ -264,7 +264,7 @@ export interface AppEnv {
    * Whether a customer's upload automatically drives parse and categorise
    * (config/auto-pipeline.ts). Unset ⇒ OFF, and the admin click remains the only
    * trigger. Deliberately SEPARATE from AI_PARSE_ENABLED and
-   * EXPENSE_CATEGORISE_ENABLED, both of which are already set in production: killing
+   * EXPENSE_CATEGORIZE_ENABLED, both of which are already set in production: killing
    * automation must not kill the human fallback that rescues a stalled batch.
    */
   AUTO_PIPELINE_ENABLED?: string;

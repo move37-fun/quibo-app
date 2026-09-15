@@ -12,7 +12,7 @@
  * answer was saved so this component knows whether it may advance.
  *
  * TWO layout modes, not nine — mirrors Aaron's own confidence split
- * (lib/expense-categorise/types.ts's `ConfidenceBand` doc): every
+ * (lib/expense-categorize/types.ts's `ConfidenceBand` doc): every
  * `confirm_batch` question (his HIGH-confidence matches) is collapsed into
  * ONE checklist screen so confirming a dozen obvious merchants isn't a dozen
  * taps, while every other kind — including the LOWER-confidence
@@ -2450,7 +2450,7 @@ function BatchSweep({
   initialChecked?: Record<string, boolean>;
 }) {
   // Default to accepted: these are the categoriser's HIGH-confidence matches
-  // (lib/expense-categorise/types.ts's ConfidenceBand), and batching them at
+  // (lib/expense-categorize/types.ts's ConfidenceBand), and batching them at
   // all is the whole point — a customer unchecks the rare one they disagree
   // with rather than re-affirming every single one individually. Clicking
   // "Confirm and continue" below is still the explicit act of agreement, so

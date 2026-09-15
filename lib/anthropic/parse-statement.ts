@@ -55,7 +55,7 @@ const EFFORT = "high" as const;
  * SDK no longer accepts) now fails `tsc`, rather than compiling clean, passing every
  * test, and 400ing on the first real statement in a Worker.
  *
- * DUPLICATED WITH lib/anthropic/categorise-groups.ts ON PURPOSE — see the fuller
+ * DUPLICATED WITH lib/anthropic/categorize-groups.ts ON PURPOSE — see the fuller
  * note there. Two thin readers of one SDK shape drift into a type error at the call
  * site, never a wrong figure, so the copies stay until a THIRD transport earns a
  * shared module.

@@ -52,7 +52,7 @@
   // What actually protects a customer now is the COHORT, not the flag:
   // isBillingEligible requires BOTH BILLING_ENABLED and PAID_COHORT, and
   // resolveCohortForLead hands out FREE_COHORT until DISTINCT leads in
-  // return_authorisations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
+  // return_authorizations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
   // WRITE-ONCE and resolution FAILS CLOSED (null, never the paid cohort, when the
   // count cannot be read). quibo-live held 0 such rows as of 13 Aug 2026.
   //
@@ -273,7 +273,7 @@
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
         // WHAT THIS DOES AND DOESN'T DO. Both gates guard ADMIN-TRIGGERED routes
-        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorise) — nothing
+        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorize) — nothing
         // fires on its own, so enabling them transmits nothing until a staff member acts
         // on a specific batch. The disclosure itself was already made and published:
         // Anthropic is `status: "active"` in config/subprocessors.ts and rendered on
@@ -322,7 +322,7 @@
         // here because both were decided together, not because they are one switch.
         // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
         // since Aaron's 5 Aug 2026 sign-off.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Run the parse-and-categorise pipeline with NO operator click, so a subbie's
         // upload reaches their questions unattended. ON for production 2026-09-10; it
         // has run on staging since 9 Sep (#503). The two gates above only unlock the
@@ -584,10 +584,10 @@
         // Expense categorisation ON for staging — the second, distinct disclosure
         // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
         // on purpose so enabling one never implies the other. Admin-triggered via
-        // POST /api/admin/bank-statements/[batchId]/categorise; also requires
+        // POST /api/admin/bank-statements/[batchId]/categorize; also requires
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Automatic parse-and-categorise ON for staging — the operator click comes out
         // of the journey, so a customer's upload drives the pipeline itself. Enabled
         // 9 Sep 2026 so campaign 3's journey can be rehearsed genuinely unattended
@@ -621,7 +621,7 @@
         // without it.
         //
         // ⚠️ WHAT A REHEARSAL ON PRODUCTION COSTS, now that it is lit there too.
-        // Since #267 `return_authorisations` is the counter behind the billing
+        // Since #267 `return_authorizations` is the counter behind the billing
         // cohort, and since #336 the launch cohort is priced at £10 rather than
         // free — so a walk-through that reaches "authorise" on production writes an
         // append-only row against a write-once cohort AND charges a real card.

@@ -41,10 +41,10 @@ const h = vi.hoisted(() => ({
   expireStalePipelineClaims: vi.fn(),
   getParsedStatementsForBatch: vi.fn(),
   getProposalsForBatch: vi.fn(),
-  summariseParsedFiles: vi.fn(),
+  summarizeParsedFiles: vi.fn(),
   nextStep: vi.fn(),
   runParseFile: vi.fn(),
-  runCategorise: vi.fn(),
+  runCategorize: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
   calls: [] as string[],
@@ -95,7 +95,7 @@ vi.mock("./proposal-store", () => ({
 }));
 
 vi.mock("./parsed-status", () => ({
-  summariseParsedFiles: (...a: unknown[]) => h.summariseParsedFiles(...a),
+  summarizeParsedFiles: (...a: unknown[]) => h.summarizeParsedFiles(...a),
 }));
 
 vi.mock("./pipeline-steps", () => ({
@@ -104,7 +104,7 @@ vi.mock("./pipeline-steps", () => ({
 
 vi.mock("./pipeline", () => ({
   runParseFile: (input: unknown) => h.runParseFile(input),
-  runCategorise: (input: unknown) => h.runCategorise(input),
+  runCategorize: (input: unknown) => h.runCategorize(input),
 }));
 
 vi.mock("@/lib/ops/notify", () => ({
@@ -136,10 +136,10 @@ beforeEach(() => {
     h.expireStalePipelineClaims,
     h.getParsedStatementsForBatch,
     h.getProposalsForBatch,
-    h.summariseParsedFiles,
+    h.summarizeParsedFiles,
     h.nextStep,
     h.runParseFile,
-    h.runCategorise,
+    h.runCategorize,
     h.notifyOpsPipelineStalled,
   ])
     fn.mockReset();
@@ -181,7 +181,7 @@ beforeEach(() => {
   h.finishPipelineStep.mockResolvedValue(true);
   h.getParsedStatementsForBatch.mockResolvedValue([]);
   h.getProposalsForBatch.mockResolvedValue([]);
-  h.summariseParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
+  h.summarizeParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
   h.nextStep.mockReturnValue({
     kind: "run",
     step: { kind: "parse", fileIndex: 0 },
@@ -196,7 +196,7 @@ beforeEach(() => {
       stored: true,
     },
   });
-  h.runCategorise.mockResolvedValue({
+  h.runCategorize.mockResolvedValue({
     kind: "ok",
     report: {
       batchId: BATCH,
@@ -486,7 +486,7 @@ describe("advancePipeline — the lease and the hop", () => {
           kind: "run",
           step: { kind: "categorise" },
         });
-        h.runCategorise.mockResolvedValue({
+        h.runCategorize.mockResolvedValue({
           kind: "ok",
           report: {
             batchId: BATCH,
@@ -507,7 +507,7 @@ describe("advancePipeline — the lease and the hop", () => {
       // THE RE-TRANSMISSION TRAP. `kind: "ok"` with `stored: false` means the work ran
       // — the customer's document (or their narratives) already went to a third-party
       // model — and nothing was written. Dispatching on it would send the next hop to
-      // re-derive state from parsed_statements / categorise_proposals, find the row
+      // re-derive state from parsed_statements / categorize_proposals, find the row
       // ABSENT, select the very same step, and transmit again: once per hop up to the
       // ceiling, every one of them an irreversible disclosure and a fresh bill, with
       // no human involved. So it is a stop, released `failed` and alerted.
@@ -598,7 +598,7 @@ describe("advancePipeline — the lease and the hop", () => {
       fileIndex: BATCH_WIDE_FILE_INDEX,
       hop: 3,
     });
-    expect(h.runCategorise).toHaveBeenCalledWith({
+    expect(h.runCategorize).toHaveBeenCalledWith({
       batchId: BATCH,
       force: false,
       actor: null,
@@ -616,7 +616,7 @@ describe("advancePipeline — the lease and the hop", () => {
 
     // The file list is the batch's, index-aligned, with a pathless file kept as null
     // rather than dropped — dropping one would pair an index with another file's path.
-    expect(h.summariseParsedFiles).toHaveBeenCalledWith(["l/1/jan.pdf"], rows);
+    expect(h.summarizeParsedFiles).toHaveBeenCalledWith(["l/1/jan.pdf"], rows);
     // `attempted` is the whole of BatchProposalSummary that nextStep takes, and it is
     // exactly "any row exists" — so no merchant regrouping is needed to answer it.
     expect(h.nextStep).toHaveBeenCalledWith([{ kind: "unparsed" }], {

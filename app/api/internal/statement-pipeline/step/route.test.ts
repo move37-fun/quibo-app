@@ -55,7 +55,7 @@ function requestWith(body: unknown, authorization?: string): Request {
   );
 }
 
-const authorisedRequest = (body: unknown) =>
+const authorizedRequest = (body: unknown) =>
   requestWith(body, `Bearer ${TOKEN}`);
 
 /** The work handed to scheduleBackground on the last call, or null. */
@@ -85,7 +85,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     // WHY THIS BITES ON A REVERSAL: scheduleBackground is mocked to CAPTURE the work
     // and never call it. So the only way advancePipeline can have run by the time the
     // response is in hand is if the route called it directly instead of scheduling it.
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 0 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 0 }));
 
     expect(response.status).toBe(202);
     expect(captured).not.toBeNull();
@@ -107,7 +107,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     h.scheduleBackground.mockReturnValue(false);
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 0 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 0 }));
 
     expect(response.status).toBe(202);
     expect(errorSpy).toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     // than diagnostic decoration.
     h.scheduleBackground.mockReturnValue(scheduled);
 
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 4 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 4 }));
 
     expect(response.status).toBe(202);
     await expect(response.json()).resolves.toEqual({
@@ -140,7 +140,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     // exist, which is how AI_PARSE_ENABLED gates its route too.
     h.autoEnabled = false;
 
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 0 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 0 }));
 
     expect(response.status).toBe(404);
     expect(h.scheduleBackground).not.toHaveBeenCalled();
@@ -167,7 +167,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     // statement reaching a third-party model.
     h.env.PIPELINE_TOKEN = undefined;
 
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 0 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 0 }));
 
     expect(response.status).toBe(401);
     expect(h.scheduleBackground).not.toHaveBeenCalled();
@@ -192,7 +192,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     ["a negative hop", { batchId: BATCH, hop: -1 }],
     ["a string hop", { batchId: BATCH, hop: "0" }],
   ])("400s on %s", async (_label, body) => {
-    const response = await POST(authorisedRequest(body));
+    const response = await POST(authorizedRequest(body));
 
     expect(response.status).toBe(400);
     expect(h.scheduleBackground).not.toHaveBeenCalled();
@@ -216,7 +216,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     // forged or replayed request could choose WHICH customer document to
     // re-transmit — the reason this deviates from the spec's original sketch.
     await POST(
-      authorisedRequest({
+      authorizedRequest({
         batchId: BATCH,
         hop: 0,
         step: "parse",
@@ -238,7 +238,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
 
   it("passes chainDepth through to advancePipeline", async () => {
     const response = await POST(
-      authorisedRequest({ batchId: BATCH, hop: 4, chainDepth: 3 }),
+      authorizedRequest({ batchId: BATCH, hop: 4, chainDepth: 3 }),
     );
 
     expect(response.status).toBe(202);
@@ -253,7 +253,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
   it("defaults a missing chainDepth to 0 rather than refusing", async () => {
     // A hop dispatched by the previous deploy carries no chainDepth. Refusing it would
     // break every in-flight batch at the moment of release.
-    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 1 }));
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 1 }));
 
     expect(response.status).toBe(202);
     await captured?.();
@@ -269,7 +269,7 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     ["a negative chainDepth", { batchId: BATCH, hop: 0, chainDepth: -1 }],
     ["a string chainDepth", { batchId: BATCH, hop: 0, chainDepth: "0" }],
   ])("refuses %s", async (_label, body) => {
-    const response = await POST(authorisedRequest(body));
+    const response = await POST(authorizedRequest(body));
 
     expect(response.status).toBe(400);
     expect(h.scheduleBackground).not.toHaveBeenCalled();

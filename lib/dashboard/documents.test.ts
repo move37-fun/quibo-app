@@ -135,11 +135,11 @@ describe("loadCaseDocuments", () => {
   it("never returns a storage path or a CIS upload token", async () => {
     const docs = await loadCaseDocuments("lead-1");
 
-    const serialised = JSON.stringify(docs);
+    const serialized = JSON.stringify(docs);
     // The token IS the WhatsApp upload link; a path plus the service role is a read
     // of someone's bank statement.
-    expect(serialised).not.toContain("tok-secret");
-    expect(serialised).not.toContain("lead-1/batch-1/oct.pdf");
+    expect(serialized).not.toContain("tok-secret");
+    expect(serialized).not.toContain("lead-1/batch-1/oct.pdf");
   });
 
   it("lists a files-only CIS batch, not just a claimed submission", async () => {

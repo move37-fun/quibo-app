@@ -26,10 +26,10 @@ import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
 import { normalizeE164 } from "@/lib/admin/phone";
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getAllMessages } from "@/lib/whatsapp/conversations";
 import {
@@ -109,7 +109,7 @@ export interface LeadDetail {
  * Compute one batch's parse-state summary, degrading to the read-failure shape if
  * summarisation throws.
  *
- * WHY the try/catch: `summariseParsedFiles` (via `reconcileBankStatement`) does
+ * WHY the try/catch: `summarizeParsedFiles` (via `reconcileBankStatement`) does
  * unguarded property access assuming the stored `parsed_statements.parsed` jsonb is
  * exactly `ParsedBankStatement` — there is no runtime validation of what comes back
  * out of that column. That was already true where this call originally lived (the
@@ -124,7 +124,7 @@ export interface LeadDetail {
  * Extracted from `getLeadDetail` so this guard is unit-testable without mocking the
  * whole aggregation (Supabase reads, profiles, WhatsApp thread, ...).
  *
- * Also computes `alreadyCategorised`, via the SAME `summariseProposals` the
+ * Also computes `alreadyCategorized`, via the SAME `summarizeProposals` the
  * categorise route's own re-send guard uses (lib/bank-statements/proposal-status.ts
  * names this function — the admin lead detail — as one of its three intended
  * callers). `attempted` is derived purely from the row count, so the `groups` arg
@@ -132,7 +132,7 @@ export interface LeadDetail {
  * re-deriving `groupCandidates` from the reconciled chains just for this boolean —
  * that would cost a second read/computation for a value the function already gives
  * for free. A `getProposalsForBatch` read failure degrades to `false` (unknown, not
- * "definitely not attempted"): the CategoriseButton is one caller among several
+ * "definitely not attempted"): the CategorizeButton is one caller among several
  * (curl, another tab), so an over-eager confirm is a false negative here, never a
  * suppressed refusal — the route's own guard still fires either way.
  *
@@ -148,7 +148,7 @@ export interface LeadDetail {
  * position in the lead's newest-first list, and re-reading `listBatchIdsForLead`
  * here would cost a query per batch to learn something the caller already has.
  */
-export async function summariseBatchParse(
+export async function summarizeBatchParse(
   batchId: string,
   files: BankFile[],
   isNewest: boolean,
@@ -157,20 +157,20 @@ export async function summariseBatchParse(
     getParsedStatementsForBatch(batchId),
     getProposalsForBatch(batchId),
   ]);
-  const alreadyCategorised =
-    proposalRows !== null && summariseProposals([], proposalRows).attempted;
+  const alreadyCategorized =
+    proposalRows !== null && summarizeProposals([], proposalRows).attempted;
   if (rows === null) {
     return {
       batchId,
       files: [],
       readFailed: true,
-      alreadyCategorised,
+      alreadyCategorized,
       chain: "unknown",
       isNewest,
     };
   }
   try {
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       files.map((f) => f.path ?? null),
       rows,
     );
@@ -179,9 +179,9 @@ export async function summariseBatchParse(
       batchId,
       files: toBankParseFiles(files, statuses),
       readFailed: false,
-      alreadyCategorised,
+      alreadyCategorized,
       // `incomplete` maps to "broken" only in the sense that the button stays
-      // disabled; the files check above it in categoriseDisabledReason reports that
+      // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
       chain:
         verdict.kind === "ready"
@@ -202,7 +202,7 @@ export async function summariseBatchParse(
       batchId,
       files: [],
       readFailed: true,
-      alreadyCategorised,
+      alreadyCategorized,
       chain: "unknown",
       isNewest,
     };
@@ -210,7 +210,7 @@ export async function summariseBatchParse(
 }
 
 /**
- * Why CategoriseButton should be disabled for one batch, and the human-readable
+ * Why CategorizeButton should be disabled for one batch, and the human-readable
  * reason to show — or `null` when the route will actually accept the request.
  *
  * Models every ALWAYS-REFUSE path the categorise route checks before it needs
@@ -232,14 +232,14 @@ export async function summariseBatchParse(
  * fed only server-rendered summary props, no DB call — does not have. Giving it
  * that data just to light up a button would mean shipping line-item detail to
  * the client for no other reason, which is a worse trade than leaving this one
- * case to the route: `CategoriseButton`'s `messageFor` already renders
+ * case to the route: `CategorizeButton`'s `messageFor` already renders
  * `no_money_out` as a clear, count-free message rather than a broken-looking
  * failure, so nothing here needs to pre-empt it.
  *
- * Extracted (beside `summariseBatchParse`) so each condition is independently
+ * Extracted (beside `summarizeBatchParse`) so each condition is independently
  * testable without rendering the page.
  */
-export function categoriseDisabledReason(
+export function categorizeDisabledReason(
   parse: BankBatchParse | undefined,
   taxYear: string | null | undefined,
 ): string | null {
@@ -347,7 +347,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // one, so the two must stay in step.
   const bankParse: BankBatchParse[] = await Promise.all(
     bankStatements.map((b, index) =>
-      summariseBatchParse(
+      summarizeBatchParse(
         String(b.id),
         (Array.isArray(b.files) ? b.files : []) as BankFile[],
         index === 0,

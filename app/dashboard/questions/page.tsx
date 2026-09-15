@@ -39,11 +39,11 @@
  * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
  * since `editableAnswers` deliberately no longer offers it. It is withheld
  * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
- * `return_authorisations` snapshots the figures.
+ * `return_authorizations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
+import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
@@ -79,7 +79,7 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
@@ -308,10 +308,10 @@ export default async function QuestionsPage({
   //
   // What must NOT survive this state is the FIGURE: a recompute here would omit
   // every bank-derived expense and understate the refund without the customer
-  // ever seeing anything was missing. So `AuthorisationFlow` is withheld and
+  // ever seeing anything was missing. So `AuthorizationFlow` is withheld and
   // the same "checking" progress copy the pre-account upload link already uses
   // stands in its place, explaining why. The server-side guard in
-  // POST /api/dashboard/authorise refuses this state too — that is the backstop,
+  // POST /api/dashboard/authorize refuses this state too — that is the backstop,
   // not the only guard.
   const awaitingProcessing = loaded.kind === "awaiting_processing";
 
@@ -357,14 +357,14 @@ export default async function QuestionsPage({
     // (a second press would write a duplicate row and take a second payment) and
     // the change-an-answer panel below.
     //
-    // ⚠️ WHY IT GATES EDITING TOO. `return_authorisations` SNAPSHOTS the figures
+    // ⚠️ WHY IT GATES EDITING TOO. `return_authorizations` SNAPSHOTS the figures
     // at the moment of authorisation. Changing an answer afterwards cannot alter
     // that snapshot, so it would leave the screen showing a figure the customer
     // never authorised, sitting above a record of one they did — with nothing to
     // say which is which. Changing an authorised return is a support
     // conversation, not a form.
-    const alreadyAuthorised =
-      (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+    const alreadyAuthorized =
+      (await getAuthorizationStore().latestForLead(selectedCase.leadId)) !==
       null;
 
     // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
@@ -376,7 +376,7 @@ export default async function QuestionsPage({
     // A pure call over data already read above: no query, and `editableAnswers`
     // probes `buildQuestions` rather than rebuilding question shapes (see its
     // doc for why that distinction is the whole design).
-    const editable = alreadyAuthorised
+    const editable = alreadyAuthorized
       ? []
       : editableAnswers({
           proposals,
@@ -402,11 +402,11 @@ export default async function QuestionsPage({
     // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
     // down; this is what lets it apply.
     //
-    // ⛔ NEVER ONCE AUTHORISED. `return_authorisations` snapshots the figures,
+    // ⛔ NEVER ONCE AUTHORISED. `return_authorizations` snapshots the figures,
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
-    const correctionForm = alreadyAuthorised ? null : (
+    const correctionForm = alreadyAuthorized ? null : (
       <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
     );
 
@@ -489,10 +489,10 @@ export default async function QuestionsPage({
       // ineligible cohort shows nothing even holding a mandate.
       const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
 
-      // The "done" state lived only in AuthorisationFlow's client state, so a
+      // The "done" state lived only in AuthorizationFlow's client state, so a
       // reload used to bring the authorise button back with no sign the customer
       // had already authorised and been charged — and pressing it again took a
-      // second payment. `alreadyAuthorised` is read once at the top of this
+      // second payment. `alreadyAuthorized` is read once at the top of this
       // branch and passed in: the component never queries anything.
 
       return (
@@ -505,7 +505,7 @@ export default async function QuestionsPage({
             leadId={selectedCase.leadId}
             batchId={sourceBatchId}
           >
-            <AuthorisationFlow
+            <AuthorizationFlow
               leadId={selectedCase.leadId}
               result={outcome.result}
               applied={applied}
@@ -519,7 +519,7 @@ export default async function QuestionsPage({
               // Resolved HERE, server-side, exactly like `needsCard` — the component
               // never works out who is chargeable or what they pay.
               savedFeePence={savedFeePence}
-              alreadyAuthorised={alreadyAuthorised}
+              alreadyAuthorized={alreadyAuthorized}
               // The onward step, offered only once the paper-post flow is live —
               // the flag is read HERE, server-side, because the component never
               // reads one. Null keeps the post-authorise screen exactly as it was.

@@ -11,7 +11,7 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { formatPence } from "@/lib/statement-parse/money";
 import { useStatementOpener } from "./StatementOpener";
 

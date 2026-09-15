@@ -39,16 +39,16 @@ export interface CaseOverviewProps {
   outstanding: readonly Question[];
   /**
    * Whether this case already carries an authorisation, resolved SERVER-side
-   * from `return_authorisations`.
+   * from `return_authorizations`.
    *
    * An artefact, deliberately, not client state. The link to the prepared
-   * return used to exist only while `AuthorisationFlow` held `state === "done"`
+   * return used to exist only while `AuthorizationFlow` held `state === "done"`
    * in memory, so authorising and closing the tab lost it for good.
    */
-  authorised?: boolean;
+  authorized?: boolean;
   /**
    * `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is dark.
-   * Read server-side like `AuthorisationFlow`'s copy of it — this component
+   * Read server-side like `AuthorizationFlow`'s copy of it — this component
    * never reads a flag.
    */
   preparedReturnHref?: string | null;
@@ -66,7 +66,7 @@ export interface CaseOverviewProps {
  *    behind "nothing to answer right now",
  *    which was false for exactly the customers most likely to see it (every
  *    lead whose case has not been through the admin categorise route yet —
- *    every lead, while `EXPENSE_CATEGORISE_ENABLED` defaults off).
+ *    every lead, while `EXPENSE_CATEGORIZE_ENABLED` defaults off).
  * 2. `outstanding.length === 0 && proposalCount === 0` — nothing categorised
  *    AND the one unconditional question is already answered ("still
  *    reading").
@@ -80,7 +80,7 @@ export function CaseOverview({
   leadId,
   proposalCount,
   outstanding,
-  authorised = false,
+  authorized = false,
   preparedReturnHref = null,
 }: CaseOverviewProps) {
   // ONE derivation for all four states, so no branch can quietly ship without a
@@ -88,7 +88,7 @@ export function CaseOverview({
   const step = caseNextStep({
     outstandingCount: outstanding.length,
     proposalCount,
-    authorised,
+    authorized,
     preparedReturnHref,
   });
   const href = nextStepHref(step, leadId);

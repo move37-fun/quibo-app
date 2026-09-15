@@ -44,7 +44,7 @@
  *      `isBillingEligible`, `feeToChargePence` and `resolveCohortForLead` as
  *      load-bearing money code, not configuration — they are the only things
  *      between a real card and a real charge, and the charge IS mounted in the
- *      live flow (app/api/dashboard/authorise).
+ *      live flow (app/api/dashboard/authorize).
  *   2. Going live was a DELIBERATE one-line flip of `BILLING_ENABLED` to `true`.
  *      **DONE, 13 Aug 2026** — spent, and no longer a safety net.
  *  ----------------------------------------------------------------------------
@@ -85,7 +85,7 @@
  *     both (wrangler.jsonc:104 production, :303 preview) and on `main` — staging in
  *     #289, production in #306 — so the mandate form and the authorise route, where
  *     the charge fires, ARE reachable in production.
- *   • LAPSED. `leads.cohort` and `return_authorisations` were said to be missing
+ *   • LAPSED. `leads.cohort` and `return_authorizations` were said to be missing
  *     from quibo-live, so `servedClientCount()` errored, `resolveCohortForLead`
  *     returned null and the gate refused. Both exist on live (the 12 Aug migrations
  *     shipped with release #305 on 14 Aug), so that fail-closed path cannot
@@ -222,7 +222,7 @@ export function bandedFeePence(claimPence: number): number {
  * `cohort` is typed as `ChargeableCohort`, which is exactly what
  * `isBillingEligible` narrows to — so this cannot be called for an unpriced or
  * absent cohort without the gate having passed first. That is a compile-time
- * check, in the spirit of the `Reconciled<T>` brand in lib/expense-categorise.
+ * check, in the spirit of the `Reconciled<T>` brand in lib/expense-categorize.
  *
  * Reads NO flag, on purpose. `INTRODUCTORY_PRICING_ACTIVE` governs eligibility,
  * not arithmetic, so ending the introductory phase can never re-price a mandate
@@ -330,7 +330,7 @@ export const LAUNCH_COHORT = "first-20" as const;
  *
  * NOT in `ChargeableCohort`, so `isBillingEligible` refuses it by construction and
  * `feeToChargePence` will not type-check against it. It does NOT interact with
- * `LAUNCH_COHORT_ALLOWANCE`: that counts authorised returns in `return_authorisations`,
+ * `LAUNCH_COHORT_ALLOWANCE`: that counts authorised returns in `return_authorizations`,
  * not rows in any cohort, so moving these 28 frees no launch place and consumes none.
  * If one of them ever does come back and is served, they are served free.
  */
@@ -402,12 +402,12 @@ export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
  * quibo-live at the close was a rehearsal (see `INTERNAL_COHORT`).
  *
  * "Served" is counted as CLIENTS WITH AN AUTHORISED RETURN — distinct `lead_id` in
- * `return_authorisations`, the moment we hand a return over, which is also the
+ * `return_authorizations`, the moment we hand a return over, which is also the
  * moment Rich's charge trigger fires. That interpretation now decides nothing while
  * this is zero, but it is load-bearing again the moment anyone reopens the offer by
  * raising this number; see lib/billing/cohort.ts.
  *
- * ⚠️ Known undercount, kept for whoever reopens it: `return_authorisations` did not
+ * ⚠️ Known undercount, kept for whoever reopens it: `return_authorizations` did not
  * exist when the first Facebook client (Andrew Bain) was served, so he is not in the
  * ledger. While the allowance was 20 the effect was one extra discounted client.
  */
@@ -439,7 +439,7 @@ export const LAUNCH_COHORT_ALLOWANCE = 0;
  * count be the trigger, and all three still hold for the promotion to the bands:
  *
  *   1. The count is an INTERPRETATION, and a known-imperfect one. "Served" means a
- *      distinct `lead_id` in `return_authorisations`, and that table did not exist
+ *      distinct `lead_id` in `return_authorizations`, and that table did not exist
  *      when the first Facebook client was served, so he is missing from it (see
  *      `LAUNCH_COHORT_ALLOWANCE`). An approximation is fine for deciding how much
  *      discounted work we have done; it is not fine as the trigger that moves a

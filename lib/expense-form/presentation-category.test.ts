@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { isSuppressed, presentationCategoryFor } from "./presentation-category";
 
 function group(exampleDescription: string): MerchantGroup {

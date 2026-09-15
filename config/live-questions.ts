@@ -85,7 +85,7 @@ export const MILEAGE_RATES_SIGNED_OFF_TAX_YEARS: readonly MileageTaxYear[] = [
  *
  * The calculator's Select produces "2025/26" while the form-year constants use
  * "2025-26"; a naive `===` between them rejects the one year we support. Same
- * trap, and the same fix, as `normaliseTaxYear` in app/api/prepared-return/route.ts.
+ * trap, and the same fix, as `normalizeTaxYear` in app/api/prepared-return/route.ts.
  */
 export function canonicalTaxYear(taxYear: string): MileageTaxYear {
   return taxYear.trim().replace("-", "/");

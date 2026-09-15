@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { applyAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
 import { type Answer, questionId } from "./types";
