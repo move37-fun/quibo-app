@@ -310,6 +310,66 @@ describe("Calculator resume", () => {
       expect(replace).not.toHaveBeenCalled();
     });
 
+    /**
+     * AN ADDRESS ALREADY ON FILE (Stage 2, Task 6). /api/leads answers 200 with
+     * `returning: true` and neither an id nor a token, having texted the journey
+     * link to the number it already holds. The subbie has to be told that, or the
+     * screen would look like a capture that silently did nothing.
+     *
+     * Only the response BODY matters to the component, so the helper's 201 status
+     * is immaterial here.
+     */
+    it("tells a returning subbie where their link went, and navigates nowhere", async () => {
+      const replace = vi.fn();
+
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        // Stubbed here, not before the mount: see the note on `beforeSubmit`.
+        beforeSubmit: () =>
+          vi.stubGlobal("location", { ...window.location, replace }),
+      });
+
+      expect(
+        await screen.findByText(
+          /we have sent your link to the mobile ending 123\./i,
+        ),
+      ).toBeTruthy();
+      // The form must not come back: a second submit would send a second SMS.
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+      // There is no token in this response, so there is nowhere to navigate to.
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("names no destination when the lead has no mobile on file", async () => {
+      // `maskedMobile: null` is a real outcome (a lead imported without a number).
+      // Naming digits we do not hold would be a lie on a screen whose whole job is
+      // to tell the subbie where to look.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: null },
+      });
+
+      expect(
+        await screen.findByText(
+          /we have sent your link to the mobile we have on file\./i,
+        ),
+      ).toBeTruthy();
+    });
+
+    it("keeps the masked mobile out of sessionStorage", async () => {
+      // resume.ts's allow-list carries no PII and a masked mobile is still personal
+      // data, so the mask lives in component state only. The cost is that a cold
+      // reload shows the generic acknowledgement instead — which says less, not
+      // anything false — and that is the accepted trade, not a bug to fix by
+      // persisting this.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+
+      expect(
+        window.sessionStorage.getItem(RESUME_STORAGE_KEY) ?? "",
+      ).not.toContain("•••123");
+    });
+
     it("still never stores the token", async () => {
       // Finding 14's rule survives the new use: the token goes straight into the
       // navigation and never enters component state or sessionStorage.

@@ -84,6 +84,10 @@ function labelled(text: string | RegExp) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // `vi.stubGlobal` is not covered by restoreAllMocks either — the returning-address
+  // block below stubs `fbq`, and a leaked stub would let the next test assert
+  // against a pixel spy it never installed.
+  vi.unstubAllGlobals();
   // vi.fn() from vi.hoisted isn't covered by restoreAllMocks, and the capture
   // helper reads the FIRST lead_captured call — a stale one would let a test
   // assert against the previous test's payload.
@@ -282,6 +286,85 @@ describe("CaptureStep", () => {
         leadId: "lead-1",
         token: undefined,
         account: false,
+      });
+    });
+  });
+
+  /**
+   * A RETURNING ADDRESS CREATED NO LEAD (Stage 2, Task 5). The route answers 200
+   * `{ ok: true, returning: true, maskedMobile }` with no id and no token, and the
+   * journey link goes out by SMS to the number already on file.
+   *
+   * So every conversion signal on this screen has to stay silent. `lead_captured`
+   * and the Meta Pixel `Lead` event both assert a new signup; firing either here
+   * counts one subbie as two, which corrupts Meta's bid optimisation and inflates
+   * reported CPA. It also lands in `lead_captured.consentAnalytics`, which is the
+   * measure of the Pixel's own coverage (CLAUDE.md), so the pollution reaches the
+   * metric the campaign is judged on.
+   */
+  describe("a returning address", () => {
+    /** Submit the filled form against Task 5's returning response. */
+    async function submitReturning(maskedMobile: string | null = "•••123") {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(
+          JSON.stringify({ ok: true, returning: true, maskedMobile }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      const onCaptured = vi.fn();
+      renderStep({ onCaptured });
+      fillTheForm();
+      fireEvent.click(submit());
+      // Waiting on the callback, not on an event, so this resolves on the WRONG
+      // behaviour too: a component that still treats `ok: true` as a capture calls
+      // it with the new-lead shape, and the assertions below are what fail.
+      await waitFor(() => expect(onCaptured).toHaveBeenCalled());
+      return onCaptured;
+    }
+
+    it("fires no conversion when the address was already on file", async () => {
+      // Consent is GRANTED deliberately. Withheld, `analyticsGranted` is false and
+      // the pixel assertion would pass for the wrong reason — green even if the
+      // returning branch were deleted.
+      const value = { v: CONSENT.VERSION, analytics_ads: true, ts: 0 };
+      // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+      document.cookie = `${CONSENT.COOKIE_NAME}=${encodeURIComponent(
+        JSON.stringify(value),
+      )}; Path=/`;
+      const fbq = vi.fn();
+      // jsdom's globalThis IS window, so this is the `window.fbq` the step calls.
+      vi.stubGlobal("fbq", fbq);
+
+      await submitReturning();
+
+      // Matched on the event name rather than the whole call, so the assertion
+      // cannot start passing because an argument was added or dropped.
+      expect(
+        trackMock.mock.calls.some(([event]) => event === "lead_captured"),
+      ).toBe(false);
+      expect(fbq).not.toHaveBeenCalled();
+
+      // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+      document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0`;
+    });
+
+    it("reports the returning outcome, with no lead id and no token", async () => {
+      // The container needs to know this was a recognition rather than a capture:
+      // there is no token to navigate on and nothing to bind an upload to.
+      const onCaptured = await submitReturning();
+      expect(onCaptured).toHaveBeenCalledWith({
+        returning: true,
+        maskedMobile: "•••123",
+      });
+    });
+
+    it("passes a null mask through rather than inventing a destination", async () => {
+      // A lead with no mobile on file yields null. The screen falls back to "the
+      // mobile we have on file"; naming digits we do not hold would be a lie.
+      const onCaptured = await submitReturning(null);
+      expect(onCaptured).toHaveBeenCalledWith({
+        returning: true,
+        maskedMobile: null,
       });
     });
   });

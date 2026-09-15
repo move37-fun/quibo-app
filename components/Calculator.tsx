@@ -93,6 +93,20 @@ export function Calculator({
   // flips true only in the no-token fallback, which is the only case that stays on
   // this screen.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
+  // Set only when the capture recognised an address ALREADY ON FILE: no lead was
+  // created, no token reached the browser, and the journey link went by SMS to the
+  // number we already hold. `null` means "this was an ordinary capture"; the object's
+  // own `maskedMobile` is null when the lead has no mobile, which is a different
+  // fact and gets different wording.
+  //
+  // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
+  // carries no PII and a masked mobile is still personal data, so a cold reload
+  // restores `captured` and lands on the generic CaptureAcknowledgement instead.
+  // That is correct: it says nothing false, it just says less. Do not "fix" it by
+  // adding the mask to the allow-list.
+  const [returning, setReturning] = useState<{
+    maskedMobile: string | null;
+  } | null>(null);
   // The 90-day upload token is never held in state: `onCaptured` uses it once, for
   // the document navigation to /upload/[token], and nothing else in the calculator
   // reads it — the sign-in-link CTA this token used to authenticate was removed
@@ -425,7 +439,14 @@ export function Calculator({
       {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" &&
-        (showAcknowledgement ? (
+        (returning ? (
+          // An address already on file: the live, in-this-mount ending for a
+          // recognised subbie. Checked first because the generic acknowledgement
+          // below is also reachable in this state after a reload (`captured` is
+          // stored, this is not), and while we still know where the link went we
+          // should say so.
+          <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
+        ) : showAcknowledgement ? (
           // Reached two ways, both guarding against a second lead from the same
           // session: the tokenless-capture fallback below (no token minted, live
           // in this mount) and the cold-reload restore effect above
@@ -449,14 +470,27 @@ export function Calculator({
             assetPurchases={assetPurchases}
             assetDisposals={assetDisposals}
             onBack={() => setStep("result")}
-            onCaptured={({ leadId: id, token }) => {
+            onCaptured={(outcome) => {
               // `captured` is what a restore reads: the flow moved past capture even
-              // when no id came back. The id itself is used only below, to decide
-              // which branch to take, and is never held in state or storage: it was
-              // the credential that let the token-free journey exist. `account` is
-              // no longer destructured at all (the sign-in CTA it used to gate is
-              // gone, and resume storage no longer round-trips it).
+              // when no id came back, and on the returning branch below the subbie is
+              // likewise past it — their link is already out, and re-showing the form
+              // would only send a second one. The id itself is used only below, to
+              // decide which branch to take, and is never held in state or storage: it
+              // was the credential that let the token-free journey exist. `account` is
+              // no longer read at all (the sign-in CTA it used to gate is gone, and
+              // resume storage no longer round-trips it).
               setCaptured(true);
+
+              // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
+              // the link went by SMS server-side, so the only thing left to do is say
+              // where it went. Handled before the token branch because there is no
+              // token here by construction, and the outcome union makes reading one a
+              // compile error rather than an empty string.
+              if (outcome.returning) {
+                setReturning({ maskedMobile: outcome.maskedMobile });
+                return;
+              }
+              const { leadId: id, token } = outcome;
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
               // `fbevents.js` has no uninstall API, so once it is resident it survives a
@@ -496,6 +530,40 @@ export function Calculator({
             }}
           />
         ))}
+    </Card>
+  );
+}
+
+/**
+ * The ending for an address ALREADY ON FILE (Stage 2). No lead was created and no
+ * token reached the browser: /api/leads texted the journey link to the number we
+ * already hold, so all this screen can do is tell the right person where to look.
+ *
+ * ⚠️ SHOW THE MASK ONCE, HERE. The capture route is unauthenticated, so anyone who
+ * guesses an address on file learns these three digits; that is the spec'd shape and
+ * is bounded by a per-lead throttle, but it must not be amplified. Keep it out of the
+ * heading, out of any `title` attribute, out of every analytics payload and out of
+ * every URL.
+ */
+function ReturningAcknowledgement({
+  maskedMobile,
+}: {
+  /** Server-masked, e.g. `•••123`; null when the lead has no mobile on file. */
+  maskedMobile: string | null;
+}) {
+  // The sentence supplies its own wording ("ending"), so the server's bullets would
+  // read as part of the number. Stripping every non-digit rather than a fixed prefix
+  // keeps this correct if the mask's shape ever changes, and yields "" for a null or
+  // digitless mask, which selects the fallback below.
+  const lastDigits = maskedMobile?.replace(/\D/g, "") ?? "";
+  return (
+    <Card className="p-6">
+      <h2 className="text-xl font-semibold">You have already started</h2>
+      <p className="mt-2 text-muted-foreground">
+        {lastDigits
+          ? `We have sent your link to the mobile ending ${lastDigits}.`
+          : "We have sent your link to the mobile we have on file."}
+      </p>
     </Card>
   );
 }
