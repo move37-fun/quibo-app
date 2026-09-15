@@ -73,13 +73,17 @@ describe("leadJourneyFrom", () => {
     expect(progressOf(rows, "estimate")).toBe("completed");
   });
 
-  // `unreadable` means the counts exist and we could not see them. Claiming
-  // nothing is completed would tell staff a subbie sent nothing last week.
-  it("reports no completion when the counts are unreadable, but keeps visits", () => {
+  // `unreadable` means the counts exist and we could not see them. Every
+  // station reports `unknown`: not `not_reached` (that would tell staff a
+  // subbie sent nothing last week when we simply cannot tell) and not
+  // `reached` even where a visit exists (a visit alone cannot distinguish
+  // "opened and sent" from "opened and sent nothing", so asserting it would
+  // be the same false claim in a smaller font).
+  it("reports unknown for every station when the counts are unreadable, even a visited one", () => {
     const rows = leadJourneyFrom({ kind: "unreadable" }, visited("questions"));
 
-    expect(progressOf(rows, "estimate")).toBe("not_reached");
-    expect(progressOf(rows, "questions")).toBe("reached");
+    expect(progressOf(rows, "estimate")).toBe("unknown");
+    expect(progressOf(rows, "questions")).toBe("unknown");
   });
 
   it("carries the same labels the customer rail uses", () => {
