@@ -134,8 +134,19 @@ the **same** `events` table. Same store, same table, different door, documented 
 such in the module header.
 
 **Row shape:** `type: "station_viewed"`, `lead_id` set, `payload: { station }`. No
-session id, no consent gate, no `sessionKnown` — this is not browser analytics, and
-stamping an analytics field on it would invite exactly the wrong join.
+consent gate and no `sessionKnown` — this is not browser analytics, and stamping an
+analytics field on it would invite exactly the wrong join.
+
+⚠️ **`events.session_id` is `text not null` and these rows have no session.** Found
+while planning, not while designing. Reading `qb_sid` is forbidden (it is the
+functional cookie, held by anyone who captured a lead, so it would stitch journey
+rows to someone who declined analytics), and widening the column is the migration
+this design exists to avoid. So the rows carry a constant sentinel,
+`STATION_VISIT_SESSION = "server:station-visit"`, which is safe because **nothing
+reads `events.session_id`** anywhere in `lib`, `scripts` or `app` (verified 15 Sep
+2026; every other `session_id` hit is `leads.session_id` or
+`bank_statement_uploads.session_id`). The constant is exported so that if a reader
+ever appears, it has one place to exclude on.
 
 ⚠️ **Why not a client component firing `track()`.** To attribute the visit it would
 need the lead id in the browser, and **Stage 1 deliberately removed the lead id from
@@ -233,9 +244,11 @@ belong on it. Do not read this as contradicting #556.
 | Module | Purpose | Pure? |
 | --- | --- | --- |
 | `lib/events/station-visit.ts` | The write door | No (store) |
+| `lib/journey/lead-journey.ts` | Resolve one lead's six stations | **Yes** |
 | `lib/journey/funnel.ts` | Shape counts into bands for rendering | **Yes** |
+| `lib/admin/lead-journey-source.ts` | Parse stations out of raw event rows | **Yes** |
 | `lib/admin/journey-counts.ts` | Gather the counts | No (DB) |
-| `components/admin/JourneyCard.tsx` | Per-lead six stations | — |
+| `components/admin/LeadJourneyCard.tsx` | Per-lead six stations | — |
 | `components/admin/JourneyFunnelCard.tsx` | Aggregate two bands | — |
 
 The pure/impure split follows `lib/admin/funnel.ts` + `lib/admin/overview.ts`, the
