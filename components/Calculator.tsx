@@ -86,13 +86,31 @@ export function Calculator({
   const [captured, setCaptured] = useState(false);
   // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
   // NOT persisted, and deliberately distinct from `captured`: `captured` is set on
-  // EVERY capture outcome (including one that got a token and is about to navigate
-  // away), so gating the acknowledgement on it too would paint "we'll be in touch
-  // shortly with a link" for the frames before that navigation actually leaves —
+  // every outcome that CREATED A LEAD (including one that got a token and is about to
+  // navigate away), so gating the acknowledgement on it too would paint "we'll be in
+  // touch shortly with a link" for the frames before that navigation actually leaves —
   // telling a subbie who IS getting a link the opposite of what is happening. This
   // flips true only in the no-token fallback, which is the only case that stays on
   // this screen.
+  //
+  // ⚠️ It used to read "EVERY capture outcome", which the returning branch made false:
+  // that one creates no lead and deliberately sets neither flag. See `returning` below.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
+  // Set only when the capture recognised an address ALREADY ON FILE: no lead was
+  // created, no token reached the browser, and the journey link went by SMS to the
+  // number we already hold. `null` means "this was an ordinary capture"; the object's
+  // own `maskedMobile` is null when the lead has no mobile, which is a different
+  // fact and gets different wording.
+  //
+  // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
+  // carries no PII and a masked mobile is still personal data. Nor does this branch
+  // set `captured`, so a cold reload lands back on the capture FORM: a returning
+  // subbie already has their SMS and can simply leave, while someone who mistyped a
+  // stranger's address can correct it. Do not "fix" either half by adding the mask
+  // to the allow-list or by persisting this state.
+  const [returning, setReturning] = useState<{
+    maskedMobile: string | null;
+  } | null>(null);
   // The 90-day upload token is never held in state: `onCaptured` uses it once, for
   // the document navigation to /upload/[token], and nothing else in the calculator
   // reads it — the sign-in-link CTA this token used to authenticate was removed
@@ -241,6 +259,21 @@ export function Calculator({
       captured,
     });
   }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured]);
+
+  // Drop the returning acknowledgement on the way OUT of the capture step, so
+  // re-entering capture always shows the form.
+  //
+  // It describes ONE submission, not a durable state of the session — unlike
+  // `captured`, which is a fact about a lead that now exists. Left set, it turned a
+  // mistyped address into a dead end by a second door: press Back to the estimate,
+  // click "Want your exact figure?" again, and the screen says "You have already
+  // started" with no form to correct, for the rest of the page view. That is the same
+  // trap not persisting it was meant to remove, so it is cleared here rather than at
+  // that one call site: keyed on `step`, it also covers the browser Back/Forward pair,
+  // which moves the step by popstate without going through `setStep` at all.
+  useEffect(() => {
+    if (step !== "capture") setReturning(null);
+  }, [step]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -425,7 +458,14 @@ export function Calculator({
       {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" &&
-        (showAcknowledgement ? (
+        (returning ? (
+          // An address already on file: the ending for a recognised subbie, and a
+          // LIVE-ONLY one. It shows for the rest of this page view and nothing
+          // persists it, so a reload deliberately returns to the capture form below
+          // rather than to either acknowledgement — the returning branch sets no
+          // `captured`, precisely so that a mistyped address can be corrected.
+          <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
+        ) : showAcknowledgement ? (
           // Reached two ways, both guarding against a second lead from the same
           // session: the tokenless-capture fallback below (no token minted, live
           // in this mount) and the cold-reload restore effect above
@@ -441,18 +481,45 @@ export function Calculator({
             refValue={ref}
             taxYear={taxYear}
             region={region}
+            // The same figure ResultStep displays — the estimate's own source of
+            // truth (see the monthlyPay="" fallback below it, mirrored here).
+            monthlyPay={submitted?.monthlyPay ?? ""}
             // Capture-only capital items, remembered from the input step (undefined
             // if not entered) — sent with the lead, never used in the estimate.
             assetPurchases={assetPurchases}
             assetDisposals={assetDisposals}
             onBack={() => setStep("result")}
-            onCaptured={({ leadId: id, token }) => {
+            onCaptured={(outcome) => {
+              // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
+              // the link went by SMS server-side, so the only thing left to do is say
+              // where it went. Handled first because there is no token here by
+              // construction, and the outcome union makes reading one a compile error
+              // rather than an empty string.
+              //
+              // ⛔ DELIBERATELY DOES NOT SET `captured`, AND MUST NOT. That flag exists
+              // to stop a refresh producing a SECOND LEAD, which it had to do "while
+              // /api/leads still has no dedupe" (Stage 1). This stage IS that dedupe:
+              // no lead is created here, a re-submission of the same address re-enters
+              // this same branch, and Task 4's ten-minute throttle means not even a
+              // second SMS goes out. So the flag buys nothing here and costs a great
+              // deal: it is persisted, and the restore effect above turns it into the
+              // generic acknowledgement, which would park a subbie who mistyped a
+              // STRANGER'S address permanently in that browser, told they already have
+              // a claim they have never made. Leaving it unset means a reload returns
+              // them to the form, where a genuine returner can simply leave (they have
+              // their SMS) and a mistyper can correct the address.
+              if (outcome.returning) {
+                setReturning({ maskedMobile: outcome.maskedMobile });
+                return;
+              }
+              const { leadId: id, token } = outcome;
               // `captured` is what a restore reads: the flow moved past capture even
-              // when no id came back. The id itself is used only below, to decide
-              // which branch to take, and is never held in state or storage: it was
-              // the credential that let the token-free journey exist. `account` is
-              // no longer destructured at all (the sign-in CTA it used to gate is
-              // gone, and resume storage no longer round-trips it).
+              // when no id came back. Set only on this NEW-LEAD path, for the reason
+              // above. The id itself is used only below, to decide which branch to
+              // take, and is never held in state or storage: it was the credential
+              // that let the token-free journey exist. `account` is no longer read at
+              // all (the sign-in CTA it used to gate is gone, and resume storage no
+              // longer round-trips it).
               setCaptured(true);
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
@@ -493,6 +560,40 @@ export function Calculator({
             }}
           />
         ))}
+    </Card>
+  );
+}
+
+/**
+ * The ending for an address ALREADY ON FILE (Stage 2). No lead was created and no
+ * token reached the browser: /api/leads texted the journey link to the number we
+ * already hold, so all this screen can do is tell the right person where to look.
+ *
+ * ⚠️ SHOW THE MASK ONCE, HERE. The capture route is unauthenticated, so anyone who
+ * guesses an address on file learns these three digits; that is the spec'd shape and
+ * is bounded by a per-lead throttle, but it must not be amplified. Keep it out of the
+ * heading, out of any `title` attribute, out of every analytics payload and out of
+ * every URL.
+ */
+function ReturningAcknowledgement({
+  maskedMobile,
+}: {
+  /** Server-masked, e.g. `•••123`; null when the lead has no mobile on file. */
+  maskedMobile: string | null;
+}) {
+  // The sentence supplies its own wording ("ending"), so the server's bullets would
+  // read as part of the number. Stripping every non-digit rather than a fixed prefix
+  // keeps this correct if the mask's shape ever changes, and yields "" for a null or
+  // digitless mask, which selects the fallback below.
+  const lastDigits = maskedMobile?.replace(/\D/g, "") ?? "";
+  return (
+    <Card className="p-6">
+      <h2 className="text-xl font-semibold">You have already started</h2>
+      <p className="mt-2 text-muted-foreground">
+        {lastDigits
+          ? `We have sent your link to the mobile ending ${lastDigits}.`
+          : "We have sent your link to the mobile we have on file."}
+      </p>
     </Card>
   );
 }

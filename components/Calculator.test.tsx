@@ -310,6 +310,139 @@ describe("Calculator resume", () => {
       expect(replace).not.toHaveBeenCalled();
     });
 
+    /**
+     * AN ADDRESS ALREADY ON FILE (Stage 2, Task 6). /api/leads answers 200 with
+     * `returning: true` and neither an id nor a token, having texted the journey
+     * link to the number it already holds. The subbie has to be told that, or the
+     * screen would look like a capture that silently did nothing.
+     *
+     * Only the response BODY matters to the component, so the helper's 201 status
+     * is immaterial here.
+     */
+    it("tells a returning subbie where their link went, and navigates nowhere", async () => {
+      const replace = vi.fn();
+
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        // Stubbed here, not before the mount: see the note on `beforeSubmit`.
+        beforeSubmit: () =>
+          vi.stubGlobal("location", { ...window.location, replace }),
+      });
+
+      expect(
+        await screen.findByText(
+          /we have sent your link to the mobile ending 123\./i,
+        ),
+      ).toBeTruthy();
+      // The form must not come back: a second submit would send a second SMS.
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+      // There is no token in this response, so there is nowhere to navigate to.
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("names no destination when the lead has no mobile on file", async () => {
+      // `maskedMobile: null` is a real outcome (a lead imported without a number).
+      // Naming digits we do not hold would be a lie on a screen whose whole job is
+      // to tell the subbie where to look.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: null },
+      });
+
+      expect(
+        await screen.findByText(
+          /we have sent your link to the mobile we have on file\./i,
+        ),
+      ).toBeTruthy();
+    });
+
+    /**
+     * THE RETURNING SCREEN IS LIVE-ONLY, AND THAT IS THE POINT OF NOT SETTING
+     * `captured` THERE.
+     *
+     * The flag exists to stop a refresh producing a second lead, which it had to do
+     * "while /api/leads still has no dedupe" (Stage 1). This stage IS that dedupe: the
+     * returning branch creates nothing, a re-submission re-enters it, and Task 4's
+     * ten-minute throttle stops even a second SMS. Setting it would instead park a
+     * subbie who mistyped a STRANGER'S address on the generic acknowledgement forever
+     * in that browser (it is persisted, and the restore effect paints it), told they
+     * already have a claim they never made.
+     */
+    it("returns to the capture form after a reload, so a mistyped address can be corrected", async () => {
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+
+      // The reload: a fresh mount over the same sessionStorage, which is exactly what
+      // the restore effect sees after a refresh.
+      cleanup();
+      await mountAt(`/${trade.slug}?step=capture`, false, true);
+
+      expect(screen.getByLabelText("Full name")).toBeDefined();
+      // Neither ending survives: the returning one is not persisted, and the generic
+      // one would be a claim this subbie never made.
+      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have got your details/i)).toBeNull();
+    });
+
+    it("offers the form again when the subbie goes back and re-enters capture", async () => {
+      // The same dead end by a second door, and the one a reload does NOT rescue:
+      // press Back to the estimate, click the CTA again, and a `returning` that was
+      // never cleared would say "You have already started" with no form for the rest
+      // of the page view. The acknowledgement describes one submission, not a durable
+      // state of the session.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+
+      // Stand in for the Back button: rewind the URL, then fire popstate. jsdom's
+      // history.back() is asynchronous and unreliable under fake session history —
+      // the same substitution, for the same reason, as use-step-url.test.tsx.
+      await act(async () => {
+        window.history.replaceState(null, "", `/${trade.slug}?step=result`);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: /want the exact figure/i }),
+        );
+      });
+
+      expect(screen.getByLabelText("Full name")).toBeDefined();
+      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+    });
+
+    it("still parks a NEW lead on the acknowledgement after a reload", async () => {
+      // The contrast case, pinning that the change above touched only the returning
+      // branch. A new address DID create a lead, so `captured` is set and persisted
+      // and the form must not come back: a second submit there would create a second
+      // lead, which is the duplicate the flag still exists to prevent.
+      await captureWithoutToken();
+      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
+
+      cleanup();
+      await mountAt(`/${trade.slug}?step=capture`, false, true);
+
+      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+    });
+
+    it("keeps the masked mobile out of sessionStorage", async () => {
+      // resume.ts's allow-list carries no PII and a masked mobile is still personal
+      // data, so the mask lives in component state only. The cost is that a cold
+      // reload shows the generic acknowledgement instead — which says less, not
+      // anything false — and that is the accepted trade, not a bug to fix by
+      // persisting this.
+      await captureWithoutToken({
+        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+      });
+
+      expect(
+        window.sessionStorage.getItem(RESUME_STORAGE_KEY) ?? "",
+      ).not.toContain("•••123");
+    });
+
     it("still never stores the token", async () => {
       // Finding 14's rule survives the new use: the token goes straight into the
       // navigation and never enters component state or sessionStorage.

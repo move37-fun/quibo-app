@@ -132,3 +132,387 @@ describe("memoryLeadStore", () => {
     });
   });
 });
+
+/**
+ * The return-link throttle (Stage 2 — "one lead per email"): covers both `LeadStore`
+ * implementations, mirroring the pair above (`lastSignInLinkSentAt` /
+ * `recordSignInLinkSent`) since Task 4 consumes the read and write on either backend.
+ */
+describe("SupabaseLeadStore return-link throttle", () => {
+  /**
+   * Stand-in for the `.select().eq().maybeSingle()` chain the read uses, and for the
+   * `.update().eq()` chain the write uses. Deliberately minimal, like `fakeClient`
+   * above — a fuller fake would only test itself.
+   */
+  function throttleClient(
+    readResult: { data: unknown; error: PgError | null },
+    updateError: PgError | null,
+  ) {
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => readResult,
+          }),
+        }),
+        update: () => ({
+          eq: async () => ({ error: updateError }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+  }
+
+  it("returns the stamp when one is stored", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        {
+          data: { last_return_link_sent_at: "2026-09-15T10:00:00.000Z" },
+          error: null,
+        },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBe(
+      "2026-09-15T10:00:00.000Z",
+    );
+  });
+
+  // NULL is the common case (never sent) and must read as "may send" — asserted
+  // separately from the read-error case below, since both return null but for
+  // different reasons and neither may be conflated with the other in a future edit.
+  it("returns null when no stamp is stored yet", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: { last_return_link_sent_at: null }, error: null },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBeNull();
+  });
+
+  // A read error must PERMIT the send, not block a returning subbie over a transient
+  // database fault — the same posture as lastSignInLinkSentAt.
+  it("returns null (permits the send) on a read error", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: null, error: { code: "500", message: "boom", details: null } },
+        null,
+      ),
+    );
+
+    expect(await store.lastReturnLinkSentAt("lead-1")).toBeNull();
+  });
+
+  // The write is self-swallowing: by the time it runs the link has already gone out,
+  // so a write failure must not throw and turn a delivered send into an error response.
+  it("swallows a write failure instead of throwing", async () => {
+    const store = new SupabaseLeadStore(
+      throttleClient(
+        { data: null, error: null },
+        { code: "500", message: "boom", details: null },
+      ),
+    );
+
+    await expect(store.recordReturnLinkSent("lead-1")).resolves.toBeUndefined();
+  });
+});
+
+describe("memoryLeadStore return-link throttle", () => {
+  it("reads null before any send is recorded, and the stamp after", async () => {
+    const first = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-1",
+    });
+    const leadId = first.id as string;
+
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+
+    await memoryLeadStore.recordReturnLinkSent(leadId);
+    const stamp = await memoryLeadStore.lastReturnLinkSentAt(leadId);
+
+    expect(stamp).not.toBeNull();
+    expect(new Date(stamp as string).toString()).not.toBe("Invalid Date");
+  });
+
+  // The throttle stamp is kept in a private side map, not on the saved Lead itself
+  // (see the comment on MemoryLeadStore's `returnLinkSentAt` field) — recording a
+  // return-link send must never appear on the stored lead's own fields, which is what
+  // `all()` exposes for test/dev inspection.
+  it("does not add the stamp onto the stored lead", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-2",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.recordReturnLinkSent(leadId);
+
+    const stored = (
+      memoryLeadStore as unknown as {
+        all(): readonly Record<string, unknown>[];
+      }
+    )
+      .all()
+      .find((l) => l.id === leadId);
+    expect(stored).not.toHaveProperty("lastReturnLinkSentAt");
+    expect(stored).not.toHaveProperty("last_return_link_sent_at");
+  });
+
+  // Independent of the sign-in-link stamp: recording one must not affect the other,
+  // matching the migration's reasoning for a separate column rather than a shared one.
+  it("keeps the return-link stamp independent of the sign-in-link stamp", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      consentEvidenceRef: "l:throttle-3",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.recordSignInLinkSent(leadId);
+
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+  });
+});
+
+/**
+ * `findLeadByEmail` (Stage 2 — "one lead per email"): lets `POST /api/leads`
+ * recognise a returning subbie instead of creating a second lead for them. Three
+ * properties, each a real failure mode rather than a style preference — see
+ * lib/leads/store.ts's interface doc comment for the full reasoning:
+ *  - casing must be folded (only the cohort importer lower-cases on write);
+ *  - `%`/`_` in a POSTed address must never widen an `ilike` match to someone else's
+ *    lead, and `*` must be DROPPED rather than escaped, because PostgREST rewrites it
+ *    into `%` before Postgres sees the pattern (this lookup is reachable by anyone who
+ *    can POST an email);
+ *  - duplicates already in live data must resolve deterministically, newest first;
+ *  - `declared_monthly_pay` must be PARSED, since a `numeric` column arrives as a
+ *    string or a number depending on driver and precision.
+ */
+type EmailLookupRow = {
+  id: string;
+  mobile: string | null;
+  // `unknown`, mirroring the store: a `numeric` column is not a `number` at runtime,
+  // and typing this fixture as one is precisely how the unparsed cast stayed invisible.
+  declared_monthly_pay: unknown;
+};
+
+/**
+ * Minimal stand-in for the `.select().ilike().order().limit().maybeSingle()` chain
+ * `findLeadByEmail` uses, in the style of `fakeClient`/`throttleClient` above. `spy`,
+ * when given, records the ilike pattern and the order/limit arguments so a test can
+ * assert the query itself rather than only its result.
+ */
+function emailLookupClient(
+  row: EmailLookupRow | null,
+  error: PgError | null,
+  spy?: { ilikePattern?: string; orderArgs?: unknown[]; limitArg?: number },
+) {
+  return {
+    from: () => ({
+      select: () => ({
+        ilike: (_column: string, pattern: string) => {
+          if (spy) spy.ilikePattern = pattern;
+          return {
+            order: (...orderArgs: unknown[]) => {
+              if (spy) spy.orderArgs = orderArgs;
+              return {
+                limit: (limitArg: number) => {
+                  if (spy) spy.limitArg = limitArg;
+                  return {
+                    maybeSingle: async () => ({ data: row, error }),
+                  };
+                },
+              };
+            },
+          };
+        },
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseLeadStore.findLeadByEmail", () => {
+  // Only the cohort importer lower-cases; /api/leads and the lead-form path merely
+  // trim, so stored casing is inconsistent by construction. `ilike` is what folds it.
+  it("matches an address whose stored casing differs", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-1", mobile: "+447700900123", declared_monthly_pay: 2500 },
+        null,
+      ),
+    );
+
+    await expect(store.findLeadByEmail("Dave@Example.com")).resolves.toEqual({
+      id: "lead-1",
+      mobile: "+447700900123",
+      declaredMonthlyPay: 2500,
+    });
+  });
+
+  // An unescaped ilike pattern would let "%@example.com" match every row in the
+  // table. The security-relevant assertion is the pattern actually sent, not just
+  // the result, since a fake row could pass either way.
+  it("escapes ilike metacharacters so a wildcard cannot widen the match", async () => {
+    const spy: { ilikePattern?: string } = {};
+    const store = new SupabaseLeadStore(emailLookupClient(null, null, spy));
+
+    await store.findLeadByEmail("%@example.com");
+
+    expect(spy.ilikePattern).toBe("\\%@example.com");
+  });
+
+  // ⚠️ `*` IS DROPPED, NOT ESCAPED, and that is the whole point of this test.
+  // PostgREST rewrites `*` to `%` BEFORE Postgres sees the pattern, so `\*` would be
+  // rewritten too; only removing it closes the hole. `looksLikeEmail` accepts `*`, so
+  // `POST {email: "*@*.*"}` would otherwise become `ilike '%@%.%'` and, with
+  // `order created_at desc limit 1`, resolve to the newest lead in the table — the
+  // POSTer would learn a stranger's masked mobile and have that stranger's journey
+  // link texted to them, and prefixing (`a*@*.*`, `b*@*.*`) would walk the whole table.
+  //
+  // ASSERTS THE PATTERN SENT, NOT THE RESULT: this fake resolves to null whatever it
+  // is given, so a result-only assertion would pass against the unfixed code.
+  it("strips `*`, which PostgREST would otherwise rewrite into a wildcard", async () => {
+    const spy: { ilikePattern?: string } = {};
+    const store = new SupabaseLeadStore(emailLookupClient(null, null, spy));
+
+    await store.findLeadByEmail("*@*.*");
+
+    // Not "\\*@\\*.\\*", and emphatically not "*@*.*": the characters are gone, so
+    // the pattern matches the literal address "@." and therefore nothing.
+    expect(spy.ilikePattern).toBe("@.");
+    expect(spy.ilikePattern).not.toContain("*");
+  });
+
+  // Live data already has duplicates from the imported cohorts, so the query must be
+  // deterministic: newest created_at, exactly one row.
+  it("orders by created_at descending and takes exactly one row", async () => {
+    const spy: { orderArgs?: unknown[]; limitArg?: number } = {};
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-newest", mobile: null, declared_monthly_pay: null },
+        null,
+        spy,
+      ),
+    );
+
+    await store.findLeadByEmail("dupe@example.com");
+
+    expect(spy.orderArgs).toEqual(["created_at", { ascending: false }]);
+    expect(spy.limitArg).toBe(1);
+  });
+
+  // PostgREST returns `numeric` as a STRING whenever the driver or the precision says
+  // so, and the caller picks the estimate link over the upload link on
+  // `typeof === "number"`. An unparsed cast therefore sends every returning subbie to
+  // the upload page instead of their estimate: wrong, working, and silent.
+  it("parses a string-valued declared_monthly_pay rather than trusting the cast", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-1", mobile: null, declared_monthly_pay: "2500.00" },
+        null,
+      ),
+    );
+
+    await expect(store.findLeadByEmail("dave@example.com")).resolves.toEqual({
+      id: "lead-1",
+      mobile: null,
+      declaredMonthlyPay: 2500,
+    });
+  });
+
+  // Null rather than NaN or a confident £0: the estimate page's rule, applied at the
+  // one other place that reads this column.
+  it("reports an unparsable or non-positive declared_monthly_pay as null", async () => {
+    for (const raw of ["", "not a number", "0", "-100"]) {
+      const store = new SupabaseLeadStore(
+        emailLookupClient(
+          { id: "lead-1", mobile: null, declared_monthly_pay: raw },
+          null,
+        ),
+      );
+
+      await expect(store.findLeadByEmail("dave@example.com")).resolves.toEqual({
+        id: "lead-1",
+        mobile: null,
+        declaredMonthlyPay: null,
+      });
+    }
+  });
+
+  // A read failure routes the caller to the insert branch rather than refusing
+  // capture — the opposite posture from emailFor and its siblings, deliberately:
+  // creating a second lead on a transient fault is recoverable, losing the subbie
+  // to a refusal is not.
+  it("returns null on a query error, routing the caller to the insert branch", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(null, { code: "500", message: "boom", details: null }),
+    );
+
+    await expect(store.findLeadByEmail("dave@example.com")).resolves.toBeNull();
+  });
+
+  it("returns null when nothing matches", async () => {
+    const store = new SupabaseLeadStore(emailLookupClient(null, null));
+
+    await expect(
+      store.findLeadByEmail("nobody@example.com"),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("memoryLeadStore.findLeadByEmail", () => {
+  // Scoped, distinct addresses per test: memoryLeadStore is a shared module-level
+  // singleton across this whole file, and the fixture `lead` above always carries
+  // "dave@example.com" — reusing it here would collide with rows other describe
+  // blocks have already saved into the same store.
+  it("matches an address whose stored casing differs", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-casing@example.com",
+      consentEvidenceRef: "l:findbyemail-casing",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("FindByEmail-Casing@Example.com"),
+    ).resolves.toMatchObject({ id: saved.id });
+  });
+
+  // No ilike pattern is involved here (a plain string comparison), but the property
+  // that matters — a wildcard character must not widen the match — is asserted
+  // directly rather than assumed from the implementation.
+  it("does not let a wildcard in the address widen the match", async () => {
+    await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-wildcard@example.com",
+      consentEvidenceRef: "l:findbyemail-wildcard",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("%@example.com"),
+    ).resolves.toBeNull();
+  });
+
+  it("returns the most recently captured lead when an address has duplicates", async () => {
+    await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-dupe@example.com",
+      consentEvidenceRef: "l:findbyemail-dupe-1",
+    });
+    const newest = await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-dupe@example.com",
+      consentEvidenceRef: "l:findbyemail-dupe-2",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("findbyemail-dupe@example.com"),
+    ).resolves.toMatchObject({ id: newest.id });
+  });
+
+  it("returns null for an address nothing was captured under", async () => {
+    await expect(
+      memoryLeadStore.findLeadByEmail("findbyemail-nobody@example.com"),
+    ).resolves.toBeNull();
+  });
+});

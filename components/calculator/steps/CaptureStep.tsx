@@ -77,8 +77,22 @@ type CaptureValues = z.infer<typeof captureSchema>;
  * auth account was actually created (app/api/leads → lib/leads/provision.ts). An
  * object rather than three positional arguments so both ends read the same at the
  * call site, and so a fourth field never depends on argument order.
+ *
+ * WIDENED AGAIN INTO A UNION (Stage 2, Task 6), because an address already on file
+ * creates no lead: there is no id, no token and no account, and a shape carrying
+ * those fields as empty strings would let the container read them as if there
+ * were. The union makes that a compile error instead.
  */
-export interface CaptureOutcome {
+export type CaptureOutcome = CapturedOutcome | ReturningOutcome;
+
+/** A NEW lead was inserted. The only outcome that is a conversion. */
+export interface CapturedOutcome {
+  /**
+   * Absent on the returning branch, so `if (outcome.returning)` narrows. Declared
+   * on both members rather than only the one that sets it: an optional property
+   * missing from this side would not discriminate.
+   */
+  returning?: false;
   /** The new lead's id — empty string when the insert reported none. */
   leadId: string;
   /**
@@ -97,12 +111,32 @@ export interface CaptureOutcome {
   account: boolean;
 }
 
+/**
+ * The address was already on file: NO lead was created and the journey link went
+ * by SMS to the number we already hold (app/api/leads' returning branch).
+ */
+export interface ReturningOutcome {
+  returning: true;
+  /**
+   * Where the link went, masked server-side to `•••123` at most — enough for the
+   * right person to recognise their own phone, and `null` when the lead has no
+   * mobile on file.
+   *
+   * ⚠️ STILL PERSONAL DATA. Show it once, in the sentence on the acknowledgement,
+   * and nowhere else: not in a heading, a `title`, an analytics payload or a URL.
+   * This route is unauthenticated, so the mask is already the most anyone learns
+   * by guessing an address; do not amplify it.
+   */
+  maskedMobile: string | null;
+}
+
 function CaptureStep({
   trade,
   town,
   refValue,
   taxYear,
   region,
+  monthlyPay,
   assetPurchases,
   assetDisposals,
   onBack,
@@ -119,6 +153,15 @@ function CaptureStep({
    * reproduce what the subbie was shown.
    */
   region: TaxRegion;
+  /**
+   * The monthly pay figure the input step's estimate was computed from, as typed
+   * (e.g. "3,000") — the same state ResultStep reads for its own display. Sent
+   * verbatim to /api/leads, which parses it through parsedMonthlyPay, so the
+   * stored figure is byte-identical to what produced the estimate this subbie
+   * saw. Defaults to "" when the calculator never captured one (a restored
+   * session with no submitted figures), which /api/leads treats as absent.
+   */
+  monthlyPay: string;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
   assetDisposals?: number;
@@ -173,6 +216,13 @@ function CaptureStep({
       error?: string;
       token?: string;
       account?: boolean;
+      /**
+       * Set only by the returning branch of /api/leads, which answers 200 with
+       * neither an id nor a token because it created no lead.
+       */
+      returning?: boolean;
+      /** Where the link was sent, masked server-side; null when none is on file. */
+      maskedMobile?: string | null;
     };
     try {
       const res = await fetch("/api/leads", {
@@ -190,6 +240,13 @@ function CaptureStep({
           sessionId,
           // Only ever set on the Other calculator (field hidden elsewhere); optional.
           selfDescribedTrade: values.selfDescribedTrade,
+          // The monthly figure the input step's estimate was computed from, as
+          // typed. /api/leads parses it through the same helper the lead-form
+          // route uses (parsedMonthlyPay) and persists it as
+          // declaredMonthlyPay — a later task reads it to choose between the
+          // estimate and upload links for a returning subbie. "" (no submitted
+          // figures to restore from) is read there as absent, not as zero.
+          monthlyPay,
           // Capture-only: which tax year the subbie is claiming for. Never affects
           // the estimate (always computed on the signed-off 2025/26 rates).
           taxYear,
@@ -209,6 +266,29 @@ function CaptureStep({
 
     if (!result.ok) {
       setServerError(result.error ?? "Something went wrong. Please try again.");
+      return;
+    }
+
+    // RETURNING ADDRESS — NO LEAD WAS CREATED, SO NOTHING HERE IS A CONVERSION.
+    //
+    // Deliberately placed BEFORE the analytics block rather than widening its
+    // condition: the next event added below then inherits the right behaviour by
+    // default instead of depending on someone remembering this rule. `lead_captured`
+    // and the Meta Pixel `Lead` event both assert a new signup, so firing either for
+    // an address already on file counts one subbie as two — corrupting Meta's
+    // bid optimisation and the reported CPA, and polluting
+    // `lead_captured.consentAnalytics`, which is the measure of the Pixel's own
+    // coverage (see CLAUDE.md, Analytics & Events).
+    //
+    // `maskedMobile` is coalesced to null rather than left undefined so the screen
+    // has two states and not three: a destination we can name, or the honest
+    // fallback wording. The journey link itself went by SMS server-side; there is
+    // no token in this response and nothing for the container to navigate to.
+    if (result.returning) {
+      onCaptured({
+        returning: true,
+        maskedMobile: result.maskedMobile ?? null,
+      });
       return;
     }
 

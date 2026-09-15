@@ -279,9 +279,14 @@ export interface CisDocumentStore {
    * in.
    *
    * ⚠️ THE RETURN VALUE IS A CREDENTIAL. Callers must not put it in a response
-   * body, a log line, or storage. Its only sanctioned egress is a redirect
-   * `Location` header. Returns null for unknown, expired, revoked or unreadable,
-   * which the caller cannot tell apart on purpose.
+   * body, a log line, or storage. Two egresses are sanctioned: a redirect
+   * `Location` header, and — since Stage 2 (`lib/leads/return-link.ts`, the first
+   * production caller of this method) — an SMS built from it and sent to the
+   * MOBILE ALREADY ON THE LEAD. What makes the second one safe is that it
+   * discloses nothing new: it is the same credential this subbie was already
+   * given, going to the same number we already hold, and it is never logged on the
+   * way. The three prohibitions above are unchanged. Returns null for unknown,
+   * expired, revoked or unreadable, which the caller cannot tell apart on purpose.
    */
   findActiveTokenForLead(leadId: string): Promise<string | null>;
 

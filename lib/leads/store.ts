@@ -8,7 +8,15 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+// One definition of how `leads.declared_monthly_pay` is read: the column is
+// `numeric`, so PostgREST hands it back as a string or a number, and both this
+// store and the estimate page choose what a subbie sees on that value.
+import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
+// Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
+// same reason: a caller-supplied email, matched case-insensitively, must not be
+// treated as a wildcard pattern. See that file's doc comment on the function.
+import { escapeForIlike } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface Lead {
@@ -320,6 +328,57 @@ export interface LeadStore {
    * better than turning a delivered link into a 502.
    */
   recordSignInLinkSent(leadId: string): Promise<void>;
+  /**
+   * When a return-to-journey link was last sent for this lead, or null if never.
+   *
+   * The read half of the per-lead throttle on the Stage 2 return-link send. Narrow for
+   * the same reason as `lastSignInLinkSentAt` and its siblings above: the caller needs
+   * this one column and nothing else about the lead.
+   *
+   * ⚠️ NULL MEANS NEVER SENT — the common case, including every lead predating the
+   * column — so it must read as "may send". An unknown lead also returns null, which
+   * collapses into the same branch as a lead with nothing on file, for the same
+   * no-enumeration reasoning as `lastSignInLinkSentAt`.
+   */
+  lastReturnLinkSentAt(leadId: string): Promise<string | null>;
+  /**
+   * Stamp that a return-to-journey link was just sent for this lead.
+   *
+   * ⚠️ CALLED ONLY AFTER A SEND ACTUALLY SUCCEEDED, never before — same reasoning as
+   * `recordSignInLinkSent`: claiming the window up front would let a send that then
+   * fails consume it anyway, so the next attempt would take the throttle branch and
+   * report success for a link that never went out. See
+   * 20260915120000_leads_return_link_throttle.sql for the full reasoning.
+   *
+   * Never throws: a lost stamp costs one extra permitted send, which is strictly
+   * better than turning a delivered link into a failure response.
+   */
+  recordReturnLinkSent(leadId: string): Promise<void>;
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively — the lookup
+   * `POST /api/leads` uses (Stage 2, "one lead per email") to recognise a returning
+   * subbie instead of creating a second lead for them. Task 5 is the caller.
+   *
+   * Matches case-insensitively and on a trimmed value: only the cohort importer
+   * lower-cases an address on write, so `/api/leads` and the lead-form path leave
+   * stored casing inconsistent by construction, and a case-sensitive match would
+   * create a duplicate lead for "Dave@Example.com" when "dave@example.com" is already
+   * on file — the exact bug this stage exists to fix.
+   *
+   * Live data already contains duplicates from the imported cohorts, so the result is
+   * made deterministic: the most recently captured matching lead, never an arbitrary
+   * one.
+   *
+   * A read failure returns null, which routes the caller to the INSERT branch —
+   * deliberately the opposite posture from `emailFor` and its siblings above: creating
+   * a second lead on a transient read failure is recoverable, whereas refusing capture
+   * over it loses the subbie entirely.
+   */
+  findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null>;
 }
 
 /**
@@ -385,6 +444,47 @@ class MemoryLeadStore implements LeadStore {
 
   async recordSignInLinkSent(leadId: string): Promise<void> {
     this.signInLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  /**
+   * Return-link throttle stamps. A SEPARATE side map from `signInLinkSentAt` above,
+   * for the same reason the migration adds a separate column: the two messages are
+   * independent facts, and sharing one map would let one silently suppress the other.
+   */
+  private readonly returnLinkSentAt = new Map<string, string>();
+
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    return this.returnLinkSentAt.get(leadId) ?? null;
+  }
+
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    this.returnLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return null;
+    // Case-insensitive, trimmed match — the same rule the Supabase store applies via
+    // `ilike`, so the two implementations cannot disagree about what "the same
+    // address" means. No wildcard escaping needed here: this is a plain string
+    // comparison rather than a LIKE pattern, so `%`/`_` carry no special meaning.
+    const matches = this.leads.filter(
+      (l) => l.email.trim().toLowerCase() === normalized,
+    );
+    if (matches.length === 0) return null;
+    // Most recent first, mirroring the Supabase store's
+    // `order("created_at", { ascending: false }).limit(1)`. The array is append-only
+    // in insertion order, so "most recent" is simply the last match.
+    const newest = matches[matches.length - 1];
+    return {
+      id: newest.id,
+      mobile: newest.mobile ?? null,
+      declaredMonthlyPay: newest.declaredMonthlyPay ?? null,
+    };
   }
 
   async assignCohortIfUnset(
@@ -613,6 +713,104 @@ export class SupabaseLeadStore implements LeadStore {
     if (error) {
       console.error("[leads] sign-in link stamp failed", error.message);
     }
+  }
+
+  /**
+   * Read half of the return-link throttle. A query error returns null - "never sent" -
+   * for the same reason as `lastSignInLinkSentAt`: a database blip must permit the
+   * send, not block a returning subbie over a transient fault.
+   */
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_return_link_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] return link stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_return_link_sent_at as string | null) ?? null;
+  }
+
+  /**
+   * Write half. Self-swallowing on purpose, same as `recordSignInLinkSent`: the link
+   * has ALREADY been sent by the time this runs, so throwing here would turn a
+   * delivered send into a failure response and invite a duplicate. A lost stamp costs
+   * one extra permitted send.
+   */
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_return_link_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) {
+      console.error("[leads] return link stamp failed", error.message);
+    }
+  }
+
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively. See the
+   * interface doc comment for the full reasoning; this is the Supabase-backed half.
+   *
+   * `ilike` (not `eq`) case-folds the match — only the cohort importer lower-cases an
+   * address on write, so `/api/leads` and the lead-form path leave stored casing
+   * inconsistent by construction. `escapeForIlike` (imported from
+   * lib/live-questions/adopt.ts, which uses the identical pair for the same reason in
+   * `findAdoptableCases`) escapes `%`/`_` so a POSTed address containing either — both
+   * valid in an RFC 5321 local part — cannot widen the match to someone else's leads,
+   * and DROPS `*`, which PostgREST rewrites to `%` before Postgres ever sees the
+   * pattern (so escaping it would not work). That strip matters most here of anywhere:
+   * `looksLikeEmail` accepts `*`, this lookup is reachable by anyone who can POST an
+   * email address, and an unescaped `*@*.*` resolves to the newest lead in the table.
+   *
+   * `order` + `limit(1)` make the result deterministic against the duplicates already
+   * in live data from the imported cohorts: newest `created_at` wins.
+   */
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim();
+    if (!normalized) return null;
+
+    const { data, error } = await this.client
+      .from("leads")
+      .select("id, mobile, declared_monthly_pay")
+      .ilike("email", escapeForIlike(normalized))
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // A query error routes the caller to the insert branch rather than refusing
+      // capture — see the interface doc comment. Only the message is logged, never a
+      // row, which would carry a lead's email/mobile.
+      console.error("[leads] email lookup failed", error.message);
+      return null;
+    }
+    if (!data) return null;
+
+    // `declared_monthly_pay` is deliberately left `unknown` rather than asserted to
+    // `number | null`: it is a `numeric` column, which PostgREST hands back as a
+    // string or a number depending on driver and precision. `parseDeclaredMonthlyPay`
+    // (lib/estimate/store.ts, which owns this rule) settles it, because the caller
+    // picks the estimate link over the upload link on `typeof === "number"` — so a
+    // cast that happened to be wrong would send every returning subbie to the wrong
+    // page, working perfectly and looking right.
+    const row = data as {
+      id: string;
+      mobile: string | null;
+      declared_monthly_pay: unknown;
+    };
+    return {
+      id: String(row.id),
+      mobile: row.mobile ?? null,
+      declaredMonthlyPay: parseDeclaredMonthlyPay(row.declared_monthly_pay),
+    };
   }
 
   async assignCohortIfUnset(

@@ -99,13 +99,37 @@ interface LeadRow {
  * never normalised, so stored casing can differ from the verified address —
  * but an un-escaped pattern would let a verified address that happens to
  * contain `%`/`_` (both valid, if unusual, in an RFC 5321 local part) widen
- * the match to rows never actually captured under that address. Mirrors
- * escapeLikeTerm in lib/admin/search-query.ts, kept local rather than shared
- * because that helper also strips `*` for a human-typed search box — not a
- * concern here, where the value is a verified session's own email.
+ * the match to rows never actually captured under that address.
+ *
+ * ⚠️ `*` IS DROPPED, NOT ESCAPED, AND THAT IS THE NON-OBVIOUS HALF. PostgREST
+ * accepts `*` as a friendlier spelling of `%` and rewrites it BEFORE Postgres
+ * sees the pattern, so `\*` is rewritten too and a backslash cannot protect it
+ * — see escapeLikeTerm in lib/admin/search-query.ts, which documents the same
+ * two layers. Dropping it makes a value containing `*` match nothing rather
+ * than everything. `*` is atext-valid in an RFC 5322 local part, so an
+ * address can legally contain one — but this fails safe, not dangerously:
+ * `findLeadByEmail` reads the non-match as null and falls through to the
+ * insert branch (a second lead, not a disclosure), and `findAdoptableCases`
+ * returns an empty case list. Neither discloses anything.
+ *
+ * This function used to omit that strip, on the stated grounds that its only
+ * caller passed a verified session's own email. ⛔ THAT REASONING IS VOID: the
+ * second caller below takes an UNAUTHENTICATED request body, where
+ * `*@*.*` becomes `ilike '%@%.%'` and, with `order created_at desc limit 1`,
+ * resolves to the newest lead in the table — a stranger's.
+ *
+ * Exported for that second caller: `SupabaseLeadStore.findLeadByEmail`
+ * (lib/leads/store.ts, Stage 2 "one lead per email") needs the identical
+ * ilike/escape pair for the same reason — a POSTed email, matched
+ * case-insensitively, must not be treated as a wildcard pattern either.
+ *
+ * It is now behaviourally identical to `escapeLikeTerm`, which means the two
+ * should be consolidated into one shared helper. Deliberately NOT done in the
+ * change that closed this hole: that one is a security fix and wants the
+ * smallest reviewable diff. Do it as its own pass.
  */
-function escapeForIlike(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+export function escapeForIlike(value: string): string {
+  return value.replace(/\*/g, "").replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 /**

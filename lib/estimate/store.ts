@@ -24,6 +24,28 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  * driver and precision, so it is parsed here rather than trusted: the one thing worse
  * than no figure on this page is a wrong one, because it is the figure we advertised.
  */
+/**
+ * Turn a raw `leads.declared_monthly_pay` cell into a figure, or null.
+ *
+ * ⚠️ PARSED, NEVER CAST. `numeric` arrives from PostgREST as a string or a number
+ * depending on driver and precision, so a `row.declared_monthly_pay as number | null`
+ * type-asserts something that may be `"2500.00"` at runtime: `typeof === "number"`
+ * is then false and every caller branching on it silently takes its no-figure path.
+ * Non-finite and non-positive values are reported as null too, because a confident
+ * £0 refund is worse than asking the question again.
+ *
+ * Exported so `SupabaseLeadStore.findLeadByEmail` (lib/leads/store.ts) reads the
+ * column by the same rule this module already applies: it chooses the estimate link
+ * over the upload link on exactly this value, and two rules for one column would
+ * eventually disagree about which page a returning subbie belongs on.
+ */
+export function parseDeclaredMonthlyPay(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const value = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
+
 export async function loadDeclaredMonthlyPay(
   leadId: string,
 ): Promise<number | null> {
@@ -42,9 +64,5 @@ export async function loadDeclaredMonthlyPay(
     return null;
   }
 
-  const raw = data?.declared_monthly_pay;
-  if (raw === null || raw === undefined) return null;
-  const value = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  return value;
+  return parseDeclaredMonthlyPay(data?.declared_monthly_pay);
 }

@@ -48,7 +48,8 @@ import { parseMoney } from "@/lib/format";
  * and the lead id was the handle that let /api/case/progress and
  * /api/upload/parse-status answer without a token. `captured` stays, so a reload
  * after a tokenless capture shows the acknowledgement rather than a blank form
- * that would produce a second lead.
+ * (which, until Stage 2 deduplicated web capture on 15 Sep 2026, would also have
+ * produced a second lead; it now would not, but it is still the wrong screen).
  *
  * Both the key AND the `v` literal move again, for the same reason as the v1 → v2
  * bump above: a stale v2 payload is never read. It is simply orphaned and dies
@@ -116,9 +117,16 @@ const resumeStateSchema = z.strictObject({
   /**
    * A lead was captured in this session. Kept (not dropped alongside `leadId` and
    * `accountReady` in the v3 bump) because it is what makes a reload after a
-   * tokenless capture show the acknowledgement rather than a blank form — and
-   * /api/leads still has no dedupe, so a blank form resubmitting would create a
-   * second lead.
+   * tokenless capture show the acknowledgement rather than a blank form.
+   *
+   * ⚠️ This used to add "and /api/leads still has no dedupe, so a blank form
+   * resubmitting would create a second lead", which Stage 2 (15 Sep 2026) made
+   * false: the route now recognises an address already on file and inserts
+   * nothing. The flag still earns its place — a blank form is the wrong screen
+   * for someone who has already captured — but it is no longer the only thing
+   * standing between a reload and a duplicate lead. Note the RETURNING branch
+   * deliberately sets neither this flag nor any stored state, so a reload there
+   * lands back on the form, which is what lets a mistyped address be corrected.
    */
   captured: z.boolean(),
 });
