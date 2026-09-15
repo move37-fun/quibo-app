@@ -511,7 +511,7 @@ describe("a recorded CIS skip", () => {
     cisDocumentsReceived: false,
     cisSkipped: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -606,7 +606,11 @@ Expected: PASS. Fix the `JourneyArtifacts` literals in existing tests by adding 
 
 - [ ] **Step 5: Read the column in `loadCaseArtefacts`**
 
-In `lib/case-status/store.ts`, add `cis_skipped_at` to the `cis_documents` select and set `cisSkipped: Boolean(row?.cis_skipped_at)`. Add a test that a row carrying a timestamp produces `cisSkipped: true` and a null one produces `false`.
+⚠️ **CORRECTED 15 Sep 2026 (controller Ruling 3), after this step's original wording was followed and found to fight the file.** It used to say "add `cis_skipped_at` to the `cis_documents` select and set `cisSkipped: Boolean(row?.cis_skipped_at)`", which contradicts `loadCaseArtefacts`'s own COUNTS ONLY design: that function is a single `Promise.all` of `counted()` head-count queries sharing one error-aggregation block, and it selects no rows at all.
+
+Add the skip as a **sixth `counted()` query in the same `Promise.all`**: `counted("cis_documents").eq("lead_id", leadId)` filtered on `cis_skipped_at` not null, with its error joined to the same aggregation as the other five. Do NOT call `CisDocumentStore.cisSkippedAt` here either: that would open a second client outside the aggregation for a value this batch already fetches in one round trip. `cisSkippedAt` exists as the store's tested read-back accessor and is labelled `⛔ ORPHANED, NOT DEAD` for exactly that reason.
+
+Add a test that a lead with a stamped row produces `cisSkipped: true` and one without produces `false`.
 
 Note in a comment that a read failure must leave `cisSkipped` false, matching the file's existing posture: an unreadable count set already produces `unreadable` knowledge, and a defaulted-true skip would assert a decision we could not see.
 
@@ -863,7 +867,7 @@ it("redirects to the CIS step when the artefacts say that is where they are", as
 
 it("redirects a returning subbie straight to the step their artefacts imply", async () => {
   setFlag(true);
-  artefacts({ statementBatchCount: 2, parsedStatementCount: 2 });
+  artefacts({ statementBatchCount: 2, proposalCount: 2 });
   await expect(renderPage("tok")).rejects.toThrow("NEXT_REDIRECT");
   expect(redirectSpy).toHaveBeenCalledWith("/upload/tok/questions");
 });
