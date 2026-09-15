@@ -49,6 +49,13 @@ export interface PreCaptureRow {
   count: number | null;
   /** Percentage of the previous row, 1dp. `null` for the first and wherever there is no basis. */
   conversion: number | null;
+  /**
+   * Bar width 0-100, relative to the largest pre-capture stage. 0 when unknown.
+   * Mirrors `FunnelStage.widthPct` in lib/admin/funnel.ts: scaled against the
+   * largest stage rather than the first, so a rendering never overflows its track.
+   * Station rows carry no equivalent field — see buildStationBand.
+   */
+  widthPct: number;
 }
 
 export interface StationRow {
@@ -72,6 +79,13 @@ function round1(n: number): number {
 
 /** Shape the anonymous, pre-capture half. */
 export function buildPreCaptureBand(counts: PreCaptureCounts): PreCaptureRow[] {
+  // Scale against the biggest stage rather than the first, same as buildFunnel in
+  // lib/admin/funnel.ts and for the same reason: a bar never overflows its track.
+  const known = PRE_CAPTURE_STAGES.map((s) => counts[s.key]).filter(
+    (n): n is number => n !== null,
+  );
+  const max = known.length ? Math.max(...known) : 0;
+
   return PRE_CAPTURE_STAGES.map((stage, i) => {
     const count = counts[stage.key];
     const prev = i === 0 ? null : counts[PRE_CAPTURE_STAGES[i - 1].key];
@@ -83,6 +97,7 @@ export function buildPreCaptureBand(counts: PreCaptureCounts): PreCaptureRow[] {
         count === null || prev === null || prev === 0
           ? null
           : round1((count / prev) * 100),
+      widthPct: count === null || max <= 0 ? 0 : round1((count / max) * 100),
     };
   });
 }

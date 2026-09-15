@@ -9,6 +9,13 @@
  *
  * TWO BANDS, SCALED DIFFERENTLY. The arithmetic lives in lib/journey/funnel.ts;
  * this file formats and does none, so each caveat has exactly one home.
+ *
+ * ⚠️ BARS ON THE PRE-CAPTURE BAND ONLY, matching FunnelCard.tsx's track+fill
+ * markup (copied, not imported — the two funnels stay independent). The station
+ * band renders NO bar, on purpose: a bar is a proportion, and buildStationBand
+ * deliberately carries no percentage because at one or two leads a rate is
+ * noise that outlives its denominator — a bar would smuggle that same
+ * misleading proportion back in graphically.
  */
 
 import { Waypoints } from "lucide-react";
@@ -73,19 +80,26 @@ export function JourneyFunnelCard({
             </p>
           </div>
           {preRows.map((row) => (
-            <div
-              key={row.label}
-              className="flex items-baseline justify-between gap-3"
-            >
-              <span className="text-sm font-medium">{row.label}</span>
-              <span className="flex items-baseline gap-2">
-                <span className="text-sm font-semibold tabular-nums">
-                  {fmtCount(row.count)}
+            <div key={row.label} className="space-y-1.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-medium">{row.label}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-sm font-semibold tabular-nums">
+                    {fmtCount(row.count)}
+                  </span>
+                  <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                    {row.conversion === null ? "" : fmtPct(row.conversion)}
+                  </span>
                 </span>
-                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
-                  {row.conversion === null ? "" : fmtPct(row.conversion)}
-                </span>
-              </span>
+              </div>
+              {/* Track + fill, same shape as FunnelCard: the fill is scaled
+                  against the largest pre-capture stage (see funnel.ts). */}
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width]"
+                  style={{ width: `${row.widthPct}%` }}
+                />
+              </div>
             </div>
           ))}
           <div className="flex gap-4 text-xs text-muted-foreground">

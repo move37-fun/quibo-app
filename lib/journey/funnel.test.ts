@@ -59,6 +59,22 @@ describe("buildPreCaptureBand", () => {
 
     expect(rows).toHaveLength(3);
   });
+
+  // Scaled against the largest stage, same as buildFunnel in lib/admin/funnel.ts.
+  it("scales the largest stage to 100 and the rest proportionally", () => {
+    const rows = buildPreCaptureBand(pre());
+
+    expect(rows[0].widthPct).toBe(100);
+    expect(rows[1].widthPct).toBe(10); // 100 / 1000 * 100
+    expect(rows[2].widthPct).toBe(1); // 10 / 1000 * 100
+  });
+
+  // An unreadable count must never render as a zero-width bar's opposite (NaN).
+  it("gives an unknown count a zero-width bar rather than NaN", () => {
+    const rows = buildPreCaptureBand(pre({ calculations: null }));
+
+    expect(rows[1].widthPct).toBe(0);
+  });
 });
 
 describe("buildStationBand", () => {
