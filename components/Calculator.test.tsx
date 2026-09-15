@@ -235,20 +235,25 @@ describe("Calculator resume", () => {
     expect(events).toEqual([]);
   });
 
-  it("restores the capture acknowledgement in place after a reload, not the form", async () => {
-    // The reload path finding-14-style regressions live in: a captured session
-    // that got no token (see CaptureAcknowledgement in Calculator.tsx) has nowhere
-    // else to go, so "capture" has to keep meaning "show what's true" rather than
-    // "show the blank form" once `captured` is stored. clampStep now hands
-    // "capture" straight back in this context (it used to floor to "done"); it is
-    // Calculator.tsx's `captured` state, read at restore time, that then paints
-    // the acknowledgement instead of CaptureStep. Re-showing the form here would
-    // let a second submit create a duplicate lead — the exact risk this reload
-    // path exists to avoid.
+  it("restores the capture FORM after a reload, even for a session that already captured", async () => {
+    // ⛔ THE DEAD END THIS REPLACED. Until 15 Sep 2026 a stored `captured` flag
+    // repainted CaptureAcknowledgement here: "we will be in touch shortly with a
+    // link". That is the no-token fallback's wording, and it was shown to EVERY
+    // captured session, including the ones whose capture had minted a token and
+    // navigated them to it. So a subbie already holding their link was told one
+    // was coming, on a screen with no link, no back and nothing to press.
+    //
+    // The form is the recovery path: re-submitting the same address re-enters the
+    // dedupe branch, which answers "we have sent your link to the mobile ending
+    // ...". A pre-dedupe version of this would have created a second lead; that
+    // is why the flag existed, and why it could only go once the dedupe shipped.
+    //
+    // The legacy key is passed deliberately: a browser mid-session across the
+    // deploy still holds it, and it must be ignored rather than obeyed.
     seed(stored({ captured: true }));
     await mountAt(`/${trade.slug}?step=capture`);
-    expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
-    expect(screen.queryByLabelText("Full name")).toBeNull();
+    expect(await screen.findByLabelText("Full name")).toBeDefined();
+    expect(screen.queryByText(/we have got your details/i)).toBeNull();
   });
 
   /**
@@ -413,27 +418,35 @@ describe("Calculator resume", () => {
       expect(screen.queryByText(/we have sent your link/i)).toBeNull();
     });
 
-    it("still parks a NEW lead on the acknowledgement after a reload", async () => {
-      // The contrast case, pinning that the change above touched only the returning
-      // branch. A new address DID create a lead, so `captured` is set and persisted
-      // and the form must not come back: a second submit there would create a second
-      // lead, which is the duplicate the flag still exists to prevent.
+    it("acknowledges a tokenless capture in place, but releases it on a reload", async () => {
+      // BOTH HALVES MATTER, AND THEY USED TO DISAGREE.
+      //
+      // Live in this mount the acknowledgement is right: the lead is saved, no link
+      // was minted, and there is nowhere to send this subbie. The form must not come
+      // back underneath them mid-submission.
       await captureWithoutToken();
       expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
 
+      // Across a reload it is wrong, and this is what changed on 15 Sep 2026. The
+      // flag that carried it was persisted, so the same screen came back for every
+      // captured session, token or no token, with no link on it and nothing to
+      // press. Returning to the form is the recovery: submitting the same address
+      // again re-enters the dedupe branch, which texts the journey link to the
+      // number already on the lead. This subbie in particular needs that, because
+      // a link was never minted for them in the first place.
       cleanup();
       await mountAt(`/${trade.slug}?step=capture`, false, true);
 
-      expect(await screen.findByText(/we have got your details/i)).toBeTruthy();
-      expect(screen.queryByLabelText("Full name")).toBeNull();
+      expect(await screen.findByLabelText("Full name")).toBeDefined();
+      expect(screen.queryByText(/we have got your details/i)).toBeNull();
     });
 
     it("keeps the masked mobile out of sessionStorage", async () => {
       // resume.ts's allow-list carries no PII and a masked mobile is still personal
       // data, so the mask lives in component state only. The cost is that a cold
-      // reload shows the generic acknowledgement instead — which says less, not
-      // anything false — and that is the accepted trade, not a bug to fix by
-      // persisting this.
+      // reload cannot repeat where the link went; it returns to the form instead,
+      // where submitting the same address asks the server again and gets the mask
+      // back. That is the accepted trade, not a bug to fix by persisting this.
       await captureWithoutToken({
         captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
       });

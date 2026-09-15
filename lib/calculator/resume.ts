@@ -46,10 +46,14 @@ import { parseMoney } from "@/lib/format";
  * ⚠️ BUMPED v2 → v3 ON 2026-09-14. `leadId` and `accountReady` are gone: the
  * calculator ends at capture, so nothing downstream of it runs in this browser,
  * and the lead id was the handle that let /api/case/progress and
- * /api/upload/parse-status answer without a token. `captured` stays, so a reload
- * after a tokenless capture shows the acknowledgement rather than a blank form
- * (which, until Stage 2 deduplicated web capture on 15 Sep 2026, would also have
- * produced a second lead; it now would not, but it is still the wrong screen).
+ * /api/upload/parse-status answer without a token. `captured` stayed at that bump
+ * so a reload after a capture showed the acknowledgement rather than a blank form.
+ *
+ * ⚠️ `captured` IS NO LONGER WRITTEN OR READ (15 Sep 2026), and is kept only as an
+ * optional key so payloads stored before that deploy still parse. See its own note
+ * on the field below. NO version bump: optional is what keeps v3 valid in both
+ * directions, and bumping would have cleared storage under every subbie mid-journey
+ * to retire a field that no longer does anything.
  *
  * Both the key AND the `v` literal move again, for the same reason as the v1 → v2
  * bump above: a stale v2 payload is never read. It is simply orphaned and dies
@@ -115,20 +119,32 @@ const resumeStateSchema = z.strictObject({
     .optional(),
   showAdvanced: z.boolean(),
   /**
-   * A lead was captured in this session. Kept (not dropped alongside `leadId` and
-   * `accountReady` in the v3 bump) because it is what makes a reload after a
-   * tokenless capture show the acknowledgement rather than a blank form.
+   * ⛔ NO LONGER WRITTEN OR READ. Retained as OPTIONAL for one reason only: to
+   * keep payloads stored before 15 Sep 2026 parsing, so a subbie mid-journey on
+   * the deploy that ships this keeps their figures instead of having storage
+   * cleared under them. `resumeStateSchema` is a `strictObject` that wipes
+   * storage on any parse failure, so simply deleting the key would do exactly
+   * that. Same reasoning as `region` above, and the same reason neither needed a
+   * version bump: optional keeps the version valid in both directions.
    *
-   * ⚠️ This used to add "and /api/leads still has no dedupe, so a blank form
-   * resubmitting would create a second lead", which Stage 2 (15 Sep 2026) made
-   * false: the route now recognises an address already on file and inserts
-   * nothing. The flag still earns its place — a blank form is the wrong screen
-   * for someone who has already captured — but it is no longer the only thing
-   * standing between a reload and a duplicate lead. Note the RETURNING branch
-   * deliberately sets neither this flag nor any stored state, so a reload there
-   * lands back on the form, which is what lets a mistyped address be corrected.
+   * It meant "a lead was captured in this session", and the restore effect turned
+   * it into the generic acknowledgement. Two things killed it. Its stated purpose
+   * (stop a refresh creating a SECOND LEAD) stopped being true when web capture
+   * deduplicated on 15 Sep 2026: re-submitting an address already on file inserts
+   * nothing, re-enters the returning branch and, under the ten-minute throttle,
+   * does not even send a second SMS. And the screen it selected was the WRONG one:
+   * `CaptureAcknowledgement` says "we will be in touch shortly with a link", which
+   * is the no-token fallback's wording, so a subbie whose capture had minted a
+   * token perfectly well was told a link was coming that they already had, on a
+   * screen with no link, no back and no way to ask for one again.
+   *
+   * A reload now lands on the capture FORM, which is the RECOVERY path: submitting
+   * the same address again re-enters the returning branch and answers with "we
+   * have sent your link to the mobile ending ...". That is the behaviour the
+   * returning branch already relied on, and it is why that branch deliberately
+   * stored nothing. Do not reintroduce this flag to "remember" a capture.
    */
-  captured: z.boolean(),
+  captured: z.boolean().optional(),
 });
 
 export type ResumeFigures = z.infer<typeof figuresSchema>;
@@ -339,9 +355,10 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
 
   // An estimate exists, so whatever is left — "result" or "capture", the only
   // two members of Step not already handled above — is legitimate. "capture"
-  // renders the acknowledgement rather than the form when the session already
-  // captured, which is the component's decision, not this one's. Everything
-  // that used to sit past "capture" now lives behind the upload token instead
-  // of the Step union, so there is no longer a step here to floor to.
+  // renders the live form on a cold load whatever happened before it; the only
+  // acknowledgement that survives a reload is none, which is the component's
+  // decision, not this one's. Everything that used to sit past "capture" now
+  // lives behind the upload token instead of the Step union, so there is no
+  // longer a step here to floor to.
   return requested;
 }
