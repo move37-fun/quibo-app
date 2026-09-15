@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
   getParsedStatementsForBatch: vi.fn(),
   getProposalsForBatch: vi.fn(),
   summarizeParsedFiles: vi.fn(),
+  assessBatchForGrouping: vi.fn(),
   nextStep: vi.fn(),
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
@@ -96,6 +97,7 @@ vi.mock("./proposal-store", () => ({
 
 vi.mock("./parsed-status", () => ({
   summarizeParsedFiles: (...a: unknown[]) => h.summarizeParsedFiles(...a),
+  assessBatchForGrouping: (...a: unknown[]) => h.assessBatchForGrouping(...a),
 }));
 
 vi.mock("./pipeline-steps", () => ({
@@ -137,6 +139,7 @@ beforeEach(() => {
     h.getParsedStatementsForBatch,
     h.getProposalsForBatch,
     h.summarizeParsedFiles,
+    h.assessBatchForGrouping,
     h.nextStep,
     h.runParseFile,
     h.runCategorize,
@@ -182,6 +185,13 @@ beforeEach(() => {
   h.getParsedStatementsForBatch.mockResolvedValue([]);
   h.getProposalsForBatch.mockResolvedValue([]);
   h.summarizeParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
+  // No blocked families by default, so the Task 3 partial-run alert stays silent for
+  // every test that does not deliberately arrange one.
+  h.assessBatchForGrouping.mockReturnValue({
+    kind: "ready",
+    chains: [],
+    blocked: [],
+  });
   h.nextStep.mockReturnValue({
     kind: "run",
     step: { kind: "parse", fileIndex: 0 },
@@ -605,6 +615,37 @@ describe("advancePipeline — the lease and the hop", () => {
       systemActor: true,
     });
     expect(h.runParseFile).not.toHaveBeenCalled();
+  });
+
+  it("alerts ops on a partial verdict but still categorises, rather than treating a blocked family as a stop", async () => {
+    // Task 3, 15 Sep 2026: a `ready` verdict may carry `blocked` families (Task 2).
+    // A partial run is not a clean run — the subbie gets what we could honestly
+    // produce, and a human still gets told that some of their documents did not
+    // make it, because re-uploading is something we may have to ask them to do. So
+    // this must NOT be a `stop`: the alert fires ALONGSIDE categorising, not instead
+    // of it.
+    h.nextStep.mockReturnValue({ kind: "run", step: { kind: "categorise" } });
+    h.assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [] }],
+      blocked: [{ source: "credit_card", reason: "unreadable" }],
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 3 });
+
+    expect(h.runCategorize).toHaveBeenCalledWith({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      systemActor: true,
+    });
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        batchId: BATCH,
+        leadId: LEAD,
+        reason: "batch_partially_blocked",
+      }),
+    );
   });
 
   it("asks nextStep about the batch's OWN files and its proposal rows", async () => {

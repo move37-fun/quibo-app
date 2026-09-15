@@ -45,7 +45,7 @@ import {
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { summarizeParsedFiles } from "./parsed-status";
+import { assessBatchForGrouping, summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { runCategorize, runParseFile } from "./pipeline";
 import {
@@ -370,6 +370,36 @@ export async function advancePipeline(input: {
       return;
     }
     claimId = claim.id;
+
+    // A PARTIAL RUN IS NOT A CLEAN RUN (Task 3, 15 Sep 2026). `nextStep` selects
+    // `categorise` as soon as ANY family is usable (Task 2), so the batch may still
+    // be carrying a family that never reconciled or never chained. The subbie gets
+    // what we could honestly produce, and a human still gets told that some of their
+    // documents did not make it, because re-uploading is something we may have to
+    // ask them to do.
+    //
+    // `assessBatchForGrouping` is called again here, deliberately. `nextStep` already
+    // ran it internally to reach this decision, but `PipelineDecision` carries no
+    // verdict detail — see its own test asserting a bare `{ kind: "run", step: {
+    // kind: "categorise" } }` — so the blocked list is re-read from the SAME pure,
+    // already-in-memory `statuses` rather than invented a second way. This is NOT a
+    // stop: the alert fires ALONGSIDE the categorise step below, never instead of it.
+    if (step.kind === "categorise") {
+      const groupingVerdict = assessBatchForGrouping(statuses);
+      if (
+        groupingVerdict.kind === "ready" &&
+        groupingVerdict.blocked.length > 0
+      ) {
+        await notifyOpsPipelineStalled({
+          batchId,
+          leadId,
+          reason: "batch_partially_blocked",
+          detail: groupingVerdict.blocked
+            .map((family) => `${family.source}:${family.reason}`)
+            .join(", "),
+        });
+      }
+    }
 
     // `actor: null, systemActor: true` — this run has no human operator, and
     // `systemActor` is what tells the audit trail that apart from "identity could

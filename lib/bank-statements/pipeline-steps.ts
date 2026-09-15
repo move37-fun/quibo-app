@@ -11,10 +11,19 @@
  * There is no `chain` step. The chain ROUTE is read-only, writes nothing and takes no
  * audit row; what it computes is assessBatchForGrouping, called here in process.
  *
- * IT STOPS RATHER THAN RETRYING. A failed parse, a pathless file and an unchained
- * batch each end the run and hand over to the admin fallback. Re-sending is a fresh
+ * IT STOPS RATHER THAN RETRYING. A pathless file, and a batch with no USABLE family,
+ * each end the run and hand over to the admin fallback. Re-sending is a fresh
  * disclosure of a customer's document to a third-party processor, so it is a human
  * decision, not a loop's.
+ *
+ * ⚠️ A FAILED PARSE NO LONGER STOPS THE WHOLE BATCH (Task 3, 15 Sep 2026). It used to:
+ * a single `statuses.some(kind === "failed")` check ended every run regardless of which
+ * family failed. That was the bug Task 2's per-family `assessBatchForGrouping` verdict
+ * fixed at the source — a family holding a failure is blocked, but a SIBLING family
+ * that reconciled and chains is still usable, so this now falls through to the verdict
+ * check below rather than stopping early. A batch stops only when the verdict itself
+ * reports nothing usable (`incomplete`/`unchained`, both surfaced here as
+ * `batch_unchained` — see the check below).
  */
 
 import { assessBatchForGrouping, type FileParseStatus } from "./parsed-status";
@@ -31,7 +40,6 @@ export type PipelineStep =
 export type PipelineStopReason =
   | "no_files"
   | "file_unusable"
-  | "parse_failed"
   | "batch_unchained";
 
 export type PipelineDecision =
@@ -53,19 +61,26 @@ export function nextStep(
     return { kind: "run", step: { kind: "parse", fileIndex: unparsed } };
   }
 
-  // Nothing outstanding, so any non-reconciled file is terminal for this run.
+  // `no_file` is still terminal on its own, unconditionally: it carries no `source`
+  // (see FileParseStatus's own comment), so it can never be a per-family question —
+  // a batch with a pathless file cannot complete, whatever any family's chain says.
   if (statuses.some((status) => status.kind === "no_file")) {
     return { kind: "stop", reason: "file_unusable" };
   }
-  if (statuses.some((status) => status.kind === "failed")) {
-    return { kind: "stop", reason: "parse_failed" };
-  }
 
+  // A `failed` file is NOT checked here any more — see the header. It is left for
+  // `assessBatchForGrouping` to read (it already reads every status), so a failure
+  // that leaves at least one sibling family usable falls through to `ready` below.
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind !== "ready") {
-    // `incomplete` is unreachable here — every file reconciled — but a non-ready
-    // verdict must never fall through to categorise, which would group a batch that
-    // does not join up.
+    // `incomplete` IS reachable here now, unlike before Task 3: a batch whose only
+    // family holds a failure (or whose every family does) reaches this branch as
+    // `incomplete` rather than being caught by the deleted batch-wide check. It
+    // shares `batch_unchained`'s reason code with `unchained` deliberately —
+    // `PipelineStopReason` has no separate code for "no family was usable", and the
+    // admin fallback's message is the same either way: go look at the batch in
+    // /admin. Either way, a non-ready verdict must never fall through to categorise,
+    // which would group a batch that does not join up.
     return { kind: "stop", reason: "batch_unchained" };
   }
 

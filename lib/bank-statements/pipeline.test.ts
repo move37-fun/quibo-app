@@ -220,6 +220,29 @@ function reconciledRowFor(filePath: string, json: string = RECONCILING_JSON) {
 }
 
 /**
+ * A stored `parsed_statements` row for a FAILED credit-card transcription — no
+ * `parsed` value, so `summarizeFiles` falls back to the stored `reconCode`/`detail`
+ * rather than re-deriving a `Reconciled<T>`. Used to hold the card family entirely
+ * `unreadable` (Task 3's per-family verdict) alongside a bank family that reconciles
+ * and chains, so `runCategorize` can be exercised against a partial `ready` verdict.
+ */
+function failedCardRowFor(filePath: string) {
+  return {
+    batchId: BATCH,
+    leadId: LEAD,
+    filePath,
+    outcome: "failed" as const,
+    reconCode: "balance_mismatch",
+    sourceType: "credit_card" as const,
+    detail: "closing balance did not match",
+    parsed: null,
+    model: "claude-opus-5-test",
+    usage: null,
+    parsedAt: "2026-09-01T00:00:00.000Z",
+  };
+}
+
+/**
  * Two files whose statements each reconcile on their own but do NOT form a run: the
  * SAME period under two filenames — the same statement uploaded twice, which
  * `groupMoneyOut` has no dedup for, so its lines would be counted twice. That is the
@@ -1217,6 +1240,53 @@ describe("runCategorize", () => {
       code: "batch_period_unreadable",
       status: 409,
     });
+  });
+
+  /**
+   * Task 3, 15 Sep 2026 — a `ready` verdict may now carry `blocked` families
+   * alongside its usable `chains` (Task 2). This function does not read `blocked`
+   * at all: `candidateLinesForVerdict(verdict)` only ever walks `verdict.chains`, so
+   * a blocked family simply contributes no candidate lines rather than refusing the
+   * whole batch. See pipeline-steps.test.ts for the SAME verdict reaching a
+   * `nextStep` decision to categorise, and pipeline-runner.test.ts for the ops alert
+   * that fires alongside it.
+   */
+  it("categorises a partial verdict, writing proposals for the usable family only", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        makeFile(FILE_PATH),
+        makeFile(FILE_B, 100, "application/pdf", "credit_card"),
+      ],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(FILE_PATH),
+      failedCardRowFor(FILE_B),
+    ]);
+
+    await expect(
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
+    ).resolves.toEqual({
+      kind: "ok",
+      report: {
+        batchId: BATCH,
+        merchants: 1,
+        proposed: 1,
+        personal: 0,
+        unplaceable: 0,
+        neverAllowable: 0,
+        stored: true,
+      },
+    });
+    // Only the bank chain's merchant reaches the model — the blocked card family
+    // contributes no candidate lines at all, so there is nothing of its to appear.
+    expect(recordProposals).toHaveBeenCalledWith([
+      expect.objectContaining({
+        merchantKey: "fuel",
+        category: "motor_and_fuel",
+      }),
+    ]);
   });
 
   /* ── step 8: group every money-out line ── */

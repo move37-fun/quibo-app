@@ -119,10 +119,16 @@ export async function notifyOpsDocumentsReceived(
  * "persist_failed" (the work ran and the row did not save), "runner_threw",
  * "kickoff_failed" (hop 0 was refused, so nothing ever started), "kickoff_threw" (the
  * hop 0 dispatch itself threw — network/DNS, distinct from a refusal so an operator
- * can tell them apart), "dispatch_failed" and "hop_not_scheduled" (a hop answered 202
+ * can tell them apart), "dispatch_failed", "hop_not_scheduled" (a hop answered 202
  * but was never going to run — for hop 0 this means the whole batch never starts, not
- * just this step). `cap` names which ceiling, when that is the reason, so one SMS
- * points at one query.
+ * just this step), and "batch_partially_blocked" (Task 3, 15 Sep 2026 — a `ready`
+ * verdict carried a blocked family alongside a usable one; UNLIKE every other reason
+ * here, this one does NOT precede a stop — the batch still categorises on its usable
+ * family, and this alert only tells a human some of the subbie's documents did not
+ * make it). `detail` on that one names each blocked family and why
+ * (`source:reason`, e.g. `credit_card:unreadable`) — a document family and a
+ * closed-set code, never a figure or a narrative. `cap` names which ceiling, when
+ * that is the reason, so one SMS points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be
