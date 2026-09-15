@@ -67,6 +67,30 @@ describe("BlockedDocumentsNotice", () => {
     ).toBeTruthy();
   });
 
+  // FIX 3: "could not check" was only ever true for `unreadable`. `broken` and
+  // `period_unreadable` mean every file in the family reconciled individually
+  // and only the chain failed to join, so the copy must not claim we could not
+  // read or check them for those two reasons either.
+  it.each([
+    ["unreadable", "bank"],
+    ["broken", "bank"],
+    ["period_unreadable", "credit_card"],
+  ] as const)(
+    "is honest for reason %s, which may mean every file reconciled fine",
+    (reason, source) => {
+      render(
+        <BlockedDocumentsNotice
+          blockedFamilies={[{ source, reason }]}
+          reviewHref="/dashboard"
+        />,
+      );
+
+      expect(screen.getByText(/could not use/i)).toBeTruthy();
+      expect(screen.queryByText(/could not check/i)).toBeNull();
+      expect(screen.queryByText(/could not read/i)).toBeNull();
+    },
+  );
+
   it("names both families when both are blocked", () => {
     render(
       <BlockedDocumentsNotice

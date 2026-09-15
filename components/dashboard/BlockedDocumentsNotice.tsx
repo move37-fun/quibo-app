@@ -61,8 +61,17 @@ export function BlockedDocumentsNotice({
         <CardTitle>Some of your documents could not be used</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
+        {/* "COULD NOT USE" — DELIBERATELY NOT "COULD NOT CHECK" OR "COULD NOT
+        READ". Only ONE of `BlockedFamily`'s three reasons (`unreadable`) means a
+        file itself could not be read or checked; the other two (`broken`,
+        `period_unreadable`) mean every file in the family reconciled fine and
+        only the month-to-month chain failed to join — for those, "we could not
+        check" would tell a subbie we could not do something we in fact did. "Not
+        used" is the one claim true under all three, and it is already the
+        card's own title above, so this sentence stays consistent with it rather
+        than contradicting it. */}
         <p>
-          We could not check your {familyList(blockedFamilies)}, so the figures
+          We could not use your {familyList(blockedFamilies)}, so the figures
           below do not include them. This is not urgent: you can carry on as you
           are, or{" "}
           {/* A plain anchor, not next/link's soft navigation: `reviewHref`
