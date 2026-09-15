@@ -93,6 +93,16 @@ export interface JourneyArtifacts {
   proposalCount: number;
   answerCount: number;
   declarationCount: number;
+  /**
+   * The subbie said they have no CIS statements to send.
+   *
+   * ⛔ NOT AN ARTEFACT, AND DELIBERATELY NOT READ BY `hasArtifact`. It advances
+   * the POSITION so a skip is durable across visits, while the rail still draws
+   * `passed_without_sending` rather than `done`, because claiming we hold
+   * statements the subbie told us do not exist is the one thing the four-state
+   * rail was built to prevent.
+   */
+  cisSkipped: boolean;
 }
 
 /**
@@ -272,6 +282,21 @@ export function hasArtifact(
 }
 
 /**
+ * Whether the subbie is PAST this station, which is wider than holding its artefact.
+ *
+ * The only station where the two differ is `cis_documents`, and the difference is
+ * the recorded skip. Everything else delegates, so a new station cannot forget to.
+ */
+function stationPassed(
+  station: JourneyStation,
+  knowledge: JourneyKnowledge,
+): boolean {
+  if (hasArtifact(station, knowledge)) return true;
+  if (station !== "cis_documents") return false;
+  return knowledge.kind === "known" && knowledge.artifacts.cisSkipped;
+}
+
+/**
  * Where one station's page lives, or null when it has none.
  *
  * ⛔ THE ONE DEFINITION, called by BOTH the rail's `navFor` and the
@@ -404,7 +429,11 @@ export function positionFromArtifacts(
   // `cis_documents` rather than back on the estimate.
   let furthest = -1;
   JOURNEY_STATIONS.forEach((station, i) => {
-    if (hasArtifact(station, knowledge)) {
+    // `stationPassed`, not `hasArtifact`: a recorded CIS skip is wider than the
+    // station's own artefact, and it must still move the position on so a
+    // subbie who said "no CIS documents" is not stuck showing as current on the
+    // CIS station forever.
+    if (stationPassed(station, knowledge)) {
       furthest = i;
     }
   });

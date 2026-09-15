@@ -35,9 +35,10 @@ beforeEach(() => {
 });
 
 /**
- * Queue the five counts in the order loadCaseArtefacts reads them: cis, batches,
- * proposals, answers, declarations. The last two default to 0 so the pre-existing
- * tests, which only ever cared about the first three, need no changes here.
+ * Queue the six counts in the order loadCaseArtefacts reads them: cis, batches,
+ * proposals, answers, declarations, skipped. The last three default to 0 so the
+ * pre-existing tests, which only ever cared about the first three, need no
+ * changes here.
  */
 function queueCounts(
   cisCount: number,
@@ -45,12 +46,14 @@ function queueCounts(
   proposalCount: number,
   answerCount = 0,
   declarationCount = 0,
+  skippedCount = 0,
 ) {
   queue.push({ data: null, error: null, count: cisCount });
   queue.push({ data: null, error: null, count: batchCount });
   queue.push({ data: null, error: null, count: proposalCount });
   queue.push({ data: null, error: null, count: answerCount });
   queue.push({ data: null, error: null, count: declarationCount });
+  queue.push({ data: null, error: null, count: skippedCount });
 }
 
 const READ_ORDER = [
@@ -59,11 +62,12 @@ const READ_ORDER = [
   "proposals",
   "answers",
   "declarations",
+  "skipped",
 ] as const;
 
 /**
- * Queue all five counts as zero except `which`, which errors instead. Used to
- * prove each of the five reads independently trips the "return null, not
+ * Queue all six counts as zero except `which`, which errors instead. Used to
+ * prove each of the six reads independently trips the "return null, not
  * zeros" branch — not just the first one in read order.
  */
 function queueCountError(which: (typeof READ_ORDER)[number]) {
@@ -89,6 +93,7 @@ describe("loadCaseArtefacts", () => {
       proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
+      cisSkipped: false,
     });
   });
 
@@ -112,6 +117,7 @@ describe("loadCaseArtefacts", () => {
       proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
+      cisSkipped: false,
     });
   });
 
@@ -169,6 +175,38 @@ describe("loadCaseArtefacts", () => {
   // station reads as done.
   it("returns null when the declarations count fails", async () => {
     queueCountError("declarations");
+
+    expect(await loadCaseArtefacts("lead-1")).toBe(null);
+  });
+
+  // Task 3: a sixth count reads `cis_documents` again, filtered on
+  // `cis_skipped_at is not null`, rather than calling
+  // `CisDocumentStore.cisSkippedAt` (which would open a second client outside
+  // this batch's one parallel round trip).
+  it("reports cisSkipped true when a row carries a cis_skipped_at stamp", async () => {
+    queueCounts(0, 0, 0, 0, 0, 1);
+
+    const result = await loadCaseArtefacts("lead-1");
+
+    expect(result?.cisSkipped).toBe(true);
+    expect(calls[5].table).toBe("cis_documents");
+    const notCall = calls[5].methods.find((m) => m.name === "not");
+    expect(notCall?.args).toEqual(["cis_skipped_at", "is", null]);
+  });
+
+  it("reports cisSkipped false when no row carries a cis_skipped_at stamp", async () => {
+    queueCounts(0, 0, 0, 0, 0, 0);
+
+    const result = await loadCaseArtefacts("lead-1");
+
+    expect(result?.cisSkipped).toBe(false);
+  });
+
+  // NULL RATHER THAN ZEROS on this read too: a defaulted-true skip would
+  // assert a decision we could not actually see, matching the same posture
+  // the other five reads already take.
+  it("returns null when the skipped count fails", async () => {
+    queueCountError("skipped");
 
     expect(await loadCaseArtefacts("lead-1")).toBe(null);
   });

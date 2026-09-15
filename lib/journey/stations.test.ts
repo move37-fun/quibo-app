@@ -18,6 +18,7 @@ import {
 function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
+    cisSkipped: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
@@ -459,6 +460,55 @@ describe("journeyStationsFrom — navigation", () => {
       nav: { kind: "token", token: "tok-1", here: "cis_documents" },
     });
     expect(navOf(rail, "questions")).toBeUndefined();
+  });
+});
+
+describe("a recorded CIS skip", () => {
+  const base = {
+    cisDocumentsReceived: false,
+    cisSkipped: false,
+    statementBatchCount: 0,
+    proposalCount: 0,
+    answerCount: 0,
+    declarationCount: 0,
+  };
+
+  it("moves the position past the CIS station", () => {
+    expect(positionFromArtifacts(base)).toBe("cis_documents");
+    expect(positionFromArtifacts({ ...base, cisSkipped: true })).toBe(
+      "bank_documents",
+    );
+  });
+
+  it("does NOT mark the CIS station as done", () => {
+    const stations = journeyStationsFrom(
+      { kind: "known", artifacts: { ...base, cisSkipped: true } },
+      "bank_documents",
+      { formReachable: false, stepped: true },
+    );
+    const cis = stations?.find((s) => s.station === "cis_documents");
+    expect(cis?.state).toBe("passed_without_sending");
+    expect(cis?.artifactPresent).toBe(false);
+  });
+
+  it("is outranked by real documents arriving later", () => {
+    const stations = journeyStationsFrom(
+      {
+        kind: "known",
+        artifacts: { ...base, cisSkipped: true, cisDocumentsReceived: true },
+      },
+      "bank_documents",
+      { formReachable: false, stepped: true },
+    );
+    expect(stations?.find((s) => s.station === "cis_documents")?.state).toBe(
+      "done",
+    );
+  });
+
+  it("never moves the position backwards when a later artefact exists", () => {
+    expect(
+      positionFromArtifacts({ ...base, cisSkipped: true, answerCount: 3 }),
+    ).toBe("form");
   });
 });
 
