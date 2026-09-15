@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { CisStepBody } from "@/components/upload/CisStepBody";
@@ -12,6 +12,7 @@ import {
   furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
+  stepPathFor,
 } from "@/lib/journey/stations";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -52,14 +53,43 @@ export default async function UploadPage({
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
 
-  // Records that the step was opened, which no artefact can show. A subbie who
-  // opens this page and uploads nothing is otherwise indistinguishable from one
-  // who never clicked their link, and that gap is the drop-off signal itself.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
-
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+
+  // ⛔ THE REDIRECTOR IS THE WHOLE POINT OF THE STEPPED JOURNEY. Every link we
+  // have ever sent points at /upload/<token>: the estimate page's onward button,
+  // `lib/leads/return-link.ts`'s SMS, and every WhatsApp message to an imported
+  // lead. So this page stops being a screen and becomes the one door that knows
+  // where a subbie actually is.
+  //
+  // ⚠️ ONLY WITH ARTEFACTS IN HAND. An expired token has no step to send anyone
+  // to, and an unreadable count set must not be guessed at: both fall through to
+  // the panel below, which is what they already do today.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const position = positionFromArtifacts(artifacts);
+    // `form` is Stage 4's /upload/<token>/return and has no page yet, so the
+    // fallback is the questions step, whose terminal panel is the honest end of
+    // the journey until that route exists.
+    const href =
+      stepPathFor(position, token, { stepped: true }) ??
+      stepPathFor("questions", token, { stepped: true });
+    if (href) redirect(href);
+  }
+
+  // Records that the step was opened, which no artefact can show. A subbie who
+  // opens this page and uploads nothing is otherwise indistinguishable from one
+  // who never clicked their link, and that gap is the drop-off signal itself.
+  //
+  // ⛔ REACHED ONLY WHEN THE REDIRECT ABOVE DID NOT FIRE. `redirect()` throws,
+  // so once the stepped journey is on this line only runs for a token whose
+  // artefacts could not place it anywhere (expired, no lead, unreadable) —
+  // never for a subbie who was actually sent onward to /bank, /review or
+  // /questions. Recording a cis_documents visit for every arrival regardless of
+  // destination would corrupt the very drop-off metric this station-visit call
+  // exists to produce, in the direction that looks like success.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
+
   // `unreadable` when a lead exists but the counts failed, so the rail draws
   // nothing rather than claiming we are still waiting for documents.
   const knowledge = progressLeadId
