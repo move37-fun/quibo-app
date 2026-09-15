@@ -606,11 +606,22 @@ npm test -- lib/upload components/upload lib/live-questions && npm run typecheck
 
 `.claude/rules/document-intake.md` currently states the batch-wide rule as a design property: "An unreconciled statement cannot reach a downstream step". That stays true of the **statement**, and becomes false of the **batch**. Rewrite it to say exactly that, because the difference is the whole of this branch.
 
+- [ ] **Step 1b: Record the four rulings this plan produced during execution**
+
+These were decided while implementing and are not in the plan's original text. Each changed behaviour that a doc now describes wrongly.
+
+- **Partial proposals reach the customer, deliberately.** `lib/live-questions/case-proposals.ts` no longer refuses a partial set. Any doc or comment saying it "never" shows partial proposals is false. State the compensating control in the same breath: `BlockedDocumentsNotice` is mounted on both question doors and is what makes the partial set honest. The two must be described together, because the behaviour without the notice is the thing the old comment correctly warned against.
+- **The ops alert branches on its reason.** `"batch_partially_blocked"` is the one reason that does NOT precede a stop, and its SMS says the run continued. Any claim that the pipeline alert always means "stopped, go run it from /admin" is now wrong.
+- **`chain: "partial"` exists** on the admin lead detail, distinct from `"held"`, and both are categorisable.
+- **`ai_review` counts `categorize_proposals`, not `parsed_statements`.**
+
 - [ ] **Step 2: Add the traps**
 
 > - **Reading "a failed file blocks the batch" as still true**: it stopped being true on 15 Sep 2026. A family is usable when every one of ITS files reconciled and ITS chain joins, and a blocked family no longer discards a usable one. What did NOT change: no tolerance was introduced, no figure is derived, and `unparsed`/`no_file` still block batch-wide, because neither carries a `sourceType` to name a family with. **Do instead:** read `assessBatchForGrouping`'s verdict, which now carries both the usable `chains` and the `blocked` families.
 >
 > - **Counting `parsed_statements` to answer "has the AI finished?"**: the table carries a row for a FAILED parse too, so the count goes up when a document could not be read. That is what reported a subbie as being on the questions step while their statements were still being processed, with nothing to ask them. **Do instead:** count `categorize_proposals`, which exists only when the reading produced something, and keep `hasArtifact("ai_review")` pointed at it.
+>
+> - **Writing copy, for a customer or for an operator, that asserts more than the code established**: this branch produced four separate instances in six tasks, so it is the trap of this area rather than a one-off. A failed row's headline said "we couldn't read this one" above a sentence explaining we had read it fine and only needed the summary page. The `generic` reason blamed the document for `transport_failed` and `file_unavailable`, which are our own failures. `wrong_document` said "this is not a statement" when its recon code also fires on a malformed model response about a perfectly good one. The ops SMS said the pipeline had stopped for the one reason that does not precede a stop. Each reads as harmless wording; each sends a real person to do the wrong thing, and the customer-facing ones send them to re-upload a document that was never the problem. **Do instead:** for every sentence, name the exact state that produces it and check the sentence is true in ALL of them, not just the one you had in mind. Where a code covers several causes, say the narrower true thing ("we could not tell what this is") rather than the wider likely one.
 
 - [ ] **Step 3: Commit**
 
