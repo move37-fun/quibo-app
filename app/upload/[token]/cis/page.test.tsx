@@ -37,7 +37,15 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
-vi.mock("next/navigation", () => ({ notFound }));
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/token-journey", async (importOriginal) => {
   const actual =
@@ -98,6 +106,7 @@ beforeEach(() => {
     declarationCount: 0,
   };
   notFound.mockClear();
+  redirectMock.mockClear();
 });
 
 afterEach(cleanup);
@@ -134,5 +143,28 @@ describe("/upload/[token]/cis", () => {
         .getByRole("link", { name: /bank statements/i })
         .getAttribute("href"),
     ).toBe("/upload/tok/bank");
+  });
+
+  /**
+   * Task 8 navigation rule. `cis_documents` is the EARLIEST built station, so
+   * a request for it can never be "ahead" of a real position — `positionFromArtifacts`
+   * never returns anything earlier than `cis_documents` once a lead exists — and
+   * every possible position is therefore behind-or-equal, which is served.
+   * A plausible wrong implementation (the ahead/behind comparison inverted, or
+   * the guard dropped) would instead redirect here even though this is the
+   * page the subbie is actually meant to be on.
+   */
+  it("never redirects away from the CIS step, however far along the case is", async () => {
+    state.stepped = true;
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 1,
+      answerCount: 1,
+      declarationCount: 1,
+    };
+    const { container } = await renderPage("tok");
+    expect(redirectMock).not.toHaveBeenCalled();
+    expect(within(container).getByTestId("cis-form")).toBeTruthy();
   });
 });

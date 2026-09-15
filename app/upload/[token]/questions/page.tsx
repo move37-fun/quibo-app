@@ -40,7 +40,7 @@
  */
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
@@ -66,6 +66,7 @@ import {
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -135,6 +136,26 @@ export default async function TokenQuestionsPage({
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
   const artifacts = await loadCaseArtefacts(leadId);
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back is legitimate. This page has no top-of-function flag
+  // gate, so both `TOKEN_JOURNEY_STEPPED` and `artifacts` gate it here.
+  // Being the last built station, this is the one page that can actually be
+  // redirected AWAY FROM by this guard (a subbie whose artefacts have not yet
+  // reached `questions` deep-linking straight to it) — never redirected INTO
+  // wrongly, because the target is always the real position, never a
+  // hardcoded later station. `redirect()` throws `NEXT_REDIRECT` and must
+  // stay outside any try/catch — there is none here.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const target = redirectTargetForStep(
+      "questions",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
   // `leadId` is guaranteed non-null here (the notFound() above already refused
   // a missing one), so knowledge is always `known` or `unreadable`, never
   // `no_lead`.

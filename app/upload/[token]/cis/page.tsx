@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { CisStepBody } from "@/components/upload/CisStepBody";
@@ -13,6 +13,7 @@ import {
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -67,6 +68,23 @@ export default async function CisStepPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back (sending another CIS statement later) is legitimate.
+  // `TOKEN_JOURNEY_STEPPED` is already guaranteed true here (the guard at the
+  // top of this function already 404s otherwise), so only `artifacts` gates
+  // this. `redirect()` throws `NEXT_REDIRECT` and must stay outside any
+  // try/catch — there is none here.
+  if (artifacts) {
+    const target = redirectTargetForStep(
+      "cis_documents",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
   // `unreadable` when a lead exists but the counts failed, so the rail draws
   // nothing rather than claiming we are still waiting for documents.
   const knowledge = progressLeadId

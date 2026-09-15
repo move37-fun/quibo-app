@@ -43,7 +43,15 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
-vi.mock("next/navigation", () => ({ notFound }));
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/token-journey", async (importOriginal) => {
   const actual =
@@ -142,6 +150,7 @@ beforeEach(() => {
     declarationCount: 0,
   };
   notFound.mockClear();
+  redirectMock.mockClear();
 });
 
 afterEach(cleanup);
@@ -189,6 +198,49 @@ describe("/upload/[token]/review", () => {
    * the bank page.) This page mounts `ParseProgressList` with no `showCis`
    * override, so it keeps the component's default of `true`.
    */
+  /**
+   * Task 8 navigation rule, on this page's own station (`ai_review`). The
+   * default fixture (CIS received, one bank batch, nothing categorised yet)
+   * already resolves to `ai_review`, which is why every test above renders
+   * normally with no redirect — proof the guard leaves the ordinary case
+   * alone.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    it("redirects to the bank step when the position has not reached review yet", async () => {
+      setFlag(true);
+      // No bank statement sent yet, so the position stays at `bank_documents`
+      // — one station behind this page's own `ai_review`.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 0,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await expect(renderPage("tok")).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok/bank",
+      );
+    });
+
+    it("serves the review step when the position has already moved past it", async () => {
+      setFlag(true);
+      // Answered questions puts the position at `form`, well past
+      // `ai_review` — going back to check the review step is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 0,
+      };
+      const ui = await renderPage("tok");
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(
+        await within(ui).findByText(/reading your statements/i),
+      ).toBeTruthy();
+    });
+  });
+
   it("renders the CIS statements it holds, unlike the bank step", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

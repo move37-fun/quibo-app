@@ -23,6 +23,14 @@ const state = vi.hoisted(() => ({
     string | null
   > | null,
   taxonomySignedOff: true,
+  stepped: false,
+  artefacts: null as {
+    cisDocumentsReceived: boolean;
+    statementBatchCount: number;
+    proposalCount: number;
+    answerCount: number;
+    declarationCount: number;
+  } | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -30,7 +38,15 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
-vi.mock("next/navigation", () => ({ notFound }));
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/expense-categories", async (importOriginal) => {
   const actual =
@@ -42,6 +58,25 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
     },
   };
 });
+
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
+
+// The rail's own artefact read: distinct from every other store this page
+// consults, and defaults to `null` so the pre-existing tests below (which
+// never set it) see exactly the same `unreadable`-rail behaviour they always
+// have, with the Task 8 guard doing nothing for a null read.
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
+}));
 
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
@@ -164,7 +199,10 @@ beforeEach(() => {
   state.taxYear = "2025/26";
   state.scopes = new Map();
   state.taxonomySignedOff = true;
+  state.stepped = false;
+  state.artefacts = null;
   notFound.mockClear();
+  redirectMock.mockClear();
   findLeadForUnexpiredToken
     .mockReset()
     .mockImplementation(async () => state.leadId);
@@ -392,5 +430,59 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     await renderPage();
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+  });
+
+  /**
+   * Task 8 navigation rule, on this page's own station (`questions`) — the
+   * LAST built station, so this is the one page the guard can actually send a
+   * subbie AWAY FROM (a request for `questions` while the position has not
+   * reached it yet), never one it redirects INTO wrongly: the target is
+   * always the real position, never a hardcoded later station.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    it("redirects to the review step when the position has not reached questions yet", async () => {
+      state.stepped = true;
+      // Nothing categorised yet, so the position stays at `ai_review` — one
+      // station behind this page's own `questions`.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-good/review",
+      );
+    });
+
+    it("serves the questions step when the position has already moved past it", async () => {
+      state.stepped = true;
+      // A recorded declaration puts the position at `form`, past `questions` —
+      // going back to check an earlier answer is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 1,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("expense-form")).toBeTruthy();
+    });
+
+    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+      state.stepped = false;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
   });
 });

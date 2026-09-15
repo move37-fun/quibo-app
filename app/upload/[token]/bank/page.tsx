@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
@@ -18,6 +18,7 @@ import {
   positionFromArtifacts,
   stepPathFor,
 } from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
 
 // Per-token live state (validity / expiry) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -81,6 +82,23 @@ export default async function BankUploadPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back (sending another statement later) is legitimate. This
+  // page has no top-of-function flag gate (unlike `cis` and `review`, it
+  // renders in both journey worlds), so both `TOKEN_JOURNEY_STEPPED` and
+  // `artifacts` gate it here. `redirect()` throws `NEXT_REDIRECT` and must
+  // stay outside any try/catch — there is none here.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const target = redirectTargetForStep(
+      "bank_documents",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
   const knowledge = progressLeadId
     ? artifacts
       ? ({ kind: "known", artifacts } as const)

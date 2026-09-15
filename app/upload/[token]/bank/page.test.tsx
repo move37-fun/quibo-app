@@ -33,8 +33,16 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
 
-vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/token-journey", async (importOriginal) => {
   const actual =
@@ -124,6 +132,7 @@ beforeEach(() => {
   };
   state.status = "valid";
   notFound.mockClear();
+  redirectMock.mockClear();
   vi.mocked(recordStationVisit).mockClear();
 });
 
@@ -308,6 +317,49 @@ describe("/upload/[token]/bank", () => {
    * `/questions` href pass the "off" case and a hard-coded `/review` href
    * pass the "on" case without either actually reading the flag.
    */
+  /**
+   * Task 8 navigation rule, on this page's own station (`bank_documents`).
+   * Off by default in `beforeEach` (`state.stepped = false`), which is what
+   * every test above this block already exercises without setting it — proof
+   * that the guard does nothing in the unstepped world, since the default
+   * artefacts fixture (nothing sent yet, position `cis_documents`) is AHEAD of
+   * `bank_documents` and would redirect if the flag check were dropped.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    it("redirects to the CIS step when the position has not reached bank yet", async () => {
+      state.stepped = true;
+      // Default fixture: nothing sent, so `positionFromArtifacts` resolves to
+      // `cis_documents` — one station behind this page's own `bank_documents`.
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-1/cis",
+      );
+    });
+
+    it("serves the bank step when the position has already moved past it", async () => {
+      state.stepped = true;
+      // `answerCount > 0` puts the position at `questions`, well past
+      // `bank_documents` — going back to resend a statement is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 0,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("bank-form")).toBeTruthy();
+    });
+
+    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+      state.stepped = false;
+      // Default fixture already places the position behind `bank_documents`;
+      // the flag being off is what must suppress the redirect here.
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the Next control's destination", () => {
     it("points at /questions while the stepped journey is off", async () => {
       fetchMock.mockResolvedValue({
@@ -326,6 +378,17 @@ describe("/upload/[token]/bank", () => {
 
     it("points at /review once the stepped journey is on", async () => {
       state.stepped = true;
+      // Task 8's navigation guard now redirects a request for `bank_documents`
+      // away when the position has not reached it yet (the default fixture's
+      // position is `cis_documents`), so this must reflect the CIS station
+      // already passed for the page to render at all.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => parsedAndCategorized,
