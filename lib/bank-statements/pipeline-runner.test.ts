@@ -407,6 +407,58 @@ describe("advancePipeline — what it refuses to do", () => {
       reason: "batch_unchained",
     });
   });
+
+  /**
+   * Review fix B (Task 3, 15 Sep 2026): `incomplete` (a document could not be read)
+   * and `unchained` (every document read fine but the batch does not join up) both
+   * stop under the SAME `"batch_unchained"` reason, so before this fix they sent a
+   * byte-identical SMS — an operator's first-glance signal for "go read a document
+   * again" was indistinguishable from "go find a missing month". These two prove
+   * `advancePipeline` threads a DIFFERENT `detail` for each, from the SAME
+   * already-in-memory `statuses` the verdict is re-derived from.
+   */
+  it("names the blocked family in the stop alert when a document could not be read", async () => {
+    h.nextStep.mockReturnValue({ kind: "stop", reason: "batch_unchained" });
+    h.summarizeParsedFiles.mockReturnValue([
+      {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "balance_mismatch",
+        detail: null,
+      },
+    ]);
+    h.assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 0,
+      files: 1,
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 1 });
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "batch_unchained",
+        detail: "credit_card:unreadable",
+      }),
+    );
+  });
+
+  it("names the chain problem, not a family, when every file reconciled but the chain does not join", async () => {
+    h.nextStep.mockReturnValue({ kind: "stop", reason: "batch_unchained" });
+    h.assessBatchForGrouping.mockReturnValue({
+      kind: "unchained",
+      reason: "broken",
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 1 });
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "batch_unchained",
+        detail: "chain: broken",
+      }),
+    );
+  });
 });
 
 describe("advancePipeline — the lease and the hop", () => {

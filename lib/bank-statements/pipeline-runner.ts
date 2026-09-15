@@ -45,7 +45,12 @@ import {
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { assessBatchForGrouping, summarizeParsedFiles } from "./parsed-status";
+import {
+  assessBatchForGrouping,
+  type BatchGroupingVerdict,
+  type FileParseStatus,
+  summarizeParsedFiles,
+} from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { runCategorize, runParseFile } from "./pipeline";
 import {
@@ -181,6 +186,43 @@ export async function dispatchNextHop(input: {
       reason: "dispatch_failed",
     });
   }
+}
+
+/**
+ * The `detail` for a `batch_unchained` STOP alert (review fix B, Task 3, 15 Sep 2026).
+ *
+ * `nextStep` collapses two different verdicts into the SAME `"batch_unchained"`
+ * reason — `incomplete` (a document could not be read, blocking its own family) and
+ * `unchained` (every document read fine, but no family's chain joined) — because
+ * `PipelineStopReason` has no separate code for either (see nextStep's own comment).
+ * Without this, an operator gets a byte-identical SMS for "go read a document again"
+ * and "go find a missing month", which the pipeline used to distinguish for free
+ * before Task 3 folded per-family failures into one verdict check.
+ *
+ * `incomplete` here does NOT carry a family list of its own (see
+ * `BatchGroupingVerdict`'s own comment on that variant) — this call site is ONLY
+ * ever reached after `nextStep`'s `no_file`/`unparsed` guards have already passed
+ * (see `nextStep`'s own ordering), so the sole way an `incomplete` verdict reaches
+ * HERE is a family holding a `failed` file. That is derived directly from `statuses`
+ * — the same array `assessBatchForGrouping` itself partitions by `source` — rather
+ * than from the verdict, which does not expose it for this variant.
+ */
+function stopDetailFor(
+  statuses: readonly FileParseStatus[],
+  verdict: BatchGroupingVerdict,
+): string | undefined {
+  if (verdict.kind === "unchained") {
+    return `chain: ${verdict.reason}`;
+  }
+  if (verdict.kind !== "incomplete") return undefined; // Unreachable: nextStep only stops on a non-ready verdict.
+  const failedSources = new Set(
+    statuses.flatMap((status) =>
+      status.kind === "failed" ? [status.source] : [],
+    ),
+  );
+  return failedSources.size > 0
+    ? [...failedSources].map((source) => `${source}:unreadable`).join(", ")
+    : `${verdict.reconciled}/${verdict.files} files reconciled`;
 }
 
 /**
@@ -343,10 +385,20 @@ export async function advancePipeline(input: {
       // A normal outcome, not an error — reconciliation is zero-tolerance by design.
       // But a customer cannot tell it apart from "uploaded thirty seconds ago", so
       // without this alert they wait forever one step short of paying.
+      //
+      // `detail` distinguishes WHY, for the one reason that needs it (review fix B,
+      // Task 3, 15 Sep 2026 — see `stopDetailFor`'s own comment). Re-derived from
+      // the SAME already-in-memory `statuses` rather than trusted from `nextStep`'s
+      // decision, which carries no verdict detail to relay instead — the same
+      // constraint the categorise-time partial-block alert above is already under.
       await notifyOpsPipelineStalled({
         batchId,
         leadId,
         reason: decision.reason,
+        detail:
+          decision.reason === "batch_unchained"
+            ? stopDetailFor(statuses, assessBatchForGrouping(statuses))
+            : undefined,
       });
       return;
     }
