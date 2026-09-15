@@ -297,11 +297,21 @@ describe("candidateLinesForVerdict", () => {
     // statement behind it at all — `BlockedFamily` carries no statements, so
     // there was nothing to leak by construction and the assertion was
     // trivially true. This version goes through the REAL
-    // `assessBatchForGrouping` against genuinely reconciled card statements
-    // (each purchase named distinctively below), so an implementation that
-    // started reasoning from `verdict.blocked` instead of `verdict.chains`
-    // would have real transactions available to leak, and this test would
-    // catch it.
+    // `assessBatchForGrouping` against genuinely reconciled card statements,
+    // each purchase named distinctively below.
+    //
+    // ⚠️ WHAT THIS ACTUALLY GUARDS, since an earlier version of this comment
+    // named the wrong risk. Reading from `verdict.blocked` is NOT the leak
+    // vector: `BlockedFamily` structurally carries no statements, so that
+    // mistake is a compile error rather than something a test can catch.
+    //
+    // The real vector is one step earlier, at the CLASSIFICATION boundary. Both
+    // card statements below reconcile individually and are rejected only
+    // because their periods do not join (April, then June, with May missing).
+    // If that chain-gap detection ever regressed and joined them, the card
+    // family would arrive in `verdict.chains` as a legitimate chain and every
+    // purchase on it would reach a customer's expense claim, from evidence we
+    // had established was incomplete. That is what the distinctive names catch.
     const bank = reconciledBankWithIncome();
     const [aprilCard, juneCard] = cardChainWithGap();
 
