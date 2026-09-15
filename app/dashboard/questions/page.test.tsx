@@ -206,13 +206,13 @@ const journeyState = vi.hoisted(() => ({
   artifacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
-    parsedStatementCount: 1,
+    proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
-    parsedStatementCount: number;
+    proposalCount: number;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -279,7 +279,7 @@ beforeEach(() => {
   journeyState.artifacts = {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
-    parsedStatementCount: 1,
+    proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
   };

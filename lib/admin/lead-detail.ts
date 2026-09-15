@@ -190,9 +190,18 @@ export async function summarizeBatchParse(
       // `incomplete` maps to "broken" only in the sense that the button stays
       // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
+      //
+      // `ready` splits into "held" and "partial": `verdict.blocked` names every
+      // family that could not be used alongside the usable ones (Task 2/3 of the
+      // partial-categorisation plan taught `assessBatchForGrouping` to return
+      // `ready` even when only some families chain), so a batch with one good
+      // family and one blocked one must not report the same label as a batch
+      // where nothing is blocked at all — see the comment on `BankBatchParse.chain`.
       chain:
         verdict.kind === "ready"
-          ? "held"
+          ? verdict.blocked.length > 0
+            ? "partial"
+            : "held"
           : verdict.kind === "incomplete"
             ? "broken"
             : verdict.reason,
@@ -275,10 +284,13 @@ export function categorizeDisabledReason(
     // wording was never true here.
     return "Couldn't read this statement's period dates. Re-parse the file.";
   }
-  if (parse.chain !== "held") {
+  if (parse.chain !== "held" && parse.chain !== "partial") {
     // Every file reconciled and the batch still doesn't join up — a missing
     // month, an overlap, or a balance break. Names no file, date or balance:
     // the batch-chain route is where an operator reads which pair is at fault.
+    // `partial` reaches this button just as `held` does: at least one family
+    // chains, and Tasks 2/3 made that enough to categorise on — the two labels
+    // differ only in whether every family did, not in whether the button opens.
     return "These statements don't join up. Check the batch chain first.";
   }
   return null;

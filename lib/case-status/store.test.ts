@@ -36,19 +36,19 @@ beforeEach(() => {
 
 /**
  * Queue the five counts in the order loadCaseArtefacts reads them: cis, batches,
- * parsed, answers, declarations. The last two default to 0 so the pre-existing
+ * proposals, answers, declarations. The last two default to 0 so the pre-existing
  * tests, which only ever cared about the first three, need no changes here.
  */
 function queueCounts(
   cisCount: number,
   batchCount: number,
-  parsedCount: number,
+  proposalCount: number,
   answerCount = 0,
   declarationCount = 0,
 ) {
   queue.push({ data: null, error: null, count: cisCount });
   queue.push({ data: null, error: null, count: batchCount });
-  queue.push({ data: null, error: null, count: parsedCount });
+  queue.push({ data: null, error: null, count: proposalCount });
   queue.push({ data: null, error: null, count: answerCount });
   queue.push({ data: null, error: null, count: declarationCount });
 }
@@ -56,7 +56,7 @@ function queueCounts(
 const READ_ORDER = [
   "cis",
   "batches",
-  "parsed",
+  "proposals",
   "answers",
   "declarations",
 ] as const;
@@ -86,7 +86,7 @@ describe("loadCaseArtefacts", () => {
     expect(result).toEqual({
       cisDocumentsReceived: true,
       statementBatchCount: 0,
-      parsedStatementCount: 0,
+      proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
     });
@@ -109,10 +109,24 @@ describe("loadCaseArtefacts", () => {
     expect(result).toEqual({
       cisDocumentsReceived: false,
       statementBatchCount: 0,
-      parsedStatementCount: 0,
+      proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
     });
+  });
+
+  // THE DEFECT THIS TASK FIXES. `parsed_statements` writes a row for a FAILED
+  // parse too, so twelve failed card statements used to report `proposalCount`
+  // (then `parsedStatementCount`) as 12, advancing `ai_review` past the point
+  // where categorisation had produced anything to ask about. The third queued
+  // count is now read from `categorize_proposals`, which only gains a row once
+  // categorisation actually ran — so a lead with parse failures and nothing
+  // categorised must report 0 here, not the failed-parse row count.
+  it("reports proposalCount 0 for a lead with failed parses and no proposals", async () => {
+    queueCounts(1, 1, 0);
+    const result = await loadCaseArtefacts("lead-1");
+    expect(result?.proposalCount).toBe(0);
+    expect(calls[2].table).toBe("categorize_proposals");
   });
 
   it("returns null (never zeroed) when a read fails", async () => {

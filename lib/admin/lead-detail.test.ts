@@ -116,6 +116,15 @@ import {
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
+
+/** A branded stub statement — only its presence matters for these fixtures, never its fields. */
+const BRANDED_STATEMENT = {
+  closingBalancePence: 0,
+} as unknown as Reconciled<ParsedBankStatement>;
 
 const mockGetRows = vi.mocked(getParsedStatementsForBatch);
 const mockSummarize = vi.mocked(summarizeParsedFiles);
@@ -274,6 +283,65 @@ describe("summarizeBatchParse", () => {
     expect(result.alreadyCategorized).toBe(true);
   });
 
+  // THE "held" LABEL USED TO OVER-CLAIM HERE. Task 2/3 of the partial-categorisation
+  // plan taught `assessBatchForGrouping` to return `kind: "ready"` even when only SOME
+  // families chain (`blocked` names the rest) — before that, a batch with one good
+  // family and one unreadable one reported `unchained`/`incomplete`, mapped to
+  // "broken". So this exact verdict shape used to arrive as "broken" and now arrives
+  // as "ready", and until this fix `summarizeBatchParse` collapsed BOTH "every family
+  // usable" and "one usable, one blocked" onto the same "held" label — an admin-facing
+  // regression with no change to this file. Feeding the mock a REALISTIC ready verdict
+  // (one usable bank chain, one blocked credit-card family) is what exercises the
+  // `verdict.blocked.length > 0` branch: every other case in this suite passes
+  // `blocked: []`, so none of them would have caught a broken partial mapping.
+  it("reports the chain as partial, not held, when a ready verdict still has a blocked family", async () => {
+    mockGetRows.mockResolvedValue([]);
+    mockGetProposals.mockResolvedValue([]);
+    mockSummarize.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: BRANDED_STATEMENT },
+      { kind: "failed", source: "credit_card", reconCode: null, detail: null },
+    ]);
+    mockAssess.mockReturnValue({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [] }],
+      blocked: [{ source: "credit_card", reason: "unreadable" }],
+    });
+
+    const result = await summarizeBatchParse(
+      "batch-8",
+      [
+        { path: "lead-1/batch-8/bank.pdf", name: "bank.pdf" },
+        { path: "lead-1/batch-8/card.pdf", name: "card.pdf" },
+      ],
+      true,
+    );
+
+    expect(result.chain).toBe("partial");
+  });
+
+  it("still reports held when a ready verdict blocks nothing", async () => {
+    // The counterpart to the case above: an empty `blocked` array is the ONLY
+    // shape that should still read "held".
+    mockGetRows.mockResolvedValue([]);
+    mockGetProposals.mockResolvedValue([]);
+    mockSummarize.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: BRANDED_STATEMENT },
+    ]);
+    mockAssess.mockReturnValue({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [] }],
+      blocked: [],
+    });
+
+    const result = await summarizeBatchParse(
+      "batch-9",
+      [{ path: "lead-1/batch-9/bank.pdf", name: "bank.pdf" }],
+      true,
+    );
+
+    expect(result.chain).toBe("held");
+  });
+
   it("treats a categorize_proposals read failure as NOT categorised, never crashing", async () => {
     // getProposalsForBatch returns null on a genuine read failure (never []). The
     // button is one caller among several, so this degrades to a false negative
@@ -320,6 +388,16 @@ function parse(over: Partial<BankBatchParse>): BankBatchParse {
 describe("categorizeDisabledReason", () => {
   it("is null (enabled) when the tax year is present and every file reconciled", () => {
     expect(categorizeDisabledReason(parse({}), "2025/26")).toBeNull();
+  });
+
+  // `partial` must reach the button exactly like `held` does: Tasks 2/3 made a
+  // batch with one usable family and one blocked one categorisable on the
+  // usable family alone, and this label split (Task 4) is about what the admin
+  // SEES, not about narrowing what may be categorised.
+  it("is also null (enabled) for a partial batch — the label split must not re-gate it", () => {
+    expect(
+      categorizeDisabledReason(parse({ chain: "partial" }), "2025/26"),
+    ).toBeNull();
   });
 
   it("names the missing tax year, independently of the reconciled state", () => {

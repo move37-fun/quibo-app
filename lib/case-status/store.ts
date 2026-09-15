@@ -32,7 +32,7 @@ export async function loadCaseArtefacts(
   const counted = (table: string) =>
     client.from(table).select("id", { count: "exact", head: true });
 
-  const [cis, batches, parsed, answers, declarations] = await Promise.all([
+  const [cis, batches, proposals, answers, declarations] = await Promise.all([
     // A minted-but-unused row is a link we sent, not a document they returned — so
     // one of the two arrival markers must be set. `submitted_at` is the
     // identity-bearing submission; `statements_received_at` is the in-calculator
@@ -43,7 +43,15 @@ export async function loadCaseArtefacts(
       .eq("lead_id", leadId)
       .or("submitted_at.not.is.null,statements_received_at.not.is.null"),
     counted("bank_statement_uploads").eq("lead_id", leadId),
-    counted("parsed_statements").eq("lead_id", leadId),
+    // ⛔ NOT `parsed_statements`. That table carries a row for a FAILED parse
+    // too, so counting it advanced the `ai_review` station the moment a
+    // document could not be read — reporting a subbie as past AI review while
+    // their statements were still being processed and there was nothing to ask
+    // them. `categorize_proposals` only gains a row once categorisation has
+    // actually produced something, and it carries `lead_id` directly (albeit
+    // denormalised, no FK — see its migration header), so no join through
+    // `bank_statement_uploads` is needed.
+    counted("categorize_proposals").eq("lead_id", leadId),
     // Append-only (lib/live-questions/store.ts only selects and inserts), so
     // this count is monotone like the other three.
     counted("live_question_answers").eq("lead_id", leadId),
@@ -53,7 +61,7 @@ export async function loadCaseArtefacts(
   if (
     cis.error ||
     batches.error ||
-    parsed.error ||
+    proposals.error ||
     answers.error ||
     declarations.error
   ) {
@@ -62,7 +70,7 @@ export async function loadCaseArtefacts(
       "[case-status] artefact count failed",
       cis.error?.message ??
         batches.error?.message ??
-        parsed.error?.message ??
+        proposals.error?.message ??
         answers.error?.message ??
         declarations.error?.message,
     );
@@ -72,7 +80,7 @@ export async function loadCaseArtefacts(
   return {
     cisDocumentsReceived: (cis.count ?? 0) > 0,
     statementBatchCount: batches.count ?? 0,
-    parsedStatementCount: parsed.count ?? 0,
+    proposalCount: proposals.count ?? 0,
     answerCount: answers.count ?? 0,
     declarationCount: declarations.count ?? 0,
   };

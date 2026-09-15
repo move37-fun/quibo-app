@@ -10,13 +10,13 @@ const state = vi.hoisted(() => ({
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
-    parsedStatementCount: number;
+    proposalCount: number;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -87,7 +87,7 @@ beforeEach(() => {
   state.artefacts = {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -234,7 +234,7 @@ describe("/upload/[token] — the journey rail", () => {
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
-      parsedStatementCount: 0,
+      proposalCount: 0,
       answerCount: 0,
       declarationCount: 0,
     };
@@ -244,7 +244,7 @@ describe("/upload/[token] — the journey rail", () => {
     // `ai_review`, waiting on us rather than on the subbie.
     //
     // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
-    // why. `parsedStatementCount` is 0, so ai_review's own artefact is ABSENT:
+    // why. `proposalCount` is 0, so ai_review's own artefact is ABSENT:
     // nothing has been read yet. This test used to assert the old "in the queue
     // to be checked" wording, which claimed a queue position we had not yet
     // given anything, and it passed because the caption was chosen from the
@@ -261,7 +261,7 @@ describe("/upload/[token] — the journey rail", () => {
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
-      parsedStatementCount: 3,
+      proposalCount: 3,
       answerCount: 0,
       declarationCount: 0,
     };

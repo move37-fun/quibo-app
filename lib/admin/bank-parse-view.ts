@@ -58,8 +58,18 @@ export interface BankBatchParse {
    *
    * `unknown` whenever the state could not be read, so a batch of unknown shape never
    * offers the categorise button.
+   *
+   * ⚠️ `partial` IS DISTINCT FROM `held` (Task 4 of the partial-categorisation plan,
+   * 15 Sep 2026). Once `assessBatchForGrouping` started returning `ready` for a batch
+   * where only SOME families chain (Task 2/3 of the same plan), `held` silently started
+   * covering both "every family usable" and "one family usable, another blocked" — an
+   * admin behaviour change with no code change here, since `summarizeBatchParse` never
+   * moved. The two are still equally categorisable (categorizeDisabledReason treats
+   * them alike), so this split is a LABEL correction, not a new gate: it exists so the
+   * admin view can tell a fully clean batch from one that is still missing a family,
+   * rather than reporting "held" for both.
    */
-  chain: "held" | "broken" | "period_unreadable" | "unknown";
+  chain: "held" | "partial" | "broken" | "period_unreadable" | "unknown";
   /**
    * Whether this is the lead's CURRENT batch (newest by `uploaded_at`). A re-upload
    * supersedes an earlier attempt, and the customer-facing read takes the newest batch

@@ -18,7 +18,7 @@ function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
-    parsedStatementCount: 0,
+    proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
     ...over,
@@ -117,12 +117,38 @@ describe("positionFromArtifacts", () => {
         artifacts({
           cisDocumentsReceived: true,
           statementBatchCount: 1,
-          parsedStatementCount: 2,
+          proposalCount: 2,
           answerCount: 3,
           declarationCount: 1,
         }),
       ),
     ).toBe("form");
+  });
+
+  it("does not treat a failed parse as AI review progress", () => {
+    // Twelve failed card statements wrote twelve parsed_statements rows and
+    // produced no proposals. The subbie is still on the review step.
+    expect(
+      positionFromArtifacts(
+        artifacts({
+          cisDocumentsReceived: true,
+          statementBatchCount: 1,
+          proposalCount: 0,
+        }),
+      ),
+    ).toBe("ai_review");
+  });
+
+  it("advances to questions once categorisation has produced something", () => {
+    expect(
+      positionFromArtifacts(
+        artifacts({
+          cisDocumentsReceived: true,
+          statementBatchCount: 1,
+          proposalCount: 9,
+        }),
+      ),
+    ).toBe("questions");
   });
 });
 
@@ -271,7 +297,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
       }),
       station: "questions",
       caption: COPY.questions.caption,
@@ -287,7 +313,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
         answerCount: 1,
       }),
       station: "form",
@@ -301,7 +327,7 @@ describe("what a subbie actually reads", () => {
       artifacts: artifacts({
         cisDocumentsReceived: true,
         statementBatchCount: 1,
-        parsedStatementCount: 3,
+        proposalCount: 3,
         answerCount: 6,
         declarationCount: 1,
       }),
