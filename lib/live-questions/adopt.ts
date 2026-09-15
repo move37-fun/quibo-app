@@ -103,8 +103,16 @@ interface LeadRow {
  * escapeLikeTerm in lib/admin/search-query.ts, kept local rather than shared
  * because that helper also strips `*` for a human-typed search box — not a
  * concern here, where the value is a verified session's own email.
+ *
+ * Exported for a second caller: `SupabaseLeadStore.findLeadByEmail`
+ * (lib/leads/store.ts, Stage 2 "one lead per email") needs the identical
+ * ilike/escape pair for the same reason — a POSTed email, matched
+ * case-insensitively, must not be treated as a wildcard pattern either. That
+ * is the same two-line escape as here, so it is imported rather than
+ * duplicated a third time; only `escapeLikeTerm`'s extra `*`-stripping stays
+ * a genuinely separate variant.
  */
-function escapeForIlike(value: string): string {
+export function escapeForIlike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 

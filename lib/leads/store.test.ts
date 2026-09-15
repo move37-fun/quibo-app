@@ -274,3 +274,179 @@ describe("memoryLeadStore return-link throttle", () => {
     expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
   });
 });
+
+/**
+ * `findLeadByEmail` (Stage 2 — "one lead per email"): lets `POST /api/leads`
+ * recognise a returning subbie instead of creating a second lead for them. Three
+ * properties, each a real failure mode rather than a style preference — see
+ * lib/leads/store.ts's interface doc comment for the full reasoning:
+ *  - casing must be folded (only the cohort importer lower-cases on write);
+ *  - `%`/`_` in a POSTed address must never widen an `ilike` match to someone else's
+ *    lead (this lookup is reachable by anyone who can POST an email);
+ *  - duplicates already in live data must resolve deterministically, newest first.
+ */
+type EmailLookupRow = {
+  id: string;
+  mobile: string | null;
+  declared_monthly_pay: number | null;
+};
+
+/**
+ * Minimal stand-in for the `.select().ilike().order().limit().maybeSingle()` chain
+ * `findLeadByEmail` uses, in the style of `fakeClient`/`throttleClient` above. `spy`,
+ * when given, records the ilike pattern and the order/limit arguments so a test can
+ * assert the query itself rather than only its result.
+ */
+function emailLookupClient(
+  row: EmailLookupRow | null,
+  error: PgError | null,
+  spy?: { ilikePattern?: string; orderArgs?: unknown[]; limitArg?: number },
+) {
+  return {
+    from: () => ({
+      select: () => ({
+        ilike: (_column: string, pattern: string) => {
+          if (spy) spy.ilikePattern = pattern;
+          return {
+            order: (...orderArgs: unknown[]) => {
+              if (spy) spy.orderArgs = orderArgs;
+              return {
+                limit: (limitArg: number) => {
+                  if (spy) spy.limitArg = limitArg;
+                  return {
+                    maybeSingle: async () => ({ data: row, error }),
+                  };
+                },
+              };
+            },
+          };
+        },
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseLeadStore.findLeadByEmail", () => {
+  // Only the cohort importer lower-cases; /api/leads and the lead-form path merely
+  // trim, so stored casing is inconsistent by construction. `ilike` is what folds it.
+  it("matches an address whose stored casing differs", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-1", mobile: "+447700900123", declared_monthly_pay: 2500 },
+        null,
+      ),
+    );
+
+    await expect(store.findLeadByEmail("Dave@Example.com")).resolves.toEqual({
+      id: "lead-1",
+      mobile: "+447700900123",
+      declaredMonthlyPay: 2500,
+    });
+  });
+
+  // An unescaped ilike pattern would let "%@example.com" match every row in the
+  // table. The security-relevant assertion is the pattern actually sent, not just
+  // the result, since a fake row could pass either way.
+  it("escapes ilike metacharacters so a wildcard cannot widen the match", async () => {
+    const spy: { ilikePattern?: string } = {};
+    const store = new SupabaseLeadStore(emailLookupClient(null, null, spy));
+
+    await store.findLeadByEmail("%@example.com");
+
+    expect(spy.ilikePattern).toBe("\\%@example.com");
+  });
+
+  // Live data already has duplicates from the imported cohorts, so the query must be
+  // deterministic: newest created_at, exactly one row.
+  it("orders by created_at descending and takes exactly one row", async () => {
+    const spy: { orderArgs?: unknown[]; limitArg?: number } = {};
+    const store = new SupabaseLeadStore(
+      emailLookupClient(
+        { id: "lead-newest", mobile: null, declared_monthly_pay: null },
+        null,
+        spy,
+      ),
+    );
+
+    await store.findLeadByEmail("dupe@example.com");
+
+    expect(spy.orderArgs).toEqual(["created_at", { ascending: false }]);
+    expect(spy.limitArg).toBe(1);
+  });
+
+  // A read failure routes the caller to the insert branch rather than refusing
+  // capture — the opposite posture from emailFor and its siblings, deliberately:
+  // creating a second lead on a transient fault is recoverable, losing the subbie
+  // to a refusal is not.
+  it("returns null on a query error, routing the caller to the insert branch", async () => {
+    const store = new SupabaseLeadStore(
+      emailLookupClient(null, { code: "500", message: "boom", details: null }),
+    );
+
+    await expect(store.findLeadByEmail("dave@example.com")).resolves.toBeNull();
+  });
+
+  it("returns null when nothing matches", async () => {
+    const store = new SupabaseLeadStore(emailLookupClient(null, null));
+
+    await expect(
+      store.findLeadByEmail("nobody@example.com"),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("memoryLeadStore.findLeadByEmail", () => {
+  // Scoped, distinct addresses per test: memoryLeadStore is a shared module-level
+  // singleton across this whole file, and the fixture `lead` above always carries
+  // "dave@example.com" — reusing it here would collide with rows other describe
+  // blocks have already saved into the same store.
+  it("matches an address whose stored casing differs", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-casing@example.com",
+      consentEvidenceRef: "l:findbyemail-casing",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("FindByEmail-Casing@Example.com"),
+    ).resolves.toMatchObject({ id: saved.id });
+  });
+
+  // No ilike pattern is involved here (a plain string comparison), but the property
+  // that matters — a wildcard character must not widen the match — is asserted
+  // directly rather than assumed from the implementation.
+  it("does not let a wildcard in the address widen the match", async () => {
+    await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-wildcard@example.com",
+      consentEvidenceRef: "l:findbyemail-wildcard",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("%@example.com"),
+    ).resolves.toBeNull();
+  });
+
+  it("returns the most recently captured lead when an address has duplicates", async () => {
+    await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-dupe@example.com",
+      consentEvidenceRef: "l:findbyemail-dupe-1",
+    });
+    const newest = await memoryLeadStore.save({
+      ...lead,
+      email: "findbyemail-dupe@example.com",
+      consentEvidenceRef: "l:findbyemail-dupe-2",
+    });
+
+    await expect(
+      memoryLeadStore.findLeadByEmail("findbyemail-dupe@example.com"),
+    ).resolves.toMatchObject({ id: newest.id });
+  });
+
+  it("returns null for an address nothing was captured under", async () => {
+    await expect(
+      memoryLeadStore.findLeadByEmail("findbyemail-nobody@example.com"),
+    ).resolves.toBeNull();
+  });
+});

@@ -9,6 +9,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
+// Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
+// same reason: a caller-supplied email, matched case-insensitively, must not be
+// treated as a wildcard pattern. See that file's doc comment on the function.
+import { escapeForIlike } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface Lead {
@@ -346,6 +350,31 @@ export interface LeadStore {
    * better than turning a delivered link into a failure response.
    */
   recordReturnLinkSent(leadId: string): Promise<void>;
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively — the lookup
+   * `POST /api/leads` uses (Stage 2, "one lead per email") to recognise a returning
+   * subbie instead of creating a second lead for them. Task 5 is the caller.
+   *
+   * Matches case-insensitively and on a trimmed value: only the cohort importer
+   * lower-cases an address on write, so `/api/leads` and the lead-form path leave
+   * stored casing inconsistent by construction, and a case-sensitive match would
+   * create a duplicate lead for "Dave@Example.com" when "dave@example.com" is already
+   * on file — the exact bug this stage exists to fix.
+   *
+   * Live data already contains duplicates from the imported cohorts, so the result is
+   * made deterministic: the most recently captured matching lead, never an arbitrary
+   * one.
+   *
+   * A read failure returns null, which routes the caller to the INSERT branch —
+   * deliberately the opposite posture from `emailFor` and its siblings above: creating
+   * a second lead on a transient read failure is recoverable, whereas refusing capture
+   * over it loses the subbie entirely.
+   */
+  findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null>;
 }
 
 /**
@@ -426,6 +455,32 @@ class MemoryLeadStore implements LeadStore {
 
   async recordReturnLinkSent(leadId: string): Promise<void> {
     this.returnLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return null;
+    // Case-insensitive, trimmed match — the same rule the Supabase store applies via
+    // `ilike`, so the two implementations cannot disagree about what "the same
+    // address" means. No wildcard escaping needed here: this is a plain string
+    // comparison rather than a LIKE pattern, so `%`/`_` carry no special meaning.
+    const matches = this.leads.filter(
+      (l) => l.email.trim().toLowerCase() === normalized,
+    );
+    if (matches.length === 0) return null;
+    // Most recent first, mirroring the Supabase store's
+    // `order("created_at", { ascending: false }).limit(1)`. The array is append-only
+    // in insertion order, so "most recent" is simply the last match.
+    const newest = matches[matches.length - 1];
+    return {
+      id: newest.id,
+      mobile: newest.mobile ?? null,
+      declaredMonthlyPay: newest.declaredMonthlyPay ?? null,
+    };
   }
 
   async assignCohortIfUnset(
@@ -690,6 +745,58 @@ export class SupabaseLeadStore implements LeadStore {
     if (error) {
       console.error("[leads] return link stamp failed", error.message);
     }
+  }
+
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively. See the
+   * interface doc comment for the full reasoning; this is the Supabase-backed half.
+   *
+   * `ilike` (not `eq`) case-folds the match — only the cohort importer lower-cases an
+   * address on write, so `/api/leads` and the lead-form path leave stored casing
+   * inconsistent by construction. `escapeForIlike` (imported from
+   * lib/live-questions/adopt.ts, which uses the identical pair for the same reason in
+   * `findAdoptableCases`) escapes `%`/`_` so a POSTed address containing either — both
+   * valid in an RFC 5321 local part — cannot widen the match to someone else's leads;
+   * this lookup is reachable by anyone who can POST an email address.
+   *
+   * `order` + `limit(1)` make the result deterministic against the duplicates already
+   * in live data from the imported cohorts: newest `created_at` wins.
+   */
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim();
+    if (!normalized) return null;
+
+    const { data, error } = await this.client
+      .from("leads")
+      .select("id, mobile, declared_monthly_pay")
+      .ilike("email", escapeForIlike(normalized))
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // A query error routes the caller to the insert branch rather than refusing
+      // capture — see the interface doc comment. Only the message is logged, never a
+      // row, which would carry a lead's email/mobile.
+      console.error("[leads] email lookup failed", error.message);
+      return null;
+    }
+    if (!data) return null;
+
+    const row = data as {
+      id: string;
+      mobile: string | null;
+      declared_monthly_pay: number | null;
+    };
+    return {
+      id: String(row.id),
+      mobile: row.mobile ?? null,
+      declaredMonthlyPay: row.declared_monthly_pay ?? null,
+    };
   }
 
   async assignCohortIfUnset(
