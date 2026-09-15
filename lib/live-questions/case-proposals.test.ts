@@ -285,15 +285,23 @@ describe("loadCaseProposals", () => {
     expect(summarizeProposals).not.toHaveBeenCalled();
   });
 
-  it("returns 'awaiting_processing' rather than partial proposals when one of the batch's files failed to reconcile", async () => {
+  it("returns 'awaiting_processing' when the batch's ONLY family fails to reconcile, leaving no family usable", async () => {
+    // Retitled from "...rather than partial proposals when one of the
+    // batch's files failed to reconcile" (Task 2 review, 15 Sep 2026): that
+    // framing claimed a universal rule which is no longer true — a failed
+    // file blocks ONLY its own family now, and a batch CAN return real,
+    // partial proposals when a different family is healthy (see the next
+    // test). This case is still correctly `awaiting_processing` because both
+    // files here are the SAME family (bank), so the one failure leaves that
+    // family — the only one present — with no usable chain at all.
     listBatchIdsForLead.mockResolvedValue(["batch-1"]);
     getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
     getParsedStatementsForBatch.mockResolvedValue([
       parsedRow("a.pdf"),
       parsedRow("b.pdf"),
     ]);
-    // One file reconciled, the other failed its balance check — an
-    // unreconciled batch, not a partial one.
+    // One bank file reconciled, the other failed its balance check, and
+    // there is no card family present to fall back on.
     summarizeParsedFiles.mockReturnValue([
       { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
       {
@@ -315,9 +323,68 @@ describe("loadCaseProposals", () => {
     // as no batch at all, so a caller deciding whether to authorise must be
     // able to tell the two apart.
     expect(result).toEqual({ kind: "awaiting_processing" });
-    // candidateLinesForVerdict must never see a partial statement list — the
-    // whole point of the rule is that a partial group total is worse than none.
+    // No usable family at all, so candidateLinesForVerdict must never be
+    // called — there is nothing honest it could be handed.
     expect(candidateLinesForVerdict).not.toHaveBeenCalled();
+  });
+
+  it("returns REAL proposals from the usable family when a DIFFERENT family is blocked (Task 2)", async () => {
+    // The exact shape this plan exists for: a healthy bank chain alongside a
+    // card family whose files failed. `assessBatchForGrouping` now returns
+    // `ready` on the bank chain alone, carrying the card family in
+    // `blocked` — this module must build real proposals from the usable
+    // family rather than folding a genuinely partial-but-real verdict into
+    // `awaiting_processing`. The customer-facing "some documents could not
+    // be used" disclosure is Task 5's job, not this function's — this test
+    // only proves the figure itself is no longer thrown away.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("a.pdf"),
+      parsedRow("b.pdf"),
+    ]);
+    summarizeParsedFiles.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "missing_balances",
+        detail: null,
+      },
+    ]);
+    const partialVerdict = {
+      kind: "ready",
+      chains: [{ source: "bank", statements: [RECONCILED_STATEMENT] }],
+      blocked: [{ source: "credit_card", reason: "unreadable" }],
+    };
+    assessBatchForGrouping.mockReturnValue(partialVerdict);
+    candidateLinesForVerdict.mockReturnValue(LINES);
+    groupCandidates.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+    summarizeProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({
+      kind: "ready",
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      batchId: "batch-1",
+      fileCount: 2,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    // The PARTIAL verdict — chains AND blocked together — is what reached
+    // candidateLinesForVerdict unmodified: this module needed no special
+    // case for `blocked` to get here, only the existing `kind === "ready"`
+    // check, exactly as for a fully-usable batch.
+    expect(candidateLinesForVerdict).toHaveBeenCalledWith(
+      partialVerdict,
+      expect.any(Function),
+    );
   });
 
   it("returns 'awaiting_processing' when the batch has a file nobody has parsed yet, even though the parsed rows that DO exist all reconciled", async () => {

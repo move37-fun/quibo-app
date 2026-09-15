@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  assessBatchForGrouping,
+  type FileParseStatus,
+} from "@/lib/bank-statements/parsed-status";
 import { reconcileBankStatement } from "@/lib/statement-parse/bank-statement";
 import { reconcileCardStatement } from "@/lib/statement-parse/card-statement";
 import type {
@@ -102,6 +106,81 @@ function reconciledBankWithIncome(): Reconciled<ParsedBankStatement> {
     throw new Error("fixture does not reconcile — fix the test, not the gate");
   }
   return outcome.statement;
+}
+
+/**
+ * Two card statements that EACH reconcile individually (real
+ * `reconcileCardStatement` gate, not a stub), but whose CHAIN does not join:
+ * April and June with May missing — the same "gap" technique the bank family
+ * uses elsewhere in this codebase. Each carries its own distinctive purchase,
+ * so a leak of either into `candidateLinesForVerdict`'s output is detectable
+ * by description — unlike a `blocked` entry built from a bare
+ * `{source, reason}` literal, which has no statement to leak in the first
+ * place.
+ */
+function cardChainWithGap(): [
+  Reconciled<ParsedCardStatement>,
+  Reconciled<ParsedCardStatement>,
+] {
+  const april: ParsedCardStatement = {
+    cardLabel: "Barclaycard Platinum",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalancePence: 10_000,
+    newBalancePence: 10_000,
+    // 10000 + (5000 purchase) − (5000 payment) = 10000
+    transactions: [
+      {
+        date: "2025-04-10",
+        description: "APRIL CARD PURCHASE — MUST NOT LEAK",
+        purchasePence: 5_000,
+        paymentOrCreditPence: null,
+      },
+      {
+        date: "2025-04-20",
+        description: "PAYMENT RECEIVED THANK YOU",
+        purchasePence: null,
+        paymentOrCreditPence: 5_000,
+      },
+    ],
+    unreadable: [],
+  };
+  const june: ParsedCardStatement = {
+    cardLabel: "Barclaycard Platinum",
+    periodStart: "2025-06-06",
+    periodEnd: "2025-07-05",
+    previousBalancePence: 10_000,
+    newBalancePence: 10_000,
+    // 10000 + (7000 purchase) − (7000 payment) = 10000
+    transactions: [
+      {
+        date: "2025-06-10",
+        description: "JUNE CARD PURCHASE — MUST NOT LEAK",
+        purchasePence: 7_000,
+        paymentOrCreditPence: null,
+      },
+      {
+        date: "2025-06-20",
+        description: "PAYMENT RECEIVED THANK YOU",
+        purchasePence: null,
+        paymentOrCreditPence: 7_000,
+      },
+    ],
+    unreadable: [],
+  };
+  const outcomes = [april, june].map((statement) => {
+    const outcome = reconcileCardStatement(statement);
+    if (outcome.status !== "reconciled") {
+      throw new Error(
+        "fixture does not reconcile — fix the test, not the gate",
+      );
+    }
+    return outcome.statement;
+  });
+  return outcomes as [
+    Reconciled<ParsedCardStatement>,
+    Reconciled<ParsedCardStatement>,
+  ];
 }
 
 describe("candidateLinesFromCard", () => {
@@ -212,20 +291,45 @@ describe("candidateLinesForVerdict", () => {
     expect(lines).toHaveLength(1);
   });
 
-  it("carries no transaction from a family the verdict has BLOCKED (Task 2)", () => {
-    // The exact partial-verdict shape `assessBatchForGrouping` now produces
-    // when one family failed and the other did not: `chains` holds only the
-    // bank chain, `blocked` names the card family. Nothing about the card's
-    // own reconciled statement is passed to this function at all — the card
-    // fixture below exists only so an implementation that started reasoning
-    // from `blocked` instead of `chains` would have something to leak.
+  it("carries no transaction from a family the verdict has BLOCKED (Task 2, end to end)", () => {
+    // Review fix 3, 15 Sep 2026: the earlier version of this test built a
+    // `blocked` entry as a bare `{source, reason}` literal with no card
+    // statement behind it at all — `BlockedFamily` carries no statements, so
+    // there was nothing to leak by construction and the assertion was
+    // trivially true. This version goes through the REAL
+    // `assessBatchForGrouping` against genuinely reconciled card statements
+    // (each purchase named distinctively below), so an implementation that
+    // started reasoning from `verdict.blocked` instead of `verdict.chains`
+    // would have real transactions available to leak, and this test would
+    // catch it.
     const bank = reconciledBankWithIncome();
-    const lines = candidateLinesForVerdict({
-      kind: "ready",
-      chains: [{ source: "bank", statements: [bank] }],
-      blocked: [{ source: "credit_card", reason: "unreadable" }],
-    });
+    const [aprilCard, juneCard] = cardChainWithGap();
+
+    const statuses: FileParseStatus[] = [
+      { kind: "reconciled", source: "bank", statement: bank },
+      { kind: "reconciled", source: "credit_card", statement: aprilCard },
+      { kind: "reconciled", source: "credit_card", statement: juneCard },
+    ];
+    const verdict = assessBatchForGrouping(statuses);
+
+    // Confirm the batch shape this test relies on before asserting on it —
+    // if this ever stops being `ready` with the card family `blocked`, the
+    // assertions below would pass for the wrong reason (nothing at all was
+    // grouped) rather than proving the leak guard.
+    expect(verdict.kind).toBe("ready");
+    if (verdict.kind !== "ready") return;
+    expect(verdict.chains.map((c) => c.source)).toEqual(["bank"]);
+    expect(verdict.blocked).toEqual([
+      { source: "credit_card", reason: "broken" },
+    ]);
+
+    const lines = candidateLinesForVerdict(verdict);
+
+    // Only the bank family's own money-out line — nothing from either real,
+    // reconciled card statement the blocked family actually held.
     expect(lines.map((l) => l.description)).toEqual(["TRAVIS PERKINS"]);
-    expect(lines.every((l) => l.moneyOutPence !== 30_000)).toBe(true);
+    expect(lines.some((l) => l.description.includes("MUST NOT LEAK"))).toBe(
+      false,
+    );
   });
 });

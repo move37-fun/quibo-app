@@ -20,19 +20,27 @@
  *    outage would be a false statement about their own tax return.
  * 3. Reconciliation is RE-DERIVED through `summarizeParsedFiles`, never
  *    trusted off a stored `outcome` column — the `Reconciled<T>` brand
- *    cannot survive jsonb. An unreconciled OR INCOMPLETE batch returns
- *    `awaiting_processing`, never a partial set of proposals: a partial set
- *    is an expenses total quietly missing months, and unlike "nothing was
- *    ever uploaded" this batch DOES exist and must not silently authorise a
- *    figure that omits it. "Incomplete" is checked against the batch's own
- *    file list (`getBatch`), not just the files a parse attempt happens to
- *    have a row for — a file nobody has parsed yet has no row at all, and
+ *    cannot survive jsonb. `assessBatchForGrouping` computes this PER
+ *    DOCUMENT FAMILY (bank vs credit card — see its own doc comment), so a
+ *    batch where one family's chain joined and the other failed or does not
+ *    join is now `ready` on the USABLE family alone: a PARTIAL set of
+ *    proposals IS a real, reachable outcome here, deliberately, since Task 2
+ *    of the 2026-09-15 "partial categorisation" plan. That is an
+ *    under-claim — real spend from the blocked family is simply missing
+ *    from the figure — never the discredited over/under-claim this rule
+ *    used to guard against (a batch-WIDE hole or double-count passing
+ *    per-file reconciliation, still caught by `assessBatchForGrouping`'s
+ *    own chain check). Disclosing to the customer that some documents could
+ *    not be used and the figure may be incomplete is Task 5's job, not this
+ *    module's — this module only decides whether ANY usable figure exists.
+ *    `awaiting_processing` is reserved for when NO family is usable at
+ *    all — every status still `unparsed`/`no_file`, a family's only files
+ *    all failed with nothing else present, or every family that did parse
+ *    fails to chain. "Incomplete" is checked against the batch's own file
+ *    list (`getBatch`), not just the files a parse attempt happens to have
+ *    a row for — a file nobody has parsed yet has no row at all, and
  *    judging completeness from rows alone would miss exactly that file and
- *    silently group only the others. And it is NOT the whole rule: the
- *    batch must also CHAIN, which is why the verdict comes from the shared
- *    `assessBatchForGrouping` rather than an `every(reconciled)` here — see
- *    its own doc for the missing-month and double-count cases that pass
- *    per-file reconciliation while misstating a year of spend.
+ *    silently group only the others.
  * 4. No batch at all is `none` — genuinely nothing to ask about yet, and a
  *    labour-only subbie is entitled to that. A batch nobody has categorised
  *    yet is `awaiting_processing` instead: their statements exist and their
@@ -158,16 +166,27 @@ export async function loadCaseProposals(
   if (parsedRows === null) return { kind: "unavailable" };
 
   // Rule 3: re-derive reconciliation for every file the batch holds — not
-  // just the ones a row happens to exist for — and require the batch to
-  // CHAIN, not merely to have every file reconcile individually. Both live in
-  // `assessBatchForGrouping`, shared with the admin categorise route and
-  // `categorizeDisabledReason`. A batch with a hole (or the same month twice)
-  // returns `awaiting_processing`, never a partial set of proposals: showing
-  // a customer merchant totals derived from it would ask them to confirm
-  // spend that is understated or double-counted, with nothing on the screen
-  // to say so — and unlike "nothing was ever uploaded", this batch DOES
-  // exist, so it must not be silently authorised over rather than surfaced
-  // as not-yet-ready.
+  // just the ones a row happens to exist for — and require at least one
+  // document family's own chain to CHAIN, not merely for every file in it to
+  // reconcile individually. Both live in `assessBatchForGrouping` (see its
+  // own doc comment for the per-family rule, Task 2 of the 2026-09-15
+  // "partial categorisation" plan), shared with the admin categorise route
+  // and `categorizeDisabledReason`.
+  //
+  // ⚠️ A PARTIAL SET OF PROPOSALS IS NOW A REAL OUTCOME, ON PURPOSE. `ready`
+  // no longer means every family reconciled — it means AT LEAST ONE did.
+  // A batch with a hole WITHIN one family's own chain (or the same month
+  // twice within it) still refuses that family's own chain, exactly as
+  // before; what changed is that a failure confined to one family no longer
+  // takes the whole batch down with it. So `verdict.kind === "ready"` here
+  // can mean "bank reconciled, cards did not (or vice versa)" — an
+  // under-claim (real spend from the blocked family is simply absent from
+  // the figure), never a fabricated or double-counted one. Telling the
+  // customer some of their documents could not be used, so the figure may be
+  // incomplete, is Task 5's job — this function only decides whether ANY
+  // honest figure exists yet. `awaiting_processing` remains correct for
+  // everything short of that: no family usable at all (nothing parsed
+  // cleanly enough, or every family that did fails to chain).
   const filePaths = batch.files.map((file) => file.path ?? null);
   const statuses = summarizeParsedFiles(filePaths, parsedRows);
   const verdict = assessBatchForGrouping(statuses);

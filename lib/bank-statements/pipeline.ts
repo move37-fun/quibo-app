@@ -859,12 +859,16 @@ export async function runCategorize(
     return { kind: "refused", code: "lead_missing_tax_year", status: 409 };
   }
 
-  // Step 7: EVERY file must be reconciled AND the batch must chain. Both live in
-  // `assessBatchForGrouping` (lib/bank-statements/parsed-status.ts), shared with
-  // `loadCaseProposals` and `categorizeDisabledReason` so the three cannot disagree
-  // about whether a customer's spend figures are complete. It RE-DERIVES
-  // reconciliation rather than trusting the stored `outcome` column, and a
-  // zero-file batch is reported `incomplete` rather than passing vacuously.
+  // Step 7: AT LEAST ONE document family must reconcile AND chain (Task 2,
+  // 15 Sep 2026 — this used to require EVERY file in the whole batch, which
+  // was the bug this task fixed: one family's failure no longer refuses a
+  // healthy family's chain). Lives in `assessBatchForGrouping`
+  // (lib/bank-statements/parsed-status.ts, see its own doc comment for the
+  // per-family rule), shared with `loadCaseProposals` and
+  // `categorizeDisabledReason` so the three cannot disagree about whether a
+  // customer's spend figures are complete. It RE-DERIVES reconciliation
+  // rather than trusting the stored `outcome` column, and a zero-file batch
+  // is reported `incomplete` rather than passing vacuously.
   const rows = await getParsedStatementsForBatch(batchId);
   if (rows === null) {
     return { kind: "refused", code: "read_failed", status: 503 };

@@ -661,5 +661,33 @@ describe("assessBatchForGrouping", () => {
       ]);
       expect(verdict.kind).toBe("incomplete");
     });
+
+    it("blocks a family holding BOTH reconciled and failed statements, even beside a healthy family", () => {
+      // The exact real-world shape this plan exists for (review fix 2,
+      // 15 Sep 2026): a family is not "mostly fine" because most of its own
+      // files reconciled — ANY failure in it is enough to block it, whatever
+      // else is present. Without the "no failed statement" condition in the
+      // rule, this bank family (2 reconciled, 1 failed) would wrongly reach
+      // `chains` alongside the healthy card family, categorising incomplete
+      // bank evidence as if it were the whole picture.
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(MAY),
+        {
+          kind: "failed",
+          source: "bank",
+          reconCode: "balance_mismatch",
+          detail: null,
+        },
+        cardStatus(CARD_APRIL),
+        cardStatus(CARD_MAY),
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((c) => c.source)).toEqual(["credit_card"]);
+      expect(verdict.blocked).toEqual([
+        { source: "bank", reason: "unreadable" },
+      ]);
+    });
   });
 });
