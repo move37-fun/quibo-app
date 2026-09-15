@@ -24,6 +24,7 @@
  * to scan with.
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -141,10 +142,18 @@ export function MfaEnrolment({
           means an email in the wrong hands isn&apos;t enough on its own to open
           your claim.
         </p>
+        {/* This paragraph IS the recovery policy, so the route it names has to
+            be one the reader can take from here. There are no printable backup
+            codes, which makes a human the only path back, and the challenge
+            screen carries the same link for someone already locked out. */}
         <p className="text-sm text-muted-foreground">
-          If you lose access to your authenticator app, get in touch. We&apos;ll
-          check who you are and reset it. There are no printable backup codes,
-          so the other option is adding a second app on a different device.
+          If you lose access to your authenticator app,{" "}
+          <Link href="/contact" className="underline">
+            get in touch
+          </Link>
+          . We&apos;ll check who you are and reset it. There are no printable
+          backup codes, so the other option is adding a second app on a
+          different device.
         </p>
       </div>
 
