@@ -1,0 +1,293 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * `sendReturnLink` texts a RETURNING subbie the link back into the journey they
+ * already started. It is reachable by anyone who can POST a guessed email address,
+ * so the properties under test are as much about what it REFUSES to disclose as
+ * about what it sends.
+ */
+const h = vi.hoisted(() => ({
+  env: {} as Record<string, string | undefined>,
+  lastReturnLinkSentAt: vi.fn<(leadId: string) => Promise<string | null>>(),
+  recordReturnLinkSent: vi.fn<(leadId: string) => Promise<void>>(),
+  findActiveTokenForLead: vi.fn<(leadId: string) => Promise<string | null>>(),
+  createUploadLink:
+    vi.fn<
+      (
+        leadId: string,
+      ) => Promise<{ ok: boolean; token?: string; link?: string }>
+    >(),
+  sendSmsMessage:
+    vi.fn<
+      (to: string, body: string) => Promise<{ ok: boolean; error?: string }>
+    >(),
+  whatsAppOptInFor: vi.fn(),
+  whatsAppSendAllowed: vi.fn(),
+}));
+
+vi.mock("@/lib/env", () => ({ readEnv: (key: string) => h.env[key] }));
+
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({
+    lastReturnLinkSentAt: h.lastReturnLinkSentAt,
+    recordReturnLinkSent: h.recordReturnLinkSent,
+  }),
+}));
+
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findActiveTokenForLead: h.findActiveTokenForLead,
+    createUploadLink: h.createUploadLink,
+  }),
+}));
+
+vi.mock("@/lib/whatsapp/send", () => ({ sendSmsMessage: h.sendSmsMessage }));
+
+// Stubbed ONLY so the "never consulted" assertion below is a real claim rather than
+// an accident of these modules being awkward to import. See that test for why.
+vi.mock("@/lib/whatsapp/opt-in-lookup", () => ({
+  whatsAppOptInFor: h.whatsAppOptInFor,
+}));
+vi.mock("@/lib/whatsapp/opt-in", () => ({
+  whatsAppSendAllowed: h.whatsAppSendAllowed,
+}));
+
+import { maskMobile, sendReturnLink } from "@/lib/leads/return-link";
+
+const MOBILE = "+447700900123";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.env = { BASE_URL: "https://quibo.co.uk" };
+  // Never sent before, and a token is already live: the ordinary returning subbie.
+  h.lastReturnLinkSentAt.mockResolvedValue(null);
+  h.recordReturnLinkSent.mockResolvedValue(undefined);
+  h.findActiveTokenForLead.mockResolvedValue("tok_live");
+  h.createUploadLink.mockResolvedValue({
+    ok: true,
+    token: "tok_fresh",
+    link: "https://quibo.co.uk/upload/tok_fresh",
+  });
+  h.sendSmsMessage.mockResolvedValue({ ok: true });
+});
+
+describe("sendReturnLink", () => {
+  it("sends the estimate link when a declared figure exists", async () => {
+    // Money before documents: the subbie sees what they may be owed before being
+    // asked for anything. Same rule lib/lead-form/intake.ts applies at capture.
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: 3000,
+    });
+
+    expect(h.sendSmsMessage).toHaveBeenCalledWith(
+      MOBILE,
+      expect.stringContaining("https://quibo.co.uk/estimate/tok_live"),
+    );
+    expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+  });
+
+  it("sends the upload link when no figure is on file", async () => {
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).toHaveBeenCalledWith(
+      MOBILE,
+      expect.stringContaining("https://quibo.co.uk/upload/tok_live"),
+    );
+  });
+
+  it("reuses the live token rather than minting a second one", async () => {
+    // Nothing dedupes unspent tokens and revocation is defined as closing every
+    // door a token opens, so a needless second mint is a door revocation misses.
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.createUploadLink).not.toHaveBeenCalled();
+  });
+
+  it("mints a fresh token on the SAME lead when none is live", async () => {
+    // Minting against a NEW lead is half the bug this whole stage exists to fix.
+    h.findActiveTokenForLead.mockResolvedValue(null);
+
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.createUploadLink).toHaveBeenCalledWith("lead-1");
+    expect(h.sendSmsMessage).toHaveBeenCalledWith(
+      MOBILE,
+      expect.stringContaining("https://quibo.co.uk/upload/tok_fresh"),
+    );
+  });
+
+  it("does not send when the token can be neither found nor minted", async () => {
+    h.findActiveTokenForLead.mockResolvedValue(null);
+    h.createUploadLink.mockResolvedValue({ ok: false });
+
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+  });
+
+  it("does not send twice inside the throttle window", async () => {
+    const fresh = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+    vi.clearAllMocks();
+    h.lastReturnLinkSentAt.mockResolvedValue(new Date().toISOString());
+
+    const throttled = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    // Byte-identical to a real send: a distinguishable throttle response is an
+    // oracle telling anyone who can POST an address whether it is on file.
+    expect(throttled).toEqual({ sent: true, maskedMobile: "•••123" });
+    expect(throttled).toEqual(fresh);
+  });
+
+  it("sends again once the throttle window has passed", async () => {
+    h.lastReturnLinkSentAt.mockResolvedValue(
+      new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    );
+
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).toHaveBeenCalled();
+  });
+
+  it("stamps the throttle only after the send succeeded", async () => {
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.recordReturnLinkSent).toHaveBeenCalledWith("lead-1");
+  });
+
+  it("does not stamp the throttle when the send failed", async () => {
+    // Stamping up front would burn the window on a message that never left, and
+    // the next attempt would then take the throttle branch and report success.
+    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+  });
+
+  it("never texts a lead with no mobile on file", async () => {
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: null,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.findActiveTokenForLead).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, maskedMobile: null });
+  });
+
+  it("refuses to send a base-less link when BASE_URL is unset", async () => {
+    // NO LOCALHOST FALLBACK and no relative path: this link goes to a real phone,
+    // and a broken URL delivered to a subbie is worse than no message at all.
+    h.env = {};
+
+    const result = await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: 3000,
+    });
+
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+  });
+
+  it("never consults the WhatsApp consent guard on this SMS path", async () => {
+    // THE GUARD IS WHATSAPP-ONLY. The main consent statement already covers
+    // "phone, text or email", so a WhatsApp refusal must never block an SMS: that
+    // would withdraw a permission the subbie never withdrew, and the cost of
+    // wrongly refusing is an escalatable blocked message. The guard exists for the
+    // opposite failure — wrongly messaging someone on WhatsApp who declined it is
+    // an unrecoverable breach — which is exactly why it must not be borrowed here.
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: null,
+    });
+
+    expect(h.sendSmsMessage).toHaveBeenCalled();
+    expect(h.whatsAppOptInFor).not.toHaveBeenCalled();
+    expect(h.whatsAppSendAllowed).not.toHaveBeenCalled();
+  });
+
+  it("never puts the token, the link or the mobile in a log line", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+
+    await sendReturnLink({
+      leadId: "lead-1",
+      mobile: MOBILE,
+      declaredMonthlyPay: 3000,
+    });
+
+    // Both the upload token and the estimate link are credentials: the first
+    // authorises uploading this subbie's UTR and NI number, the second opens a
+    // page stating what they earn. A trail carrying either is a way in.
+    const written = JSON.stringify([...errors.mock.calls, ...logs.mock.calls]);
+    expect(written).not.toContain("tok_live");
+    expect(written).not.toContain("/estimate/");
+    expect(written).not.toContain(MOBILE);
+    errors.mockRestore();
+    logs.mockRestore();
+  });
+});
+
+describe("maskMobile", () => {
+  it("shows only the last three digits", () => {
+    expect(maskMobile("+447700900123")).toBe("•••123");
+  });
+
+  it("ignores separators when finding the last three digits", () => {
+    expect(maskMobile("+44 7700 900 123")).toBe("•••123");
+  });
+
+  it("returns null when there is nothing safe to show", () => {
+    // Task 6's caller then falls back to "to the mobile we have on file".
+    expect(maskMobile(null)).toBeNull();
+    expect(maskMobile("")).toBeNull();
+    expect(maskMobile("+4")).toBeNull();
+  });
+});
