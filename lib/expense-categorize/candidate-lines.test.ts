@@ -160,6 +160,7 @@ describe("candidateLinesForVerdict", () => {
         { source: "bank", statements: [bank] },
         { source: "credit_card", statements: [card] },
       ],
+      blocked: [],
     });
 
     // One money-out line from the bank statement (income skipped) plus one
@@ -185,6 +186,7 @@ describe("candidateLinesForVerdict", () => {
           { source: "bank", statements: [bank] },
           { source: "credit_card", statements: [card] },
         ],
+        blocked: [],
       },
       (statement) => (statement === bank ? 0 : 1),
     );
@@ -205,7 +207,25 @@ describe("candidateLinesForVerdict", () => {
     const lines = candidateLinesForVerdict({
       kind: "ready",
       chains: [{ source: "bank", statements: [bank] }],
+      blocked: [],
     });
     expect(lines).toHaveLength(1);
+  });
+
+  it("carries no transaction from a family the verdict has BLOCKED (Task 2)", () => {
+    // The exact partial-verdict shape `assessBatchForGrouping` now produces
+    // when one family failed and the other did not: `chains` holds only the
+    // bank chain, `blocked` names the card family. Nothing about the card's
+    // own reconciled statement is passed to this function at all — the card
+    // fixture below exists only so an implementation that started reasoning
+    // from `blocked` instead of `chains` would have something to leak.
+    const bank = reconciledBankWithIncome();
+    const lines = candidateLinesForVerdict({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [bank] }],
+      blocked: [{ source: "credit_card", reason: "unreadable" }],
+    });
+    expect(lines.map((l) => l.description)).toEqual(["TRAVIS PERKINS"]);
+    expect(lines.every((l) => l.moneyOutPence !== 30_000)).toBe(true);
   });
 });
