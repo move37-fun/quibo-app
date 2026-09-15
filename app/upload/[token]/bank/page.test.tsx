@@ -69,7 +69,7 @@ async function renderPage() {
 const fetchMock = vi.fn();
 
 /** A batch that is fully read and categorised: the common returning state. */
-const parsedAndCategorised = {
+const parsedAndCategorized = {
   progress: {
     files: [{ name: "march.pdf", state: "read" }],
     read: 1,
@@ -145,7 +145,7 @@ describe("/upload/[token]/bank", () => {
   it("keeps the bank form reachable once the parse has finished", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
-      json: async () => parsedAndCategorised,
+      json: async () => parsedAndCategorized,
     } as Response);
 
     await renderPage();
