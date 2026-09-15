@@ -77,24 +77,25 @@ export function Calculator({
   // inside `track()` (and only with consent), and the functional `qb_sid` is
   // minted at capture by CaptureStep. See lib/session.ts.
   //
-  // True once a lead has been captured, whether or not the capture returned an id
-  // (see onCaptured) — the flow still moved past capture, and a restore has to know
-  // that. The lead id itself is no longer held anywhere in the calculator: it was
-  // the credential that let /api/case/progress and /api/upload/parse-status answer
-  // without a token, and every screen that read it (CIS/bank-statement upload, the
-  // done screen) is gone, replaced by the tokenised /upload/[token] journey.
-  const [captured, setCaptured] = useState(false);
+  // ⛔ THERE IS NO `captured` STATE ANY MORE, AND REINTRODUCING ONE WOULD BRING
+  // BACK A DEAD END. It meant "a lead was captured in this session", was persisted,
+  // and was read on restore to paint the acknowledgement instead of the form. Its
+  // stated job was to stop a refresh creating a second lead; web capture's dedupe
+  // (15 Sep 2026) took that job, and what remained was a screen telling a subbie
+  // whose capture HAD minted a token that a link was coming, with no link on it and
+  // nothing to press. A reload now lands on the form, which is the recovery path:
+  // see the note on `captured` in lib/calculator/resume.ts.
+  //
   // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
-  // NOT persisted, and deliberately distinct from `captured`: `captured` is set on
-  // every outcome that CREATED A LEAD (including one that got a token and is about to
-  // navigate away), so gating the acknowledgement on it too would paint "we'll be in
-  // touch shortly with a link" for the frames before that navigation actually leaves —
-  // telling a subbie who IS getting a link the opposite of what is happening. This
-  // flips true only in the no-token fallback, which is the only case that stays on
-  // this screen.
+  // NOT persisted: it describes ONE submission in this mount, never a durable fact
+  // about the session. It flips true ONLY in the no-token fallback, which is the only
+  // outcome that stays on this screen: a capture that got a token is about to navigate
+  // away, and painting "we'll be in touch shortly with a link" over those frames would
+  // tell a subbie who IS getting a link the opposite of what is happening.
   //
   // ⚠️ It used to read "EVERY capture outcome", which the returning branch made false:
-  // that one creates no lead and deliberately sets neither flag. See `returning` below.
+  // that one creates no lead and deliberately stores nothing. See `returning` below.
+  // The restore effect used to set it too, which is the dead end described above.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
   // Set only when the capture recognised an address ALREADY ON FILE: no lead was
   // created, no token reached the browser, and the journey link went by SMS to the
@@ -103,11 +104,12 @@ export function Calculator({
   // fact and gets different wording.
   //
   // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
-  // carries no PII and a masked mobile is still personal data. Nor does this branch
-  // set `captured`, so a cold reload lands back on the capture FORM: a returning
-  // subbie already has their SMS and can simply leave, while someone who mistyped a
-  // stranger's address can correct it. Do not "fix" either half by adding the mask
-  // to the allow-list or by persisting this state.
+  // carries no PII and a masked mobile is still personal data. A cold reload lands
+  // back on the capture FORM: a returning subbie already has their SMS and can simply
+  // leave, while someone who mistyped a stranger's address can correct it. Do not
+  // "fix" either half by adding the mask to the allow-list or by persisting this
+  // state. Every capture outcome now restores to the form, so this branch is no
+  // longer the exception it once was.
   const [returning, setReturning] = useState<{
     maskedMobile: string | null;
   } | null>(null);
@@ -216,16 +218,24 @@ export function Calculator({
       // estimated against rest-of-UK, which is exactly what the default restores.
       setRegion(stored.region ?? DEFAULT_TAX_REGION);
       setShowAdvanced(stored.showAdvanced);
-      setCaptured(stored.captured);
-      // A restored "capture" now clamps to itself rather than "done" (see
-      // clampStep), so a captured session that reloads has to paint the
-      // acknowledgement, not the blank form — re-showing CaptureStep here would
-      // let a second submit create a duplicate lead. Distinct from onCaptured's
-      // own no-token fallback below: this only ever runs on a COLD reload, so it
-      // can't reintroduce the "flash before navigating away" that
-      // showAcknowledgement's own state comment guards against for the live,
-      // token-bearing capture.
-      if (stored.captured) setShowAcknowledgement(true);
+      // ⛔ A COLD RELOAD RESTORES THE CAPTURE FORM, EVEN AFTER A CAPTURE. It used
+      // to read `stored.captured` here and paint the acknowledgement instead, to
+      // stop a refresh creating a second lead. Two things ended that:
+      //
+      //  1. Web capture DEDUPLICATES (15 Sep 2026). Re-submitting an address on
+      //     file inserts nothing, re-enters the returning branch, and the
+      //     ten-minute throttle stops even a second SMS. There is no duplicate
+      //     left to guard against.
+      //  2. The screen it chose was WRONG. `CaptureAcknowledgement` says "we will
+      //     be in touch shortly with a link", which is the no-token fallback's
+      //     wording. A capture that HAD minted a token restored to it too, so a
+      //     subbie already holding their link was told one was coming, on a screen
+      //     with no link, no back and no way to ask again. A dead end.
+      //
+      // The form is the RECOVERY path, not a regression: submitting the same
+      // address again answers "we have sent your link to the mobile ending ...".
+      // That is exactly why the returning branch stores nothing (see `returning`),
+      // and this now matches it. Do not "fix" a reload by remembering the capture.
       // So "Edit my numbers" shows what they actually typed, not empty fields.
       form.reset(stored.figures);
     }
@@ -256,16 +266,15 @@ export function Calculator({
       taxYear,
       region,
       showAdvanced,
-      captured,
     });
-  }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured]);
+  }, [resumeSlug, submitted, taxYear, region, showAdvanced]);
 
   // Drop the returning acknowledgement on the way OUT of the capture step, so
   // re-entering capture always shows the form.
   //
-  // It describes ONE submission, not a durable state of the session — unlike
-  // `captured`, which is a fact about a lead that now exists. Left set, it turned a
-  // mistyped address into a dead end by a second door: press Back to the estimate,
+  // It describes ONE submission, not a durable state of the session. Left set, it
+  // turned a mistyped address into a dead end by a second door: press Back to the
+  // estimate,
   // click "Want your exact figure?" again, and the screen says "You have already
   // started" with no form to correct, for the rest of the page view. That is the same
   // trap not persisting it was meant to remove, so it is cleared here rather than at
@@ -462,17 +471,18 @@ export function Calculator({
           // An address already on file: the ending for a recognised subbie, and a
           // LIVE-ONLY one. It shows for the rest of this page view and nothing
           // persists it, so a reload deliberately returns to the capture form below
-          // rather than to either acknowledgement — the returning branch sets no
-          // `captured`, precisely so that a mistyped address can be corrected.
+          // rather than to either acknowledgement, precisely so that a mistyped
+          // address can be corrected.
           <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
         ) : showAcknowledgement ? (
-          // Reached two ways, both guarding against a second lead from the same
-          // session: the tokenless-capture fallback below (no token minted, live
-          // in this mount) and the cold-reload restore effect above
-          // (`if (stored.captured) setShowAcknowledgement(true)`), which repaints
-          // this instead of the blank form after a refresh. Either way the lead
-          // is already saved, the form must not reappear, and there is nowhere
-          // else left to send this subbie.
+          // Reached ONE way: the tokenless-capture fallback below, live in this
+          // mount. That subbie's lead is saved but no link was minted, so there is
+          // genuinely nowhere else to send them and the form must not reappear.
+          //
+          // ⚠️ It used to be reached a second way, from the cold-reload restore
+          // effect, which repainted this after a refresh for ANY captured session.
+          // That put a subbie who HAD been given a link on a screen promising one,
+          // with no way forward. The restore now returns them to the form instead.
           <CaptureAcknowledgement />
         ) : (
           <CaptureStep
@@ -496,31 +506,33 @@ export function Calculator({
               // construction, and the outcome union makes reading one a compile error
               // rather than an empty string.
               //
-              // ⛔ DELIBERATELY DOES NOT SET `captured`, AND MUST NOT. That flag exists
-              // to stop a refresh producing a SECOND LEAD, which it had to do "while
-              // /api/leads still has no dedupe" (Stage 1). This stage IS that dedupe:
-              // no lead is created here, a re-submission of the same address re-enters
-              // this same branch, and Task 4's ten-minute throttle means not even a
-              // second SMS goes out. So the flag buys nothing here and costs a great
-              // deal: it is persisted, and the restore effect above turns it into the
-              // generic acknowledgement, which would park a subbie who mistyped a
-              // STRANGER'S address permanently in that browser, told they already have
-              // a claim they have never made. Leaving it unset means a reload returns
-              // them to the form, where a genuine returner can simply leave (they have
-              // their SMS) and a mistyper can correct the address.
+              // ⛔ RECORDS NOTHING DURABLE, AND MUST NOT. This branch reached that
+              // conclusion first, and it has since been applied to the whole step:
+              // the persisted `captured` flag existed to stop a refresh producing a
+              // SECOND LEAD, which it had to do "while /api/leads still has no
+              // dedupe" (Stage 1). That dedupe shipped, so no lead is created here,
+              // a re-submission of the same address re-enters this same branch, and
+              // the ten-minute throttle means not even a second SMS goes out. The
+              // flag bought nothing and cost a great deal: persisted, the restore
+              // effect turned it into the generic acknowledgement, parking a subbie
+              // who mistyped a STRANGER'S address permanently in that browser, told
+              // they already have a claim they never made. Recording nothing means a
+              // reload returns them to the form, where a genuine returner can simply
+              // leave (they have their SMS) and a mistyper can correct the address.
               if (outcome.returning) {
                 setReturning({ maskedMobile: outcome.maskedMobile });
                 return;
               }
               const { leadId: id, token } = outcome;
-              // `captured` is what a restore reads: the flow moved past capture even
-              // when no id came back. Set only on this NEW-LEAD path, for the reason
-              // above. The id itself is used only below, to decide which branch to
-              // take, and is never held in state or storage: it was the credential
-              // that let the token-free journey exist. `account` is no longer read at
-              // all (the sign-in CTA it used to gate is gone, and resume storage no
-              // longer round-trips it).
-              setCaptured(true);
+              // Nothing is recorded about having captured. The id is used only below,
+              // to decide which branch to take, and is never held in state or storage:
+              // it was the credential that let the token-free journey exist. `account`
+              // is no longer read at all (the sign-in CTA it used to gate is gone, and
+              // resume storage no longer round-trips it).
+              //
+              // ⛔ This used to `setCaptured(true)`, persisted, so a later reload
+              // painted the acknowledgement. That made a dead end for the subbie who
+              // took the happy path: see the restore effect above.
               // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
               //
               // `fbevents.js` has no uninstall API, so once it is resident it survives a
@@ -552,10 +564,11 @@ export function Calculator({
               // nothing to move to: the post-capture steps are gone, and the token page
               // is unreachable without the token this branch did not get. Staying on
               // "capture" and swapping the form for an acknowledgement is the honest
-              // ending. `captured` (persisted, set above) is what tells a restore the
-              // flow already moved past capture; the acknowledgement itself is painted
-              // by `showAcknowledgement`, set here rather than above so it stays false
-              // on the token branch that navigates away instead.
+              // ending. Set here rather than above so it stays false on the token
+              // branch, which navigates away instead. Nothing persists it, so a later
+              // reload returns even this subbie to the form, where re-submitting the
+              // same address re-enters the returning branch and tells them where
+              // their link went.
               setShowAcknowledgement(true);
             }}
           />
