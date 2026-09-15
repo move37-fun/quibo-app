@@ -18,11 +18,16 @@ import type { PreCaptureCounts, StationCounts } from "@/lib/journey/funnel";
 import { JOURNEY_STATIONS, type JourneyStation } from "@/lib/journey/stations";
 
 /** A fresh all-null record, the honest starting point for an unreadable table. */
-function nulled(): Record<JourneyStation, number | null> {
+function nulledSets(): Record<JourneyStation, Set<string> | null> {
   return Object.fromEntries(JOURNEY_STATIONS.map((s) => [s, null])) as Record<
     JourneyStation,
-    number | null
+    Set<string> | null
   >;
+}
+
+/** A set's size, or null when the underlying read failed. */
+function size(s: Set<string> | null): number | null {
+  return s === null ? null : s.size;
 }
 
 /** Rows of one event type inside the window. Null on any failure. */
@@ -73,13 +78,16 @@ async function leadCount(): Promise<number | null> {
 }
 
 /**
- * Distinct leads served each station's page.
+ * Distinct leads served each station's page, as raw id sets.
  *
- * Grouped in memory rather than in SQL: the counts are tiny, and PostgREST has
- * no group-by, so the alternative is an RPC for a handful of rows.
+ * Returns sets rather than counts (unlike the shape it used to return) so
+ * `getJourneyCounts` can union each station with its completed-leads set — see
+ * the comment there for why. Grouped in memory rather than in SQL: the counts
+ * are tiny, and PostgREST has no group-by, so the alternative is an RPC for a
+ * handful of rows.
  */
-async function reachedByStation(): Promise<
-  Record<JourneyStation, number | null>
+async function visitedByStation(): Promise<
+  Record<JourneyStation, Set<string> | null>
 > {
   try {
     const { data, error } = await getAdminSupabase()
@@ -87,8 +95,14 @@ async function reachedByStation(): Promise<
       .select("lead_id, payload")
       .eq("type", STATION_VISIT_EVENT)
       .not("lead_id", "is", null)
+      // `station_viewed` grows on every page RENDER, not per submission, so it
+      // can pass DEFAULT_ROW_CAP quickly. With no order PostgREST returns an
+      // arbitrary slice past the cap, so counts can silently shrink or change
+      // between loads. Ordering newest-first at least makes the slice (when
+      // one is taken) a stable, recent window rather than an undefined one.
+      .order("created_at", { ascending: false })
       .range(0, DEFAULT_ROW_CAP - 1);
-    if (error || !data) return nulled();
+    if (error || !data) return nulledSets();
 
     // A successful read with no rows is a real zero, not an unknown.
     const byStation = new Map<JourneyStation, Set<string>>();
@@ -102,18 +116,23 @@ async function reachedByStation(): Promise<
     }
 
     const out = Object.fromEntries(
-      JOURNEY_STATIONS.map((s) => [s, byStation.get(s)?.size ?? 0]),
-    ) as Record<JourneyStation, number | null>;
+      JOURNEY_STATIONS.map((s) => [s, byStation.get(s) ?? new Set<string>()]),
+    ) as Record<JourneyStation, Set<string> | null>;
     return out;
   } catch {
-    return nulled();
+    return nulledSets();
   }
 }
 
+/** The `estimate` station's total, plus the other five stations' id sets. */
+interface CompletedByStation {
+  /** The estimate station's artefact IS the lead row, so this is every lead. */
+  estimateCount: number | null;
+  sets: Record<Exclude<JourneyStation, "estimate">, Set<string> | null>;
+}
+
 /** Distinct leads whose artefact for each station exists. */
-async function completedByStation(): Promise<
-  Record<JourneyStation, number | null>
-> {
+async function completedByStation(): Promise<CompletedByStation> {
   const [leads, cis, bank, parsed, answers, declarations] = await Promise.all([
     leadCount(),
     // The two-marker OR (submitted_at / statements_received_at) already lives in
@@ -125,15 +144,15 @@ async function completedByStation(): Promise<
     distinctLeadIds("return_declarations"),
   ]);
 
-  const size = (s: Set<string> | null) => (s === null ? null : s.size);
-
   return {
-    estimate: leads,
-    cis_documents: size(cis),
-    bank_documents: size(bank),
-    ai_review: size(parsed),
-    questions: size(answers),
-    form: size(declarations),
+    estimateCount: leads,
+    sets: {
+      cis_documents: cis,
+      bank_documents: bank,
+      ai_review: parsed,
+      questions: answers,
+      form: declarations,
+    },
   };
 }
 
@@ -151,7 +170,7 @@ export async function getJourneyCounts(windowDays: number): Promise<{
     captures,
     vatGate,
     regionGate,
-    reached,
+    visited,
     completed,
   ] = await Promise.all([
     eventCount("page_view", since),
@@ -159,13 +178,53 @@ export async function getJourneyCounts(windowDays: number): Promise<{
     eventCount("lead_captured", since),
     eventCount("calc_vat_gate", since),
     eventCount("calc_region_gate", since),
-    reachedByStation(),
+    visitedByStation(),
     completedByStation(),
   ]);
 
+  const completedCounts: Record<JourneyStation, number | null> = {
+    estimate: completed.estimateCount,
+    cis_documents: size(completed.sets.cis_documents),
+    bank_documents: size(completed.sets.bank_documents),
+    ai_review: size(completed.sets.ai_review),
+    questions: size(completed.sets.questions),
+    form: size(completed.sets.form),
+  };
+
+  // FIX: `reached` is the UNION of visited leads and completed leads, not
+  // visited alone. There is no backfill for `station_viewed`, so every lead
+  // captured before this feature shipped has an artefact and zero visit rows
+  // — without the union, day one would read "Reached 0 / Completed N" at
+  // every station, and reached − completed (the drop-off this card exists to
+  // show) would go negative. Completion implies reach: a lead who submitted a
+  // CIS document by definition reached that page, whether or not we happened
+  // to log the visit.
+  const reachedCounts: Record<JourneyStation, number | null> =
+    Object.fromEntries(
+      JOURNEY_STATIONS.map((station) => {
+        if (station === "estimate") {
+          // The completed set for `estimate` IS every lead (see
+          // CompletedByStation), and a `station_viewed` visit is only ever
+          // recorded against a lead id that already exists — so
+          // visited-for-estimate is always a subset of it. The union is
+          // therefore just the completed count, with no extra query: fetching
+          // an actual id set here would be capped at DEFAULT_ROW_CAP, unlike
+          // the exact head-count `leadCount()` returns.
+          const v = visited.estimate;
+          const c = completedCounts.estimate;
+          return [station, v === null || c === null ? null : c];
+        }
+        const v = visited[station];
+        const c =
+          completed.sets[station as Exclude<JourneyStation, "estimate">];
+        if (v === null || c === null) return [station, null];
+        return [station, new Set([...v, ...c]).size];
+      }),
+    ) as Record<JourneyStation, number | null>;
+
   return {
     pre: { pageViews, calculations, captures, vatGate, regionGate },
-    stations: { reached, completed },
+    stations: { reached: reachedCounts, completed: completedCounts },
     windowDays,
   };
 }
