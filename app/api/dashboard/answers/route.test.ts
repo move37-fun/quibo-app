@@ -2743,9 +2743,7 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
      * deliberately the £120 one rather than the £200 one, so the two figures
      * involved cannot be confused for one another.
      */
-    const EXCLUDED_LINE_KEY = dispositionKeys(
-      SCREWFIX_GROUP.lines as never,
-    )[1];
+    const EXCLUDED_LINE_KEY = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
 
     beforeEach(() => {
       // The state after the subbie opened the ledger and said "this one wasn't

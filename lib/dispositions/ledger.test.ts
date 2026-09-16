@@ -307,9 +307,7 @@ describe("buildLedger — which payments may be corrected on their own", () => {
   });
 
   it("offers the control for a group applyAnswers reports as line-editable", () => {
-    const rows = buildLedger([SCREWFIX],
-      proposals,
-      new Map(), {
+    const rows = buildLedger([SCREWFIX], proposals, new Map(), {
       lineEditableMerchantKeys: new Set(["screwfix"]),
       groupWorkShareByMerchantKey: new Map(),
     });
