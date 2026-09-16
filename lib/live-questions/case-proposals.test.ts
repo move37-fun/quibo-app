@@ -30,7 +30,16 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 
 const summarizeParsedFiles = vi.fn();
 const assessBatchForGrouping = vi.fn();
-vi.mock("@/lib/bank-statements/parsed-status", () => ({
+// Spreads the REAL module and overrides only the two derivations this suite
+// stands in for. `mergeBlockedFamilies` in particular must stay real: it is a
+// pure dedupe with no reconciler behind it, and a stub could only disagree with
+// the behaviour `BlockedDocumentsNotice` actually renders. A factory that
+// returned a bare object would replace the whole module and make every export it
+// omitted undefined at run time, which `tsc` does not catch.
+vi.mock("@/lib/bank-statements/parsed-status", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/bank-statements/parsed-status")
+  >()),
   summarizeParsedFiles: (paths: unknown, rows: unknown) =>
     summarizeParsedFiles(paths, rows),
   // The "may this batch be grouped at all" verdict — every file reconciled AND

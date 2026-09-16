@@ -72,6 +72,7 @@ import {
   assessBatchForGrouping,
   type BlockedFamily,
   type FileParseStatus,
+  mergeBlockedFamilies,
   summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import {
@@ -187,31 +188,6 @@ function familiesIn(
     if (status.kind === "reconciled") seen.add(status.source);
   }
   return [...seen];
-}
-
-/**
- * Merge per-batch blocked-family lists into one, at most one entry per family.
- *
- * ⚠️ THE DEDUPE IS NOT COSMETIC. `BlockedDocumentsNotice` renders one label per
- * entry with no dedupe of its own, so two batches that each block credit cards
- * would tell the subbie we could not use "your credit card statements and
- * credit card statements". That notice is the whole compensating control for a
- * partial figure, so garbling it undermines the one sentence that makes an
- * incomplete claim honest.
- *
- * FIRST ENTRY WINS, and the caller passes contributing batches newest first,
- * so the reason shown is the newest one we have for that family.
- */
-function mergeBlockedFamilies(
-  lists: readonly (readonly BlockedFamily[])[],
-): readonly BlockedFamily[] {
-  const bySource = new Map<StatementSourceType, BlockedFamily>();
-  for (const list of lists) {
-    for (const family of list) {
-      if (!bySource.has(family.source)) bySource.set(family.source, family);
-    }
-  }
-  return [...bySource.values()];
 }
 
 export async function loadCaseProposals(

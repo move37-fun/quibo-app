@@ -36,10 +36,18 @@
  * accounts used to watch only one being read here while `loadCaseProposals`
  * (lib/live-questions/case-proposals.ts) already merged both for the questions screen —
  * the two surfaces must agree about which documents exist. `listBatchIdsForLead` is
- * newest-first, and this route now loops it, concatenating each batch's own `files` and
- * `statuses` in that order and calling `buildParseProgress` ONCE over the combined pair
- * — never by summing each batch's derived counts, which would be a second derivation of
- * figures that function already derives and the two could drift. A read failure
+ * newest-first, and this route now loops it, handing `buildMergedParseProgress` one entry
+ * PER BATCH, each keeping its own `files` and `statuses`.
+ *
+ * ⛔ IT DOES NOT CONCATENATE THE TWO ARRAYS INTO ONE PAIR, and an earlier draft of this
+ * route did. `assessBatchForGrouping` chains every member of a document family as ONE
+ * run, and two accounts' bank statements overlap in period by construction, so a
+ * flattened list yields a chain that can never join: zero payments and zero merchants
+ * beside files marked "Read and checked", no blocked-documents disclosure to explain it,
+ * and a `categorised` of `pending` that stops the screen polling. Measured against the
+ * real reconcilers in review. Summing each batch's derived counts instead is the other
+ * wrong answer: that is a second derivation of figures the function already produces, and
+ * the two would drift. A read failure
  * (`getBatch` or `getParsedStatementsForBatch`) on ANY batch answers `cisOnly()` for the
  * WHOLE response, exactly like a failure on the sole batch used to: a SHORT list is the
  * same lie as a zeroed one, so partially reporting the batches that did read is not an
@@ -79,7 +87,10 @@ import type { BatchRow } from "@/lib/bank-statements/store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
-import { buildParseProgress } from "@/lib/upload/parse-progress";
+import {
+  buildMergedParseProgress,
+  type ParseProgressBatch,
+} from "@/lib/upload/parse-progress";
 
 // Per-token live state — must never be cached.
 export const dynamic = "force-dynamic";
@@ -146,9 +157,13 @@ export async function POST(request: Request) {
       ? NextResponse.json({
           ok: true,
           progress: {
-            ...buildParseProgress([], [], null, cis),
-            // Nothing was dispatched: there is no batch to resume, or it could not
-            // be read. Claiming otherwise would promise work that is not coming.
+            ...buildMergedParseProgress([], null, cis),
+            // ALWAYS false, which since the multi-batch loop is a deliberate
+            // UNDER-claim rather than a statement of fact. A resume now runs per
+            // batch and BEFORE that batch's read, so batch 1 can genuinely
+            // dispatch a hop and batch 2 can then fail its read and land here.
+            // Reporting `true` would promise work beside a screen showing no
+            // progress at all, which is the more confusing of the two errors.
             restarted: false,
           },
         })
@@ -159,11 +174,14 @@ export async function POST(request: Request) {
   if (batchIds === null || batchIds.length === 0) return cisOnly();
 
   // Accumulated across every batch, newest first (the order `batchIds` is already
-  // in) — concatenating the INPUTS `buildParseProgress` takes rather than summing
-  // its OUTPUTS, so the counts it derives (read/total/spendLines/merchants) cannot
-  // drift from a second, hand-kept version of the same arithmetic.
-  const allFiles: BatchRow["files"] = [];
-  const allStatuses: FileParseStatus[] = [];
+  // in), each keeping its OWN files and statuses.
+  //
+  // ⛔ NOT CONCATENATED INTO ONE PAIR. `buildMergedParseProgress` assesses each
+  // batch's chain separately, because two accounts' bank statements in one chain
+  // can never join (they overlap in period by construction) and the spend and
+  // merchant counts would collapse to zero for exactly the multi-account subbie
+  // this loop exists to serve. See `ParseProgressBatch`.
+  const batches: ParseProgressBatch[] = [];
   let restarted = false;
   // `null` beats every boolean once seen: the proposal read failing on any one
   // batch means the categorise state cannot be claimed at all, and a later
@@ -199,8 +217,7 @@ export async function POST(request: Request) {
       parsedRows,
     );
 
-    allFiles.push(...batch.files);
-    allStatuses.push(...statuses);
+    batches.push({ files: batch.files, statuses });
 
     // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through
     // rather than flattened to false: `buildParseProgress` answers `unknown` and
@@ -215,9 +232,12 @@ export async function POST(request: Request) {
     const proposalRows = await getProposalsForBatch(batchId);
     if (proposalRows === null) {
       proposalsUnreadable = true;
-    } else if (!proposalsUnreadable) {
+    } else {
       // ANDed across batches: the screen claims the payments have been sorted,
       // and one account still awaiting categorisation makes that claim false.
+      // No `proposalsUnreadable` guard here: the null check at the point of USE
+      // is what makes an unreadable read win, so a second guard would be inert
+      // and would read as the protection rather than the ternary that provides it.
       proposalsExist = proposalsExist && proposalsAttempted(proposalRows);
     }
   }
@@ -225,9 +245,8 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     progress: {
-      ...buildParseProgress(
-        allFiles,
-        allStatuses,
+      ...buildMergedParseProgress(
+        batches,
         proposalsUnreadable ? null : proposalsExist,
         cis,
       ),

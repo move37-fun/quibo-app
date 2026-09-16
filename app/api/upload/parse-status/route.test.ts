@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/upload/parse-status", () => {
-  it("reports the newest batch's per-file state", async () => {
+  it("reports the per-file state of a lead with one batch", async () => {
     const res = await post({ token: TOKEN });
 
     expect(res.status).toBe(200);
@@ -201,6 +201,22 @@ describe("POST /api/upload/parse-status", () => {
       Promise.resolve(id === NEWEST ? defaultBatch : null),
     );
     bankStore({ ids: [NEWEST, OLDER], getBatch });
+
+    await expect((await post({ token: TOKEN })).json()).resolves.toEqual({
+      ok: true,
+      progress: null,
+    });
+  });
+
+  it("answers progress null when an OLDER batch's PARSE STATE cannot be read", async () => {
+    // Ruling B4 names both per-batch reads, and the `getBatch` case above leaves
+    // this one unguarded: an implementation that skipped a batch whose parsed
+    // rows were unreadable, while still refusing one whose row was, would pass
+    // that test and silently shorten the list here.
+    bankStore({ ids: [NEWEST, OLDER] });
+    mockParsed.mockImplementation((id: string) =>
+      Promise.resolve(id === NEWEST ? [] : null),
+    );
 
     await expect((await post({ token: TOKEN })).json()).resolves.toEqual({
       ok: true,
@@ -351,7 +367,11 @@ describe("POST /api/upload/parse-status", () => {
       ]);
     });
 
-    it("is done only once EVERY batch has a proposal, ANDed across accounts", async () => {
+    it("is done when every batch has a proposal", async () => {
+      // A POSITIVE CONTROL ONLY, and named as one. Both batches answer the same
+      // non-empty rows (the mock is shared), so it survives a newest-only, a
+      // last-wins and an OR implementation alike and pins none of them. The AND
+      // is pinned by the next test, which is built to fail against exactly those.
       bankStore({ ids: [NEWEST, OLDER] });
       mockProposals.mockResolvedValue([
         { batchId: NEWEST },
@@ -361,8 +381,6 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      // Both batches answer the same non-empty rows here (mockResolvedValue is
-      // shared), so this pins the AND itself rather than a per-batch read.
       expect(body.progress.categorised).toBe("done");
     });
 
