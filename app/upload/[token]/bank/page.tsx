@@ -143,7 +143,17 @@ export default async function BankUploadPage({
           // The page you are ON. The position above stays the furthest the case
           // has reached, so the rail is still monotone; this is what stops it
           // lighting a station you are not standing on.
-          here: "bank_documents",
+          //
+          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
+          // PASS IT UNCONDITIONALLY. This page has NO flag gate: it is the only
+          // document station that renders in the un-stepped production world
+          // too, where there is no one-page-per-station journey and the
+          // artefacts are the only honest answer to "where am I". Pinning the
+          // marker here would tell a production subbie who had already sent
+          // everything that they were back at the bank step. `/upload/[token]`
+          // omits `here` entirely for the same reason, and `/questions` is
+          // conditional exactly like this one.
+          here: TOKEN_JOURNEY_STEPPED ? "bank_documents" : undefined,
           nav: { kind: "token", token, here: "bank_documents" },
         },
       )

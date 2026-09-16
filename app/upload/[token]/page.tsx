@@ -117,6 +117,22 @@ export default async function UploadPage({
   // standing on the CIS step lights that station even before anything arrives.
   // `furthestPosition` takes the later of the two, so the rail still never
   // walks backwards for a subbie whose artefacts are already ahead.
+  //
+  // ⛔ NO `here` OPTION HERE, AND THAT IS NOT AN INCONSISTENCY WITH THE STATION
+  // PAGES — DO NOT TIDY IT UP. This rail can only ever render with
+  // `TOKEN_JOURNEY_STEPPED` OFF: the redirector above leaves for a real station
+  // page whenever the flag is on and we hold artefacts, and `stations` is
+  // computed only when we hold artefacts. So a `here` would have zero effect on
+  // the stepped journey and 100% of its effect on live production, where there
+  // is no one-page-per-station journey for it to be true about. It pinned the
+  // current marker to `cis_documents`, which showed a returning subbie who had
+  // already sent CIS statements AND bank statements the caption "Send us your
+  // CIS statements for the tax year" — the exact untruth this module's own doc
+  // comment exists to prevent. The artefacts are the only honest answer in the
+  // un-stepped world.
+  //
+  // `nav.here` below is a DIFFERENT field with a different job: it suppresses
+  // the rail's self-link to the page being drawn, which is correct on any page.
   const stations = artifacts
     ? journeyStationsFrom(
         knowledge,
@@ -124,10 +140,6 @@ export default async function UploadPage({
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
-          // The page you are ON. The position above stays the furthest the case
-          // has reached, so the rail is still monotone; this is what stops it
-          // lighting a station you are not standing on.
-          here: "cis_documents",
           nav: { kind: "token", token, here: "cis_documents" },
         },
       )

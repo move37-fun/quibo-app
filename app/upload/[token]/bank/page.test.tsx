@@ -267,12 +267,44 @@ describe("/upload/[token]/bank", () => {
   });
 
   it("shows the rail, and marks this page's own station current", async () => {
+    state.stepped = true;
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
     expect(rail).toBeTruthy();
     expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
       "Bank documents",
     );
+  });
+
+  /**
+   * ⛔ THE UN-STEPPED WORLD IS PRODUCTION, AND THIS PAGE RENDERS THERE.
+   *
+   * Unlike /cis, /review and /return, this route has no `TOKEN_JOURNEY_STEPPED`
+   * gate, so `here` is passed only while the flag is on. With it off there is no
+   * one-page-per-station journey for "the page you are on" to be true about, and
+   * a returning subbie who has already sent everything must see where their case
+   * actually is rather than be told they are back at the bank step.
+   */
+  it("follows the artefacts, not this page, while the stepped journey is off", async () => {
+    state.stepped = false;
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
+      cisSkipped: false,
+    };
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "AI review",
+    );
+    // And the caption a production subbie reads is the reassurance, never an
+    // instruction to send documents we are already holding.
+    expect(
+      screen.getByText(/as soon as your statements are with us/i),
+    ).toBeTruthy();
   });
 
   // The station for the page you are on is not a link; the one before it is.
