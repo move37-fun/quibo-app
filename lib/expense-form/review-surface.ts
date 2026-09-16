@@ -19,7 +19,7 @@ import type { Proposal } from "@/lib/expense-categorize/types";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer, Question } from "@/lib/live-questions/types";
-import { splitByScope } from "./answer-scope";
+import { type ScopedAnswerList, splitByScope } from "./answer-scope";
 import { buildExpenseForm } from "./build";
 import type { ExpenseForm } from "./types";
 
@@ -46,8 +46,11 @@ export interface ReviewSurface {
    * never the raw list — to `applyAnswers`, `editableAnswers` and
    * `recomputeInputFromAnswers`, which is the placement that stops a stale
    * answer reaching the figure while the cards correctly re-ask it.
+   *
+   * Branded, so "never the raw list" is a compile error at `caseFigureFrom`
+   * rather than a sentence in this doc — see `ScopedAnswerList`.
    */
-  scopedAnswers: readonly Answer[];
+  scopedAnswers: ScopedAnswerList;
   /** A since-widened group's answers, offered back as "you previously said…". */
   staleAnswers: ReadonlyMap<string, Answer>;
   /** Everything still outstanding, cards and runner alike. */

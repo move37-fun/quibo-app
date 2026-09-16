@@ -118,9 +118,47 @@ export function groupScopedMerchantKey(questionId: string): string | null {
     : null;
 }
 
+declare const scopedBrand: unique symbol;
+
+/**
+ * An answer list that has been through `splitByScope`.
+ *
+ * ⛔ THE POINT IS THE COMPILE ERROR. The figure a subbie authorises and is then
+ * charged for must be computed from the scope-filtered answers: a stale answer
+ * widens the claim into the authorisation snapshot, which is a wrong figure on
+ * a real tax return. Before this brand the rule was enforced by a field NAME
+ * and by review, and a reviewer proved the failure is reachable rather than
+ * theoretical — a stale `deny_list_correction` generates no question at all
+ * (`buildQuestions` asks nothing for an uncorrected `never_allowable` group,
+ * and `applyAnswers` EXCLUDES it rather than leaving it outstanding), so the
+ * page takes the all-answered branch and reaches the figure with the two lists
+ * genuinely different, and no test fails.
+ *
+ * ⚠️ WHAT IT DOES AND DOES NOT PROMISE. It guarantees the list came THROUGH
+ * `splitByScope`, not that anything was removed — the no-scopes early return
+ * below mints one without filtering, correctly.
+ *
+ * Same idiom as `Reconciled<T>`, for the same reason: an invariant a caller can
+ * forget is not an invariant.
+ */
+export type ScopedAnswerList = readonly Answer[] & {
+  readonly [scopedBrand]: true;
+};
+
+/**
+ * The ONLY mint for `ScopedAnswerList`, and it is deliberately not exported: a
+ * brand has no runtime representation, so somewhere has to assert it, and the
+ * whole protection is that the somewhere is this module rather than a call
+ * site. Both uses are inside `splitByScope` below — the no-scopes early return
+ * and the filtered result — and there is no third.
+ */
+function asScopedAnswerList(answers: readonly Answer[]): ScopedAnswerList {
+  return answers as ScopedAnswerList;
+}
+
 export interface ScopedAnswers {
   /** What still counts. Feed this to `buildQuestions`/`applyAnswers`. */
-  inScope: readonly Answer[];
+  inScope: ScopedAnswerList;
   /** What a since-changed group's answers used to say, by question id. */
   stale: ReadonlyMap<string, Answer>;
 }
@@ -174,7 +212,14 @@ export function splitByScope(
   proposals: readonly Proposal[],
   answerScopes: ReadonlyMap<string, string | null> | undefined,
 ): ScopedAnswers {
-  if (!answerScopes) return { inScope: answers, stale: new Map() };
+  // THE ONE LEGITIMATE MINT WITHOUT FILTERING: no scopes were read, so there is
+  // nothing to compare a stored digest against and nothing to drop. That is why
+  // the brand promises the list came THROUGH this function, not that anything
+  // was removed from it — a stricter promise would be unkeepable here and would
+  // only push callers into casting for themselves.
+  if (!answerScopes) {
+    return { inScope: asScopedAnswerList(answers), stale: new Map() };
+  }
 
   // Every merchant group's CURRENT transaction-id set, so a stored digest can
   // be checked against what the group looks like now rather than when it was
@@ -225,5 +270,7 @@ export function splitByScope(
     return false;
   });
 
-  return { inScope, stale };
+  // The filtering mint. `Array.prototype.filter` cannot carry the brand, so the
+  // assertion happens here, once, inside the function that did the filtering.
+  return { inScope: asScopedAnswerList(inScope), stale };
 }

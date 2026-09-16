@@ -96,7 +96,13 @@ function figureFrom(
 ) {
   return caseFigureFrom({
     proposals: [materials],
-    scopedAnswers,
+    // These fixtures are hand-built raw lists, and `scopedAnswers` now demands
+    // the `ScopedAnswerList` brand. Mint it the way production does — through
+    // the real `splitByScope`, with no scopes to read, which is its documented
+    // "nothing to filter" path and returns the list untouched — rather than
+    // casting. A cast here would defeat the brand in the one file that asserts
+    // it, and would also silently mask a fixture that stopped being filtered.
+    scopedAnswers: splitByScope(scopedAnswers, [materials], undefined).inScope,
     locks: [],
     knownVehicles: [],
     taxYear: overrides.taxYear ?? TAX_YEAR,
@@ -192,7 +198,14 @@ describe("caseFigureFrom", () => {
     expect(out.region).toBe("rest_of_uk");
   });
 
-  it("uses the SCOPED answers, never the raw list", () => {
+  // ⚠️ RENAMED, body untouched. It used to be titled "uses the SCOPED answers,
+  // never the raw list", which overstated what it can prove: `caseFigureFrom`
+  // receives ONE list and structurally cannot tell which one it was given. That
+  // guarantee is now the `ScopedAnswerList` brand (lib/expense-form/answer-scope.ts),
+  // asserted at compile time in that module's own test. What the body below
+  // really pins is the outstanding guard, against a genuinely widened group
+  // built through the real `splitByScope`.
+  it("refuses to produce a figure for a group a later upload widened", () => {
     // The defect, end to end. The subbie said "all for work" about a group of
     // TWO lines; a later statement upload added a third worth £10,199.98 to the
     // same merchant group. Over the RAW list that stale confirmation still

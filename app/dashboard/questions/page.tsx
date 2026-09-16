@@ -574,6 +574,14 @@ export default async function QuestionsPage({
       );
     }
 
+    // A fifth CaseFigureOutcome member must be a compile error here, not a
+    // silent fall-through onto the plain card. The `if` above is kept
+    // deliberately (a switch with three empty arms reads as an omission, and
+    // this fallback is the fail-closed direction), so nothing else would notice
+    // a new outcome arriving.
+    const _exhaustive: "outstanding" | "missing_input" | "refused" =
+      figure.kind;
+
     return (
       <main className={PAGE_SHELL}>
         {stations && <JourneyRail stations={stations} />}

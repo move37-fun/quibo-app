@@ -19,9 +19,9 @@
  */
 import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
 import type { Proposal } from "@/lib/expense-categorize/types";
+import type { ScopedAnswerList } from "@/lib/expense-form/answer-scope";
 import { type AppliedAnswers, applyAnswers } from "@/lib/live-questions/apply";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
-import type { Answer } from "@/lib/live-questions/types";
 import { recomputeInputFromAnswers } from "./from-answers";
 import { recompute } from "./recompute";
 import { runSecondCheck, type SecondCheckFlag } from "./second-check";
@@ -38,8 +38,13 @@ export interface CaseFigureInput {
    * customer has never seen, and every individual figure involved is real, so
    * it reconciles perfectly. Callers get this from `deriveReviewSurface`'s
    * `scopedAnswers`, or from `splitByScope` directly.
+   *
+   * ⛔ THE BRAND IS THE ENFORCEMENT; the field name is now only a reminder of
+   * it. This function receives ONE list and so cannot tell at runtime which of
+   * the two it was handed, which is why no test could ever close this gap: a
+   * raw `readonly Answer[]` is a compile error here. See `ScopedAnswerList`.
    */
-  scopedAnswers: readonly Answer[];
+  scopedAnswers: ScopedAnswerList;
   /** Per PERSON: HMRC's method rule follows the vehicle across tax years. */
   locks: readonly MethodLock[];
   /** Per PERSON, for the same reason. */

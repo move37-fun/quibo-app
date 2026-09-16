@@ -9,8 +9,13 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { TAX_YEAR } from "@/config/tax-rates";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { Answer } from "@/lib/live-questions/types";
+import {
+  type CaseFigureInput,
+  caseFigureFrom,
+} from "@/lib/recompute/case-figures";
 import { splitByScope } from "./answer-scope";
 import { lineKeys, scopeDigest } from "./scope";
 
@@ -323,5 +328,55 @@ describe("splitByScope", () => {
 
     expect(inScope).toHaveLength(0);
     expect(stale.get(correction.questionId)).toBe(correction);
+  });
+});
+
+/**
+ * The brand, which is the only part of this module that cannot be asserted at
+ * runtime. `caseFigureFrom` receives ONE answer list and so has no way to tell
+ * which of the two it was handed, which is precisely why the guarantee has to
+ * live in the type rather than in a field name plus review.
+ *
+ * ⚠️ The load-bearing assertion here is the `@ts-expect-error`, and it is
+ * self-policing: take the brand off `CaseFigureInput.scopedAnswers` and the
+ * directive becomes unused, which is itself an error under `tsc --noEmit`. The
+ * test above it is the positive control, without which the directive could be
+ * satisfied by a misspelt field name and would prove nothing.
+ */
+describe("the ScopedAnswerList brand", () => {
+  const BRAND_PROPOSAL = proposalOf("screwfix", 2);
+
+  const BASE_FIGURE_INPUT = {
+    proposals: [BRAND_PROPOSAL],
+    locks: [],
+    knownVehicles: [],
+    taxYear: TAX_YEAR,
+    region: "rest_of_uk",
+  } satisfies Omit<CaseFigureInput, "scopedAnswers">;
+
+  it("accepts splitByScope's output where the figure is computed", () => {
+    const answer = confirmBatch("screwfix");
+    const { inScope } = splitByScope(
+      [answer],
+      [BRAND_PROPOSAL],
+      new Map([[answer.questionId, currentDigest(BRAND_PROPOSAL)]]),
+    );
+
+    const out = caseFigureFrom({
+      ...BASE_FIGURE_INPUT,
+      scopedAnswers: inScope,
+    });
+
+    // Turnover and the rest are unanswered, so there is no figure yet. The
+    // runtime assertion only proves the branded call really ran; the type-level
+    // half is what this block exists for.
+    expect(out.kind).toBe("outstanding");
+  });
+
+  it("rejects an unbranded list at the type level", () => {
+    const raw: readonly Answer[] = [confirmBatch("screwfix")];
+
+    // @ts-expect-error a raw answer list is not a ScopedAnswerList
+    caseFigureFrom({ ...BASE_FIGURE_INPUT, scopedAnswers: raw });
   });
 });
