@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
+import {
+  disposition,
+  group,
+  line,
+  proposalFor,
+  THREE,
+} from "@/lib/dispositions/test-fixtures";
+import {
+  asProposal,
+  type MerchantGroup,
+  type Proposal,
+} from "@/lib/expense-categorize/types";
+import { dispositionKeys } from "@/lib/expense-form/scope";
+import {
+  specimenAnswers,
+  specimenProposals,
+} from "@/lib/expense-form/specimen-fixture";
 import { applyAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
 import { type Answer, questionId } from "./types";
@@ -1189,5 +1205,305 @@ describe("applyAnswers with more than one vehicle", () => {
     expect(
       applied.outstanding.some((q) => q.kind === "vehicle_attribution"),
     ).toBe(false);
+  });
+});
+
+/**
+ * The per-line disposition path.
+ *
+ * ⚠️ PERCENTAGES HERE ARE ASYMMETRIC ON PURPOSE (70/30, never 50/50). A 50%
+ * work share is its own inversion, so a transposed work/private figure — the
+ * exact defect `lib/expense-form/percent.ts` exists to prevent — passes a
+ * 50/50 test unnoticed.
+ */
+describe("applyAnswers with dispositions", () => {
+  /** The group answer every disposition test below hangs off. */
+  const ACCEPTED: Answer = {
+    questionId: "confirm_batch:screwfix",
+    kind: "confirm_batch",
+    accepted: true,
+    category: "materials",
+  };
+
+  /** Every line of `g` decided as `materials` by a whole-group (bulk) gesture. */
+  function bulkMaterials(g: MerchantGroup) {
+    const keys = dispositionKeys(g.lines);
+    return new Map(
+      keys.map((k) => [
+        k,
+        disposition({ lineKey: k, category: "materials", decidedBy: "bulk" }),
+      ]),
+    );
+  }
+
+  it("is byte-identical to today when the map is empty", () => {
+    const before = applyAnswers(specimenProposals(), specimenAnswers());
+    const after = applyAnswers(
+      specimenProposals(),
+      specimenAnswers(),
+      [],
+      [],
+      new Map(),
+    );
+    expect(after).toEqual(before);
+  });
+
+  it("claims a corrected line under ITS OWN category, not the group's", () => {
+    const g = group(THREE); // 4820 + 1200 + 31000
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({ lineKey: keys[2], category: "phone_and_internet" }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    const phone = confirmed.find((c) => c.category === "phone_and_internet");
+    expect(phone?.claimablePence).toBe(31000);
+  });
+
+  it("leaves a group's other lines under the group's answer", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({ lineKey: keys[2], category: "phone_and_internet" }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    const materials = confirmed.find((c) => c.category === "materials");
+    expect(materials?.claimablePence).toBe(6020); // 4820 + 1200
+  });
+
+  it("drops a line the customer marked not-for-business from `confirmed` entirely", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(keys[2], disposition({ lineKey: keys[2], category: null }));
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    const total = confirmed.reduce((t, c) => t + c.claimablePence, 0);
+    expect(total).toBe(6020);
+    expect(confirmed.some((c) => c.claimablePence === 31000)).toBe(false);
+  });
+
+  it("applies a line's OWN work-use share, not the group's apportionment answer", () => {
+    // 70% work on the corrected line, 100% on the other two. Asymmetric so an
+    // inverted work/private read would show up as 9,300 rather than 21,700.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        category: "phone_and_internet",
+        workUsePercent: 70,
+      }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    const phone = confirmed.find((c) => c.category === "phone_and_internet");
+    expect(phone?.claimablePence).toBe(21700); // 31000 × 70%
+    expect(phone?.basis?.privateUsePercent).toBe(30);
+  });
+
+  it("keeps the VEHICLE branch on live_question_answers even when dispositions exist", () => {
+    // The specimen's van is held by a missing `motor_method` answer. Handing
+    // applyAnswers a non-empty disposition map for an UNRELATED merchant key
+    // must not change that: vehicle questions are per-vehicle, have no group to
+    // go stale against, and are not this change's business.
+    const unrelated = new Map([
+      [
+        "some-key",
+        disposition({ lineKey: "some-key", merchantKey: "screwfix" }),
+      ],
+    ]);
+    const before = applyAnswers(specimenProposals(), specimenAnswers());
+    const after = applyAnswers(
+      specimenProposals(),
+      specimenAnswers(),
+      [],
+      [],
+      unrelated,
+    );
+    expect(after.outstanding).toEqual(before.outstanding);
+  });
+
+  // ── The double claim these tests exist to make impossible ──────────────────
+
+  /** A fuel merchant with real lines, so dispositions can be keyed onto them. */
+  const FUEL_LINES = [
+    line("2025-04-12", "SHELL 8841", 7350),
+    line("2025-05-19", "SHELL 8841", 6180),
+  ];
+  const fuelGroup: MerchantGroup = {
+    merchantKey: "shell",
+    exampleDescription: "SHELL 8841",
+    lines: FUEL_LINES,
+    totalPence: 13530,
+  };
+  const fuelProposal = asProposal({
+    group: fuelGroup,
+    outcome: {
+      kind: "proposed",
+      category: "motor_and_fuel",
+      confidence: "high",
+      reason: "Fuel.",
+    },
+  });
+  const acceptFuel: Answer = {
+    questionId: "confirm_batch:shell",
+    kind: "confirm_batch",
+    accepted: true,
+    category: "motor_and_fuel",
+  };
+
+  it("⛔ claims NO actual fuel cost for a van on mileage, dispositions or not", () => {
+    // THE DOUBLE CLAIM THIS WHOLE TASK IS GUARDED AGAINST. The Task 6 fan-out
+    // sets `exclusionReason` from the group ANSWER's own kind only, so it
+    // cannot see the method lock: these dispositions carry a real category and
+    // a null exclusion reason for spend that is already inside the mileage
+    // claim. Routing them to a claim would put actual fuel costs on the return
+    // on top of 45p a mile for the same van — every figure real, the
+    // arithmetic reconciling perfectly, the return wrong.
+    const all = new Map(
+      dispositionKeys(FUEL_LINES).map((k) => [
+        k,
+        disposition({
+          lineKey: k,
+          merchantKey: "shell",
+          category: "motor_and_fuel",
+          decidedBy: "bulk",
+        }),
+      ]),
+    );
+
+    const applied = applyAnswers(
+      [fuelProposal],
+      [rosterAnswer(VAN), methodAnswer(VAN, "mileage"), acceptFuel],
+      [],
+      [],
+      all,
+    );
+
+    // Assert the ABSENCE, not a total: a zero total would also pass if the
+    // claim were merely apportioned down to nothing.
+    expect(applied.confirmed.some((c) => c.category === "motor_and_fuel")).toBe(
+      false,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    // And it is EXCLUDED rather than left outstanding — questions.ts stops
+    // asking about motor spend once mileage is locked, so a merely-unanswered
+    // group would be invisible in all three buckets.
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded[0]?.reason).toBe(
+      "Excluded: mileage was claimed instead.",
+    );
+  });
+
+  it("⛔ refuses a line RE-CATEGORISED into motor spend under a mileage lock", () => {
+    // The same double claim by the other door: the GROUP is materials, so every
+    // group-level guard passes, and one line is corrected to motor_and_fuel
+    // inside it. The case-level mileage refusal has to be re-checked against the
+    // claim's own category, or a fuel receipt bought at a builders' merchant is
+    // claimed on top of the mileage rate.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({ lineKey: keys[2], category: "motor_and_fuel" }),
+    );
+
+    const applied = applyAnswers(
+      [proposalFor(g)],
+      [rosterAnswer(VAN), methodAnswer(VAN, "mileage"), ACCEPTED],
+      [],
+      [],
+      all,
+    );
+
+    expect(applied.confirmed.some((c) => c.category === "motor_and_fuel")).toBe(
+      false,
+    );
+    // The rest of the group is untouched — the refusal is per claim, not per group.
+    expect(
+      applied.confirmed.find((c) => c.category === "materials")?.claimablePence,
+    ).toBe(6020);
+  });
+
+  it("⛔ refuses a line RE-CATEGORISED into use of home", () => {
+    // Use of home is claimed from HMRC's hours-banded flat rate, which already
+    // covers this spend; adding the transaction counts it twice.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({ lineKey: keys[2], category: "use_of_home" }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    expect(confirmed.some((c) => c.category === "use_of_home")).toBe(false);
+    expect(
+      confirmed.find((c) => c.category === "materials")?.claimablePence,
+    ).toBe(6020);
+  });
+
+  it("falls back to the group path when none of THIS group's lines are decided", () => {
+    // A re-parse reshapes a group and none of the stored line keys survive. The
+    // disposition path would find every line undecided, emit no cluster, and
+    // silently claim nothing for a group the customer accepted — a pure
+    // under-claim with a perfectly normal-looking screen. Falling back keeps
+    // today's figure.
+    const g = group(THREE);
+    const stale = new Map([
+      [
+        "stale-key",
+        disposition({ lineKey: "stale-key", category: "materials" }),
+      ],
+    ]);
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      stale,
+    );
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]?.claimablePence).toBe(37020); // the whole group total
   });
 });

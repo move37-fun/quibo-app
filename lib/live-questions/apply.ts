@@ -20,7 +20,11 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
+import { claimsFromResolvedLines } from "@/lib/dispositions/claims";
+import { resolveGroupLines } from "@/lib/dispositions/resolve";
+import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import { dispositionKeys } from "@/lib/expense-form/scope";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
 import {
   type MethodLock,
@@ -212,6 +216,30 @@ function declaredWorkPence(
   return answer?.kind === "group_work_amount" ? answer.workPence : null;
 }
 
+/**
+ * Does this lead hold a decision for any line of THIS group?
+ *
+ * ⚠️ KEYED ON THE GROUP'S OWN LINE KEYS, never on `merchantKey` alone. A
+ * merchant-key match would also fire after a re-parse has reshaped the group so
+ * that none of the stored keys survive: `resolveGroupLines` would then find
+ * every line undecided, `claimsFromResolvedLines` would emit no cluster at all,
+ * and a group the customer had already accepted would silently claim NOTHING —
+ * a pure under-claim behind a screen that looks entirely normal. Keyed this way
+ * the stale case falls through to the group-keyed path instead, which is the
+ * behaviour the golden master pins.
+ *
+ * The `size === 0` short-circuit is not only an optimisation: it is what makes
+ * "a lead with no dispositions is byte-identical to today" true by inspection
+ * rather than by argument.
+ */
+function hasDecidedLine(
+  group: MerchantGroup,
+  dispositions: ReadonlyMap<string, Disposition>,
+): boolean {
+  if (dispositions.size === 0) return false;
+  return dispositionKeys(group.lines).some((key) => dispositions.has(key));
+}
+
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
 // use_of_home_hours, motor_method and missing_vehicle_costs are deliberately
 // absent from this function rather than forgotten.
@@ -220,12 +248,20 @@ function declaredWorkPence(
  * set — the locks tell the method screen it has no choice left to offer, and the
  * known vehicles populate the roster screen. Neither decides a claim: what is
  * claimed comes from this lead's answers, via `caseMethods` below.
+ *
+ * `dispositions` is this lead's PER-LINE decisions, keyed by `dispositionKeys`
+ * — empty for every lead that has never been through the ledger, which is what
+ * keeps today's output byte-identical for them. It is appended last and
+ * defaulted so every existing call site compiles unchanged. See
+ * `hasDecidedLine` below for exactly when it is read, and the branch at the
+ * foot of the proposed-outcome path for what it is allowed to decide.
  */
 export function applyAnswers(
   proposals: readonly Proposal[],
   answers: readonly Answer[],
   locks: readonly MethodLock[] = [],
   knownVehicles: readonly Vehicle[] = [],
+  dispositions: ReadonlyMap<string, Disposition> = new Map(),
 ): AppliedAnswers {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const confirmed: ConfirmedClaim[] = [];
@@ -499,6 +535,57 @@ export function applyAnswers(
     const answeredRefusal = refusalAfterAnswering(category);
     if (answeredRefusal) {
       excluded.push({ group, reason: answeredRefusal });
+      continue;
+    }
+
+    // ── The per-line disposition path ────────────────────────────────────────
+    // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
+    // path, so every case-level refusal above has already run: the mileage
+    // method lock (`refusalBeforeAsking`), the unattributed-motor hold, the
+    // customer's own decline, and the use-of-home flat rate
+    // (`refusalAfterAnswering`). A group excluded or held for any of those has
+    // already `continue`d and never reaches here, dispositions or not.
+    //
+    // ⛔ WHY THAT MATTERS. Task 6's write-side fan-out stamps a disposition's
+    // `exclusionReason` from the group ANSWER's own kind alone — it can see
+    // neither the vehicle roster nor the method lock — so a merchant group this
+    // function EXCLUDES can legitimately carry dispositions with a real
+    // category and a null `exclusionReason`. Branching before the guards would
+    // claim actual fuel costs on top of a mileage-rate claim for the same van: a
+    // wrong return in which every figure is real and the arithmetic reconciles.
+    //
+    // THE LINES DECIDE CATEGORY AND WORK SHARE, AND NOTHING ELSE.
+    if (hasDecidedLine(group, dispositions)) {
+      const lines = resolveGroupLines(group, proposal, dispositions);
+      for (const claim of claimsFromResolvedLines(
+        group,
+        proposal,
+        answer,
+        lines,
+      )) {
+        // ⚠️ RE-RUN AGAINST THE CLUSTER'S OWN CATEGORY, not the group's. A line
+        // corrected INTO motor spend (or into use of home) inside an otherwise
+        // materials group passes every guard above — the group's effective
+        // category is materials — and would land the same double claim by the
+        // other door. Every case-level exclusion still applies on top of
+        // whatever the lines say.
+        const clusterDisposition =
+          claim.category === "motor_and_fuel"
+            ? dispositionFor(group.merchantKey)
+            : "claim";
+        // Dropped rather than pushed to `excluded`, deliberately. An
+        // `ExcludedGroup` is GROUP-shaped, and `cardStatusFor`
+        // (lib/expense-form/status.ts) treats any entry for a merchant key as
+        // "this card is excluded, claimable null" — so recording one line's
+        // refusal there would hide the group's surviving claims from the very
+        // screen the customer authorises. Dropping keeps the money off the
+        // return, which is the direction that cannot produce a wrong return;
+        // showing the refusal per line is the ledger's job, not this bucket's.
+        if (clusterDisposition === "unattributed") continue;
+        if (refusalBeforeAsking(claim.category, clusterDisposition)) continue;
+        if (refusalAfterAnswering(claim.category)) continue;
+        confirmed.push(claim);
+      }
       continue;
     }
 
