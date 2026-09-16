@@ -997,12 +997,15 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
+    // `DocumentFamilyGroup` is now a thin wrapper over `CollapsibleSection`
+    // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
+    // root rather than `document-family-group`.
     const bankGroup = (
       await screen.findByRole("button", { name: /bank statements/i })
-    ).closest('[data-slot="document-family-group"]');
+    ).closest('[data-slot="collapsible-section"]');
     const cardGroup = screen
       .getByRole("button", { name: /credit card statements/i })
-      .closest('[data-slot="document-family-group"]');
+      .closest('[data-slot="collapsible-section"]');
 
     // Each file sits under ITS OWN group, never the other's — a plausible
     // wrong implementation renders both files under a single shared list
