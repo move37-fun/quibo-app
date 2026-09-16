@@ -670,11 +670,23 @@
         // /upload/[token]/review becomes a step of its own, with a Next that waits for
         // categorisation rather than a rail link the subbie has to discover.
         //
+        // ⛔ AND SINCE STAGE 4 (16 Sep 2026) IT GATES THE PAYMENT ROUTE TOO. This flag
+        // now decides whether /upload/[token]/return exists — the close, which shows the
+        // watermarked return, takes a card, authorises the figure and charges the filing
+        // fee, then collects the declaration and the SA100 identity and hands over the
+        // clean return, all on the link with no sign-in anywhere. Turning it off does not
+        // merely rearrange the document steps: it removes the only door to payment that
+        // does not require a magic link, and the questions step falls back to offering the
+        // dashboard sign-in instead. Note the ONE asymmetry: POST /api/upload/return-preview
+        // does NOT read this flag, so in production the route serves a stamped preview
+        // while the page that would show it 404s.
+        //
         // ⚠️ MOVE IT TO PRODUCTION ONLY AFTER A REAL WALK-THROUGH ON STAGING. The
         // redirector decides where every arriving subbie lands, and the links already in
         // people's phones point at the route it now governs, so a wrong answer here does
         // not degrade gracefully: it sends a paying customer to the wrong step, or to a
-        // 404, on the one link they have.
+        // 404, on the one link they have. Stage 4 raises the stakes rather than changing
+        // them: the walk-through now has to reach a real card.
         "TOKEN_JOURNEY_STEPPED": "true",
         // "Continue with Google" ON for staging — config/google-auth.ts. Same reasoning
         // as the production block above; verified against quibo-test on 17 Aug 2026:

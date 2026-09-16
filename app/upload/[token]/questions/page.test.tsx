@@ -25,6 +25,13 @@ const state = vi.hoisted(() => ({
   > | null,
   taxonomySignedOff: true,
   stepped: false,
+  /**
+   * The stored answers `deriveReviewSurface` scopes and then builds questions
+   * from. Empty by default, which is the state every pre-existing test in this
+   * file was written against: nothing answered, so every unconditional question
+   * is outstanding and the page never reaches its ending.
+   */
+  answers: [] as unknown[],
   // Annotated with the real type rather than a hand-kept copy of its fields:
   // a structural cast cannot drift loudly, which is how three sibling files
   // silently lost the ability to represent a subbie who skipped the CIS step.
@@ -100,7 +107,7 @@ const listMethodLocks = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 const listVehicles = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
-    listAnswers: async () => [],
+    listAnswers: async () => state.answers,
     listAnswerScopes: async () => state.scopes,
     listMethodLocks,
     listVehicles,
@@ -198,6 +205,7 @@ beforeEach(() => {
   state.scopes = new Map();
   state.taxonomySignedOff = true;
   state.stepped = false;
+  state.answers = [];
   state.artefacts = null;
   notFound.mockClear();
   redirectMock.mockClear();
@@ -334,6 +342,78 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     await renderPage();
 
     expect(screen.queryByTestId("next-steps")).toBeNull();
+  });
+
+  /**
+   * THE ENDING, WHICH IS DIFFERENT IN THE TWO WORLDS.
+   *
+   * With the stepped journey on, `/upload/<token>/return` exists and is where
+   * the price, the card and the authorisation live, so the ending is a Next to
+   * it. With it off, that route does not exist at all and the sign-in panel is
+   * genuinely the only door onward — shipping the Next in that world would be a
+   * button to a 404.
+   */
+  describe("the ending", () => {
+    /**
+     * Every unconditional question answered, so `buildQuestions` comes back
+     * empty and the page reaches its ending at all.
+     *
+     * `use_of_home_hours: 10` is below the 25-hour simplified-expenses floor,
+     * which is what keeps the conditional `use_of_home_months` question from
+     * being generated and leaving the form outstanding.
+     */
+    const EVERYTHING_ANSWERED: unknown[] = [
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ];
+
+    it("sends a finished subbie to the return step, and offers no sign-in", async () => {
+      state.stepped = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      // ⚠️ THE DESTINATION IS THE REQUIREMENT, so it is the href that is
+      // asserted and not merely that a control called "Next" exists. A button
+      // pointing at the wrong step reads identically on screen.
+      const next = screen.getByRole("link", { name: /next/i });
+      expect(next.getAttribute("href")).toBe("/upload/tok-good/return");
+      // One door onward, never two: the sign-in panel offered the dashboard as
+      // the only route to a price, and there is now a nearer one.
+      expect(screen.queryByTestId("next-steps")).toBeNull();
+    });
+
+    it("keeps the sign-in panel, and offers NO return link, while the stepped journey is off", async () => {
+      // `/upload/<token>/return` 404s in this world (the page's own flag gate),
+      // so a Next to it would be a control that goes nowhere.
+      state.stepped = false;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.getByTestId("next-steps")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    });
   });
 
   it("records a questions station visit for the resolved lead", async () => {
