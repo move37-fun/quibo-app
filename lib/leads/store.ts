@@ -8,6 +8,9 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+// `leads.tax_region` is free-form text at the database level, so it is validated
+// on the way out rather than cast — see `taxContextFor`.
+import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
 // One definition of how `leads.declared_monthly_pay` is read: the column is
 // `numeric`, so PostgREST hands it back as a string or a number, and both this
 // store and the estimate page choose what a subbie sees on that value.
@@ -303,6 +306,33 @@ export interface LeadStore {
    */
   taxYearFor(leadId: string): Promise<string | null>;
   /**
+   * The tax year AND the region this lead was captured for, or null when the
+   * lead is unknown (or the read failed).
+   *
+   * Deliberately a SECOND narrow reader rather than a widening of `taxYearFor`:
+   * that one has a live caller which needs only the year, and recompute needs
+   * both. Two columns and no more — `POST /api/dashboard/authorize`'s
+   * token branch needs exactly these to snapshot a figure, and a general
+   * `get(id)` would hand it the name, mobile, email and consent record it has
+   * no business reading.
+   *
+   * ⚠️ NEITHER FIELD MAY BE DEFAULTED BY THIS STORE. A null year is refused by
+   * the caller for the reason `taxYearFor` spells out. A null region means
+   * "never captured", and only the CALL SITE decides what to do with that — the
+   * dashboard's own session path falls back to `DEFAULT_TAX_REGION` on
+   * `AdoptableCase.taxRegion`, and the two paths must agree because they
+   * compute the same return. Folding the fallback in here would also hide a
+   * genuinely unrecognised stored region behind rest-of-UK bands.
+   *
+   * The region is VALIDATED, never cast: `leads.tax_region` is free-form text
+   * at the database level, so an unrecognised value reads as "not captured"
+   * rather than smuggling a bogus region past `isSupportedTaxRegion`. Same
+   * treatment `findAdoptableCases` gives the identical column.
+   */
+  taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null>;
+  /**
    * When a sign-in link was last emailed for this lead, or null if never.
    *
    * The read half of the per-lead throttle on POST /api/upload/sign-in-link. Narrow
@@ -428,6 +458,20 @@ class MemoryLeadStore implements LeadStore {
 
   async taxYearFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.taxYear ?? null;
+  }
+
+  async taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null> {
+    const lead = this.leads.find((l) => l.id === leadId);
+    // Null for an unknown lead, matching the Supabase store, so a caller cannot
+    // tell an unknown lead from one with nothing on file.
+    if (!lead) return null;
+    return {
+      taxYear: lead.taxYear ?? null,
+      // Validated, not cast: `Lead.taxRegion` is a plain string here too.
+      taxRegion: isTaxRegion(lead.taxRegion) ? lead.taxRegion : null,
+    };
   }
 
   /**
@@ -677,6 +721,39 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.tax_year as string | null) ?? null;
+  }
+
+  /**
+   * The lead's tax year AND region, for the routes that recompute a figure.
+   *
+   * Two columns only, and a read failure returns null so the caller refuses
+   * rather than computing against a guessed year or rest-of-UK bands. Note the
+   * failure and the unknown-lead case collapse into the same null on purpose:
+   * the token branch of `POST /api/dashboard/authorize` turns both into the
+   * same 404 an unknown token gets, which is what keeps the three
+   * indistinguishable.
+   */
+  async taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("tax_year, tax_region")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] tax context lookup failed", error.message);
+      return null;
+    }
+    if (!data) return null;
+    return {
+      taxYear: (data.tax_year as string | null) ?? null,
+      // Validated, never cast: the column is free-form text at the database
+      // level, and an unrecognised value must read as "not captured" rather
+      // than smuggle a bogus region past `isSupportedTaxRegion`.
+      taxRegion: isTaxRegion(data.tax_region) ? data.tax_region : null,
+    };
   }
 
   /**

@@ -1,13 +1,22 @@
 /**
  * Record that a customer authorised their computed return figure.
  *
- * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a lead id and
- * nothing else: this route re-loads the answers and proposals and RECOMPUTES
- * server-side, then stores what it computed. A client-supplied box 20 would let
- * anyone authorise any number against their own case — and it would render
- * perfectly on every later screen, because nothing downstream re-derives it.
- * Same instinct as `POST /api/dashboard/answers` re-deriving ownership from the
- * session rather than trusting `leadId`.
+ * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a proof of
+ * ownership and nothing else: this route re-loads the answers and proposals and
+ * RECOMPUTES server-side, then stores what it computed. A client-supplied box 20
+ * would let anyone authorise any number against their own case — and it would
+ * render perfectly on every later screen, because nothing downstream re-derives
+ * it. Same instinct as `POST /api/dashboard/answers` re-deriving ownership from
+ * the session rather than trusting `leadId`.
+ *
+ * ⛔ TWO PROOFS, ONE BODY OF WORK (Stage 4, 16 Sep 2026). A signed-in customer
+ * offers `{ kind: "session", leadId }`; the holder of an upload link offers
+ * `{ kind: "token", token }` and never signs in at all. They differ ONLY in the
+ * switch below — which lead, whose identity, which tax context, which owner the
+ * per-person artefacts belong to — and everything after it is shared, so the
+ * two callers cannot drift about what may be authorised or what is charged.
+ * A legacy `{ leadId }` body is still read as a session claim, exactly as the
+ * answers route reads it, so no already-loaded dashboard tab breaks.
  *
  * A refusal from recompute is a 409, not a 500: an unsupported tax year or
  * region is a legitimate state for a case to be in, not a fault.
@@ -15,19 +24,23 @@
 import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
+import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
+import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
  * Does the request acknowledge EXACTLY the flags that fired on this request?
@@ -62,44 +75,141 @@ function acknowledgesExactly(
 }
 
 export async function POST(request: Request) {
-  // Both gates first, before the session is read — same posture as the answers
-  // route, and a 404 for both so this route does not confirm it exists while
-  // the flow is dark.
-  if (!CUSTOMER_DASHBOARD_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
+  // ⛔ THE ONLY GATE BOTH PROOFS SHARE. The taxonomy decides what may be claimed
+  // at all, so it protects the regulated figure whichever door the caller came
+  // through, and a 404 keeps the route from confirming it exists while the flow
+  // is dark. CUSTOMER_DASHBOARD_ENABLED is deliberately NOT here: it gates the
+  // session branch alone, inside the switch below, for the same reason the
+  // answers route gates only its session branch. Riding it here would take the
+  // campaign's own token journey dark whenever the dashboard went dark.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  // Session AND assurance level. The 401 body is this route's own published
-  // contract, so the gate reports signed-out without dictating one; the MFA
-  // refusal is a 403, because the caller IS authenticated and only owes a
-  // factor. Both must land before any authorisation or charge happens.
-  const gate = await requireCustomerApiSession();
-  if (gate.status === "signed-out") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  if (gate.status === "mfa-required") return gate.response;
-  const { profile } = gate;
-
-  let body: { leadId?: unknown; acknowledgedFlagCodes?: unknown };
+  let body: {
+    leadId?: unknown;
+    ownership?: unknown;
+    acknowledgedFlagCodes?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
 
-  // Re-derive ownership from the VERIFIED session email, never the body — a
-  // claimed id outside that set 404s rather than confirming it exists.
-  const cases = profile.email ? await findAdoptableCases(profile.email) : [];
-  const selectedCase = cases.find((c) => c.leadId === claimedLeadId);
-  if (!selectedCase) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // Which proof did the caller offer? A body with no `ownership` is the legacy
+  // dashboard shape and is read as a session claim, exactly as the answers route
+  // reads it, so no already-loaded tab breaks on the deploy.
+  const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  const ownership =
+    parseCaseOwnership(body.ownership) ??
+    (claimedLeadId
+      ? ({ kind: "session", leadId: claimedLeadId } as const)
+      : null);
+  if (!ownership) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  // ==========================================================================
+  //  THE OWNERSHIP BRANCH — the only place the two proofs differ.
+  // ==========================================================================
+  //
+  // Each branch must leave the same four facts behind, and NOTHING below this
+  // point may consult `ownership` again: the lead, who (if anyone) is
+  // attributable, the tax context to recompute against, and which owner the
+  // per-person artefacts belong to. Everything after is identical for both
+  // callers, which is what stops the two paths drifting on the outstanding
+  // guard, the second check, the already-authorised refusal or the charge.
+  let leadId: string;
+  /** NULL on the token path — nobody's identity has been proved. */
+  let authorizedByProfileId: string | null;
+  let taxYear: string | null;
+  let taxRegion: TaxRegion | null;
+  let artefactOwner: ArtefactOwner;
+
+  switch (ownership.kind) {
+    case "session": {
+      // The dashboard flag gates THIS branch only. Both /dashboard pages
+      // notFound() on it, so without it "the customer dashboard is dark" would
+      // hide the screens while any signed-in user with a matching lead could
+      // still write a trigger-protected authorisation row and be charged for it.
+      if (!CUSTOMER_DASHBOARD_ENABLED) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // Session AND assurance level. The 401 body is this route's own published
+      // contract, so the gate reports signed-out without dictating one; the MFA
+      // refusal is a 403, because the caller IS authenticated and only owes a
+      // factor. Both land before any authorisation or charge happens.
+      const gate = await requireCustomerApiSession();
+      if (gate.status === "signed-out") {
+        return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+      }
+      if (gate.status === "mfa-required") return gate.response;
+      const { profile } = gate;
+
+      // Re-derive ownership from the VERIFIED session email, never the body — a
+      // claimed id outside that set 404s rather than confirming it exists.
+      const cases = profile.email
+        ? await findAdoptableCases(profile.email)
+        : [];
+      const selectedCase = cases.find((c) => c.leadId === ownership.leadId);
+      if (!selectedCase) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      leadId = selectedCase.leadId;
+      authorizedByProfileId = profile.id;
+      taxYear = selectedCase.taxYear;
+      taxRegion = selectedCase.taxRegion;
+      artefactOwner = { kind: "profile", profileId: profile.id };
+      break;
+    }
+    case "token": {
+      // ⛔ NO SESSION AND NO DASHBOARD FLAG. Requiring either would reintroduce
+      // the email round-trip this surface exists to remove, or take the campaign
+      // journey dark with a screen it does not use.
+      //
+      // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE. `body.leadId` is
+      // not read here and `parseCaseOwnership` carries none through on this
+      // member: a body-supplied lead id would be an attacker-chosen case with no
+      // check between it and a row that snapshots a tax figure and charges a card.
+      const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
+        ownership.token,
+      );
+      if (!resolved) {
+        // Unknown, expired and revoked all land here. `findLeadForUnexpiredToken`
+        // already collapses the three into one null, and this keeps that
+        // property: nothing in the response says which it was.
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      const context = await getLeadStore().taxContextFor(resolved);
+      // A live token whose lead we cannot read gets the SAME 404, so reaching
+      // the lead store is not an oracle for "that token was real". Note this is
+      // NOT the tax-year refusal below: this is "no case could be established",
+      // the token-side twin of the session branch's unowned-case 404.
+      if (!context) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      leadId = resolved;
+      // Nobody's identity has been proved, so nobody is attributable. Recorded
+      // as NULL rather than guessed at from the lead's (never verified) email.
+      authorizedByProfileId = null;
+      taxYear = context.taxYear;
+      taxRegion = context.taxRegion;
+      // Lead-scoped, never profile-scoped. A token proves the CASE, never the
+      // PERSON — see lib/live-questions/owner.ts.
+      artefactOwner = { kind: "lead", leadId: resolved };
+      break;
+    }
   }
 
   // Refused rather than defaulted, exactly as the answers route does: a subbie
   // can claim four years back and the year is never shown, so a misattribution
   // would be invisible.
-  if (!selectedCase.taxYear) {
+  if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
       { status: 400 },
@@ -122,9 +232,7 @@ export async function POST(request: Request) {
   // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
   // why `chargeFilingFee` carries its own independent already-charged guard:
   // the money must not depend on this read succeeding.
-  const existing = await getAuthorizationStore().latestForLead(
-    selectedCase.leadId,
-  );
+  const existing = await getAuthorizationStore().latestForLead(leadId);
   if (existing) {
     return NextResponse.json({ error: "already_authorised" }, { status: 409 });
   }
@@ -136,10 +244,10 @@ export async function POST(request: Request) {
   const store = getLiveQuestionStore();
   const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
     await Promise.all([
-      store.listAnswers(selectedCase.leadId),
-      store.listMethodLocks({ kind: "profile", profileId: profile.id }),
-      store.listVehicles({ kind: "profile", profileId: profile.id }),
-      loadCaseProposals(selectedCase.leadId),
+      store.listAnswers(leadId),
+      store.listMethodLocks(artefactOwner),
+      store.listVehicles(artefactOwner),
+      loadCaseProposals(leadId),
       // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
       // stored answer was applied as still current, so a subbie who answered
       // a merchant group and then uploaded another statement covering more of
@@ -147,7 +255,7 @@ export async function POST(request: Request) {
       // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
       // return built out of real figures, reconciling perfectly against every
       // other number on the row.
-      store.listAnswerScopes(selectedCase.leadId),
+      store.listAnswerScopes(leadId),
     ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
@@ -212,8 +320,12 @@ export async function POST(request: Request) {
   const built = recomputeInputFromAnswers({
     applied,
     answers,
-    taxYear: selectedCase.taxYear,
-    region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
+    taxYear,
+    // The fallback lives HERE, at the one call site, not in either branch and
+    // not in the lead store: a null region means "never captured", and both
+    // proofs must resolve it the same way or the two paths would compute
+    // different returns for the same case.
+    region: taxRegion ?? DEFAULT_TAX_REGION,
   });
   if (!built.ok) {
     return NextResponse.json({ error: built.missing }, { status: 409 });
@@ -248,9 +360,12 @@ export async function POST(request: Request) {
   }
 
   const saved = await getAuthorizationStore().saveAuthorization({
-    leadId: selectedCase.leadId,
-    profileId: profile.id,
-    taxYear: selectedCase.taxYear,
+    leadId,
+    // NULL from the token branch, meaning "authorised by the holder of the
+    // upload link for this lead". Never backfilled: a later sign-in does not
+    // make the person who pressed the button knowable after the fact.
+    profileId: authorizedByProfileId,
+    taxYear,
     taxRegion: built.input.region,
     result: outcome.result,
     claimCount: applied.confirmed.length,
@@ -280,9 +395,7 @@ export async function POST(request: Request) {
   // No mandate (billing off, or a cohort we have not priced) means no charge and
   // nothing to report. It is no longer the common case for the launch cohort: they
   // are priced at £10, so they reach this line with a mandate like anyone else.
-  const payment = await getPaymentStore().latestMandateForLead(
-    selectedCase.leadId,
-  );
+  const payment = await getPaymentStore().latestMandateForLead(leadId);
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;

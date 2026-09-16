@@ -110,6 +110,50 @@ const state = vi.hoisted(() => ({
   saveResult: true,
 }));
 
+/**
+ * The token surface's own fixtures, deliberately NOT folded into `state` above:
+ * the session block's defaults and the token block's must not be able to drift
+ * into one another, since the whole point of the branch is that the two proofs
+ * resolve a lead by different means.
+ */
+const tokenState = vi.hoisted(() => ({
+  /**
+   * What `findLeadForUnexpiredToken` resolves the token to. Null is the store's
+   * documented collapse of unknown / expired / revoked into one answer.
+   */
+  leadFromToken: "lead-from-token" as string | null,
+  /**
+   * What the lead store holds for that lead. Null means the row could not be
+   * read at all (unknown lead, or a failed query) — never "rest of UK".
+   */
+  taxContext: { taxYear: "2025/26", taxRegion: null } as {
+    taxYear: string | null;
+    taxRegion: string | null;
+  } | null,
+}));
+
+const findLeadForUnexpiredToken = vi.fn(
+  async (_token: string) => tokenState.leadFromToken,
+);
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: (token: string) =>
+      findLeadForUnexpiredToken(token),
+  }),
+}));
+
+const taxContextFor = vi.fn(async (_leadId: string) => tokenState.taxContext);
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ taxContextFor: (id: string) => taxContextFor(id) }),
+}));
+
+/**
+ * How many times the route reached for a session. The token branch must never
+ * touch it: requiring one there would reintroduce the email round-trip the
+ * whole token surface exists to remove.
+ */
+const sessionGate = vi.hoisted(() => ({ calls: 0 }));
+
 vi.mock("@/lib/recompute/second-check", () => ({
   runSecondCheck: () => state.secondCheckFlags,
 }));
@@ -118,6 +162,7 @@ vi.mock("@/lib/auth/customer-session", async () => {
   const { NextResponse } = await import("next/server");
   return {
     requireCustomerApiSession: async () => {
+      sessionGate.calls += 1;
       if (!state.profile) return { status: "signed-out" };
       if (state.mfaRequired) {
         return {
@@ -138,11 +183,18 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: async () => state.proposals,
 }));
+// Spies rather than bare stubs: WHICH owner these two are scoped to is the
+// difference between reading this subbie's vehicles and a stranger's, and a
+// token proves the case, never the person.
+const listMethodLocks = vi.fn(
+  async (_owner: unknown): Promise<unknown[]> => [],
+);
+const listVehicles = vi.fn(async (_owner: unknown): Promise<unknown[]> => []);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: async () => state.answers,
-    listMethodLocks: async () => [],
-    listVehicles: async () => [],
+    listMethodLocks: (owner: unknown) => listMethodLocks(owner),
+    listVehicles: (owner: unknown) => listVehicles(owner),
     // The route reads this to drop any answer a later upload has outgrown
     // BEFORE applyAnswers — it used to skip the read entirely, which is why
     // this mock did not have the method at all.
@@ -224,6 +276,13 @@ beforeEach(() => {
   latestMandateForLead.mockClear();
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
+  tokenState.leadFromToken = "lead-from-token";
+  tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
+  findLeadForUnexpiredToken.mockClear();
+  taxContextFor.mockClear();
+  listMethodLocks.mockClear();
+  listVehicles.mockClear();
+  sessionGate.calls = 0;
 });
 
 describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
@@ -728,5 +787,235 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
     expect((await res.json()).error).toBe("answer_scopes_unavailable");
     expect(saveAuthorization).not.toHaveBeenCalled();
     state.answers = saved;
+  });
+});
+
+/**
+ * ⛔ THE HIGHEST-CONSEQUENCE BRANCH IN THE PRODUCT. A subbie who never signs in
+ * authorises their figure from the upload link, and the same request snapshots
+ * `return_authorizations` and takes the filing fee. Getting the lead wrong here
+ * files one person's return and charges another's card, and both rows would
+ * reconcile perfectly against everything else.
+ *
+ * Every test below is written against the plausible WRONG implementation, not
+ * just the right one — see the file-level note in CLAUDE.md about tests whose
+ * name carries the requirement and whose body does not.
+ */
+describe("POST /api/dashboard/authorize — token ownership", () => {
+  const TOKEN = { kind: "token", token: "tok_live" } as const;
+
+  it("resolves the lead from the TOKEN, never from a lead id in the body", async () => {
+    // The attack in one line: a caller who holds their own link naming somebody
+    // else's case alongside it. `parseCaseOwnership` carries no lead id on the
+    // token member and the route must not reach past it into the body.
+    const res = await POST(
+      post({ ownership: TOKEN, leadId: "lead-belonging-to-someone-else" }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(findLeadForUnexpiredToken).toHaveBeenCalledWith("tok_live");
+    expect(taxContextFor).toHaveBeenCalledWith("lead-from-token");
+    const saved = saveAuthorization.mock.calls[0]?.[0] as { leadId: string };
+    // The snapshot is written against the token's lead...
+    expect(saved.leadId).toBe("lead-from-token");
+    // ...and so are the two reads that decide the money: the already-authorised
+    // guard and the mandate the charge is taken against.
+    expect(latestForLead).toHaveBeenCalledWith("lead-from-token");
+    expect(latestMandateForLead).toHaveBeenCalledWith("lead-from-token");
+  });
+
+  it("attributes the authorisation to NOBODY: profile_id is null", async () => {
+    // NULL means "authorised by the holder of the upload token for this lead".
+    // A token proves the CASE, never the PERSON, so naming a profile here would
+    // put a real person's id against an assertion they never made — and
+    // `return_authorizations` is append-only, so it could not be corrected.
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(201);
+    const saved = saveAuthorization.mock.calls[0]?.[0] as {
+      profileId: unknown;
+    };
+    // Strictly null, not merely falsy: `undefined` would be a column the store
+    // never writes rather than one it writes as NULL.
+    expect(saved.profileId).toBeNull();
+  });
+
+  it("needs no session at all, and authorises while signed out", async () => {
+    // Requiring one would reintroduce the email round-trip the token surface
+    // exists to remove.
+    state.profile = null;
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(201);
+    expect(sessionGate.calls).toBe(0);
+  });
+
+  it("gives an unknown token, an expired one and an unreadable lead the SAME 404", async () => {
+    // Non-enumeration. `findLeadForUnexpiredToken` already collapses unknown,
+    // expired and revoked into one null; the third probe is the case that could
+    // otherwise leak, since reaching the lead store at all proves the token was
+    // real. Nothing in the response may tell the three apart.
+    const statuses: number[] = [];
+    const bodies: unknown[] = [];
+
+    for (const token of ["tok_never_existed", "tok_expired_yesterday"]) {
+      tokenState.leadFromToken = null;
+      const res = await POST(post({ ownership: { kind: "token", token } }));
+      statuses.push(res.status);
+      bodies.push(await res.json());
+    }
+
+    // A live token whose lead we cannot read a tax context for.
+    tokenState.leadFromToken = "lead-from-token";
+    tokenState.taxContext = null;
+    const res = await POST(post({ ownership: TOKEN }));
+    statuses.push(res.status);
+    bodies.push(await res.json());
+
+    expect(statuses).toEqual([404, 404, 404]);
+    // Deep equality, so an extra field on any one of them fails: a `reason` or a
+    // `leadId` added later to "help the client" would be the leak.
+    expect(bodies).toEqual([
+      { error: "not_found" },
+      { error: "not_found" },
+      { error: "not_found" },
+    ]);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("authorises with the dashboard DARK: the token branch rides the taxonomy flag alone", async () => {
+    // ⛔ The standing rule the token questions page already follows. Riding
+    // CUSTOMER_DASHBOARD_ENABLED would take the campaign's own journey dark
+    // whenever the dashboard went dark, which is a different product decision
+    // wearing the same flag.
+    flags.customerDashboardEnabled = false;
+    flags.taxonomySignedOff = true;
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(201);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it("404s the token branch while the taxonomy is unsigned", async () => {
+    // The other direction of "rides the taxonomy flag alone" — without it the
+    // test above is satisfied by a route with no gate on this branch at all.
+    flags.taxonomySignedOff = false;
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(404);
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token authorisation while any question is still outstanding", async () => {
+    // Everything after the ownership switch is shared, and this is the guard
+    // that proves it: a provisional total is a silent under-claim whichever
+    // proof the caller offered.
+    state.answers = [
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+    ];
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("questions_outstanding");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second token authorisation and takes NO second fee", async () => {
+    // The double-charge path, reachable from the link as well as the dashboard:
+    // the token stays live for 90 days and nothing on the page remembers that
+    // the customer already pressed the button.
+    latestForLead.mockResolvedValue({ leadId: "lead-from-token" });
+    state.mandate = { id: "pay-1", amountPence: 1000 };
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "already_authorised",
+    });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a region we hold no signed-off bands for, on the token branch too", async () => {
+    // The region has to travel with the lead, not be defaulted: a route that
+    // dropped it would hand a Scottish subbie rest-of-UK bands and a figure
+    // reconciling against every other box on the form, while the calculator
+    // refuses to estimate for them at all.
+    tokenState.taxContext = { taxYear: "2025/26", taxRegion: "scotland" };
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("unsupported_tax_region");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("reads per-person artefacts as the LEAD's, never a profile's", async () => {
+    // A token proves the case, so vehicles and method locks are lead-scoped
+    // until a verified session adopts them. Scoping them to a profile here
+    // would need a profile id nobody proved.
+    await POST(post({ ownership: TOKEN }));
+
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+  });
+
+  it("still reads them as the PROFILE's on the session branch", async () => {
+    // The direction guard: an implementation that made every caller lead-scoped
+    // would pass the test above and strand every signed-in customer's promoted
+    // vehicles.
+    await POST(post({ ownership: { kind: "session", leadId: "lead-1" } }));
+
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+  });
+
+  it("reads an explicit session ownership exactly like the legacy leadId body", async () => {
+    // The new shape has to cover the old one, or the dashboard has to be
+    // migrated in the same breath.
+    const res = await POST(
+      post({ ownership: { kind: "session", leadId: "lead-1" } }),
+    );
+
+    expect(res.status).toBe(201);
+    const saved = saveAuthorization.mock.calls[0]?.[0] as {
+      leadId: string;
+      profileId: unknown;
+    };
+    expect(saved.leadId).toBe("lead-1");
+    expect(saved.profileId).toBe("profile-1");
+  });
+
+  it("400s a body offering no proof at all", async () => {
+    const res = await POST(post({ acknowledgedFlagCodes: [] }));
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: "bad_request" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 });
