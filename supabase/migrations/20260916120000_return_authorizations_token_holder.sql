@@ -10,7 +10,7 @@
 -- took on 11 Sep 2026 for the identical reason.
 --
 -- ⛔ NEVER BACKFILLED, not even on adoption. This table is append-only
--- (`return_authorisations_append_only` blocks UPDATE and DELETE), and stamping a
+-- (`return_authorizations_append_only` blocks UPDATE and DELETE), and stamping a
 -- profile onto a row authorised before that identity was proved would be
 -- manufacturing attribution after the fact — precisely the property the
 -- append-only rule exists to protect.
