@@ -89,6 +89,15 @@ export const metadata: Metadata = {
 const PAGE_SHELL = "mx-auto w-full max-w-2xl px-5 py-10 sm:py-14";
 
 /**
+ * SA103S box 1 on the identity form.
+ *
+ * The same generic the signed-in dashboard offers (`app/dashboard/return/page.tsx`)
+ * and the preview route prints, because a token proves the CASE and nothing about
+ * the subbie's trade. The form leaves it editable, so nobody is stuck with it.
+ */
+const DEFAULT_BUSINESS_DESCRIPTION = "Construction subcontractor";
+
+/**
  * One panel for anything we could not read on our side.
  *
  * ⚠️ IT NEVER SAYS THE FIGURES ARE WRONG, because they are not: our read
@@ -300,6 +309,8 @@ export default async function ReturnStepPage({
     // ⛔ PLAIN DATA ONLY ACROSS THIS BOUNDARY. A function passed from a Server
     // Component to a Client Component throws the masked React error #441, and a
     // no-op arrow is still a function.
+    const boxes = figure.result.boxes;
+
     body = (
       <ReturnCloseBody
         token={token}
@@ -312,6 +323,40 @@ export default async function ReturnStepPage({
         needsCard={needsCard}
         feePence={feePence}
         alreadyAuthorized={alreadyAuthorized}
+        // ⛔ DERIVED FROM `return_declarations`, NEVER FROM CLIENT STATE. The
+        // whole stage of this page has to survive a reload: a subbie who
+        // declares, closes the tab and comes back on their link must land where
+        // they actually are, not at the start. `loadCaseArtefacts` already
+        // counts this table for the rail, so it is one read rather than two.
+        //
+        // ⚠️ IT IS A COUNT OF ANY DECLARATION FOR THIS LEAD. That is right while
+        // every producer is a four-statement confirmation of the CURRENT
+        // version about this return — today the dashboard's gate and this page's
+        // (`CisUploadForm`'s has no production mounter). A future door that
+        // recorded a declaration about something else would have to be
+        // distinguished here, or it would let a subbie past this gate without
+        // one about their return.
+        declarationRecorded={(artifacts?.declarationCount ?? 0) > 0}
+        // Display only. `/api/prepared-return` re-reads all three from the
+        // `return_authorizations` snapshot server-side on the token branch, so
+        // what this posts can never change what is printed.
+        figures={{
+          turnover: boxes.box9,
+          totalAllowableExpenses: boxes.box20,
+          cisDeducted: boxes.box38,
+          capitalAllowances: boxes.box25 ?? 0,
+          zeroEmissionCarAllowance: boxes.box24_1 ?? 0,
+          // Zero, matching both the paid pack and the preview:
+          // `return_authorizations` has no box 10 column, so nothing prints one.
+          otherBusinessIncome: 0,
+        }}
+        taxYear={load.taxYear}
+        // The region the figure was ACTUALLY computed under, carried out of
+        // `caseFigureFrom` rather than re-derived — the same rule the preview
+        // route states. Supplying it means the form does not re-ask, so a subbie
+        // cannot contradict the region their authorised figure was built on.
+        region={figure.region}
+        businessDescription={DEFAULT_BUSINESS_DESCRIPTION}
       />
     );
   }

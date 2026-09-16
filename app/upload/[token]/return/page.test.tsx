@@ -386,15 +386,24 @@ describe("/upload/[token]/return — what the close renders", () => {
     // £10 on the mandate against a £2,768.20 claim, which the £49/£99 bands
     // would never produce. A re-derived price would read £99 here, and the
     // stored amount is the one `chargeFilingFee` actually bills.
+    //
+    // ⚠️ THE PRICE IS ON THE BUTTON since 16 Sep 2026. It sat in a substitute
+    // sentence beside it while "Pay £X and see my form" was false here; the
+    // declaration and identity steps below make it true, so the sentence went.
     resolveCohortForLead.mockResolvedValue(LAUNCH_COHORT);
     state.mandate = { amountPence: 1_000 };
 
     const ui = await renderPage("tok");
-    await within(ui).findByRole("button", { name: /authorise/i });
+    const button = await within(ui).findByRole("button", { name: /pay/i });
 
-    const fee = ui.querySelector('[data-slot="fee-at-authorise"]');
-    expect(fee?.textContent).toContain("£10.00");
-    expect(fee?.textContent).not.toContain("£99");
+    expect(button.textContent).toContain("£10.00");
+    expect(ui.querySelector('[data-slot="filing-fee"]')?.textContent).toContain(
+      "£10.00",
+    );
+    expect(ui.textContent).not.toContain("£99");
+    // One price on the screen, not two: the old line must not come back beside
+    // the priced button.
+    expect(ui.querySelector('[data-slot="fee-at-authorise"]')).toBeNull();
     // The card step is behind them, so it must not reappear.
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
@@ -410,7 +419,8 @@ describe("/upload/[token]/return — what the close renders", () => {
     // that had not rendered its money controls yet.
     await within(ui).findByRole("button", { name: /authorise/i });
 
-    expect(ui.querySelector('[data-slot="fee-at-authorise"]')).toBeNull();
+    expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 
@@ -425,9 +435,94 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     expect(ui.querySelector('[data-slot="authorised-notice"]')).not.toBeNull();
     expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     // And no price is quoted beside a payment that has already been taken.
-    expect(ui.querySelector('[data-slot="fee-at-authorise"]')).toBeNull();
+    expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
+  });
+
+  // ── The stage, derived on the server ───────────────────────────────────────
+  // ⛔ WHY THIS IS A PAGE TEST AND NOT ONLY A COMPONENT ONE. The stage has to
+  // survive a reload, which means it has to come out of `return_authorizations`
+  // and `return_declarations` rather than client memory. Each render below IS a
+  // fresh load, so these assert exactly that.
+  it("shows the declaration, and NO identity form, to an authorised case with no declaration", async () => {
+    // ⛔ THE ONE THAT CANNOT BE WRONG. `PrepareReturnForm` hard-codes all four
+    // declaration confirmations to `true` and `/api/prepared-return` re-validates
+    // only version and completeness, which a hard-coded `true` satisfies — so a
+    // form mounted here would silently fabricate a legal attestation.
+    state.authorization = { id: "auth-1" };
+    state.artefacts = { ...ONE_ANSWER, declarationCount: 0 };
+
+    const ui = await renderPage("tok");
+
+    expect(
+      within(ui).getByRole("heading", {
+        name: /before we prepare your return/i,
+      }),
+    ).toBeTruthy();
+    expect(
+      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
+        selector: "label",
+      }),
+    ).toBeNull();
+  });
+
+  it("shows the identity form to an authorised case whose declaration is on record", async () => {
+    state.authorization = { id: "auth-1" };
+    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
+
+    const ui = await renderPage("tok");
+
+    expect(
+      within(ui).getByText("Unique Taxpayer Reference (UTR)", {
+        selector: "label",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(ui).queryByRole("heading", {
+        name: /before we prepare your return/i,
+      }),
+    ).toBeNull();
+  });
+
+  it("shows neither the declaration nor the identity form until they authorise", async () => {
+    // Nothing declared and nothing authorised: both must be absent, and the
+    // gate's absence here is the AUTHORISATION's doing — `declarationCount` is
+    // zero, so nothing else could be hiding it.
+    state.authorization = null;
+    state.artefacts = { ...ONE_ANSWER, declarationCount: 0 };
+
+    const ui = await renderPage("tok");
+    // Waited for, so these are real absences and not an unpainted screen.
+    await within(ui).findByRole("button", { name: /authorise|pay/i });
+
+    expect(
+      within(ui).queryByRole("heading", {
+        name: /before we prepare your return/i,
+      }),
+    ).toBeNull();
+    expect(
+      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
+        selector: "label",
+      }),
+    ).toBeNull();
+  });
+
+  it("does not mount the identity form on a declaration alone", async () => {
+    // A declaration on record is not a payment. The two gates hold
+    // independently, so a subbie who declared earlier cannot skip authorising.
+    state.authorization = null;
+    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
+
+    const ui = await renderPage("tok");
+    await within(ui).findByRole("button", { name: /authorise|pay/i });
+
+    expect(
+      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
+        selector: "label",
+      }),
+    ).toBeNull();
   });
 
   it("does not price a lead whose figure is not finished", async () => {

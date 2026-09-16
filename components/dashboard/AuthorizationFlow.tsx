@@ -59,6 +59,7 @@ export function AuthorizationFlow({
   preparedReturnHref = null,
   alreadyAuthorized = false,
   savedFeePence = null,
+  onAuthorized,
 }: {
   /**
    * How the caller proves it may authorise this case: a signed-in customer's
@@ -122,6 +123,20 @@ export function AuthorizationFlow({
    * inert until a caller supplies it.
    */
   savedFeePence?: number | null;
+  /**
+   * Fired once THIS render has successfully authorised, so a parent can reveal
+   * the step that follows without a round trip to the server.
+   *
+   * ⛔ NOT FIRED FOR `alreadyAuthorized`. That is a fact the server already
+   * established and the parent already knows; firing here as well would make
+   * one prop arrive twice by two routes. It is the seam for "they just pressed
+   * the button", nothing more.
+   *
+   * ⚠️ IT DOES NOT REPLACE THE SERVER-SIDE READ. A parent that revealed its next
+   * step on this alone would lose it on reload, which is why the tokenised close
+   * derives the same fact from `return_authorizations` and only ORs this in.
+   */
+  onAuthorized?: () => void;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "done" | "failed"
@@ -191,6 +206,10 @@ export function AuthorizationFlow({
         (await res.json().catch(() => null)) as AuthorizeOutcome | null,
       );
       setState("done");
+      // The authorisation is committed server-side by now, so a parent may
+      // safely reveal whatever comes next. Called AFTER the state move, so a
+      // parent that re-renders us cannot race the receipt onto the screen.
+      onAuthorized?.();
     } catch {
       setState("failed");
     }

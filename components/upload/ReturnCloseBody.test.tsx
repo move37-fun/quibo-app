@@ -17,8 +17,16 @@
  *     whose return we cannot produce. Offering them a card there takes a fee for
  *     a document `/api/prepared-return` then refuses.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../test/dom-stubs";
+import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { RecomputeResult } from "@/lib/recompute/types";
 
@@ -78,6 +86,16 @@ function stubPreview(ok = true, status = 200) {
   } as unknown as Response);
 }
 
+/** Display-only figures — the route re-reads them from the snapshot. */
+const FIGURES: FilingFigures = {
+  turnover: 30_000,
+  totalAllowableExpenses: 5_000,
+  cisDeducted: 6_000,
+  capitalAllowances: 0,
+  zeroEmissionCarAllowance: 0,
+  otherBusinessIncome: 0,
+};
+
 function renderBody(
   props: Partial<React.ComponentProps<typeof ReturnCloseBody>> = {},
 ) {
@@ -90,6 +108,11 @@ function renderBody(
       needsCard={false}
       feePence={null}
       alreadyAuthorized={false}
+      declarationRecorded={false}
+      figures={FIGURES}
+      taxYear="2025/26"
+      region="rest_of_uk"
+      businessDescription="Construction subcontractor"
       {...props}
     />,
   );
@@ -207,16 +230,23 @@ describe("ReturnCloseBody — no return on screen means no payment", () => {
 });
 
 describe("ReturnCloseBody — the fee at the moment of the click", () => {
-  it("names the stored fee and the trigger it is taken on", async () => {
-    renderBody({ needsCard: false, feePence: 4_900 });
+  it("prices the authorise button itself, from the stored mandate", async () => {
+    // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, because
+    // "Pay £X and see my form" was false while the form was unreachable here.
+    // The declaration and identity steps make it true, so the price moved onto
+    // the button and the sentence was DELETED — two places naming one price is
+    // how a screen ends up quoting two.
+    const { container } = renderBody({ needsCard: false, feePence: 4_900 });
 
-    const line = await screen.findByText(/one-off fee/i);
-    expect(line.textContent).toContain("£49.00");
-    // The trigger is Rich's, and `CardMandateForm` and Terms §3 carry the same
-    // sentence. If one changes they all change.
-    expect(line.textContent).toContain(
-      "once we hand you your completed return to file with HMRC",
-    );
+    const button = await screen.findByRole("button", { name: /pay/i });
+    expect(button.textContent).toContain("£49.00");
+    expect(
+      container.querySelector('[data-slot="filing-fee"]')?.textContent,
+    ).toContain("£49.00");
+    // The substitute line is gone, not merely hidden.
+    expect(
+      container.querySelector('[data-slot="fee-at-authorise"]'),
+    ).toBeNull();
   });
 
   it("names no fee while the card step is still in front of them", async () => {
@@ -233,5 +263,187 @@ describe("ReturnCloseBody — the fee at the moment of the click", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/one-off fee/i)).toBeNull();
+  });
+});
+
+/**
+ * ⛔ THE TWO GATES AFTER THE MONEY, and the second is the one that cannot be got
+ * wrong.
+ *
+ * `PrepareReturnForm` hard-codes all four declaration confirmations to `true`,
+ * and `/api/prepared-return` cannot catch the breach because it re-validates the
+ * declaration's version and completeness — which a hard-coded `true` satisfies
+ * perfectly. So a form mounted before a `return_declarations` row exists does not
+ * fail: it produces a signed-looking return whose declaration nobody made. Every
+ * assertion below is therefore about the form being ABSENT, not about the gate
+ * being present.
+ */
+describe("ReturnCloseBody — declaration, then identity", () => {
+  /** The identity form, identified by a field only it renders. */
+  const identityForm = () =>
+    screen.queryByText("Unique Taxpayer Reference (UTR)", {
+      selector: "label",
+    });
+  /**
+   * The declaration gate, identified by its HEADING — the intro sentence below
+   * it repeats the same words, so a bare text query matches two nodes.
+   */
+  const declarationGate = () =>
+    screen.queryByRole("heading", { name: /before we prepare your return/i });
+  const findDeclarationGate = () =>
+    screen.findByRole("heading", { name: /before we prepare your return/i });
+
+  it("shows no declaration and no identity form before they authorise", async () => {
+    renderBody({ feePence: 4_900 });
+
+    // Waited for, so the absences below are real absences rather than a screen
+    // that had not finished its first paint.
+    await screen.findByRole("button", { name: /pay/i });
+
+    expect(declarationGate()).toBeNull();
+    expect(identityForm()).toBeNull();
+  });
+
+  it("shows the declaration once authorised, and STILL no identity form", async () => {
+    // ⛔ THE LOAD-BEARING ONE. Authorised but undeclared: the gate is up and the
+    // form must not be, because the form's own declaration payload is a
+    // hard-coded `true` that the route will accept without question.
+    renderBody({ alreadyAuthorized: true, declarationRecorded: false });
+
+    expect(await findDeclarationGate()).toBeTruthy();
+    expect(identityForm()).toBeNull();
+  });
+
+  it("shows the identity form once a declaration is on record, and no gate", async () => {
+    renderBody({ alreadyAuthorized: true, declarationRecorded: true });
+
+    expect(
+      await screen.findByText("Unique Taxpayer Reference (UTR)", {
+        selector: "label",
+      }),
+    ).toBeTruthy();
+    expect(declarationGate()).toBeNull();
+  });
+
+  it("does not reach the identity form on a recorded declaration alone", async () => {
+    // Both gates, independently. A declaration exists but nothing has been
+    // authorised or paid, so neither the gate nor the form may render.
+    renderBody({ alreadyAuthorized: false, declarationRecorded: true });
+
+    await screen.findByRole("button", { name: /authorise|pay/i });
+
+    expect(identityForm()).toBeNull();
+  });
+
+  it("reveals the declaration the moment they authorise, without a reload", async () => {
+    // `onAuthorized` exists for this: the same fact is read from
+    // `return_authorizations` on every load, so this only saves the round trip.
+    // Without it the subbie would press "Pay £49.00 and see my form" and be
+    // shown nothing to press next, which is the copy defect this journey spent
+    // 15 Sep 2026 removing from five screens.
+    fetchMock.mockImplementation(async (url: string) =>
+      url === "/api/dashboard/authorize"
+        ? ({
+            ok: true,
+            status: 201,
+            json: async () => ({
+              ok: true,
+              charge: "succeeded",
+              feePence: 4900,
+            }),
+          } as unknown as Response)
+        : ({
+            ok: true,
+            status: 200,
+            blob: async () =>
+              new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+          } as unknown as Response),
+    );
+
+    renderBody({ feePence: 4_900 });
+
+    const pay = await screen.findByRole("button", { name: /pay/i });
+    expect(declarationGate()).toBeNull();
+
+    fireEvent.click(pay);
+
+    expect(await findDeclarationGate()).toBeTruthy();
+    // The receipt is still on screen: `AuthorizationFlow` stays mounted, because
+    // its done branch is the only place a declined card is ever reported.
+    expect(screen.getByText(/we've taken the £49.00 filing fee/i)).toBeTruthy();
+    // And still no identity form: authorising is one gate, not both.
+    expect(identityForm()).toBeNull();
+  });
+
+  it("reveals the identity form only after the gate's POST has succeeded", async () => {
+    // The whole transition, through the real gate: tick every statement, submit,
+    // and the form appears BECAUSE a row was written, not because a checkbox
+    // was ticked.
+    fetchMock.mockImplementation(async (url: string) =>
+      url === "/api/return-declaration"
+        ? ({
+            ok: true,
+            status: 201,
+            json: async () => ({ ok: true, id: "decl_1" }),
+          } as unknown as Response)
+        : ({
+            ok: true,
+            status: 200,
+            blob: async () =>
+              new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+          } as unknown as Response),
+    );
+
+    renderBody({ alreadyAuthorized: true, declarationRecorded: false });
+
+    await findDeclarationGate();
+    expect(identityForm()).toBeNull();
+
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm and continue/i }),
+    );
+
+    await waitFor(() => expect(identityForm()).not.toBeNull());
+
+    // And the proof it sent is the TOKEN, naming no case — the route resolves
+    // the lead itself.
+    const call = fetchMock.mock.calls.find(
+      (c) => c[0] === "/api/return-declaration",
+    ) as [string, RequestInit];
+    expect(JSON.parse(String(call[1].body)).ownership).toEqual({
+      kind: "token",
+      token: "tok_live",
+    });
+  });
+
+  it("keeps the gate up when the declaration POST is refused", async () => {
+    // A refused declaration must leave the form unmounted: the failure mode this
+    // whole block exists for is a form reachable without a recorded row.
+    fetchMock.mockImplementation(async (url: string) =>
+      url === "/api/return-declaration"
+        ? ({
+            ok: false,
+            status: 500,
+            json: async () => ({ ok: false, error: "Could not save." }),
+          } as unknown as Response)
+        : ({
+            ok: true,
+            status: 200,
+            blob: async () =>
+              new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+          } as unknown as Response),
+    );
+
+    renderBody({ alreadyAuthorized: true, declarationRecorded: false });
+
+    await findDeclarationGate();
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm and continue/i }),
+    );
+
+    await screen.findByRole("alert");
+    expect(identityForm()).toBeNull();
   });
 });

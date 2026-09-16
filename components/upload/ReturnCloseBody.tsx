@@ -2,14 +2,26 @@
 
 /**
  * The close, as the subbie sees it: the return we prepared, then the card, then
- * the authorisation.
+ * the authorisation, then the declaration, then their tax identity, and finally
+ * the clean return with no stamp on it.
+ *
+ * ⛔ THE FIVE STAGES ARE GATES, NOT LAYOUT, and the last two are the ones that
+ * bite. Nobody who has not authorised (and so not paid) is shown the
+ * declaration; nobody without a RECORDED declaration is shown the form that
+ * collects a UTR, a National Insurance number, a date of birth, an address and
+ * bank details. `PrepareReturnForm` hard-codes all four declaration
+ * confirmations to `true` on the strength of being reachable only through
+ * `DeclarationGate`, and `/api/prepared-return` cannot catch a breach because it
+ * re-validates version and completeness, which a hard-coded `true` satisfies. So
+ * mounting the form early does not fail loudly: it produces a signed-looking
+ * return whose declaration nobody made.
  *
  * ⛔ DELIBERATELY THIN. Everything about deciding WHO may authorise, WHAT the
- * figure is and WHETHER a card is needed happens on the server, in
- * `app/upload/[token]/return/page.tsx`, and arrives here as plain data. This
- * component owns exactly two things the server cannot do: fetching the preview
- * PDF into the page, and the authorise round trip (which is `AuthorizationFlow`'s
- * job, not a second copy of it).
+ * figure is, WHETHER a card is needed and HOW FAR this case has already got
+ * happens on the server, in `app/upload/[token]/return/page.tsx`, and arrives
+ * here as plain data. Both stage facts are read from `return_authorizations` and
+ * `return_declarations` on every load, so a reload lands on the same stage; this
+ * component's own state only ever moves them forward within one visit.
  *
  * ⛔ `AuthorizationFlow` IS REUSED, NOT REIMPLEMENTED. Its entire coupling to the
  * signed-in dashboard was one prop, and Stage 4 replaced that prop with the
@@ -26,11 +38,15 @@
 
 import { useEffect, useState } from "react";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Card } from "@/components/ui/card";
+import type { TaxRegion } from "@/config/tax-rates";
+import type { PreparePane } from "@/lib/calculator/steps";
+import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
-import { formatPence } from "@/lib/statement-parse/money";
 
 /**
  * What the preview fetch has got to.
@@ -203,6 +219,11 @@ export function ReturnCloseBody({
   needsCard,
   feePence,
   alreadyAuthorized,
+  declarationRecorded,
+  figures,
+  taxYear,
+  region,
+  businessDescription,
 }: {
   token: string;
   result: RecomputeResult;
@@ -220,8 +241,55 @@ export function ReturnCloseBody({
    */
   feePence: number | null;
   alreadyAuthorized: boolean;
+  /**
+   * Whether `return_declarations` already holds one for this case.
+   *
+   * ⛔ SERVER-DERIVED, LIKE `alreadyAuthorized` AND FOR THE SAME REASON. The
+   * stage of this page has to survive a reload: held in client memory alone, a
+   * subbie who declared and came back on their link would be asked to declare
+   * again, and one who closed the tab mid-form would find the gate gone.
+   */
+  declarationRecorded: boolean;
+  /**
+   * The authorised figures, for DISPLAY on the identity form.
+   *
+   * `/api/prepared-return` re-reads all of them from the `return_authorizations`
+   * snapshot server-side on the token branch and ignores whatever the form
+   * posts, so these can never change what is printed.
+   */
+  figures: FilingFigures;
+  taxYear: string;
+  /**
+   * The region the figure was computed under. Supplied, so `PrepareReturnForm`
+   * does not re-ask it: a subbie must not be able to contradict the band table
+   * their authorised figure was built on.
+   */
+  region: TaxRegion;
+  businessDescription: string;
 }) {
   const preview = useReturnPreview(token);
+  /**
+   * The two facts that decide the stage, each seeded from the server and only
+   * ever moved FORWARD by this session's own success.
+   *
+   * ⛔ `justDeclared` IS THE ONLY THING THAT MOUNTS THE IDENTITY FORM, alongside
+   * the server's own count. `PrepareReturnForm` hard-codes all four declaration
+   * confirmations to `true` on the strength of being reachable only through
+   * `DeclarationGate`, and `/api/prepared-return` cannot catch a breach because
+   * it re-validates the declaration's version and completeness — which a
+   * hard-coded `true` satisfies perfectly. So mounting the form before a row
+   * exists does not fail: it produces a signed-looking return whose declaration
+   * nobody made. Same invariant `PreparedReturnFlow` records for the dashboard.
+   */
+  const [justAuthorized, setJustAuthorized] = useState(false);
+  const [justDeclared, setJustDeclared] = useState(false);
+  // Panes are local state here, exactly as they are in `PreparedReturnFlow`:
+  // this page is a station reached by its own URL, not a step in a client-side
+  // wizard, so there is no step token for a pane to hang off.
+  const [pane, setPane] = useState<PreparePane | null>(null);
+
+  const authorized = alreadyAuthorized || justAuthorized;
+  const declared = declarationRecorded || justDeclared;
 
   /**
    * ⛔ NOTHING THAT TAKES MONEY RENDERS UNTIL THE RETURN IS ON SCREEN.
@@ -247,31 +315,6 @@ export function ReturnCloseBody({
 
       {canClose && (
         <>
-          {/*
-            THE PRICE AT THE MOMENT OF THE CLICK.
-
-            ⚠️ WHY THIS LINE EXISTS RATHER THAN `AuthorizationFlow`'s OWN
-            `savedFeePence`. That prop renders a priced button reading "Pay £X
-            and see my form", which is true on the dashboard because authorising
-            there reveals a link to the clean return. It is not true here: until
-            the token journey grows its own declaration and identity step,
-            authorising leads to "we'll be in touch", so a button promising the
-            form would instruct something this screen gives no way to do. The
-            protection `savedFeePence` was built for is that a customer holding a
-            mandate saw NO price at the click that moves their money, and that
-            protection is what this sentence carries instead.
-
-            The trigger wording is deliberately the same one the mandate text and
-            Terms §3 use. If one changes, they all change.
-          */}
-          {!alreadyAuthorized && !needsCard && feePence !== null && (
-            <p data-slot="fee-at-authorise" className="text-sm">
-              We&apos;ll take the {formatPence(feePence)} one-off fee from your
-              saved card once we hand you your completed return to file with
-              HMRC.
-            </p>
-          )}
-
           <AuthorizationFlow
             // The token is the whole proof. The route resolves the lead from it
             // server-side, so nothing here names a case.
@@ -281,13 +324,77 @@ export function ReturnCloseBody({
             flags={flags}
             needsCard={needsCard}
             alreadyAuthorized={alreadyAuthorized}
-            // ⛔ NULL ON PURPOSE, twice over. `savedFeePence` is withheld for the
-            // reason given above, and `preparedReturnHref` because the clean
-            // return is not reachable from this journey yet: linking the
-            // dashboard's copy would send an unsigned-in subbie to a sign-in wall.
-            savedFeePence={null}
+            // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
+            //
+            // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
+            // the reason it did is now gone. The priced button reads "Pay £X and
+            // see my form", which was FALSE here while authorising led only to
+            // "we'll be in touch" — an instruction the screen gave no way to
+            // follow. The declaration and identity steps below make it true, so
+            // the substitute line is deleted rather than kept: two places naming
+            // one price is exactly how a screen ends up quoting two.
+            savedFeePence={feePence}
+            // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
+            // to a separate page, and there is no separate page here: the onward
+            // step renders below, on this one. A href pointing anywhere would
+            // either leave the journey or reload the screen they are already on.
             preparedReturnHref={null}
+            // Reveals the declaration below without a round trip. The same fact
+            // is read from `return_authorizations` on every load, so a reload
+            // lands in the same place rather than back at the button.
+            onAuthorized={() => setJustAuthorized(true)}
           />
+
+          {/*
+            ⛔ THE ORDER IS AUTHORISE → DECLARE → IDENTITY, and every step of it
+            is a gate rather than a layout. Nobody who has not authorised (and so
+            not paid) reaches the declaration, and nobody without a recorded
+            declaration reaches the form that collects a UTR, a National
+            Insurance number, a date of birth, an address and bank details.
+
+            `AuthorizationFlow` stays mounted above rather than being swapped
+            out: its done branch is the ONLY place a customer whose card was
+            declined is ever told, and the only place the receipt appears.
+          */}
+          {authorized && !declared && (
+            <DeclarationGate
+              heading="Before we prepare your return"
+              intro="Please confirm each of these. All four are required before we prepare your return."
+              ctaLabel="Confirm and continue"
+              // The token is the proof here too. The route resolves the lead
+              // from it and records the declaration against that case.
+              ownership={{ kind: "token", token }}
+              source="upload_token_return"
+              onConfirmed={() => setJustDeclared(true)}
+            />
+          )}
+
+          {authorized && declared && (
+            <PrepareReturnForm
+              figures={figures}
+              // What makes this return's box 20 evidence-backed rather than
+              // self-reported: the route re-reads the snapshot for the lead the
+              // token resolves to and ignores the figures above.
+              ownership={{ kind: "token", token }}
+              taxYear={taxYear}
+              region={region}
+              businessDescription={businessDescription}
+              pane={pane}
+              onPane={setPane}
+              // ⛔ BACK GOES TO THE QUESTIONS STATION, never to /dashboard: this
+              // subbie has no session and would land on a sign-in wall.
+              //
+              // A document navigation rather than a router push, matching
+              // `CisSkipButton`: every station on this journey is its own
+              // server-rendered page whose stage is derived on the server, so a
+              // client-side push would carry stale state across.
+              onBack={() => {
+                window.location.assign(
+                  `/upload/${encodeURIComponent(token)}/questions`,
+                );
+              }}
+            />
+          )}
         </>
       )}
     </div>
