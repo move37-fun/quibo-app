@@ -87,4 +87,101 @@ describe("planBackfill", () => {
     // points with every individual figure still real. Same trap as Task 6.
     for (const p of plan) expect(p.workUsePercent).toBe(70);
   });
+
+  it("derives workUsePercent from a group_work_amount's declared pence, not inverted", () => {
+    // SCREWFIX's total is 37020p (4820 + 1200 + 31000). 9255p is an ASYMMETRIC
+    // quarter of it (25%) — not 50/50, which cannot distinguish a correct
+    // reading from an inverted one.
+    const plan = planBackfill(
+      [
+        accepted("materials", "2026-09-01"),
+        {
+          questionId: "group_work_amount:screwfix",
+          kind: "group_work_amount",
+          merchantKey: "screwfix",
+          workPence: 9255,
+        },
+      ],
+      [SCREWFIX],
+      new Map(),
+    );
+    for (const p of plan) expect(p.workUsePercent).toBe(25);
+  });
+
+  it("stamps exclusionReason 'declined' for a rejected confirm, with no category", () => {
+    const plan = planBackfill(
+      [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "materials",
+        },
+      ],
+      [SCREWFIX],
+      new Map(),
+    );
+    expect(plan).toHaveLength(3);
+    for (const p of plan) {
+      expect(p.exclusionReason).toBe("declined");
+      expect(p.category).toBeNull();
+    }
+  });
+
+  it("stamps exclusionReason 'never_allowable' for an uncorrected deny-list match", () => {
+    const plan = planBackfill(
+      [
+        {
+          questionId: "deny_list_correction:screwfix",
+          kind: "deny_list_correction",
+          category: null,
+        },
+      ],
+      [SCREWFIX],
+      new Map(),
+    );
+    expect(plan).toHaveLength(3);
+    for (const p of plan) {
+      expect(p.exclusionReason).toBe("never_allowable");
+      expect(p.category).toBeNull();
+    }
+  });
+
+  it("skips a group accepted with no explicit category and no proposal to fall back on", () => {
+    const plan = planBackfill(
+      [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+      ],
+      [SCREWFIX],
+      new Map(),
+    );
+    expect(plan).toHaveLength(0);
+  });
+
+  it("skips a group with COMPETING category answers rather than guessing between them", () => {
+    // Both a confirm_batch (from when the proposal was `proposed`) and a
+    // deny_list_correction (from after it was re-categorised to
+    // `never_allowable`, or vice versa) are on file for the same merchant.
+    // Production picks the CURRENT one via the proposal's own outcome.kind;
+    // this backfill has no proposal to consult, so picking either risks
+    // writing a stale category rather than merely skipping one.
+    const plan = planBackfill(
+      [
+        accepted("materials", "2026-09-01"),
+        {
+          questionId: "deny_list_correction:screwfix",
+          kind: "deny_list_correction",
+          category: "other",
+        },
+      ],
+      [SCREWFIX],
+      new Map(),
+    );
+    expect(plan).toHaveLength(0);
+  });
 });

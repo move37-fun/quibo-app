@@ -164,13 +164,37 @@ export function planBackfill(answers, groups, existing) {
     const bucket = byMerchant.get(group.merchantKey);
     if (!bucket) continue; // never answered at group level: nothing to backfill
 
-    const categoryAnswer = bucket.find(
+    // Production's `decidingAnswer` (lib/live-questions/effective-category.ts)
+    // picks the category-answer KIND off the proposal's CURRENT
+    // `outcome.kind` — `proposed` reads confirm_batch/confirm_group,
+    // `never_allowable` reads deny_list_correction — and those are mutually
+    // exclusive by construction: an outcome has exactly one kind, so exactly
+    // one of the two question ids was ever asked at a time. This backfill has
+    // no Proposal to consult (by the same standing ruling as the
+    // category-null skip below), so it cannot re-derive which kind is
+    // CURRENT. If a merchant's proposal outcome changed after the customer
+    // answered under the old one (e.g. re-categorised from `proposed` to
+    // `never_allowable`), BOTH a confirm_* and a deny_list_correction answer
+    // can be on file for the same group, and picking either one risks
+    // writing the STALE category rather than merely skipping — a wrong
+    // disposition, not an absent one. So: more than one competing kind means
+    // skip, never guess.
+    const categoryAnswers = bucket.filter(
       (a) =>
         a.kind === "confirm_batch" ||
         a.kind === "confirm_group" ||
         a.kind === "deny_list_correction",
     );
-    if (!categoryAnswer) continue; // only a narrowing answer on file, with no category ever decided
+    if (categoryAnswers.length === 0) continue; // only a narrowing answer on file, with no category ever decided
+    if (categoryAnswers.length > 1) {
+      console.warn(
+        `[backfill] skipping ${group.merchantKey}: competing category answers (${categoryAnswers
+          .map((a) => a.kind)
+          .join(", ")}) with no proposal to pick between`,
+      );
+      continue;
+    }
+    const [categoryAnswer] = categoryAnswers;
 
     // The two reasons the live dual-write can name directly off a
     // group-scoped answer's own kind, with no Proposal in hand — see
