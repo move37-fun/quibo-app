@@ -74,8 +74,7 @@ export function CisStepBody({
    * artefact read must still leave a subbie who genuinely has nothing to send
    * a way past this step; withholding the control on a failed read would
    * strand exactly the person it was built for. Showing it to someone who has
-   * already sent statements is the milder failure, and the caller only ever
-   * passes `false` here when it could not read, not when it read "no".
+   * already sent statements is the milder failure.
    */
   cisDocumentsReceived: boolean;
 }) {
