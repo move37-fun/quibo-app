@@ -77,13 +77,11 @@
  */
 
 import { NextResponse } from "next/server";
-import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
-import type { BatchRow } from "@/lib/bank-statements/store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";

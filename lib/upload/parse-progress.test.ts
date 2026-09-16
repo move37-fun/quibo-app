@@ -4,10 +4,7 @@ import type {
   ParsedBankStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
-import {
-  buildMergedParseProgress,
-  buildParseProgress,
-} from "./parse-progress";
+import { buildMergedParseProgress, buildParseProgress } from "./parse-progress";
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 

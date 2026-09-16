@@ -95,27 +95,52 @@ list reports every batch's files rather than the newest batch's.
 
 ### 3.3 The dedupe rule, which is the careful part
 
+> **AMENDED 16 Sep 2026, during implementation.** This section originally
+> specified deduping by **account label**: two batches were the same account when
+> their `accountLabel` matched after normalising, and within one label only the
+> newest survived. **That design is unbuildable and was not built.** The label is
+> optional in the form (`AccountBlock`: "Which account? (optional)"), so it can
+> be absent; and `readBatch` selects `id, lead_id, uploaded_at, files` and does
+> not select `account_label` at all, so it is not even reachable from
+> `loadCaseProposals` without widening that query. The rule below is what ships.
+> (An earlier draft of this amendment also argued the label is "usually NULL".
+> Nobody had checked, and a re-count on quibo-live found both live rows carrying
+> one. The two structural reasons above need no such claim.)
+
 A merge must not turn a genuine re-upload into double-counted spend. An
 overstated refund is a worse failure than the under-claim being fixed, so the
 rule defaults to the conservative side.
 
-Two batches are **the same account** when their `accountLabel` matches, after
-normalising (trimmed, case-folded). Within one account label, only the **newest**
-batch survives; the supersede rule is preserved exactly where it was designed to
-apply. Across different account labels, every batch contributes.
+**The unit of identity is the PAYMENT, not the batch and not the account.**
+`dedupeCandidateLines` keys a line on its date, its narrative normalised for
+whitespace and case only, and its exact pence. First occurrence wins, and the
+caller passes batches newest first.
 
 Consequences, deliberate:
 
-- A subbie re-sending "Barclays current" after a failed parse supersedes their
-  earlier "Barclays current", as today.
-- A subbie sending "Barclays current" and "Halifax savings" gets both, which is
-  the fix.
-- A subbie who types the same label for two genuinely different accounts loses
-  one. That is the conservative direction (under-claim, not over-claim), it is
-  visible to them on the review list, and the add-more control gives them a way
-  to correct it. A future refinement could dedupe on parsed sort code and
-  account number rather than the typed label, which is strictly better but needs
-  the parse output to carry them; out of scope here.
+- A subbie re-sending the same statement after a failed parse has its payments
+  counted once, which is what the supersede rule used to achieve by dropping the
+  whole batch.
+- A subbie sending two accounts gets both, which is the fix.
+- Two genuinely distinct payments of the same amount, on the same day, at the
+  same merchant, across two accounts collapse into one. A real loss, and the
+  right direction: the subbie sees every payment behind a group before answering
+  (`GroupLines`), so an absence is visible and correctable, whereas a phantom
+  duplicate is invisible and lands on a return.
+- ⛔ **One over-claim is left open, knowingly.** Re-uploading the same period as
+  a DIFFERENTLY FORMATTED export (a re-issued PDF, a second parse wording a line
+  differently) counts every payment in it twice, because the narratives differ so
+  the lines do not collapse. The newest-batch-only rule prevented this by
+  construction and the merge gives it up. Widening the key is not the answer: date
+  plus pence alone would collapse distinct payments on an ordinary case to prevent
+  an unusual one. The fix, when wanted, is a cross-batch period-overlap check
+  (`period_start` / `period_end` are on the batch rows). **Re-read this before
+  §4.8's "add more" controls ship**, because they make re-sending common.
+- ⚠️ **Only the newest CONTRIBUTING batch keeps its `sourceFileIndex`.** An index
+  addresses one batch's file list, and the returned `batchId` names the batch the
+  opener resolves against, so an index carried over from another batch would open
+  a different document and present it as the source of a payment. Every other
+  batch's lines carry null, which `GroupLines` already renders as no link.
 - Two batches that reconcile separately stay separately reconciled. The
   `Reconciled<T>` brand is per batch and this merge does not weaken it: it
   merges proposals that are already branded, it does not combine unreconciled
@@ -123,13 +148,31 @@ Consequences, deliberate:
 
 ### 3.4 What must not change
 
-- `409 batch_superseded` stays. It still refuses categorising a batch that a
-  newer batch **for the same account** has replaced, which is the transmission
-  it was written to prevent.
+> **AMENDED 16 Sep 2026.** This section originally said `409 batch_superseded`
+> stays. **It was removed instead**, and had to be: its whole rationale was that
+> `loadCaseProposals` reads the newest batch only, which §3.2 deletes. Worse, it
+> had become the bug. Every batch insert kicks off its own pipeline and
+> categorisation lands long after parsing, so on a multi-account submit the first
+> account always reached the categorise step with the second already newest and
+> was refused every time, leaving its spend as groups with no proposals behind
+> them: visible to the subbie and impossible to ask about. Merging the read
+> without lifting the write would have delivered a fix that does not fix.
+
 - `unavailable` is still never folded into `none`. If ANY batch read fails, the
   merged result is `unavailable`: a partial merge that silently drops an
   unreadable batch would under-claim in exactly the way this section exists to
   stop.
+- **A batch that is not ready is never silently skipped either**, which the
+  original draft of this plan got wrong. `incomplete` (still parsing) holds the
+  WHOLE case, because it is going to become usable and answering without it hands
+  back a figure missing a bank account that the subbie can authorise and be
+  charged for. `unchained` (permanently unusable) contributes no lines but has
+  every family it holds named on `blockedFamilies`, so the figure declares what it
+  leaves out rather than quietly shrinking.
+- **Each batch is assessed on its OWN chain.** `assessBatchForGrouping` chains a
+  document family as one run, and two accounts overlap in period by construction,
+  so assessing a concatenation produces a chain that can never join. Both merged
+  surfaces (`loadCaseProposals`, `buildMergedParseProgress`) assess per batch.
 - No figure is recomputed here. This changes which proposals reach the surface,
   never what a proposal says.
 

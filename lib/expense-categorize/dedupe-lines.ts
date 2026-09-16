@@ -41,6 +41,31 @@ import type { CandidateLine } from "./types";
  * FIRST OCCURRENCE WINS. The caller passes batches newest-first, so the
  * surviving copy is the one whose `sourceFileIndex` still resolves against
  * `CaseProposals.batchId`.
+ *
+ * ---------------------------------------------------------------------------
+ * ⛔ THE ONE OVER-CLAIM THIS DOES NOT CATCH, NAMED RATHER THAN LEFT SILENT.
+ * ---------------------------------------------------------------------------
+ * The key includes the NARRATIVE, so it collapses the same statement sent twice
+ * only while both exports transcribe it the same way. A subbie who re-uploads
+ * the SAME PERIOD as a differently formatted export (a bank re-issues a PDF, or
+ * a second parse run words a line differently) gets every payment in it counted
+ * TWICE: expenses over-stated, refund over-stated, and it reconciles perfectly
+ * on screen because each batch chains fine on its own.
+ *
+ * The newest-batch-only rule used to make that impossible by construction, and
+ * merging gave it up. Nothing has replaced it: `assessBatchForGrouping` refuses
+ * the same month twice WITHIN a batch, and no check spans batches.
+ *
+ * Widening the key is not the fix. Dropping the narrative (date + pence alone)
+ * would collapse two genuinely distinct payments of the same amount on the same
+ * day, which is a real under-claim on an ordinary case, to prevent an unusual
+ * one. The fix, when it is wanted, is a cross-batch period-overlap check: the
+ * batch rows already carry `period_start` and `period_end`, though `readBatch`
+ * does not currently select them.
+ *
+ * ⚠️ RE-READ THIS BEFORE SHIPPING THE PER-FAMILY "ADD MORE" CONTROLS. They exist
+ * to invite a subbie to send more documents, which makes the re-upload path
+ * common rather than unusual, and this risk scales with it.
  */
 export function dedupeCandidateLines(
   lines: readonly CandidateLine[],

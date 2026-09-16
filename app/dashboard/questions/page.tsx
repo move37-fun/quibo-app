@@ -287,8 +287,10 @@ export default async function QuestionsPage({
   // shows, for the same reason.
   if (answerScopes === null) return <LoadFailureNotice stations={stations} />;
 
-  // Categorise is now WIRED: proposals for this case's newest reconciled batch
-  // become the per-merchant questions. `unavailable` is deliberately NOT folded
+  // Categorise is now WIRED: proposals from EVERY batch this case has, merged
+  // (16 Sep 2026), become the per-merchant questions. It read the newest batch
+  // alone before, which asked a subbie about one of their bank accounts and
+  // silently dropped the rest. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);

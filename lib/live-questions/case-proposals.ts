@@ -42,7 +42,13 @@
  *    own chain check). Disclosing to the customer that some documents could
  *    not be used and the figure may be incomplete is Task 5's job, not this
  *    module's — this module only decides whether ANY usable figure exists.
- *    `awaiting_processing` is reserved for when NO family is usable at
+ *    That per-family rule is PER BATCH. Across batches the rule is stricter
+ *    and lives in the loop below: a batch still `incomplete` holds the WHOLE
+ *    case (it is going to become usable, and answering without it would hand
+ *    back a figure missing a bank account), while a batch that can never
+ *    chain contributes nothing but has its families named on
+ *    `blockedFamilies`, so the figure declares what it leaves out.
+ *    `awaiting_processing` is reserved for when NO batch is usable at
  *    all — every status still `unparsed`/`no_file`, a family's only files
  *    all failed with nothing else present, or every family that did parse
  *    fails to chain. "Incomplete" is checked against the batch's own file
@@ -64,8 +70,13 @@
  * `lead_missing_tax_year`). The column records which year a proposal was made
  * FOR, and the batch id it is joined on already scopes the read to one upload —
  * a batch belongs to exactly one year's worth of statements, so filtering by
- * year could only ever drop rows, never disambiguate them. If a case ever
- * spans years, the batch is the unit that splits, not this query.
+ * year could only ever drop rows, never disambiguate them.
+ *
+ * ⚠️ That last point USED to end "if a case ever spans years, the batch is the
+ * unit that splits, not this query", which stopped being true on 16 Sep 2026:
+ * this query now merges every batch a lead has, so batches no longer split a
+ * case by anything. A case spanning two tax years would need a year filter
+ * here, and `categorize_proposals.tax_year` is the column it would use.
  */
 
 import {
