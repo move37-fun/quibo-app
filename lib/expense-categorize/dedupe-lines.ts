@@ -59,13 +59,24 @@ import type { CandidateLine } from "./types";
  * Widening the key is not the fix. Dropping the narrative (date + pence alone)
  * would collapse two genuinely distinct payments of the same amount on the same
  * day, which is a real under-claim on an ordinary case, to prevent an unusual
- * one. The fix, when it is wanted, is a cross-batch period-overlap check: the
- * batch rows already carry `period_start` and `period_end`, though `readBatch`
- * does not currently select them.
+ * one. The fix, when it is wanted, is a cross-batch period-overlap check.
  *
- * ⚠️ RE-READ THIS BEFORE SHIPPING THE PER-FAMILY "ADD MORE" CONTROLS. They exist
- * to invite a subbie to send more documents, which makes the re-upload path
- * common rather than unusual, and this risk scales with it.
+ * ⚠️ AND THAT CHECK MUST READ THE PARSED STATEMENTS, NOT THE BATCH ROWS. An
+ * earlier draft of this comment pointed at `bank_statement_uploads`'
+ * `period_start` / `period_end`, noting only that `readBatch` does not select
+ * them. Selecting them would not be enough: both are OPTIONAL and typed by the
+ * customer, so they are empty for anyone who skipped the fields, and — since
+ * 16 Sep 2026 — for every batch the "Add more" popover creates, which asks for
+ * neither. `ParsedBankStatement` / `ParsedCardStatement` carry their own
+ * `periodStart` / `periodEnd`, read off the document by the model, and
+ * `missing_period` is a reconciliation failure — so any statement that reaches
+ * grouping at all necessarily has them. That is the source to use.
+ *
+ * ⚠️ THE PER-FAMILY "ADD MORE" CONTROLS HAVE NOW SHIPPED (16 Sep 2026,
+ * `AddMoreStatements`), which is what this warning was waiting for. They invite
+ * a subbie to send more documents from the review step itself, so the
+ * re-upload path is now routine rather than unusual and this risk scales with
+ * it. It remains accepted, not closed.
  */
 export function dedupeCandidateLines(
   lines: readonly CandidateLine[],
