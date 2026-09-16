@@ -250,6 +250,73 @@ describe("TransactionLedger — correcting one payment", () => {
   });
 
   /**
+   * ⛔ SAVE WITH NOTHING CHANGED MUST POST WHAT THE ROW SAYS, AND THE ROW MUST
+   * SAY WHAT THE CLAIM USES.
+   *
+   * This is the seam that shipped an over-claim. `resolveGroupLines` gives an
+   * undecided line `workUsePercent: 100`, meaning "we have no row" — not "the
+   * customer said 100". The ledger seeded its share input from that, so opening
+   * one row and pressing Save WITHOUT TOUCHING ANYTHING posted 100 back as a
+   * `decidedBy: "line"` row, which `reconcileGroupLines` deliberately EXEMPTS
+   * from the group-share cap. An EE group of six £100 payments under a
+   * 40%-private apportionment became 5×£100×0.6 + £100×1.0 = £400 against the
+   * group path's £360.
+   *
+   * The fix is upstream, in `buildLedger`: `LedgerRow.workUsePercent` is now the
+   * RECONCILED share, so seeding from the row is safe. This test pins the
+   * component half — that Save sends the row's own figure and invents nothing.
+   *
+   * ⚠️ SAY PLAINLY WHAT THIS DOES AND DOES NOT CATCH. It would have PASSED
+   * against the broken build, because the component always seeded from the row;
+   * what was wrong was the row. The load-bearing regression guard is
+   * `lib/dispositions/ledger.test.ts`'s "the share it shows is the share the
+   * claim uses". This test is here so that the component half cannot later
+   * regress into inventing a seed of its own and leave that suite still green.
+   *
+   * ⚠️ 60, NEVER 50. A half-and-half share is invariant under the work/private
+   * inversion, so it would pass against an implementation that had the two the
+   * wrong way round.
+   */
+  it("posts the row's OWN share when the subbie saves without changing anything", async () => {
+    vi.useFakeTimers();
+    // Typed `readonly unknown[]` because `LedgerEdit` is deliberately
+    // module-private to TransactionLedger.tsx; the payload is asserted on
+    // below rather than exporting a type purely for a test.
+    const onSave = vi.fn(async (_edits: readonly unknown[]) => true);
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            lineKey: "a",
+            category: "phone_and_internet",
+            // What `buildLedger` now hands down for an undecided line in a
+            // group whose apportionment is 40% private.
+            workUsePercent: 60,
+            source: "suggested",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+      />,
+    );
+    open();
+    // No change to either control — the exact gesture that used to over-claim.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const edits = onSave.mock.calls[0][0] as readonly {
+      workUsePercent: number;
+      category: string | null;
+    }[];
+    expect(edits).toHaveLength(1);
+    expect(edits[0].workUsePercent).toBe(60);
+    expect(edits[0].category).toBe("phone_and_internet");
+  });
+
+  /**
    * ⛔ UNDO CANCELS THE SEND; IT NEVER REVERSES ONE. `transaction_dispositions`
    * is append-only, so an undo that posted the previous values back would have
    * to stamp them `decidedBy: "line"` — the tag that EXEMPTS a row from

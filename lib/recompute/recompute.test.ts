@@ -27,6 +27,7 @@ function input(over: Partial<RecomputeInput> = {}): RecomputeInput {
     // No group is line-editable in these fixtures: none of them exercises the
     // ledger, and an empty set declines every per-line control (fail-closed).
     lineEditableMerchantKeys: new Set<string>(),
+    groupWorkShareByMerchantKey: new Map(),
   };
   return {
     taxYear: "2025/26",
@@ -223,6 +224,7 @@ describe("recompute", () => {
           excluded: [],
           outstanding,
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         },
       }),
     );
@@ -248,6 +250,7 @@ describe("recompute", () => {
           excluded: [],
           outstanding: [],
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         },
       }),
     );

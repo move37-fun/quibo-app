@@ -13,7 +13,18 @@
 -- That makes the product's central compliance invariant structural rather than
 -- derived:
 --
---     only a line with a row in this table reaches a return.
+--     a line's own row, where it has one, is what reaches a return.
+--
+-- ⚠️ AND WHERE IT HAS NONE, THE GROUP'S OWN ANSWER IS INHERITED — this is NOT
+-- "no row, no claim", and the shorter sentence that used to sit here said it
+-- was. `reconcileGroupLines` (lib/live-questions/apply.ts) fills an undecided
+-- line with the group-level answer the customer already gave, because dropping
+-- it would make a payment added to an already-answered merchant by a LATER
+-- upload vanish from the claim with nothing on screen to say so. The invariant
+-- is about AUTHORITY, not presence: nothing the AI thinks reaches a return on
+-- its own, and a row here always outranks the group answer it departs from.
+-- A future reader who "restores" the older wording reintroduces a silent
+-- under-claim.
 --
 -- A stored `decided_by = 'ai'` would be a row that must never reach a return
 -- sitting in the table whose entire meaning is "this reaches a return". There
@@ -142,7 +153,7 @@ alter table public.transaction_dispositions enable row level security;
 revoke all on public.transaction_dispositions from anon, authenticated;
 
 comment on table public.transaction_dispositions is
-  'One row per transaction the customer has decided about. Only a line with a row here reaches a return. The AI never writes here — it writes categorize_proposals.';
+  'One row per transaction the customer has decided about, and it outranks the group answer it departs from. A line with no row here inherits its group answer (reconcileGroupLines) rather than being dropped. The AI never writes here - it writes categorize_proposals.';
 comment on column public.transaction_dispositions.profile_id is
   'The verified profile that decided this, or NULL when decided by the holder of the upload token for lead_id. Never backfilled — the table is append-only.';
 comment on column public.transaction_dispositions.category is

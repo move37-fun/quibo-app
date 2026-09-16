@@ -32,6 +32,7 @@ function applied(confirmed: ConfirmedClaim[]): AppliedAnswers {
     excluded: [],
     outstanding: [],
     lineEditableMerchantKeys: new Set<string>(),
+    groupWorkShareByMerchantKey: new Map(),
   };
 }
 

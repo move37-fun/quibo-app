@@ -16,8 +16,16 @@
  * newest row per `line_key`, never a row mutated in place.
  *
  * ⛔ THE AI NEVER WRITES HERE. `categorize_proposals` keeps holding what the
- * classifier thinks; only a line with a row in THIS table reaches a return.
- * There is deliberately no `decided_by: "ai"` — see the migration's header.
+ * classifier thinks; a line's own row, where it has one, is what reaches a
+ * return, and it outranks the group answer it departs from. There is
+ * deliberately no `decided_by: "ai"` — see the migration's header.
+ *
+ * ⚠️ BUT "ONLY A LINE WITH A ROW HERE REACHES A RETURN" IS NOT TRUE, AND USED
+ * TO BE WRITTEN HERE AS THOUGH IT WERE. `reconcileGroupLines`
+ * (lib/live-questions/apply.ts) makes an UNDECIDED line inherit its group's own
+ * answer, deliberately: dropping it would make a payment added to an
+ * already-answered merchant by a later upload disappear from the claim, a
+ * silent under-claim. Restoring the stronger sentence would reintroduce it.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -162,6 +170,20 @@ function toRow(input: SaveDispositionInput): Record<string, unknown> {
 }
 
 /**
+ * One page of `listDispositions`' paginated read. Comfortably under PostgREST's
+ * usual `db-max-rows`, so a page is ours to size rather than the server's.
+ */
+const DISPOSITION_PAGE_SIZE = 1000;
+
+/**
+ * The ceiling past which the read REFUSES rather than returning what it has.
+ * 50,000 rows for one lead is far beyond anything a year of statements can
+ * produce, so hitting it means something is wrong — and a wrong-but-plausible
+ * map here moves money, which is why it is a refusal and not a truncation.
+ */
+const MAX_DISPOSITION_PAGES = 50;
+
+/**
  * Supabase-backed store. Reads/writes `transaction_dispositions` using the
  * service-role client (RLS-bypassing), so it must only run server-side.
  */
@@ -171,45 +193,80 @@ export class SupabaseDispositionStore implements DispositionStore {
   async listDispositions(
     leadId: string,
   ): Promise<ReadonlyMap<string, Disposition> | null> {
-    const { data, error } = await this.client
-      .from("transaction_dispositions")
-      .select(
-        "line_key, merchant_key, category, work_use_percent, exclusion_reason, decided_by, decided_at",
-      )
-      .eq("lead_id", leadId)
-      // `seq` (bigserial, see the migration) breaks ties on `decided_at` — a
-      // bulk write of a whole group shares one timestamp, and Postgres gives
-      // no ordering guarantee for equal timestamps.
-      .order("decided_at", { ascending: false })
-      .order("seq", { ascending: false });
-
-    if (error) {
-      console.error("[dispositions] select failed", error.message);
-      // ⚠️ NULL, NEVER AN EMPTY MAP. An empty map means "this lead has decided
-      // nothing", which a caller correctly reads as "nothing overrides the AI's
-      // proposal" — so returning one on a failed read would silently fall back
-      // to every proposal as though the customer had reviewed and accepted it.
-      return null;
-    }
-
-    // Latest-per-line: rows arrive newest-first, so keep only the first
-    // sighting of each line_key.
-    const seen = new Set<string>();
+    // ⛔ PAGINATED, BECAUSE "ALL ROWS" IS THE ONLY CORRECT ANSWER AND PostgREST
+    // WILL NOT GIVE IT UNASKED. An unbounded select is capped by the project's
+    // `db-max-rows` and returns the first page with NO error and NO signal that
+    // anything was dropped. This table is APPEND-ONLY, so its row count grows
+    // with every correction and every group re-answer, and a dropped row is not
+    // a cosmetic loss: the line it belonged to reads as undecided, so
+    // `reconcileGroupLines` gives it the GROUP's answer instead of the
+    // customer's own — a payment they excluded quietly comes back onto the
+    // return. A `.limit()` would only choose which rows to lose.
+    //
+    // ⚠️ ASCENDING, WITH LAST-SIGHTING-WINS, AND THAT DIRECTION IS THE POINT.
+    // Paging newest-first over a table that only ever gains newest rows lets a
+    // concurrent insert shift every unread row back by one across a page
+    // boundary, silently skipping one. Ascending, a concurrent insert can only
+    // land AFTER the cursor, in a page still to be read. The ordering key is
+    // unchanged — `(decided_at, seq)`, just walked the other way — so which row
+    // is "current" for a line is decided exactly as before.
     const dispositions = new Map<string, Disposition>();
-    for (const row of data ?? []) {
-      if (seen.has(row.line_key)) continue;
-      seen.add(row.line_key);
-      dispositions.set(row.line_key, {
-        lineKey: row.line_key,
-        merchantKey: row.merchant_key,
-        category: row.category as ExpenseCategoryId | null,
-        workUsePercent: row.work_use_percent,
-        exclusionReason: row.exclusion_reason as ExclusionReason | null,
-        decidedBy: row.decided_by as "bulk" | "line",
-        decidedAt: row.decided_at,
-      });
+    for (let page = 0; page < MAX_DISPOSITION_PAGES; page++) {
+      const from = page * DISPOSITION_PAGE_SIZE;
+      const { data, error } = await this.client
+        .from("transaction_dispositions")
+        .select(
+          "line_key, merchant_key, category, work_use_percent, exclusion_reason, decided_by, decided_at",
+        )
+        .eq("lead_id", leadId)
+        // `seq` (bigserial, see the migration) breaks ties on `decided_at` — a
+        // bulk write of a whole group shares one timestamp, and Postgres gives
+        // no ordering guarantee for equal timestamps.
+        .order("decided_at", { ascending: true })
+        .order("seq", { ascending: true })
+        .range(from, from + DISPOSITION_PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[dispositions] select failed", error.message);
+        // ⚠️ NULL, NEVER AN EMPTY MAP. An empty map means "this lead has decided
+        // nothing", which a caller correctly reads as "nothing overrides the AI's
+        // proposal" — so returning one on a failed read would silently fall back
+        // to every proposal as though the customer had reviewed and accepted it.
+        // A PARTIAL map is worse still, which is why a mid-pagination failure
+        // discards the pages already read rather than returning them.
+        return null;
+      }
+
+      const rows = data ?? [];
+      // Oldest-first, so a later row for the same line OVERWRITES an earlier
+      // one and the last sighting is the current decision.
+      for (const row of rows) {
+        dispositions.set(row.line_key, {
+          lineKey: row.line_key,
+          merchantKey: row.merchant_key,
+          category: row.category as ExpenseCategoryId | null,
+          workUsePercent: row.work_use_percent,
+          exclusionReason: row.exclusion_reason as ExclusionReason | null,
+          decidedBy: row.decided_by as "bulk" | "line",
+          decidedAt: row.decided_at,
+        });
+      }
+      // A short page is the end of the data. PostgREST may also cap a page below
+      // what we asked for (`db-max-rows`), in which case this reads as the end
+      // too — which is why the ceiling below exists rather than trusting it.
+      if (rows.length < DISPOSITION_PAGE_SIZE) return dispositions;
     }
-    return dispositions;
+
+    // ⛔ REFUSED, NOT TRUNCATED. Past the ceiling we cannot say we have every
+    // row, and the whole reason for paginating is that a map missing rows is
+    // indistinguishable from a customer who never decided those lines. Null is
+    // the value every caller already refuses on.
+    console.error(
+      "[dispositions] pagination ceiling hit for lead",
+      leadId,
+      `(> ${MAX_DISPOSITION_PAGES * DISPOSITION_PAGE_SIZE} rows)`,
+    );
+    return null;
   }
 
   async saveDispositions(

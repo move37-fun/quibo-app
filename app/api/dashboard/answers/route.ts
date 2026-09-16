@@ -1448,14 +1448,44 @@ export async function POST(request: Request) {
   // ⛔ WHICH ANSWERS QUALIFY is decided by `groupScopedMerchantKey`
   // (lib/expense-form/answer-scope.ts), the SAME check `scopeForGroupScopedAnswer`
   // above already runs to decide what to scope-stamp — both derive from the
-  // one exported `GROUP_SCOPED_QUESTION_ID_PREFIXES` list, so the set fanned
-  // out here can never disagree with the set treated as group-scoped
-  // elsewhere in this route. A case-level answer (turnover, disposal,
-  // use-of-home, every vehicle question) has no merchant-group prefix at all
-  // and is skipped outright.
+  // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
+  // disagree with the set treated as group-scoped elsewhere in this route. A
+  // case-level answer (turnover, disposal, use-of-home, every vehicle question)
+  // has no merchant-group prefix at all and is skipped outright.
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
   );
+
+  // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
+  //
+  // Re-answering a merchant's confirmation is a supported gesture
+  // (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out below writes one
+  // `decidedBy: "bulk"` row per line of the group. Reads are latest-wins, so
+  // without this the second answer silently buried the first: a subbie who had
+  // marked ONE £310 Screwfix payment "not for the business" got it stamped back
+  // to `materials, 100%` by re-confirming Screwfix, the £310 returned to the
+  // return, and the ledger then attributed that to them ("You changed this").
+  // Nothing on any screen said so.
+  //
+  // ⚠️ AND A FAILED READ SKIPS THE FAN-OUT ENTIRELY, which costs nothing.
+  // `reconcileGroupLines` (lib/live-questions/apply.ts) makes an UNDECIDED line
+  // inherit its group's own answer, so a lead with no rows for this group claims
+  // exactly what the group path would have claimed. Fanning out blind, by
+  // contrast, would destroy a decision the customer cannot get back. The
+  // asymmetry is the whole argument for failing closed here rather than, as
+  // every other branch of this block does, carrying on.
+  const existingDispositions = await getDispositionStore()
+    .listDispositions(leadId)
+    .catch(() => null);
+  if (existingDispositions === null) {
+    // Logged without the merchant key — see the fan-out failure logs below for
+    // why a narrative and a case id must not be paired in a Worker log.
+    console.error(
+      "[dispositions] fan-out skipped, disposition read unavailable for lead",
+      leadId,
+    );
+    return NextResponse.json({ ok: true }, { status: 201 });
+  }
   for (const answer of answers) {
     const merchantKey = groupScopedMerchantKey(answer.questionId);
     if (merchantKey === null) continue; // case-level or per-vehicle: no group to fan out over
@@ -1495,28 +1525,46 @@ export async function POST(request: Request) {
 
     const dispositionInputs: SaveDispositionInput[] = dispositionKeys(
       proposal.group.lines,
-    ).map((lineKey) => ({
-      leadId,
-      profileId: answeredByProfileId,
-      batchId: proposalsResult.batchId,
-      lineKey,
-      merchantKey,
-      category,
-      workUsePercent,
-      exclusionReason,
-      decidedBy: "bulk",
-      ruleVersion: EXPENSE_FORM_RULE_VERSION,
-    }));
+    )
+      // ⛔ A `"line"` ROW IS NEVER OVERWRITTEN BY A GROUP ANSWER. See the read
+      // above. The narrower, later, payment-specific statement wins: the
+      // customer can still change that one payment back in the ledger, which is
+      // a gesture they can see, whereas the clobber was one they could not.
+      .filter(
+        (lineKey) => existingDispositions.get(lineKey)?.decidedBy !== "line",
+      )
+      .map((lineKey) => ({
+        leadId,
+        profileId: answeredByProfileId,
+        batchId: proposalsResult.batchId,
+        lineKey,
+        merchantKey,
+        category,
+        workUsePercent,
+        exclusionReason,
+        decidedBy: "bulk",
+        ruleVersion: EXPENSE_FORM_RULE_VERSION,
+      }));
 
+    // Every line of this group already carries the customer's own per-line
+    // decision, so the group answer has nothing left to say about it. Skipped
+    // rather than sent as an empty insert, which PostgREST would reject.
+    if (dispositionInputs.length === 0) continue;
+
+    // ⚠️ THE MERCHANT KEY IS DELIBERATELY ABSENT FROM BOTH LOGS BELOW. It is a
+    // normalised merchant narrative — "SCREWFIX 402", "THE DOG AND DUCK" — and
+    // printing it beside `leadId` would put a subbie's spending next to their
+    // case id in the Worker log, which nothing else in app/ or lib/ does. The
+    // line COUNT is what an operator actually needs to size the repair, and the
+    // backfill re-derives the rest from the case itself.
     try {
       const dispositionsSaved =
         await getDispositionStore().saveDispositions(dispositionInputs);
       if (!dispositionsSaved) {
         console.error(
-          "[dispositions] fan-out failed for merchant",
-          merchantKey,
-          "lead",
+          "[dispositions] fan-out failed for lead",
           leadId,
+          `(${dispositionInputs.length} lines)`,
         );
       }
     } catch (err) {
@@ -1524,10 +1572,9 @@ export async function POST(request: Request) {
       // propagated. See the module-level comment above for why a miss here
       // must not cost the customer the answer already saved.
       console.error(
-        "[dispositions] fan-out threw for merchant",
-        merchantKey,
-        "lead",
+        "[dispositions] fan-out threw for lead",
         leadId,
+        `(${dispositionInputs.length} lines)`,
         err,
       );
     }

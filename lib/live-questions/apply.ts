@@ -23,6 +23,7 @@ import {
 import { claimsFromResolvedLines } from "@/lib/dispositions/claims";
 import {
   type ResolvedLine,
+  reconciledWorkUsePercent,
   resolveGroupLines,
 } from "@/lib/dispositions/resolve";
 import type { Disposition } from "@/lib/dispositions/store";
@@ -84,6 +85,26 @@ export interface AppliedAnswers {
    * group-wide by `claimRescuedGroup`, which never looks at a line.
    */
   lineEditableMerchantKeys: ReadonlySet<string>;
+  /**
+   * For each line-editable group, the work-use share its GROUP-LEVEL answers
+   * imply — a `group_work_amount` or an `apportionment`. Absent means no
+   * group-level answer would have reduced that group's claim at all.
+   *
+   * ⛔ WHAT THE LEDGER SEEDS ITS "CHANGE THIS" CONTROL FROM, and it is produced
+   * here for the same reason `lineEditableMerchantKeys` is: the share depends on
+   * the case's own answers, which a `Proposal` cannot see. Before it existed the
+   * ledger showed an undecided line as 100% work while `reconcileGroupLines`
+   * claimed it at the group's share, so pressing Save without changing anything
+   * posted that invented 100 back as a `"line"` row — which is deliberately
+   * EXEMPT from the cap. Six £100 payments under a 40%-private apportionment
+   * became a £400 claim against the group path's £360.
+   *
+   * ⚠️ FILLED AT THE SAME CALL AS `lineEditableMerchantKeys`, never separately:
+   * a group the ledger may offer a control for is exactly a group whose seed
+   * value has to be right, so the two facts are recorded by one function
+   * (`noteLineEditable`) rather than by two statements that could come apart.
+   */
+  groupWorkShareByMerchantKey: ReadonlyMap<string, number>;
 }
 
 /**
@@ -421,6 +442,19 @@ function reconcileGroupLines(
   expected: number | null,
 ): readonly ResolvedLine[] {
   return lines.map((line) => {
+    // ⛔ THE SHARE ITSELF COMES FROM `reconciledWorkUsePercent`
+    // (lib/dispositions/resolve.ts), NOT FROM ARITHMETIC WRITTEN OUT HERE. The
+    // ledger has to seed its "Change this" control with the share the claim
+    // will actually use, and while the two were computed separately they
+    // disagreed: the screen showed an undecided line as 100% while this
+    // function claimed it at the group's own share, so a Save that changed
+    // nothing posted the invented 100 back as a cap-exempt `"line"` row. One
+    // function is what stops the display and the claim drifting again.
+    const workUsePercent = reconciledWorkUsePercent(
+      line.source,
+      line.workUsePercent,
+      expected,
+    );
     if (!line.decided) {
       // `decided`/`source` are synthesized here and never persisted — this array
       // goes straight to `claimsFromResolvedLines` and nowhere near the ledger,
@@ -431,23 +465,14 @@ function reconcileGroupLines(
       return {
         ...line,
         category: groupCategory,
-        workUsePercent: expected ?? 100,
+        workUsePercent,
         source: "bulk" as const,
         decided: true,
       };
     }
-    // `source !== "line"` rather than `=== "bulk"`: a decided line's source can
-    // only be one of those two (`"suggested"` means no row, which took the
-    // branch above), and spelling it this way keeps a future third stored
-    // authority capped by default rather than silently trusted.
-    if (
-      expected !== null &&
-      line.source !== "line" &&
-      line.workUsePercent > expected
-    ) {
-      return { ...line, workUsePercent: expected };
-    }
-    return line;
+    return workUsePercent === line.workUsePercent
+      ? line
+      : { ...line, workUsePercent };
   });
 }
 
@@ -491,6 +516,35 @@ export function applyAnswers(
    * would ignore.
    */
   const lineEditableMerchantKeys = new Set<string>();
+  /** See `AppliedAnswers.groupWorkShareByMerchantKey`. */
+  const groupWorkShareByMerchantKey = new Map<string, number>();
+
+  /**
+   * Record a group whose per-line decisions would actually be read, TOGETHER
+   * with the work share its group-level answers imply.
+   *
+   * ⛔ ONE CALL, TWO FACTS, DELIBERATELY INSEPARABLE. A group the ledger may
+   * offer a "Change this" control for is exactly a group whose seed value has to
+   * be the share the claim will use — offering the control while the seed says
+   * something else is what turned a no-change Save into an over-claim. Writing
+   * the two as separate statements at each of the three sites below would let a
+   * fourth site add one and forget the other, which is the same class of drift
+   * `lineEditableMerchantKeys` itself exists to prevent.
+   *
+   * A null `category` (or a group no group-level answer would have reduced)
+   * records no share, and the readers then fall back to 100 — today's behaviour,
+   * and the only honest one when nothing has been said about the group.
+   */
+  const noteLineEditable = (
+    group: MerchantGroup,
+    category: ExpenseCategoryId | null,
+  ) => {
+    lineEditableMerchantKeys.add(group.merchantKey);
+    const share =
+      category === null ? null : groupWorkSharePercent(group, category, byId);
+    if (share !== null)
+      groupWorkShareByMerchantKey.set(group.merchantKey, share);
+  };
 
   // THIS YEAR'S per-vehicle methods, from this lead's own `motor_method`
   // answers — never from the locks. A van sold two years ago keeps its lock
@@ -756,7 +810,7 @@ export function applyAnswers(
       // lands in (`excluded` rather than neither), which is claim behaviour and
       // is not what this is for. Only the `add()` is conditional.
       if (!declinedByCustomer(answer)) {
-        lineEditableMerchantKeys.add(group.merchantKey);
+        noteLineEditable(group, category);
       }
       continue;
     }
@@ -780,7 +834,7 @@ export function applyAnswers(
       !answer ||
       (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
     ) {
-      lineEditableMerchantKeys.add(group.merchantKey);
+      noteLineEditable(group, category);
       continue;
     }
     // ⚠️ THE SAME PREDICATE THE UNATTRIBUTED HOLD ABOVE CONSULTS. Identical
@@ -814,7 +868,7 @@ export function applyAnswers(
     // "a per-line decision here would be read". Recorded HERE, immediately
     // above the disposition path, so the two can never come apart: this is the
     // same statement as the control flow, not a description of it.
-    lineEditableMerchantKeys.add(group.merchantKey);
+    noteLineEditable(group, category);
 
     // ── The per-line disposition path ────────────────────────────────────────
     // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
@@ -965,6 +1019,7 @@ export function applyAnswers(
     confirmed,
     excluded,
     lineEditableMerchantKeys,
+    groupWorkShareByMerchantKey,
     // ⚠️ THE SAME MAP THE CLAIM PATH ABOVE READ. `buildQuestions` needs it to
     // ask `vehicle_attribution` for a group whose LINES are motor spend even
     // though its own category is not — without it, that line is claimed by

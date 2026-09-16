@@ -2240,3 +2240,66 @@ describe("applyAnswers with dispositions", () => {
     expect(confirmed[0]?.basis?.privateUsePercent).toBe(40);
   });
 });
+
+/**
+ * ⛔ THE SHARE THE LEDGER SEEDS ITS CONTROL WITH. `applyAnswers` is the only
+ * place that knows it — it depends on the case's own answers, which a
+ * `Proposal` cannot see — and before it was published the ledger showed an
+ * undecided line as 100% work while the claim gave it the group's share. A
+ * Save that changed nothing then posted the invented 100 back as a `"line"`
+ * row, which `reconcileGroupLines` deliberately exempts from the cap.
+ *
+ * ⚠️ 40% PRIVATE / 60% WORK, NEVER 50/50: a half-and-half share is invariant
+ * under the inversion that this pair of fields has already caused twice.
+ */
+describe("applyAnswers — groupWorkShareByMerchantKey", () => {
+  const phone = proposal(
+    "vodafone",
+    {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Mobile.",
+    },
+    60_000,
+  );
+
+  it("publishes the WORK share for a group carrying a private-use apportionment", () => {
+    const applied = applyWith(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 40,
+        },
+      ],
+      actuals,
+    );
+    // 60, not 40 — the answer stores PRIVATE use and the ledger wants WORK use.
+    expect(applied.groupWorkShareByMerchantKey.get("vodafone")).toBe(60);
+    // And the group is line-editable, which is what makes the share meaningful:
+    // the two facts are recorded by one call so they cannot come apart.
+    expect(applied.lineEditableMerchantKeys.has("vodafone")).toBe(true);
+  });
+
+  it("records NO share for a group no group-level answer would have reduced", () => {
+    const applied = applyWith(
+      [materials],
+      [confirmGroup("travis perkins", true, "materials")],
+      actuals,
+    );
+    expect(applied.lineEditableMerchantKeys.has("travis perkins")).toBe(true);
+    // Absent, not 100: "nothing has been said" is a different fact from "they
+    // said all of it", and `reconciledWorkUsePercent` reads the absence.
+    expect(applied.groupWorkShareByMerchantKey.has("travis perkins")).toBe(
+      false,
+    );
+  });
+});

@@ -382,6 +382,10 @@ export default async function QuestionsPage({
     proposalsByMerchantKey,
     dispositions,
     applied.lineEditableMerchantKeys,
+    // The share each group's own answers imply, so a suggested line is shown
+    // (and its "Change this" control seeded) with the figure the claim will
+    // actually use rather than a bare 100.
+    applied.groupWorkShareByMerchantKey,
   );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see

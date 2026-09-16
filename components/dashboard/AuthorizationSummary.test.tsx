@@ -112,6 +112,7 @@ const applied: AppliedAnswers = {
   // No group is line-editable in these fixtures: none of them exercises the
   // ledger, and an empty set declines every per-line control (fail-closed).
   lineEditableMerchantKeys: new Set<string>(),
+  groupWorkShareByMerchantKey: new Map(),
 };
 
 describe("AuthorizationSummary", () => {
@@ -522,6 +523,7 @@ describe("AuthorizationSummary", () => {
           // No group is line-editable in these fixtures: none of them exercises the
           // ledger, and an empty set declines every per-line control (fail-closed).
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -549,6 +551,7 @@ describe("AuthorizationSummary", () => {
           // No group is line-editable in these fixtures: none of them exercises the
           // ledger, and an empty set declines every per-line control (fail-closed).
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -596,6 +599,7 @@ describe("AuthorizationSummary", () => {
           // No group is line-editable in these fixtures: none of them exercises the
           // ledger, and an empty set declines every per-line control (fail-closed).
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -633,6 +637,7 @@ describe("AuthorizationSummary", () => {
           // No group is line-editable in these fixtures: none of them exercises the
           // ledger, and an empty set declines every per-line control (fail-closed).
           lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -660,6 +665,7 @@ describe("AuthorizationSummary", () => {
       // No group is line-editable in these fixtures: none of them exercises the
       // ledger, and an empty set declines every per-line control (fail-closed).
       lineEditableMerchantKeys: new Set<string>(),
+      groupWorkShareByMerchantKey: new Map(),
     };
 
     it("names the use-of-home allowance when it is the whole figure", () => {
@@ -728,6 +734,7 @@ describe("AuthorizationSummary", () => {
             // No group is line-editable in these fixtures: none of them exercises the
             // ledger, and an empty set declines every per-line control (fail-closed).
             lineEditableMerchantKeys: new Set<string>(),
+            groupWorkShareByMerchantKey: new Map(),
           }}
           flags={[]}
         />,

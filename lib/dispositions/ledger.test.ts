@@ -92,6 +92,107 @@ describe("buildLedger", () => {
   });
 });
 
+/**
+ * ⛔ WHAT THE LEDGER SHOWS MUST BE WHAT THE CLAIM USES, BECAUSE THE CUSTOMER
+ * CAN POST IT BACK.
+ *
+ * `resolveGroupLines` gives a line with no disposition row `workUsePercent:
+ * 100`, which means "we have no row", not "the customer said 100". The ledger
+ * rendered that 100 and seeded its "Change this" control from it, so a subbie
+ * who opened one row and pressed Save WITHOUT CHANGING ANYTHING posted 100 back
+ * as a `decidedBy: "line"` row — and `reconcileGroupLines` deliberately EXEMPTS
+ * a `"line"` row from the group-share cap. Six £100 payments under a 40%-private
+ * apportionment became a £400 claim against the group path's £360.
+ *
+ * ⚠️ THE SHARE HERE IS 60/40, NEVER 50/50. A half-and-half split is invariant
+ * under the work/private inversion this codebase has already been bitten by
+ * twice, so it would pass against an implementation that had the two the wrong
+ * way round.
+ */
+describe("buildLedger — the share it shows is the share the claim uses", () => {
+  const EE = {
+    ...group([
+      line("2025-04-01", "EE MOBILE", 10000),
+      line("2025-05-01", "EE MOBILE", 10000),
+    ]),
+    merchantKey: "ee",
+  };
+  const eeProposals = new Map([["ee", proposalFor(EE)]]);
+  /** 60% work, i.e. the 40%-private apportionment already converted. */
+  const SHARES = new Map([["ee", 60]]);
+  const EDITABLE = new Set(["ee"]);
+
+  it("shows an UNDECIDED line at the group's own share, not a bare 100", () => {
+    const rows = buildLedger([EE], eeProposals, new Map(), EDITABLE, SHARES);
+    for (const r of rows) {
+      expect(r.workUsePercent).toBe(60);
+      // ⚠️ AND IT IS STILL "suggested". A reconciled share does not turn a
+      // suggestion into a decision — the provenance label must keep saying "We
+      // suggested this", or the screen claims a decision nobody made.
+      expect(r.source).toBe("suggested");
+    }
+  });
+
+  it("caps a STALE bulk row down to the group's share", () => {
+    // The swallowed-fan-out case: a `"bulk"` row still saying 100 while the
+    // group answer has since been reduced to 60.
+    const keys = dispositionKeys(EE.lines);
+    const stale = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          merchantKey: "ee",
+          category: "phone_and_internet",
+          workUsePercent: 100,
+          decidedBy: "bulk",
+        }),
+      ],
+    ]);
+    const rows = buildLedger([EE], eeProposals, stale, EDITABLE, SHARES);
+    expect(rows.find((r) => r.lineKey === keys[0])?.workUsePercent).toBe(60);
+  });
+
+  it("leaves a LINE row alone in BOTH directions", () => {
+    // 90 is above the group's 60 and must survive: the customer said this one
+    // payment was 90% for work, later and more specifically than the group
+    // answer. Capping it would be a silent under-claim.
+    const keys = dispositionKeys(EE.lines);
+    const edited = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          merchantKey: "ee",
+          category: "phone_and_internet",
+          workUsePercent: 90,
+          decidedBy: "line",
+        }),
+      ],
+      [
+        keys[1],
+        disposition({
+          lineKey: keys[1],
+          merchantKey: "ee",
+          category: "phone_and_internet",
+          workUsePercent: 25,
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const rows = buildLedger([EE], eeProposals, edited, EDITABLE, SHARES);
+    expect(rows.find((r) => r.lineKey === keys[0])?.workUsePercent).toBe(90);
+    expect(rows.find((r) => r.lineKey === keys[1])?.workUsePercent).toBe(25);
+  });
+
+  it("falls back to 100 for a group with no recorded share, unchanged from before", () => {
+    // No group-level answer would have reduced this group's claim, so there is
+    // nothing to cap against and the pre-existing behaviour stands.
+    const rows = buildLedger([EE], eeProposals, new Map(), EDITABLE, new Map());
+    expect(rows.every((r) => r.workUsePercent === 100)).toBe(true);
+  });
+});
+
 describe("filterLedger", () => {
   const decided = () => {
     const keys = dispositionKeys(SCREWFIX.lines);

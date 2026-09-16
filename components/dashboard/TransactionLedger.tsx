@@ -660,6 +660,18 @@ function EditCell({
   // `NOT_BUSINESS` is the sentinel for "not for the business"; a real category
   // shows as itself. Seeded from what the row currently says, so opening the
   // control and saving with no change is a no-op the customer can see is one.
+  //
+  // ⛔ THAT SENTENCE WAS FALSE FOR THE SHARE UNTIL `buildLedger` RECONCILED IT,
+  // and the gap was an over-claim rather than a cosmetic one. `row.workUsePercent`
+  // used to be the raw stored value — an invented 100 for a line with no
+  // disposition row — while the claim path gave that same line the group's own
+  // share. Saving without touching anything therefore posted the 100 back as a
+  // `"line"` row, which `reconcileGroupLines` deliberately EXEMPTS from the
+  // group-share cap: six £100 payments under a 40%-private apportionment became
+  // £400 against the group path's £360. `buildLedger` now passes both fields
+  // through `reconciledWorkUsePercent`, the same function the claim uses, so
+  // seeding from the row is safe BECAUSE the row and the claim now agree. Do not
+  // reintroduce a raw share here.
   const [choice, setChoice] = useState<string>(row.category ?? NOT_BUSINESS);
   const [shareText, setShareText] = useState<string>(
     String(row.workUsePercent),

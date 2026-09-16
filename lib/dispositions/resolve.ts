@@ -65,6 +65,59 @@ export interface ResolvedLine {
 }
 
 /**
+ * The work-use share one line's claim ACTUALLY uses, given what its group's own
+ * answers imply.
+ *
+ * ⛔ ONE DEFINITION, TWO READERS, AND THAT IS THE WHOLE POINT OF IT BEING HERE.
+ * `reconcileGroupLines` (lib/live-questions/apply.ts) applies it to decide what
+ * a line CLAIMS; `buildLedger` applies it to decide what the ledger SHOWS, and
+ * therefore what the "Change this" control is seeded with. Those two used to
+ * have separate answers, and the gap between them was a live over-claim rather
+ * than a cosmetic mismatch:
+ *
+ *   An EE group of six £100 payments carries a 40%-private apportionment but no
+ *   surviving rows for it (a re-parse changed every line key, or the fan-out
+ *   failed and was swallowed, or the backfill skipped the lead). The claim path
+ *   filled each undecided line with 60%. The ledger showed 100%. A subbie who
+ *   opened ONE row and pressed Save WITHOUT CHANGING ANYTHING posted that
+ *   invented 100 back as a `"line"` row — and a `"line"` row is deliberately
+ *   EXEMPT from the cap below, because it is meant to be an explicit later
+ *   statement by the customer. The claim became 5×£100×0.6 + £100×1.0 = £400
+ *   against the group path's £360, from a gesture that changed nothing on
+ *   screen and warned nobody.
+ *
+ * Seeding the control from this function is what makes "saving with no change
+ * is a no-op" true rather than merely intended.
+ *
+ * `expected` is the share the group-level answers imply, or null when none of
+ * them would have reduced the claim at all — in which case the line's own
+ * figure governs and there is nothing to cap against.
+ *
+ * THREE RULES, AND THE ASYMMETRY BETWEEN THEM IS DELIBERATE:
+ *  - `"suggested"` (no row at all) takes the group's own share, because the
+ *    group answer is the only thing anyone has said about this payment.
+ *  - `"bulk"` ABOVE the group's share is a stale fan-out and is capped down.
+ *    BELOW it, it is honoured: the narrower statement cannot over-claim.
+ *  - `"line"` is untouched in both directions. Capping it would silently
+ *    UNDER-claim a subbie who said "this one payment was 90% for work" when the
+ *    group answer said 70.
+ */
+export function reconciledWorkUsePercent(
+  source: LineSource,
+  workUsePercent: number,
+  expected: number | null,
+): number {
+  if (source === "suggested") return expected ?? 100;
+  // `source !== "line"` rather than `=== "bulk"`: a stored source can only be
+  // one of those two here, and spelling it this way keeps a future third stored
+  // authority capped by default rather than silently trusted.
+  if (source !== "line" && expected !== null && workUsePercent > expected) {
+    return expected;
+  }
+  return workUsePercent;
+}
+
+/**
  * What each line in a group currently says, and on whose authority.
  *
  * ⚠️ THREE SOURCES, TWO OF WHICH ARE STORED. "suggested" is the case where

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { dispositionKeys } from "@/lib/expense-form/scope";
 import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
@@ -550,6 +551,12 @@ beforeEach(() => {
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
   saveDispositions.mockClear();
+  // ⚠️ RESET, not merely cleared. The re-answer tests below install a
+  // persistent `mockResolvedValue` (including a `null` failed read), and
+  // `mockClear` does NOT undo one — so without this line the LAST of them
+  // silently disabled the fan-out for every test that ran after it.
+  listDispositions.mockClear();
+  listDispositions.mockResolvedValue(new Map());
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -2716,6 +2723,148 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
 
     expect(res.status).toBe(201);
     expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  /**
+   * ⛔ THE SEAM BETWEEN THE GROUP FAN-OUT AND THE PER-LINE LEDGER, and the
+   * failure it produced was silent in both directions.
+   *
+   * Re-answering a merchant's confirmation is a supported gesture
+   * (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out writes one
+   * `"bulk"` row per line of the group. Reads are latest-wins, so the second
+   * answer used to BURY the first: a £310 payment the subbie had marked "not
+   * for the business" came back as `materials, 100%`, went back onto the
+   * return, and the ledger then credited the change to them.
+   */
+  describe("a group re-answer never overwrites a per-line correction", () => {
+    /**
+     * SCREWFIX_GROUP's SECOND line — deliberately not the first, so an
+     * implementation that happened to skip index 0 would still fail, and
+     * deliberately the £120 one rather than the £200 one, so the two figures
+     * involved cannot be confused for one another.
+     */
+    const EXCLUDED_LINE_KEY = dispositionKeys(
+      SCREWFIX_GROUP.lines as never,
+    )[1];
+
+    beforeEach(() => {
+      // The state after the subbie opened the ledger and said "this one wasn't
+      // for the business": a `"line"` row, category null, claiming nothing.
+      listDispositions.mockResolvedValue(
+        new Map([
+          [
+            EXCLUDED_LINE_KEY,
+            {
+              lineKey: EXCLUDED_LINE_KEY,
+              merchantKey: "screwfix",
+              category: null,
+              workUsePercent: 0,
+              exclusionReason: "declined",
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]),
+      );
+    });
+
+    it("skips the line the customer decided and fans out over the rest", async () => {
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      expect(res.status).toBe(201);
+      const inputs = saveDispositions.mock.calls[0][0] as {
+        lineKey: string;
+        category: string | null;
+        workUsePercent: number;
+      }[];
+      // Two of the three lines, and the excluded one is not among them — so
+      // the newest row for it stays the customer's own `category: null`, the
+      // spend stays off the claim, and the ledger keeps saying "You changed
+      // this" rather than attributing our overwrite to them.
+      expect(inputs).toHaveLength(2);
+      expect(inputs.map((i) => i.lineKey)).not.toContain(EXCLUDED_LINE_KEY);
+      // The siblings are still fanned out normally: this refuses one line, not
+      // the re-answer.
+      for (const input of inputs) {
+        expect(input.category).toBe("materials");
+        expect(input.workUsePercent).toBe(100);
+      }
+    });
+
+    it("writes NOTHING when every line of the group is already line-decided", async () => {
+      listDispositions.mockResolvedValue(
+        new Map(
+          dispositionKeys(SCREWFIX_GROUP.lines as never).map((lineKey) => [
+            lineKey,
+            {
+              lineKey,
+              merchantKey: "screwfix",
+              category: null,
+              workUsePercent: 0,
+              exclusionReason: "declined",
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ]),
+        ),
+      );
+
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      // An empty insert would be rejected by PostgREST, and there is nothing
+      // for the group answer to say about a group whose every payment the
+      // customer has already ruled on individually.
+      expect(res.status).toBe(201);
+      expect(saveDispositions).not.toHaveBeenCalled();
+    });
+
+    it("overwrites a `bulk` row, which is the whole point of re-answering", async () => {
+      listDispositions.mockResolvedValue(
+        new Map([
+          [
+            EXCLUDED_LINE_KEY,
+            {
+              lineKey: EXCLUDED_LINE_KEY,
+              merchantKey: "screwfix",
+              category: "tools_and_equipment",
+              workUsePercent: 100,
+              exclusionReason: null,
+              decidedBy: "bulk",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]),
+      );
+
+      await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+
+      const inputs = saveDispositions.mock.calls[0][0] as {
+        lineKey: string;
+      }[];
+      expect(inputs).toHaveLength(3);
+      expect(inputs.map((i) => i.lineKey)).toContain(EXCLUDED_LINE_KEY);
+    });
+
+    it("SKIPS the fan-out entirely when the disposition read fails", async () => {
+      // ⚠️ FAIL-CLOSED, unlike every other branch of this block. A blind
+      // fan-out would destroy a decision the customer cannot get back, while a
+      // missing fan-out costs nothing: `reconcileGroupLines` makes an undecided
+      // line inherit the group's own answer, so the claim is exactly what the
+      // group path would have produced. The ANSWER is still saved.
+      listDispositions.mockResolvedValue(null as never);
+
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(saveAnswer).toHaveBeenCalled();
+      expect(saveDispositions).not.toHaveBeenCalled();
+    });
   });
 
   it("inverts an apportionment answer, since it stores PRIVATE use", async () => {

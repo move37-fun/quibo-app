@@ -74,6 +74,7 @@ const APPLIED: AppliedAnswers = {
   // No group is line-editable in these fixtures: none of them exercises the
   // ledger, and an empty set declines every per-line control (fail-closed).
   lineEditableMerchantKeys: new Set<string>(),
+  groupWorkShareByMerchantKey: new Map(),
 };
 
 const fetchMock = vi.fn();

@@ -22,6 +22,7 @@ import {
   type NotEditableReason,
   notEditableReasonFor,
   type ResolvedLine,
+  reconciledWorkUsePercent,
   resolveGroupLines,
 } from "./resolve";
 import type { Disposition } from "./store";
@@ -109,10 +110,29 @@ export function buildLedger(
    * control: a caller that cannot say is a caller that must not offer one.
    */
   lineEditableMerchantKeys: ReadonlySet<string> = new Set(),
+  /**
+   * `applyAnswers(...).groupWorkShareByMerchantKey` — the work share each
+   * group's own answers imply.
+   *
+   * ⛔ WITHOUT IT THE SCREEN AND THE CLAIM DISAGREE ABOUT A FIGURE THE CUSTOMER
+   * CAN POST BACK. An undecided line was shown at 100% work while the claim
+   * path gave it the group's share, so opening that row and pressing Save
+   * without changing anything wrote the invented 100 as a cap-exempt `"line"`
+   * row and grew the claim. Defaulted EMPTY, which reproduces exactly that
+   * pre-existing 100 for a caller that cannot say — safe only because such a
+   * caller is also defaulting `lineEditableMerchantKeys` to empty and therefore
+   * offering no control at all.
+   */
+  groupWorkShareByMerchantKey: ReadonlyMap<string, number> = new Map(),
 ): readonly LedgerRow[] {
   const rows: LedgerRow[] = [];
   for (const group of groups) {
     const proposal = proposalsByMerchantKey.get(group.merchantKey);
+    // What this group's own answers imply, or null when none of them would have
+    // reduced its claim. Fed to `reconciledWorkUsePercent` below — the SAME
+    // function `reconcileGroupLines` uses to build the claim, so what the ledger
+    // shows is what the return will carry.
+    const expected = groupWorkShareByMerchantKey.get(group.merchantKey) ?? null;
     // Why a payment here cannot be corrected on its own, or null when it can —
     // the SAME call `POST /api/dashboard/dispositions` makes to decide what to
     // 409, so the screen and the route cannot disagree.
@@ -135,7 +155,16 @@ export function buildLedger(
         description: r.line.description,
         amountPence: r.line.moneyOutPence,
         category: r.category,
-        workUsePercent: r.workUsePercent,
+        // ⛔ THE RECONCILED SHARE, NOT THE RAW ONE. `r.workUsePercent` is what
+        // the row literally stores (or an invented 100 when it stores nothing),
+        // and showing that is what let a no-change Save over-claim. `source`
+        // below stays the HONEST authority — a reconciled share does not make a
+        // suggestion into a decision.
+        workUsePercent: reconciledWorkUsePercent(
+          r.source,
+          r.workUsePercent,
+          expected,
+        ),
         source: r.source,
         // ⚠️ `?? null`, never left undefined: the row type promises a null and
         // a `StatementLink` tests `=== null` rather than falsiness, because 0
