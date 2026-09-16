@@ -113,13 +113,14 @@ function provenanceLabel(source: LedgerRow["source"]): string {
  * "Statement" button on one payment, opening the document it was transcribed
  * from.
  *
- * Gated on `sourceFileIndex` alone: this table is meant to be usable wherever
- * it is mounted, including a case with no reconciled batch or no
- * `StatementOpenerProvider` in the tree, so a missing opener degrades the
- * button to a no-op click rather than hiding it. (`GroupLines`' equivalent
- * hides the link entirely with no opener, because it is mounted only inside
- * the question flow, which always provides one; this component has no such
- * guarantee about where it is mounted.)
+ * Gated on BOTH `sourceFileIndex !== null` AND an opener being present in the
+ * tree, exactly like `GroupLines`' `StatementLink` — the same shared rule,
+ * applied identically on both surfaces so a subbie never sees them disagree
+ * about when a Statement control appears. With no opener there is genuinely
+ * nothing to address (no reconciled batch, or mounted outside a
+ * `StatementOpenerProvider`), and a button that does nothing when clicked is
+ * a dead control, worse than no control at all (Gabriel, ruling on this
+ * task's fix round 1).
  *
  * A BUTTON, not an `<a href>`: there is no URL until one is minted, the
  * bucket is private, the signed URL lives 60 seconds, and minting it is an
@@ -134,7 +135,7 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
   // `=== null`, never a falsy test: 0 is the FIRST file of a batch and
   // therefore the commonest value, so `!fileIndex` would hide the button on
   // most single-file uploads.
-  if (fileIndex === null) return null;
+  if (fileIndex === null || !openStatement) return null;
 
   return (
     <span className="shrink-0">
@@ -144,7 +145,6 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
         size="xs"
         disabled={opening}
         onClick={() => {
-          if (!openStatement) return;
           setError(null);
           setOpening(true);
           openStatement(fileIndex)

@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import { StatementOpenerProvider } from "./StatementOpener";
 import { TransactionLedger } from "./TransactionLedger";
 
 afterEach(() => {
@@ -59,13 +60,20 @@ describe("TransactionLedger", () => {
   });
 
   it("offers a Statement button only for a row with a sourceFileIndex", () => {
+    // Mounted through the REAL StatementOpenerProvider, mirroring
+    // GroupLines.test.tsx: without an opener in the tree the button never
+    // renders at all (see the "offers none outside a provider" test below),
+    // so a test asserting visibility from sourceFileIndex alone needs a real
+    // opener present, exactly as GroupLines' own equivalent test does.
     render(
-      <TransactionLedger
-        rows={[
-          row({ lineKey: "a", sourceFileIndex: 0 }),
-          row({ lineKey: "b", sourceFileIndex: null }),
-        ]}
-      />,
+      <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <TransactionLedger
+          rows={[
+            row({ lineKey: "a", sourceFileIndex: 0 }),
+            row({ lineKey: "b", sourceFileIndex: null }),
+          ]}
+        />
+      </StatementOpenerProvider>,
     );
     // ⚠️ A BUTTON, not a link: there is no URL until one is minted, the bucket
     // is private and minting is an audited disclosure. Base UI's Button also
@@ -73,6 +81,17 @@ describe("TransactionLedger", () => {
     expect(screen.getAllByRole("button", { name: /statement/i })).toHaveLength(
       1,
     );
+  });
+
+  // THE CASE THE ORIGINAL BRIEF HAD BACKWARDS: a row with a known source file
+  // still must not offer a dead control. GroupLines' StatementLink renders
+  // nothing with no opener in the tree, and this component now matches that
+  // rule rather than gating on sourceFileIndex alone.
+  it("offers no Statement button outside a provider, even for sourceFileIndex 0", () => {
+    render(
+      <TransactionLedger rows={[row({ lineKey: "a", sourceFileIndex: 0 })]} />,
+    );
+    expect(screen.queryByRole("button", { name: /statement/i })).toBeNull();
   });
 
   it("shows a work share only when it is not 100%, since 100 explains nothing", () => {
