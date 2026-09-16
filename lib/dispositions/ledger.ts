@@ -1,0 +1,152 @@
+/**
+ * One flat list of every payment in a case, across every merchant group.
+ *
+ * FLAT IS THE POINT. Grouping is what makes the AI affordable and what makes a
+ * question askable once for seven payments; it is not a useful shape for
+ * finding one payment among four hundred. Filtering and searching are only
+ * possible over the flat list, so this is where the two views part company.
+ *
+ * Newest payment first, because a subbie looking for something they remember
+ * buying is looking for a recent thing.
+ */
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import type {
+  CandidateLine,
+  MerchantGroup,
+  Proposal,
+} from "@/lib/expense-categorize/types";
+import { dispositionKeys } from "@/lib/expense-form/scope";
+import type { Pence } from "@/lib/statement-parse/money";
+import {
+  type LineSource,
+  type ResolvedLine,
+  resolveGroupLines,
+} from "./resolve";
+import type { Disposition } from "./store";
+
+/** One payment, flattened out of its merchant group, for the ledger screen. */
+export interface LedgerRow {
+  lineKey: string;
+  merchantKey: string;
+  date: string;
+  description: string;
+  amountPence: Pence;
+  category: ExpenseCategoryId | null;
+  workUsePercent: number;
+  source: LineSource;
+  sourceFileIndex: number | null;
+}
+
+/** Every field is ANDed by `filterLedger` below: two chips narrow, never widen. */
+export type LedgerFilter = {
+  needsYou?: boolean;
+  notClaimed?: boolean;
+  category?: ExpenseCategoryId;
+  merchantKey?: string;
+  month?: string;
+  search?: string;
+};
+
+/**
+ * `resolveGroupLines`' shape for a group with NO proposal.
+ *
+ * A group with no proposal has never been classified: there is nothing to
+ * fall back to, so every line resolves to an unanswered "suggested" null
+ * rather than being dropped from the ledger, which would hide real spend from
+ * the one screen whose job is showing everything.
+ */
+function unclassifiedLines(
+  group: MerchantGroup,
+  dispositions: ReadonlyMap<string, Disposition>,
+): readonly ResolvedLine[] {
+  const keys = dispositionKeys(group.lines);
+  return group.lines.map((line: CandidateLine, i) => {
+    const lineKey = keys[i];
+    const stored = dispositions.get(lineKey);
+    if (!stored) {
+      return {
+        lineKey,
+        line,
+        category: null,
+        workUsePercent: 100,
+        source: "suggested" as const,
+        decided: false,
+      };
+    }
+    return {
+      lineKey,
+      line,
+      category: stored.category,
+      workUsePercent: stored.workUsePercent,
+      source: stored.decidedBy,
+      decided: true,
+    };
+  });
+}
+
+export function buildLedger(
+  groups: readonly MerchantGroup[],
+  proposalsByMerchantKey: ReadonlyMap<string, Proposal>,
+  dispositions: ReadonlyMap<string, Disposition>,
+): readonly LedgerRow[] {
+  const rows: LedgerRow[] = [];
+  for (const group of groups) {
+    const proposal = proposalsByMerchantKey.get(group.merchantKey);
+    // A group with no proposal has never been classified. Skipping it would
+    // hide real spend from the one screen that claims to show everything, so
+    // it is rendered with a null category and no decision instead.
+    const resolved = proposal
+      ? resolveGroupLines(group, proposal, dispositions)
+      : unclassifiedLines(group, dispositions);
+    for (const r of resolved) {
+      rows.push({
+        lineKey: r.lineKey,
+        merchantKey: group.merchantKey,
+        date: r.line.date,
+        description: r.line.description,
+        amountPence: r.line.moneyOutPence,
+        category: r.category,
+        workUsePercent: r.workUsePercent,
+        source: r.source,
+        // ⚠️ `?? null`, never left undefined: the row type promises a null and
+        // a `StatementLink` tests `=== null` rather than falsiness, because 0
+        // is the FIRST file of a batch and therefore the commonest value.
+        sourceFileIndex: r.line.sourceFileIndex ?? null,
+      });
+    }
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * Narrow the ledger. Every field is ANDed: two chips narrow, never widen.
+ *
+ * ⛔ `search` IS A LITERAL SUBSTRING, NEVER A PATTERN. It runs client-side
+ * today, so the worst outcome is a wrong list, and the test pins it anyway so
+ * that nobody moving this server-side later reintroduces the defect that let an
+ * unauthenticated `*@*.*` match the newest lead in the table (fixed in
+ * `99d5ee0`). If it ever does move, it needs `escapeForIlike` from
+ * lib/live-questions/adopt.ts, which drops `*` rather than escaping it because
+ * PostgREST rewrites `*` to `%` before Postgres sees the pattern.
+ */
+export function filterLedger(
+  rows: readonly LedgerRow[],
+  filter: LedgerFilter,
+): readonly LedgerRow[] {
+  const needle = filter.search?.toLowerCase();
+  return rows.filter((r) => {
+    if (filter.needsYou && r.source !== "suggested") return false;
+    // `LedgerRow` deliberately carries no `decided` field, so "decided" is
+    // inferred here as "not the AI's own fall-back reading".
+    if (filter.notClaimed && !(r.category === null && r.source !== "suggested"))
+      return false;
+    if (filter.category && r.category !== filter.category) return false;
+    if (filter.merchantKey && r.merchantKey !== filter.merchantKey)
+      return false;
+    // The STATEMENT date, which is what `date` holds. A decided-at filter would
+    // answer a different question and is deliberately not offered.
+    if (filter.month && !r.date.startsWith(filter.month)) return false;
+    if (needle && !r.description.toLowerCase().includes(needle)) return false;
+    return true;
+  });
+}
