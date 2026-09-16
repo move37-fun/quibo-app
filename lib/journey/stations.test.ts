@@ -738,10 +738,79 @@ describe("journeyStationsFrom with `here`", () => {
     );
     expect(byId.cis_documents.state).toBe("current");
     expect(byId.bank_documents.state).toBe("done");
-    // Still reached, so still not `upcoming`: the furthest station keeps its
-    // resolved state rather than falling off the end of the comparison.
-    expect(byId.ai_review.state).not.toBe("upcoming");
+    // ⛔ BY NAME, NEVER `not.toBe("upcoming")`. `ai_review` is where the
+    // position sits, which means nothing has reached it yet —
+    // `positionFromArtifacts` returns the station AFTER the furthest artefact.
+    // A subbie who simply has not got there is not a subbie who SKIPPED it, and
+    // `passed_without_sending` is drawn as a dashed hollow bar saying exactly
+    // that. The old assertion was satisfied by that wrong answer.
+    expect(byId.ai_review.state).toBe("upcoming");
     expect(byId.questions.state).toBe("upcoming");
+  });
+
+  it("still marks a held artefact done when the reader stands behind it and the position is clamped", () => {
+    // Every artefact is in, so `positionFromArtifacts` clamps to the last
+    // station: `reached` lands ON a station that DOES hold its artefact,
+    // rather than one station past the furthest. The artefact-first rule has
+    // to answer that case as well as the ordinary one.
+    const everything = {
+      kind: "known" as const,
+      artifacts: {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 3,
+        answerCount: 6,
+        declarationCount: 1,
+        cisSkipped: false,
+      },
+    };
+    const stations = journeyStationsFrom(
+      everything,
+      positionFromArtifacts(everything.artifacts),
+      {
+        // Closed, so `form` is not drawn at all and the clamp lands on
+        // `questions` — the station that is both `reached` and held.
+        formReachable: false,
+        stepped: true,
+        here: "cis_documents",
+      },
+    );
+    const byId = Object.fromEntries(
+      (stations ?? []).map((s) => [s.station, s]),
+    );
+    expect(byId.cis_documents.state).toBe("current");
+    expect(byId.bank_documents.state).toBe("done");
+    expect(byId.ai_review.state).toBe("done");
+    expect(byId.questions.state).toBe("done");
+  });
+
+  it("still marks a genuinely skipped station as skipped", () => {
+    // The state the artefact-first rule must not swallow: the subbie told us
+    // they have no CIS statements, so the position moved past that station
+    // with nothing to show for it. Standing further down the line, that
+    // station is `passed_without_sending` and not `done`.
+    const skipped = {
+      kind: "known" as const,
+      artifacts: {
+        cisDocumentsReceived: false,
+        cisSkipped: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      },
+    };
+    const stations = journeyStationsFrom(
+      skipped,
+      positionFromArtifacts(skipped.artifacts),
+      { formReachable: false, stepped: true, here: "ai_review" },
+    );
+    const byId = Object.fromEntries(
+      (stations ?? []).map((s) => [s.station, s]),
+    );
+    expect(byId.cis_documents.state).toBe("passed_without_sending");
+    expect(byId.bank_documents.state).toBe("done");
+    expect(byId.ai_review.state).toBe("current");
   });
 
   it("still links the stations you are not standing on", () => {

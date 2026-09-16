@@ -504,17 +504,27 @@ export function journeyStationsFrom(
     station,
     label: JOURNEY_STATION_COPY[station].label,
     state:
+      // ⛔ ARTEFACT FIRST, POSITION SECOND, AND THE ORDER IS THE WHOLE RULE.
+      // `passed_without_sending` means "the subbie SKIPPED this", drawn as a
+      // dashed hollow bar, so it may only ever be reached by a station the
+      // position is genuinely PAST. `positionFromArtifacts` returns the station
+      // AFTER the furthest one passed, so the station sitting exactly at
+      // `reached` normally holds nothing: an `i <= reached` test marked it
+      // skipped, which told a subbie standing on the CIS page that they had
+      // skipped Bank documents when they simply had not got there yet.
+      //
+      // Reading the artefact before the position also answers the clamped case
+      // (every artefact in, so `reached` lands ON a held station) without a
+      // second branch, and it cannot swallow a real skip: a recorded CIS skip
+      // moves the position without producing an artefact, so that station still
+      // falls through to `passed_without_sending`.
       i === current
         ? "current"
-        : // `<=` rather than `<`, and that is what keeps the FURTHEST station
-          // resolved when the reader is standing behind it. With `here`
-          // absent the two indexes are equal, the first branch already caught
-          // `i === reached`, and this behaves exactly as `<` did.
-          i <= reached
-          ? hasArtifact(station, knowledge)
-            ? "done"
-            : "passed_without_sending"
-          : "upcoming",
+        : hasArtifact(station, knowledge)
+          ? "done"
+          : i < reached
+            ? "passed_without_sending"
+            : "upcoming",
     // Resolved for EVERY station, the current one included — `journeyCaption`
     // reads it off the current entry to decide whether the sentence it is about
     // to show is true.
