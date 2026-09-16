@@ -61,7 +61,9 @@ export function PreparedReturnFlow({
         heading="Before we prepare your return"
         intro="Please confirm each of these. All four are required before we prepare your return."
         ctaLabel="Confirm and continue"
-        leadId={leadId}
+        // The signed-in proof. The route re-derives this lead against the
+        // session's own verified address before it writes anything.
+        ownership={{ kind: "session", leadId }}
         source="dashboard"
         onConfirmed={() => setConfirmed(true)}
       />

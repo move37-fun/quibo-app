@@ -40,6 +40,12 @@ const authState = vi.hoisted(() => ({
     box38: number;
     box25: number | null;
   } | null,
+  /**
+   * Which lead the snapshot above belongs to. Null means "any", which is what
+   * every pre-existing test wants; a test that sets it proves the route read
+   * the lead it RESOLVED rather than one the body carried.
+   */
+  authorizedForLeadId: null as string | null,
 }));
 vi.mock("@/lib/admin/session", () => ({
   getCurrentProfile: async () =>
@@ -51,7 +57,30 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 }));
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
-    latestForLead: async () => authState.authorised,
+    latestForLead: async (leadId: string) =>
+      // Keyed, so a test can prove the TOKEN branch read the lead the token
+      // resolved to rather than a lead id the body happened to carry.
+      authState.authorizedForLeadId === null ||
+      authState.authorizedForLeadId === leadId
+        ? authState.authorised
+        : null,
+  }),
+}));
+
+/**
+ * The token door's own seam.
+ *
+ * ⚠️ The real `findLeadForUnexpiredToken` collapses unknown, expired and revoked
+ * into ONE null. The map here models a store that knows the difference and still
+ * refuses to say, which is what the non-enumeration test relies on.
+ */
+const tokenState = vi.hoisted(() => ({
+  leads: new Map<string, string>(),
+}));
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: async (token: string) =>
+      tokenState.leads.get(token) ?? null,
   }),
 }));
 
@@ -856,10 +885,19 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     );
   }
 
+  const TOKEN_LEAD = "33333333-3333-4333-8333-333333333333";
+
+  beforeEach(() => {
+    authState.authorizedForLeadId = null;
+    tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
+  });
+
   afterEach(() => {
     authState.email = null;
     authState.caseIds = [];
     authState.authorised = null;
+    authState.authorizedForLeadId = null;
+    tokenState.leads = new Map();
   });
 
   /**
@@ -1051,6 +1089,308 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
     expect(res.status).toBe(200);
     expect((await boxValues(res))["20"]).toBe("9000");
+  });
+
+  // ⛔ THE ADDITIVE CONTRACT. `PrepareReturnForm` sends `authorizedCase` on the
+  // LIVE dashboard, and this route gained `ownership` beside it rather than
+  // instead of it. If this test ever has to be deleted to make a change pass,
+  // that change is a flag day on the paper-post filing path.
+  it("still accepts the dashboard's current body shape (authorizedCase)", async () => {
+    state.flag = true;
+    signedInWithAuthorization();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
+  it("reads a session ownership proof as the same claim authorizedCase makes", async () => {
+    state.flag = true;
+    signedInWithAuthorization();
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "session", leadId: LEAD },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
+  // Precedence, pinned: `ownership` wins over `authorizedCase`. The two name
+  // DIFFERENT leads here and only one of them has a snapshot, so a route reading
+  // the wrong one 409s instead of quietly preparing the same return.
+  it("prefers ownership over a legacy authorizedCase in the same body", async () => {
+    state.flag = true;
+    signedInWithAuthorization();
+    authState.caseIds = [LEAD, TOKEN_LEAD];
+    authState.authorizedForLeadId = TOKEN_LEAD;
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "session", leadId: TOKEN_LEAD },
+        authorizedCase: { leadId: LEAD },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+});
+
+/**
+ * THE TOKEN DOOR — a subbie holding nothing but their upload link.
+ *
+ * ⛔ A TOKEN RELAXES NOTHING. It changes which lead the snapshot is read for and
+ * nothing else: the identity validation, the £90k ceiling, the net-loss refusal,
+ * the region gate and the tax-year gate all still stand, and the 409 for a case
+ * with no authorisation is the same refusal in the same words.
+ */
+describe("POST /api/prepared-return — the token figure source", () => {
+  const TOKEN_LEAD = "33333333-3333-4333-8333-333333333333";
+
+  const boxesPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  async function boxValues(res: Response): Promise<Record<string, string>> {
+    const body = (await res.json()) as {
+      handover: { figures: { box: string; action: { copyValue?: string } }[] };
+    };
+    return Object.fromEntries(
+      body.handover.figures
+        .filter((f) => f.action.copyValue !== undefined)
+        .map((f) => [f.box, f.action.copyValue as string]),
+    );
+  }
+
+  /** Status plus the PARSED body, so a refusal is compared whole. */
+  async function read(res: Response) {
+    return { status: res.status, body: (await res.json()) as unknown };
+  }
+
+  function tokenWithAuthorization(
+    overrides: Partial<NonNullable<typeof authState.authorised>> = {},
+  ) {
+    authState.authorised = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 31_000,
+      box20: 7_250,
+      box38: 6_200,
+      box25: null,
+      ...overrides,
+    };
+    authState.authorizedForLeadId = TOKEN_LEAD;
+  }
+
+  beforeEach(() => {
+    state.flag = true;
+    // ⛔ NOBODY IS SIGNED IN on any test in this block. That is the point of the
+    // door: the token is the whole proof.
+    authState.email = null;
+    authState.caseIds = [];
+    authState.authorised = null;
+    authState.authorizedForLeadId = null;
+    tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
+  });
+
+  afterEach(() => {
+    authState.authorised = null;
+    authState.authorizedForLeadId = null;
+    tokenState.leads = new Map();
+  });
+
+  it("prepares from the snapshot of the lead the TOKEN resolves to", async () => {
+    tokenWithAuthorization();
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const boxes = await boxValues(res);
+    // The body still carries the calculator's 42,000 / 9,000 / 8,400 and every
+    // one of them loses to the snapshot.
+    expect(boxes["20"]).toBe("7250");
+    expect(boxes["9"]).toBe("31000");
+    expect(boxes["38"]).toBe("6200");
+  });
+
+  // ⛔ THE ATTACK. A link holder must not be able to name somebody else's lead
+  // beside their own token. `authorizedForLeadId` is pinned to the token's lead,
+  // so a route that read the body's id would find no snapshot and 409 — this
+  // test fails on a route that reads it, and passes only on one that does not.
+  it("ignores an authorizedCase posted alongside the token", async () => {
+    tokenWithAuthorization();
+    // A signed-in session for a DIFFERENT lead, to make the wrong read as
+    // reachable as it would be in production.
+    authState.email = "attacker@example.com";
+    authState.caseIds = ["44444444-4444-4444-8444-444444444444"];
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+        authorizedCase: { leadId: "44444444-4444-4444-8444-444444444444" },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
+  it("refuses a token that resolves to no lead", async () => {
+    tokenWithAuthorization();
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_bogus" },
+      }),
+    );
+
+    expect((await read(res)).status).toBe(404);
+  });
+
+  // ⛔ NON-ENUMERATION. Any difference at all between these two — status, error
+  // string, an extra field — makes this route an oracle for which tokens were
+  // ever real.
+  it("answers an unknown token and an expired one identically", async () => {
+    tokenWithAuthorization();
+
+    const unknown = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "token", token: "tok_never_existed" },
+        }),
+      ),
+    );
+    const expired = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "token", token: "tok_expired" },
+        }),
+      ),
+    );
+
+    expect(unknown).toEqual(expired);
+    expect(unknown.status).toBe(404);
+  });
+
+  // The 409 is SHARED with the session branch, deliberately: same status, same
+  // sentence, because it is the same fact about the case.
+  it("refuses with the same 409 as the session branch when there is no authorisation", async () => {
+    authState.authorised = null;
+
+    const tokenRefusal = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      ),
+    );
+
+    // The session branch's own refusal for the same fact, for comparison.
+    authState.email = "subbie@example.com";
+    authState.caseIds = [TOKEN_LEAD];
+    const sessionRefusal = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "session", leadId: TOKEN_LEAD },
+        }),
+      ),
+    );
+
+    expect(tokenRefusal.status).toBe(409);
+    expect(tokenRefusal).toEqual(sessionRefusal);
+  });
+
+  // ── A token relaxes NOTHING ────────────────────────────────────────────────
+  it("still refuses a snapshot from an unsupported tax year", async () => {
+    tokenWithAuthorization({ taxYear: "2022/23" });
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses a snapshot at or above the short-form turnover limit", async () => {
+    tokenWithAuthorization({ box9: 90_000 });
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses a snapshot whose expenses exceed its turnover", async () => {
+    tokenWithAuthorization({ box9: 10_000, box20: 12_000 });
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses a snapshot carrying an unrecognised region", async () => {
+    tokenWithAuthorization({ taxRegion: "atlantis" });
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "token", token: "tok_live" },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still validates the identity the body carries", async () => {
+    tokenWithAuthorization();
+    const body = validBody();
+    body.personal.utr = "12345"; // not 10 digits
+
+    const res = await POST(
+      boxesPost({ ...body, ownership: { kind: "token", token: "tok_live" } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still requires the declaration", async () => {
+    tokenWithAuthorization();
+    const body = validBody() as Record<string, unknown>;
+    delete body.declaration;
+
+    const res = await POST(
+      boxesPost({ ...body, ownership: { kind: "token", token: "tok_live" } }),
+    );
+    expect(res.status).toBe(400);
   });
 });
 
