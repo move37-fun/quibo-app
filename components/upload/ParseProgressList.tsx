@@ -249,9 +249,15 @@ export type ParseProgressCredential = { token: string };
  * control that is genuinely NEVER gated on an upload succeeding is a
  * different one entirely: the CIS step's own "Next: send your bank
  * statements" button, in `CisStepBody.tsx`, which this component does not
- * render. The bank step passes `nextHref` too (as of this change) precisely
- * so it can point past the review step once the stepped journey is on,
- * rather than at the questions page directly.
+ * render.
+ *
+ * ⚠️ THE BANK STEP PASSES BOTH OTHER STATES, ONE PER WORLD, and that is the
+ * clearest illustration of why there are three. While the stepped journey is
+ * OFF it passes a string (/questions), because the upload form's own sent
+ * panel has no route to offer there. While it is ON it passes `null`: the sent
+ * panel carries "Next: see what we found" to the review step, and this list
+ * appears at the same moment it does, so anything drawn here would be the
+ * second control.
  *
  * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
  *   · a string: render the Next button, and suppress the legacy anchor.

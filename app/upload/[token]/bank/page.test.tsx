@@ -75,9 +75,23 @@ vi.mock("@/lib/events/station-visit", () => ({
 
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+// `nextHref` is surfaced as an attribute because it is where the onward control
+// lives on the stepped journey: the real sent panel renders it as an anchor, and
+// a mock that swallowed the prop would let the page hand over a wrong path (or
+// none) with nothing failing.
 vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
-  StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
-    <div data-testid="bank-form" data-kind={ownership.kind} />
+  StatementUploadForm: ({
+    ownership,
+    nextHref,
+  }: {
+    ownership: { kind: string };
+    nextHref?: string;
+  }) => (
+    <div
+      data-testid="bank-form"
+      data-kind={ownership.kind}
+      data-next={nextHref ?? ""}
+    />
   ),
 }));
 vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
@@ -404,8 +418,19 @@ describe("/upload/[token]/bank", () => {
     });
   });
 
+  /**
+   * ⛔ ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE (ParseProgressList's own
+   * rule, by name) — and WHICH component draws it differs by world, which is
+   * the whole of this block.
+   *
+   * `ParseProgressList` appears as soon as the poll returns the new batch's
+   * files as `waiting`, which is the same moment the form's sent panel appears.
+   * So on the stepped journey, where the sent panel carries "Next: see what we
+   * found", the list must draw nothing at all; while the flag is off the sent
+   * panel has no href (/review 404s there) and the list keeps its gated Next.
+   */
   describe("the Next control's destination", () => {
-    it("points at /questions while the stepped journey is off", async () => {
+    it("points at /questions, from the progress list, while the stepped journey is off", async () => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => parsedAndCategorized,
@@ -418,9 +443,13 @@ describe("/upload/[token]/bank", () => {
       );
       const next = within(container).getByRole("link", { name: /next/i });
       expect(next.getAttribute("href")).toBe("/upload/tok-1/questions");
+      // And the form has nothing to offer, so there is still only one.
+      expect(screen.getByTestId("bank-form").getAttribute("data-next")).toBe(
+        "",
+      );
     });
 
-    it("points at /review once the stepped journey is on", async () => {
+    it("points at /review, from the form, once the stepped journey is on", async () => {
       state.stepped = true;
       // Task 8's navigation guard now redirects a request for `bank_documents`
       // away when the position has not reached it yet (the default fixture's
@@ -444,8 +473,17 @@ describe("/upload/[token]/bank", () => {
       await waitFor(() =>
         expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
       );
-      const next = within(container).getByRole("link", { name: /next/i });
-      expect(next.getAttribute("href")).toBe("/upload/tok-1/review");
+      expect(screen.getByTestId("bank-form").getAttribute("data-next")).toBe(
+        "/upload/tok-1/review",
+      );
+      // ⛔ AND THE LIST DRAWS NEITHER OF ITS OWN CONTROLS. `null` rather than an
+      // omitted prop, so the legacy "Check what we found" anchor is suppressed
+      // too: it points at /questions and would jump straight past the review
+      // step this page is meant to lead to.
+      expect(
+        within(container).queryByRole("link", { name: /next/i }),
+      ).toBeNull();
+      expect(screen.queryByText(/check what we found/i)).toBeNull();
     });
   });
 });
