@@ -33,6 +33,7 @@ import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { fillPreviewReturnPdf } from "@/lib/filing/preview-return";
@@ -115,14 +116,23 @@ export async function POST(request: Request) {
   // Locks and vehicles are per PERSON and a token proves the CASE, so the owner is lead-scoped
   // (lib/live-questions/owner.ts) and can never read another case's artefacts.
   const store = getLiveQuestionStore();
-  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
-    await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks({ kind: "lead", leadId }),
-      store.listVehicles({ kind: "lead", leadId }),
-      loadCaseProposals(leadId),
-      store.listAnswerScopes(leadId),
-    ]);
+  const [
+    storedAnswers,
+    locks,
+    knownVehicles,
+    loaded,
+    answerScopes,
+    dispositions,
+  ] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks({ kind: "lead", leadId }),
+    store.listVehicles({ kind: "lead", leadId }),
+    loadCaseProposals(leadId),
+    store.listAnswerScopes(leadId),
+    // The per-line decisions, so the preview claims exactly what the authorise
+    // route will. Per CASE, so lead-scoped like the answers.
+    getDispositionStore().listDispositions(leadId),
+  ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which RAISES taxable
   // profit and LOWERS the refund — and the subbie cannot see that anything is missing. Refusing
@@ -146,6 +156,17 @@ export async function POST(request: Request) {
     );
   }
 
+  // Same refusal for the per-line decisions: `null` is "we could not read what
+  // this customer decided per line", not "they decided nothing", and previewing
+  // with an empty map would show a document claiming the group-level figure
+  // that the authorise route would then refuse to stand behind.
+  if (dispositions === null) {
+    return NextResponse.json(
+      { error: "dispositions_unavailable" },
+      { status: 503 },
+    );
+  }
+
   const { inScope: scopedAnswers } = splitByScope(
     storedAnswers,
     proposals,
@@ -157,6 +178,7 @@ export async function POST(request: Request) {
     scopedAnswers,
     locks,
     knownVehicles,
+    dispositions,
     taxYear,
     region: context.taxRegion,
   });

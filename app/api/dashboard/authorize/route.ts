@@ -32,6 +32,7 @@ import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -281,21 +282,32 @@ export async function POST(request: Request) {
   // way the questions page does — what is claimed comes from this lead's own
   // answers.
   const store = getLiveQuestionStore();
-  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
-    await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks(artefactOwner),
-      store.listVehicles(artefactOwner),
-      loadCaseProposals(leadId),
-      // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
-      // stored answer was applied as still current, so a subbie who answered
-      // a merchant group and then uploaded another statement covering more of
-      // it had the old answer applied to the wider group — and this route
-      // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
-      // return built out of real figures, reconciling perfectly against every
-      // other number on the row.
-      store.listAnswerScopes(leadId),
-    ]);
+  const [
+    storedAnswers,
+    locks,
+    knownVehicles,
+    loaded,
+    answerScopes,
+    dispositions,
+  ] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks(artefactOwner),
+    store.listVehicles(artefactOwner),
+    loadCaseProposals(leadId),
+    // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
+    // stored answer was applied as still current, so a subbie who answered
+    // a merchant group and then uploaded another statement covering more of
+    // it had the old answer applied to the wider group — and this route
+    // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
+    // return built out of real figures, reconciling perfectly against every
+    // other number on the row.
+    store.listAnswerScopes(leadId),
+    // ⚠️ AND THE PER-LINE DECISIONS, for the same reason: this route SNAPSHOTS
+    // the figure and charges a card against it, so it must apply exactly the
+    // corrections the customer made in the ledger. Per CASE, so lead-scoped
+    // whichever proof got here.
+    getDispositionStore().listDispositions(leadId),
+  ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund. The customer cannot see that
@@ -335,6 +347,19 @@ export async function POST(request: Request) {
     );
   }
 
+  // The same refusal for the per-line decisions, and for the same reason it is
+  // a refusal rather than a default: `null` is "we could not read what this
+  // customer decided per line", not "they decided nothing". Carrying on with an
+  // empty map would revert every ledger correction to the merchant group's own
+  // answer and snapshot a figure the customer never saw — then charge for it.
+  // 503, not 409: nothing about the case is wrong, our read is.
+  if (dispositions === null) {
+    return NextResponse.json(
+      { error: "dispositions_unavailable" },
+      { status: 503 },
+    );
+  }
+
   // Drop any answer a later upload has outgrown BEFORE anything is derived
   // from it. A re-asked group leaves its question outstanding, which
   // `caseFigureFrom`'s own outstanding guard turns into a 409 below rather
@@ -358,6 +383,7 @@ export async function POST(request: Request) {
     scopedAnswers,
     locks,
     knownVehicles,
+    dispositions,
     taxYear,
     region: taxRegion,
   });

@@ -18,6 +18,7 @@
  * returns as an HTTP status. This function only derives.
  */
 import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
+import type { Disposition } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import type { ScopedAnswerList } from "@/lib/expense-form/answer-scope";
 import { type AppliedAnswers, applyAnswers } from "@/lib/live-questions/apply";
@@ -59,6 +60,24 @@ export interface CaseFigureInput {
    * for the same case.
    */
   region: TaxRegion | null;
+  /**
+   * This lead's PER-LINE decisions, keyed by `dispositionKeys`.
+   *
+   * ⛔ THIS IS THE CALL SITE THAT MOVES MONEY. `applyAnswers` consults the map
+   * to decide what each line of a merchant group actually claims, so a caller
+   * that omits it gets the group-level figure while the customer's own screen
+   * shows the corrected one — and this is the figure a subbie authorises, that
+   * `return_authorizations` snapshots, and that a card is charged against. A
+   * per-line correction that never reaches here is a control that writes a row
+   * nobody reads.
+   *
+   * ⚠️ Optional, defaulting to empty, for the same reason as everywhere else in
+   * this chain: a lead that has never been through the ledger computes exactly
+   * today's figure. ⚠️ `listDispositions` returns `null` on a failed read; the
+   * caller must refuse rather than pass an empty map, which would silently
+   * revert every per-line correction to the group's own answer.
+   */
+  dispositions?: ReadonlyMap<string, Disposition>;
 }
 
 /**
@@ -102,6 +121,7 @@ export function caseFigureFrom(input: CaseFigureInput): CaseFigureOutcome {
     input.scopedAnswers,
     input.locks,
     input.knownVehicles,
+    input.dispositions ?? new Map(),
   );
 
   if (applied.outstanding.length > 0) {

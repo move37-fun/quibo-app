@@ -309,9 +309,18 @@ vi.mock("@/lib/leads/store", () => ({
  * test to exercise the failure-swallowing path.
  */
 const saveDispositions = vi.fn(async (_inputs: readonly unknown[]) => true);
+/**
+ * The READ side, which the route now also calls: the per-line decisions are
+ * threaded into the visibility rebuild (`buildExpenseForm` and the
+ * `askableQuestion` probe) so the route's notion of "still outstanding" matches
+ * the screen's. Empty by default, which is the state every test here is in —
+ * none of them writes a disposition first.
+ */
+const listDispositions = vi.fn(async (_leadId: string) => new Map());
 vi.mock("@/lib/dispositions/store", () => ({
   getDispositionStore: () => ({
     saveDispositions: (inputs: readonly unknown[]) => saveDispositions(inputs),
+    listDispositions: (leadId: string) => listDispositions(leadId),
   }),
 }));
 

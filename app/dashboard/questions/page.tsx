@@ -62,6 +62,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type {
@@ -272,12 +273,17 @@ export default async function QuestionsPage({
   };
 
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
-    store.listAnswers(selectedCase.leadId),
-    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
-    store.listVehicles({ kind: "profile", profileId: profile.id }),
-    store.listAnswerScopes(selectedCase.leadId),
-  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      store.listAnswers(selectedCase.leadId),
+      store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+      store.listVehicles({ kind: "profile", profileId: profile.id }),
+      store.listAnswerScopes(selectedCase.leadId),
+      // The per-line decisions from the ledger. Per CASE, so lead-scoped even
+      // here where the artefacts above are profile-scoped: a payment belongs to
+      // the case, not to the person who happened to decide it.
+      getDispositionStore().listDispositions(selectedCase.leadId),
+    ]);
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE WHOLE PAGE. `null` is "we could not
   // read what these answers were about", which is NOT the same as "they have
@@ -285,7 +291,13 @@ export default async function QuestionsPage({
   // still current and hand the customer a figure that may cover spend they
   // have never seen. The retry card is the same one a failed proposals read
   // shows, for the same reason.
-  if (answerScopes === null) return <LoadFailureNotice stations={stations} />;
+  // ⚠️ AND A FAILED DISPOSITIONS READ REFUSES IT TOO, for the same reason:
+  // `null` is "we could not read what this customer decided per line", not
+  // "they decided nothing per line". Rendering with an empty map would show
+  // every ledger correction silently reverted to the merchant group's own
+  // answer, and the figure below it would move with them.
+  if (answerScopes === null || dispositions === null)
+    return <LoadFailureNotice stations={stations} />;
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
   // become the per-merchant questions. `unavailable` is deliberately NOT folded
@@ -339,6 +351,7 @@ export default async function QuestionsPage({
     answerScopes,
     locks,
     knownVehicles,
+    dispositions,
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
@@ -398,6 +411,7 @@ export default async function QuestionsPage({
           answers: scopedAnswers,
           locks,
           knownVehicles,
+          dispositions,
         });
 
     const changePanel =
@@ -472,6 +486,7 @@ export default async function QuestionsPage({
       scopedAnswers,
       locks,
       knownVehicles,
+      dispositions,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told

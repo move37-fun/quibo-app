@@ -1292,6 +1292,22 @@ export async function POST(request: Request) {
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
   const proposalsResult = await loadCaseProposals(leadId);
+  // ⚠️ THE PER-LINE DECISIONS THE REBUILD BELOW MUST SEE. `buildExpenseForm`
+  // and the `askableQuestion` probe both decide whether a question is still
+  // open, and `buildQuestions` asks `vehicle_attribution` for a group only some
+  // of whose LINES are motor spend — so without this map this route's notion of
+  // "outstanding" disagrees with the screen the customer is looking at, and a
+  // legitimate answer 400s as `not_answerable`.
+  //
+  // ⚠️ A FAILED READ DEGRADES TO EMPTY HERE, DELIBERATELY, and this is the ONE
+  // place in the chain that does. This is the visibility refusal, not a figure:
+  // it decides whether an answer the customer has already given is recorded at
+  // all, and `proposals` a few lines above degrades the same way for the same
+  // reason. Refusing the write on OUR read failure costs the customer their
+  // answer; the money paths (`caseFigureFrom`'s callers) all refuse instead,
+  // because there the cost of carrying on is a wrong figure.
+  const dispositions =
+    (await getDispositionStore().listDispositions(leadId)) ?? new Map();
   const proposals =
     proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
   // ⚠️ BOTH MEMBERS OF A PAIR ARE FOLDED IN, and the pair is then judged
@@ -1305,6 +1321,7 @@ export async function POST(request: Request) {
     answers: [...storedAnswers, ...answers],
     locks: existingLocks,
     knownVehicles: ownedVehicles,
+    dispositions,
     taxYear,
   });
   // ⚠️ SCOPE-FILTERED, NOT the raw `storedAnswers` — this must match what
@@ -1347,6 +1364,11 @@ export async function POST(request: Request) {
       scopedStoredAnswers.filter((a) => a.questionId !== id),
       existingLocks,
       ownedVehicles,
+      // ⚠️ THE SAME MAP `buildExpenseForm` was given above. This probe and that
+      // form are compared against each other by `answerScope`, so handing them
+      // different maps would make the route refuse an answer its own rebuilt
+      // form says is open.
+      dispositions,
     ).some((q) => q.id === id);
 
   // ⛔ EVERY MEMBER IS JUDGED BEFORE ANY IS SAVED. A refusal on either half of

@@ -29,6 +29,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { loadCaseDocuments } from "@/lib/dashboard/documents";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -169,6 +170,7 @@ export default async function DashboardPage({
     knownVehicles,
     authorization,
     documents,
+    dispositions,
   ] = await Promise.all([
     // ⚠️ `loaded.blockedFamilies` IS DELIBERATELY UNREAD HERE, AND THAT IS
     // CORRECT TODAY, NOT AN OMISSION. This page never mounts
@@ -204,13 +206,26 @@ export default async function DashboardPage({
     // list costs no extra latency, and it never throws — a failed read renders as
     // "we couldn't load these", never as "you have sent us nothing".
     loadCaseDocuments(selectedCase.leadId),
+    // ⚠️ THE PER-LINE DECISIONS, for the same reason the scopes are read here:
+    // this count must match the questions page's. `buildQuestions` asks
+    // `vehicle_attribution` for a group only some of whose LINES are motor
+    // spend, so without this read the overview could say "nothing to answer"
+    // while the page it links to asks one — and this card is the ONLY route
+    // into that page.
+    getDispositionStore().listDispositions(selectedCase.leadId),
   ]);
 
   // A failed scopes read refuses the same way a failed proposals read does:
   // `null` means "we cannot tell what these answers were about", so counting
   // them all as current would offer a figure that may cover spend the customer
-  // has never seen.
-  if (loaded.kind === "unavailable" || answerScopes === null) {
+  // has never seen. A failed dispositions read joins them: `null` is "we could
+  // not read what this customer decided per line", not "they decided nothing",
+  // and the count below would then disagree with the page it links to.
+  if (
+    loaded.kind === "unavailable" ||
+    answerScopes === null ||
+    dispositions === null
+  ) {
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
@@ -240,6 +255,7 @@ export default async function DashboardPage({
     splitByScope(answers, proposals, answerScopes).inScope,
     locks,
     knownVehicles,
+    dispositions,
   );
 
   return (

@@ -59,6 +59,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
@@ -193,12 +194,16 @@ export default async function TokenQuestionsPage({
 
   const store = getLiveQuestionStore();
   // ⛔ THE OWNER IS THE LEAD. See the module doc.
-  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
-    store.listAnswers(leadId),
-    store.listMethodLocks({ kind: "lead", leadId }),
-    store.listVehicles({ kind: "lead", leadId }),
-    store.listAnswerScopes(leadId),
-  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      store.listAnswers(leadId),
+      store.listMethodLocks({ kind: "lead", leadId }),
+      store.listVehicles({ kind: "lead", leadId }),
+      store.listAnswerScopes(leadId),
+      // The per-line decisions. Per CASE like the answers, so this screen and
+      // the signed-in one see exactly the same set.
+      getDispositionStore().listDispositions(leadId),
+    ]);
 
   const loaded = await loadCaseProposals(leadId);
 
@@ -208,7 +213,14 @@ export default async function TokenQuestionsPage({
   // nothing that a later upload has widened. Same for an unavailable proposals
   // read — telling a subbie "nothing to check" during an outage is a false
   // statement about their own return.
-  const failed = answerScopes === null || loaded.kind === "unavailable";
+  // ⚠️ A FAILED DISPOSITIONS READ JOINS THEM. `null` is "we could not read what
+  // this subbie decided per line", not "they decided nothing": rendering with
+  // an empty map would show every ledger correction reverted to the merchant
+  // group's own answer, with nothing on screen to say the read had failed.
+  const failed =
+    answerScopes === null ||
+    dispositions === null ||
+    loaded.kind === "unavailable";
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const surface =
@@ -221,6 +233,8 @@ export default async function TokenQuestionsPage({
           answerScopes: answerScopes as ReadonlyMap<string, string | null>,
           locks,
           knownVehicles,
+          // Non-null on this branch — `failed` covers the null case above.
+          dispositions: dispositions as NonNullable<typeof dispositions>,
           taxYear,
         });
 
