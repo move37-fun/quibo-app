@@ -336,6 +336,16 @@ describe("/upload/[token] — the journey rail", () => {
     // to be checked" wording, which claimed a queue position we had not yet
     // given anything, and it passed because the caption was chosen from the
     // POSITION rather than from the artefact (fixed 14 Sep 2026).
+    //
+    // ⛔ AND IT IS THE RIGHT ASSERTION FOR *THIS* PAGE, restored 16 Sep 2026.
+    // Task 2 changed it to /send us your cis statements/ on the reasoning that
+    // the old wording asserted the bug `here` fixed. That reasoning holds for a
+    // stepped PER-STATION page and not for this one: this page redirects away
+    // whenever `TOKEN_JOURNEY_STEPPED && artifacts`, so its rail can only ever
+    // render with the flag OFF, where there is no one-page-per-station journey
+    // and the artefacts are the only honest answer to "where am I". Pinning the
+    // caption to the CIS station here tells a returning production subbie who
+    // has already sent everything to go and send their CIS statements.
     expect(
       screen.getByText(/as soon as your statements are with us/i),
     ).toBeTruthy();
@@ -351,6 +361,10 @@ describe("/upload/[token] — the journey rail", () => {
     // Once categorisation has produced something, the rail's current station
     // advances past `ai_review` to the next unstarted one: it does not linger on
     // "checking" the way the retired three-stage panel did.
+    //
+    // ⛔ THE POSITION IS WHAT MOVES IT, because this page passes no `here`. See
+    // the previous test: its rail renders only with `TOKEN_JOURNEY_STEPPED` off,
+    // where the artefacts are the only honest answer to "where am I".
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
@@ -358,8 +372,15 @@ describe("/upload/[token] — the journey rail", () => {
       answerCount: 0,
       declarationCount: 0,
     };
-    await renderPage();
+    const { container } = await renderPage();
     expect(screen.getByText(/finish working out your figure/i)).toBeTruthy();
+    // The station behind the current one is still marked done, so the rail
+    // reports what we hold as well as where the case stands.
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    const aiReviewStation = Array.from(rail?.querySelectorAll("li") ?? []).find(
+      (li) => li.textContent?.includes("AI review"),
+    );
+    expect(aiReviewStation?.getAttribute("data-state")).toBe("done");
   });
 
   // A failed read must render NOTHING. Rendering the first station's copy would

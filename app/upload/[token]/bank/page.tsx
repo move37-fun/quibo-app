@@ -39,13 +39,25 @@ export const metadata: Metadata = {
  * was wrong about where a subbie stood and the CIS half ended with no route
  * onward. One page per station is what makes the rail literally true.
  *
- * ⚠️ NO ONWARD CONTROL OF THE PAGE'S OWN, and this is still the asymmetry
- * with the CIS page: the next station is `ai_review`, which is a wait rather
- * than a task. ParseProgressList carries the onward route instead, gated on
- * its own `nextHref` prop (added 15 Sep 2026) so it can send a subbie to the
- * review step, when the stepped journey is on, rather than straight past it
- * to /questions. A second, independent route onward here would repeat the
- * mistake the footnote sign-in line made before NextStepsPanel replaced it.
+ * ⚠️ ONE ONWARD CONTROL PER WORLD, AND WHICH COMPONENT OWNS IT DIFFERS.
+ * The next station, `ai_review`, is a wait rather than a task, so the route
+ * onward is a link rather than a form action. Two components can draw it:
+ * `ParseProgressList`'s own step gate, and (since 16 Sep 2026)
+ * `StatementUploadForm`'s sent panel, which before that ended in "Add another
+ * account" and nothing else — a subbie who had finished could reach the review
+ * step only by reloading, which correctly re-serves this page and so disagreed
+ * with a rail that had already moved on (reported as a wrong page title, not a
+ * wrong page).
+ *
+ * ⛔ THEY DO NOT SIT ON DIFFERENT STATES OF THE SCREEN. An earlier version of
+ * this comment claimed they did (still parsing vs. just finished sending); they
+ * do not, because the list renders as soon as the poll returns the new batch's
+ * files as `waiting`, which is the same moment the sent panel appears. So on
+ * the stepped journey the form owns the control and the list is passed `null`
+ * to say it is terminal, and while the flag is off the form's own `nextHref` is
+ * withheld (/review 404s there) and the list keeps the gated Next it has today.
+ * Either way exactly one control renders. Both destinations come from
+ * `stepPathFor`, never a hand-built path.
  *
  * ⚠️ RENDERS FOR `used` AS WELL AS `valid`. Single use is a property of the CIS
  * submission, which carries UTR, NI number and date of birth and is claimed
@@ -133,6 +145,20 @@ export default async function BankUploadPage({
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
+          // The page you are ON. The position above stays the furthest the case
+          // has reached, so the rail is still monotone; this is what stops it
+          // lighting a station you are not standing on.
+          //
+          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
+          // PASS IT UNCONDITIONALLY. This page has NO flag gate: it is the only
+          // document station that renders in the un-stepped production world
+          // too, where there is no one-page-per-station journey and the
+          // artefacts are the only honest answer to "where am I". Pinning the
+          // marker here would tell a production subbie who had already sent
+          // everything that they were back at the bank step. `/upload/[token]`
+          // omits `here` entirely for the same reason, and `/questions` is
+          // conditional exactly like this one.
+          here: TOKEN_JOURNEY_STEPPED ? "bank_documents" : undefined,
           nav: { kind: "token", token, here: "bank_documents" },
         },
       )
@@ -181,30 +207,43 @@ export default async function BankUploadPage({
             person watching this. It renders nothing until it has something true
             to say, so it needs no second state check. */}
         {result.status !== "expired" && (
-          // `nextHref` POINTS PAST THIS PAGE, NEVER AT IT: it is what lets the
-          // subbie leave once categorisation is done, and it is safe to hand
-          // over unconditionally because the auto-advance effect that used to
-          // navigate on mount is gone (removed 15 Sep 2026 — both production
-          // mounters already passed `autoAdvance={false}`, so removing it
-          // changed nothing live; see ParseProgressList.tsx).
+          // ⛔ TERMINAL ON THE STEPPED JOURNEY, BECAUSE THE FORM OWNS THE
+          // ONWARD CONTROL THERE — "ONE ONWARD CONTROL, NEVER TWO THAT
+          // DISAGREE", ParseProgressList's own rule by name. Its sent panel's
+          // "Next: see what we found" appears the moment a send finishes,
+          // which is the SAME moment this list first has something to report
+          // (the poll returns the new batch's files as `waiting`), so a step
+          // gate here would be a second control on the same screen. `null`
+          // rather than omitting the prop: omitting re-enables the legacy
+          // "Check what we found" anchor, which points at /questions and would
+          // jump a subbie straight past the review step they are meant to see
+          // next. A returning subbie who sends nothing still has a route — the
+          // rail links the `ai_review` station, /upload/<token>/review while
+          // the flag is on.
           //
-          // `stepPathFor("ai_review", …)` is the review step while the
-          // stepped journey is on and `null` while it is off, so the fallback
-          // to `stepPathFor("questions", …)` (never null) is what keeps this
-          // page's onward destination exactly what it is today whenever the
-          // flag is unset.
+          // ⚠️ AND THE UN-STEPPED WORLD IS LEFT EXACTLY AS IT IS. The
+          // duplication above cannot happen there: the form's own `nextHref`
+          // is withheld while the flag is off, since /review 404s. So
+          // production keeps the gated Next it has today, pointing at
+          // /questions, and this fix changes only the screen that has the
+          // defect. `stepPathFor` rather than a hand-built path, for the same
+          // reason as the form's prop below: one definition of where a subbie
+          // is sent.
+          //
+          // Safe to hand over at all because the auto-advance effect that used
+          // to navigate on mount is gone (removed 15 Sep 2026 — both
+          // production mounters already passed `autoAdvance={false}`, so
+          // removing it changed nothing live; see ParseProgressList.tsx).
           <div className="mb-10">
             <ParseProgressList
               token={token}
               nextHref={
-                stepPathFor("ai_review", token, {
-                  stepped: TOKEN_JOURNEY_STEPPED,
-                  formReachable: PAPER_POST_FLOW_ENABLED,
-                }) ??
-                stepPathFor("questions", token, {
-                  stepped: TOKEN_JOURNEY_STEPPED,
-                  formReachable: PAPER_POST_FLOW_ENABLED,
-                })!
+                TOKEN_JOURNEY_STEPPED
+                  ? null
+                  : stepPathFor("questions", token, {
+                      stepped: TOKEN_JOURNEY_STEPPED,
+                      formReachable: PAPER_POST_FLOW_ENABLED,
+                    })
               }
               // Gabriel, staging, 15 Sep 2026: "please hide the CIS
               // statements that were sent in the previous step" — the
@@ -237,8 +276,23 @@ export default async function BankUploadPage({
           // ⛔ NO `onDone` / `onSkip`. This is a Server Component, and passing
           // ANY function to a Client Component prop throws at render as the
           // masked React error #441. A no-op arrow is still a function. The
-          // form shows its own acknowledgement instead.
-          <StatementUploadForm ownership={{ kind: "token", token }} />
+          // form shows its own acknowledgement instead, and `nextHref` (a
+          // STRING, not a callback) gives that acknowledgement a way onward.
+          <StatementUploadForm
+            ownership={{ kind: "token", token }}
+            // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH. It is "the one
+            // definition" of where each station lives (see its doc comment), and
+            // what a second copy would drift about is where a paying customer is
+            // sent. It already returns null while the stepped journey is off —
+            // /review 404s there — so this needs no flag ternary of its own; the
+            // prop takes `string | undefined`, hence the null conversion.
+            nextHref={
+              stepPathFor("ai_review", token, {
+                stepped: TOKEN_JOURNEY_STEPPED,
+                formReachable: PAPER_POST_FLOW_ENABLED,
+              }) ?? undefined
+            }
+          />
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">

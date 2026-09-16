@@ -468,6 +468,44 @@ describe("ParseProgressList", () => {
       );
     });
 
+    it("shows a spinner beside the sorting line while it runs, not a progress claim", async () => {
+      // A disabled Next control under a static line reads as a frozen page.
+      // The spinner says "something is running" and nothing about how much.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const status = await screen.findByText(/sorting the payments/i);
+      expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    });
+
+    it("shows no sorting line, and so no spinner, once categorising is done", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+      // Direct assertion on the spinner itself, not just the paragraph it lives
+      // in — this must still fail if a future refactor ever rendered the
+      // spinner unconditionally (e.g. moved out of the "running" paragraph).
+      expect(document.querySelector('[data-slot="spinner"]')).toBeNull();
+    });
+
     it("names the places ready to check once it is done", async () => {
       answer(
         progress({
@@ -618,6 +656,23 @@ describe("ParseProgressList", () => {
       expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
       expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders Check again through the shared Button, so it matches Next", async () => {
+      answer(
+        progress({
+          categorised: "running",
+          files: [{ name: "a.pdf", state: "waiting" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const button = await screen.findByRole("button", {
+        name: /check again/i,
+      });
+      // The shared Button stamps its own slot; a hand-rolled <button> does not.
+      expect(button.getAttribute("data-slot")).toBe("button");
     });
   });
 });
@@ -997,12 +1052,15 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
+    // `DocumentFamilyGroup` is now a thin wrapper over `CollapsibleSection`
+    // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
+    // root rather than `document-family-group`.
     const bankGroup = (
       await screen.findByRole("button", { name: /bank statements/i })
-    ).closest('[data-slot="document-family-group"]');
+    ).closest('[data-slot="collapsible-section"]');
     const cardGroup = screen
       .getByRole("button", { name: /credit card statements/i })
-      .closest('[data-slot="document-family-group"]');
+      .closest('[data-slot="collapsible-section"]');
 
     // Each file sits under ITS OWN group, never the other's — a plausible
     // wrong implementation renders both files under a single shared list

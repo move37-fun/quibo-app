@@ -233,6 +233,11 @@ export default async function ReturnStepPage({
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: true,
+          // The page you are ON. The position above stays the furthest the case
+          // has reached, so the rail is still monotone; this is what stops it
+          // lighting a station you are not standing on. A no-op here today:
+          // `form` is the last station, so the position already equals it.
+          here: "form",
           nav: { kind: "token", token, here: "form" },
         },
       )

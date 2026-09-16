@@ -4,6 +4,7 @@ import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -248,9 +249,15 @@ export type ParseProgressCredential = { token: string };
  * control that is genuinely NEVER gated on an upload succeeding is a
  * different one entirely: the CIS step's own "Next: send your bank
  * statements" button, in `CisStepBody.tsx`, which this component does not
- * render. The bank step passes `nextHref` too (as of this change) precisely
- * so it can point past the review step once the stepped journey is on,
- * rather than at the questions page directly.
+ * render.
+ *
+ * ⚠️ THE BANK STEP PASSES BOTH OTHER STATES, ONE PER WORLD, and that is the
+ * clearest illustration of why there are three. While the stepped journey is
+ * OFF it passes a string (/questions), because the upload form's own sent
+ * panel has no route to offer there. While it is ON it passes `null`: the sent
+ * panel carries "Next: see what we found" to the review step, and this list
+ * appears at the same moment it does, so anything drawn here would be the
+ * second control.
  *
  * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
  *   · a string: render the Next button, and suppress the legacy anchor.
@@ -626,7 +633,23 @@ export function ParseProgressList(
           confirms one. Do not upgrade this copy to say anything is agreed, applied,
           or on the return. */}
           {progress.categorised === "running" && (
-            <p className="text-muted-foreground mt-4 text-sm" role="status">
+            <p
+              className="text-muted-foreground mt-4 flex items-center gap-2 text-sm"
+              role="status"
+            >
+              {/* ⚠️ NOT A PROGRESS INDICATOR, and the distinction is this
+                  file's own standing rule (⛔ NO PERCENTAGE, NO PROGRESS BAR,
+                  NO SPINNER-AS-PROGRESS). This says "something is running",
+                  which is true; it claims no fraction of the work is done. The
+                  per-file rows above still carry the real state. It is here
+                  because the Next control below is correctly disabled while
+                  this runs, and a disabled button under a static line reads as
+                  a frozen page.
+
+                  `role="presentation"` overrides the Spinner's own
+                  `role="status"`: the paragraph is already the live region,
+                  and nesting two would announce it twice. */}
+              <Spinner aria-hidden="true" role="presentation" />
               Sorting the payments we found into categories…
             </p>
           )}
@@ -720,14 +743,15 @@ export function ParseProgressList(
           it to find, and a button that cannot change anything is a lie about
           control. */}
           {outstanding(progress) && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              className="mt-4"
               onClick={() => restartRef.current?.()}
               disabled={checking}
-              className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
             >
               {checking ? "Checking…" : "Check again"}
-            </button>
+            </Button>
           )}
 
           {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`

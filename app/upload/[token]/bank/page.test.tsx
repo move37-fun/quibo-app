@@ -75,9 +75,23 @@ vi.mock("@/lib/events/station-visit", () => ({
 
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+// `nextHref` is surfaced as an attribute because it is where the onward control
+// lives on the stepped journey: the real sent panel renders it as an anchor, and
+// a mock that swallowed the prop would let the page hand over a wrong path (or
+// none) with nothing failing.
 vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
-  StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
-    <div data-testid="bank-form" data-kind={ownership.kind} />
+  StatementUploadForm: ({
+    ownership,
+    nextHref,
+  }: {
+    ownership: { kind: string };
+    nextHref?: string;
+  }) => (
+    <div
+      data-testid="bank-form"
+      data-kind={ownership.kind}
+      data-next={nextHref ?? ""}
+    />
   ),
 }));
 vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
@@ -267,12 +281,44 @@ describe("/upload/[token]/bank", () => {
   });
 
   it("shows the rail, and marks this page's own station current", async () => {
+    state.stepped = true;
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
     expect(rail).toBeTruthy();
     expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
       "Bank documents",
     );
+  });
+
+  /**
+   * ⛔ THE UN-STEPPED WORLD IS PRODUCTION, AND THIS PAGE RENDERS THERE.
+   *
+   * Unlike /cis, /review and /return, this route has no `TOKEN_JOURNEY_STEPPED`
+   * gate, so `here` is passed only while the flag is on. With it off there is no
+   * one-page-per-station journey for "the page you are on" to be true about, and
+   * a returning subbie who has already sent everything must see where their case
+   * actually is rather than be told they are back at the bank step.
+   */
+  it("follows the artefacts, not this page, while the stepped journey is off", async () => {
+    state.stepped = false;
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
+      cisSkipped: false,
+    };
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "AI review",
+    );
+    // And the caption a production subbie reads is the reassurance, never an
+    // instruction to send documents we are already holding.
+    expect(
+      screen.getByText(/as soon as your statements are with us/i),
+    ).toBeTruthy();
   });
 
   // The station for the page you are on is not a link; the one before it is.
@@ -372,8 +418,19 @@ describe("/upload/[token]/bank", () => {
     });
   });
 
+  /**
+   * ⛔ ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE (ParseProgressList's own
+   * rule, by name) — and WHICH component draws it differs by world, which is
+   * the whole of this block.
+   *
+   * `ParseProgressList` appears as soon as the poll returns the new batch's
+   * files as `waiting`, which is the same moment the form's sent panel appears.
+   * So on the stepped journey, where the sent panel carries "Next: see what we
+   * found", the list must draw nothing at all; while the flag is off the sent
+   * panel has no href (/review 404s there) and the list keeps its gated Next.
+   */
   describe("the Next control's destination", () => {
-    it("points at /questions while the stepped journey is off", async () => {
+    it("points at /questions, from the progress list, while the stepped journey is off", async () => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => parsedAndCategorized,
@@ -386,9 +443,13 @@ describe("/upload/[token]/bank", () => {
       );
       const next = within(container).getByRole("link", { name: /next/i });
       expect(next.getAttribute("href")).toBe("/upload/tok-1/questions");
+      // And the form has nothing to offer, so there is still only one.
+      expect(screen.getByTestId("bank-form").getAttribute("data-next")).toBe(
+        "",
+      );
     });
 
-    it("points at /review once the stepped journey is on", async () => {
+    it("points at /review, from the form, once the stepped journey is on", async () => {
       state.stepped = true;
       // Task 8's navigation guard now redirects a request for `bank_documents`
       // away when the position has not reached it yet (the default fixture's
@@ -412,8 +473,17 @@ describe("/upload/[token]/bank", () => {
       await waitFor(() =>
         expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
       );
-      const next = within(container).getByRole("link", { name: /next/i });
-      expect(next.getAttribute("href")).toBe("/upload/tok-1/review");
+      expect(screen.getByTestId("bank-form").getAttribute("data-next")).toBe(
+        "/upload/tok-1/review",
+      );
+      // ⛔ AND THE LIST DRAWS NEITHER OF ITS OWN CONTROLS. `null` rather than an
+      // omitted prop, so the legacy "Check what we found" anchor is suppressed
+      // too: it points at /questions and would jump straight past the review
+      // step this page is meant to lead to.
+      expect(
+        within(container).queryByRole("link", { name: /next/i }),
+      ).toBeNull();
+      expect(screen.queryByText(/check what we found/i)).toBeNull();
     });
   });
 });
