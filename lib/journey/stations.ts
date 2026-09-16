@@ -307,8 +307,9 @@ function stationPassed(
  * drift about is where a paying customer is sent.
  *
  * `estimate` has no page here because it is where the subbie came from, and
- * `form` has none because it is Stage 4's `/upload/<token>/return`. Both return
- * null rather than a best guess: a caller that cannot be answered should say so.
+ * returns null rather than a best guess: a caller that cannot be answered should
+ * say so. `form` DOES have one as of Stage 4 — `/upload/<token>/return`, the
+ * close — but only in the stepped world, exactly like `ai_review`.
  *
  * ⚠️ `cis_documents` MOVES. It is the index page while the stepped journey is
  * off and its own segment while it is on, which is why this takes the flag as an
@@ -334,7 +335,11 @@ export function stepPathFor(
     case "questions":
       return `/upload/${t}/questions`;
     case "form":
-      return null;
+      // Stage 4's close. Null while the stepped journey is off, exactly like
+      // `ai_review`: the route exists in the tree either way and only the flag
+      // decides whether it answers, so advertising it unstepped would link to
+      // a 404.
+      return options.stepped ? `/upload/${t}/return` : null;
   }
 }
 

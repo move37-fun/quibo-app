@@ -107,7 +107,11 @@ function renderFlow(
 ) {
   return render(
     <AuthorizationFlow
-      leadId="lead-1"
+      // Stage 4, 16 Sep 2026: the single `leadId` prop became the shared
+      // `CaseOwnership` discriminant so the tokenised close can mount the SAME
+      // authorise step. This is the session member spelled out; every
+      // assertion in this file is unchanged.
+      ownership={{ kind: "session", leadId: "lead-1" }}
       result={RESULT}
       applied={APPLIED}
       flags={[]}
@@ -210,7 +214,7 @@ describe("AuthorizationFlow", () => {
     ).toBeNull();
   });
 
-  it("sends ONLY the lead id — never a figure", async () => {
+  it("sends ONLY the proof of ownership — never a figure", async () => {
     const fetchMock = stubAuthorize({
       ok: true,
       charge: "none",
@@ -224,7 +228,27 @@ describe("AuthorizationFlow", () => {
     // A client-supplied box 20 would let anyone authorise any number, and it
     // would render perfectly on every screen afterwards.
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
-      leadId: "lead-1",
+      ownership: { kind: "session", leadId: "lead-1" },
+    });
+  });
+
+  it("sends the TOKEN proof unchanged when that is how the caller was mounted", async () => {
+    // The tokenised close mounts this same component. What must survive is that
+    // the token member goes over the wire as-is and NO lead id is invented
+    // beside it: the route resolves the case from the token alone, and a lead
+    // id in this body would be an attacker-chosen case with nothing between it
+    // and a figure snapshot and a card charge.
+    const fetchMock = stubAuthorize({
+      ok: true,
+      charge: "none",
+      feePence: null,
+    });
+    renderFlow({ ownership: { kind: "token", token: "tok_live" } });
+    await authorize();
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      ownership: { kind: "token", token: "tok_live" },
     });
   });
 
@@ -455,7 +479,7 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
 
     const init = fetchMock.mock.calls[1]?.[1];
     expect(JSON.parse(String(init?.body))).toEqual({
-      leadId: "lead-1",
+      ownership: { kind: "session", leadId: "lead-1" },
       acknowledgedFlagCodes: ["expense_ratio_high"],
     });
   });

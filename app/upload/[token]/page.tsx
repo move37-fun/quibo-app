@@ -68,9 +68,19 @@ export default async function UploadPage({
   // the panel below, which is what they already do today.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
     const position = positionFromArtifacts(artifacts);
-    // `form` is Stage 4's /upload/<token>/return and has no page yet, so the
-    // fallback is the questions step, whose terminal panel is the honest end of
-    // the journey until that route exists.
+    // ⚠️ `form` NOW HAS A PAGE — Stage 4's /upload/<token>/return — so the
+    // fallback below is no longer the ordinary route for a finished subbie. It
+    // is still reached, which is why it stays: `stepPathFor` returns null for
+    // every station while the stepped journey is OFF, and this whole block only
+    // runs when it is on... except for `estimate`, which `positionFromArtifacts`
+    // never returns. So in practice the fallback covers the stepped world's
+    // remaining null, and the questions step's terminal panel is the honest
+    // landing place if one ever appears.
+    //
+    // ⛔ REACHING `/return` IS NOT EVIDENCE THE FIGURE IS FINISHED. The position
+    // moves to `form` on ONE answered question, so that page gates on the figure
+    // itself and sends an unfinished case back to `/questions`. Do not add a
+    // figure check here as well: two copies would drift.
     const href =
       stepPathFor(position, token, { stepped: true }) ??
       stepPathFor("questions", token, { stepped: true });

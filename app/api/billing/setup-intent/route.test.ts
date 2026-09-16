@@ -191,16 +191,18 @@ describe("POST /api/billing/setup-intent — validation still applies", () => {
 /**
  * Stage 4: the holder of an upload link saves a card without ever signing in.
  *
- * The body shape is ADDITIVE. `components/billing/CardMandateForm.tsx` posts
- * `{ leadId, claimPence }` on mount and is live on the signed-in dashboard, so
- * a bare `leadId` is still read as a session claim. That is the property the
- * first test here exists to keep.
+ * The body shape is ADDITIVE, and stays that way even though
+ * `components/billing/CardMandateForm.tsx` now posts `ownership` explicitly
+ * (16 Sep 2026): a tab loaded before that deploy still posts a bare
+ * `{ leadId, claimPence }`, and it must keep working rather than leave a
+ * customer mid-payment unable to save a card. That is the property the first
+ * test here exists to keep.
  */
 describe("POST /api/billing/setup-intent — the two ownership proofs", () => {
   it("still accepts the dashboard's current body shape", async () => {
-    // ⛔ C1. `CardMandateForm` sends exactly this and nothing else. Making
-    // `ownership` required would break the live dashboard's card step the
-    // moment this lands, with no way for a customer to pay.
+    // ⛔ C1. This is the body a tab loaded before the 16 Sep 2026 deploy still
+    // sends. Making `ownership` required would break the live dashboard's card
+    // step for anyone who had that page open, with no way for them to pay.
     const res = await POST(post({ leadId: "lead-1", claimPence: 82_900 }));
 
     expect(res.status).toBe(201);

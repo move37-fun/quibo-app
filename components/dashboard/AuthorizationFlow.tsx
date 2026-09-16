@@ -15,6 +15,7 @@ import type {
 } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { AuthorizationSummary } from "./AuthorizationSummary";
 
 /**
@@ -37,12 +38,20 @@ type AuthorizeOutcome = {
  * authorisation and nothing else, exactly as `LiveQuestionsFlow` does for
  * answers.
  *
- * It sends ONLY the lead id. The figure is recomputed server-side; posting the
- * number back would let a customer authorise any figure they liked, and it
- * would render perfectly everywhere afterwards.
+ * It sends ONLY a proof of ownership. The figure is recomputed server-side;
+ * posting the number back would let a customer authorise any figure they liked,
+ * and it would render perfectly everywhere afterwards.
+ *
+ * ⛔ ONE AUTHORISE STEP, TWO MOUNT POINTS (Stage 4, 16 Sep 2026). The signed-in
+ * dashboard mounts this, and so does the tokenised journey's close page. Its
+ * whole coupling to a session was the single `leadId` prop, which is now the
+ * shared `CaseOwnership` discriminant instead — so the branch order, the
+ * second-check acknowledgement, the receipt and the decline notice exist once.
+ * A second copy of the component that takes money is the last duplication this
+ * product should carry.
  */
 export function AuthorizationFlow({
-  leadId,
+  ownership,
   result,
   applied,
   flags,
@@ -51,7 +60,16 @@ export function AuthorizationFlow({
   alreadyAuthorized = false,
   savedFeePence = null,
 }: {
-  leadId: string;
+  /**
+   * How the caller proves it may authorise this case: a signed-in customer's
+   * `{ kind: "session", leadId }`, or the upload link holder's
+   * `{ kind: "token", token }`.
+   *
+   * ⛔ IT IS A CLAIM, NEVER A CREDENTIAL ON ITS OWN. `POST /api/dashboard/authorize`
+   * re-derives the lead server-side from whichever member arrives, so nothing
+   * this component sends decides which case is authorised.
+   */
+  ownership: CaseOwnership;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
@@ -141,7 +159,9 @@ export function AuthorizationFlow({
       const res = await fetch("/api/dashboard/authorize", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId, acknowledgedFlagCodes }),
+        // The proof, and the acknowledged codes. No figure and no lead id of
+        // its own: the route resolves the case from whichever proof arrives.
+        body: JSON.stringify({ ownership, acknowledgedFlagCodes }),
       });
       if (!res.ok) {
         // A second check fired. Aaron's ruling is that this ASKS rather than
@@ -250,7 +270,7 @@ export function AuthorizationFlow({
       <div className="flex flex-col gap-4">
         <AuthorizationSummary result={result} applied={applied} flags={flags} />
         <CardMandateForm
-          leadId={leadId}
+          ownership={ownership}
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}

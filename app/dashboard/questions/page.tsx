@@ -536,7 +536,12 @@ export default async function QuestionsPage({
             batchId={sourceBatchId}
           >
             <AuthorizationFlow
-              leadId={selectedCase.leadId}
+              // The session proof, spelled out. `AuthorizationFlow` now serves
+              // the tokenised close as well, so which credential it is acting
+              // on is named at the mount point rather than implied by a bare
+              // lead id. Behaviour here is unchanged: the route reads this
+              // exactly as it read the legacy `{ leadId }` body.
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
               result={figure.result}
               applied={figure.applied}
               // Run inside `caseFigureFrom`, not in the component, which never

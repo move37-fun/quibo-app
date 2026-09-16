@@ -38,6 +38,7 @@ import {
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // Layout only. Height comes from the Button's stock default size — this string
 // used to carry height, radius and weight by hand, which is how it stayed at the
@@ -55,20 +56,29 @@ interface SetupIntentResponse {
 }
 
 export function CardMandateForm({
-  leadId,
+  ownership,
   claimPence,
   onSaved,
 }: {
   /**
-   * Required: the server reads this lead's cohort to decide whether a mandate is
-   * allowed at all. There is deliberately no `cohort` prop — the client cannot name
-   * the value that decides whether it can be charged.
+   * How the caller proves it may save a card against this case: a signed-in
+   * customer's `{ kind: "session", leadId }`, or the upload link holder's
+   * `{ kind: "token", token }`.
+   *
+   * ⛔ IT NAMES NO COHORT AND, ON THE TOKEN MEMBER, NO LEAD. The server resolves
+   * the lead from whichever proof arrives and reads the cohort off that lead's
+   * own row, so the client cannot name the value that decides whether it can be
+   * charged or at what price.
    */
-  leadId: string;
+  ownership: CaseOwnership;
   /**
-   * The claim being made — estimated refund, in integer pence. Required: the fee
-   * is banded by claim size, and the server refuses a mandate without it rather
-   * than pricing a guess.
+   * The claim being made — estimated refund, in integer pence.
+   *
+   * ⚠️ WIRE COMPATIBILITY ONLY SINCE 16 SEP 2026: it is still sent, and the
+   * route still validates its shape, but it no longer selects the fee band.
+   * `POST /api/billing/setup-intent` derives the basis from the case's own
+   * figure server-side, because a body field that picks a price is a body field
+   * that can pick the cheaper one.
    */
   claimPence: number;
   /** Called with our payment record id once the card is saved. */
@@ -81,6 +91,23 @@ export function CardMandateForm({
     useState<Promise<Stripe | null> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * The request body, serialised ONCE so the effect below depends on a VALUE
+   * rather than on an object identity.
+   *
+   * ⚠️ NOT A MICRO-OPTIMISATION. Every caller builds `ownership` inline, so a
+   * fresh object arrives on each render; depending on it directly would re-run
+   * the effect every time and mint a new SetupIntent — and a new `payments`
+   * row — per render.
+   *
+   * No cohort: the server resolves it from the lead this proof names. Sending
+   * one would be ignored, and offering the field at all invites someone to
+   * trust it. NO email either: the server reads the magic-link-verified address
+   * off the session, so there is no client-supplied identity here and nothing
+   * that could name a different customer's address.
+   */
+  const requestBody = JSON.stringify({ ownership, claimPence });
+
   // Mint the SetupIntent on mount and load Stripe.js with the returned key.
   useEffect(() => {
     let canceled = false;
@@ -89,12 +116,7 @@ export function CardMandateForm({
         const res = await fetch("/api/billing/setup-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          // No cohort: the server resolves it from leadId. Sending one would be
-          // ignored, and offering the field at all invites someone to trust it.
-          // NO email. The server reads the magic-link-verified address off the
-          // session instead, so there is no client-supplied identity to send —
-          // and nothing here could name a different customer's address.
-          body: JSON.stringify({ leadId, claimPence }),
+          body: requestBody,
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (canceled) return;
@@ -122,7 +144,7 @@ export function CardMandateForm({
     return () => {
       canceled = true;
     };
-  }, [leadId, claimPence]);
+  }, [requestBody]);
 
   if (error) {
     return (

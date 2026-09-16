@@ -569,18 +569,30 @@ describe("stepPathFor", () => {
     );
   });
 
-  it("has no page for the estimate or the form in either world", () => {
+  it("has no page for the estimate in either world", () => {
     for (const stepped of [true, false]) {
       expect(stepPathFor("estimate", "tok", { stepped })).toBeNull();
-      // `form` is Stage 4's /upload/<token>/return. Until it exists there is no
-      // page, and the redirector falls back rather than inventing one.
-      expect(stepPathFor("form", "tok", { stepped })).toBeNull();
     }
+  });
+
+  it("offers the close only while the stepped journey is on", () => {
+    // Stage 4 gave `form` a page. It exists in the tree in both worlds, but it
+    // 404s while the flag is off, so advertising it unstepped would hand a
+    // subbie a link to nothing — the same rule `ai_review` already follows.
+    expect(stepPathFor("form", "tok", { stepped: false })).toBeNull();
+    expect(stepPathFor("form", "tok", { stepped: true })).toBe(
+      "/upload/tok/return",
+    );
   });
 
   it("percent-encodes the token in every path it returns", () => {
     expect(stepPathFor("bank_documents", "a/b", { stepped: true })).toBe(
       "/upload/a%2Fb/bank",
+    );
+    // The close too: it is the one path a subbie reaches holding a card, so a
+    // token that survived encoding everywhere else must survive here as well.
+    expect(stepPathFor("form", "a/b", { stepped: true })).toBe(
+      "/upload/a%2Fb/return",
     );
   });
 });
