@@ -225,6 +225,12 @@ export function CisUploadForm({
   if (step === "declaration") {
     return (
       <DeclarationGate
+        // ⛔ THE PROOF THIS MOUNT USED TO HAVE NO WAY OF GIVING. Until 16 Sep
+        // 2026 the gate was mounted here with no lead id at all, so the row it
+        // wrote asserted "I am personally responsible" against NO case. The
+        // token is already in scope (it is what `NextStepsPanel` below is
+        // handed), and the route resolves the lead from it server-side.
+        ownership={{ kind: "token", token }}
         source={DECLARATION_SOURCE}
         onConfirmed={() => {
           // Move off the gate first so its "Confirm and submit" can't be re-clicked

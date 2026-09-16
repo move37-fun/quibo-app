@@ -424,13 +424,18 @@ describe("/upload/[token] — the redirector", () => {
     expect(recordStationVisit).not.toHaveBeenCalled();
   });
 
-  it("falls back to the questions step when the position is `form`", async () => {
+  it("sends a `form` position to the close, which Stage 4 gave a page", async () => {
     state.stepped = true;
     // Every artefact including the declaration is in, so `positionFromArtifacts`
-    // clamps at `form` — which has no page of its own (Stage 4's
-    // /upload/<token>/return). `stepPathFor("form", …)` is null, so the
-    // redirector must fall back to `questions` rather than throwing or
-    // rendering nothing.
+    // clamps at `form`. This used to fall back to `/questions` because
+    // `stepPathFor("form", …)` returned null; Stage 4's
+    // /upload/<token>/return is that page, so the fallback is no longer taken.
+    //
+    // ⚠️ ARRIVING HERE IS NOT EVIDENCE THE FIGURE IS FINISHED. `answerCount: 1`
+    // would put the position at `form` just as well, which is why the close
+    // page gates on the figure itself and bounces an unfinished case back to
+    // `/questions`. That protection is tested there, not here: this redirector
+    // deliberately holds no second copy of it.
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
@@ -439,7 +444,7 @@ describe("/upload/[token] — the redirector", () => {
       declarationCount: 1,
     };
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/return");
     expect(recordStationVisit).not.toHaveBeenCalled();
   });
 

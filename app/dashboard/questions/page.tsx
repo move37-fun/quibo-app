@@ -57,7 +57,6 @@ import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
@@ -77,14 +76,11 @@ import {
 } from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
-import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
-import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
-import { recompute } from "@/lib/recompute/recompute";
-import { runSecondCheck } from "@/lib/recompute/second-check";
+import { caseFigureFrom } from "@/lib/recompute/case-figures";
 
 export const dynamic = "force-dynamic";
 
@@ -460,33 +456,40 @@ export default async function QuestionsPage({
 
     // Everything asked has been answered, so this is where the figure itself
     // belongs — the step that turns answers into a number the customer can see.
-    // Recompute REFUSES rather than approximating, so each refusal falls back
-    // to the plain card below rather than rendering a figure we don't stand
-    // behind.
+    //
+    // ⚠️ ONE SHARED STEP, NOT AN ASSEMBLY WRITTEN OUT HERE. `caseFigureFrom`
+    // owns apply → outstanding guard → build → recompute → second check, and
+    // `POST /api/dashboard/authorize` — which SNAPSHOTS the result into
+    // `return_authorizations` and charges a card against it — calls exactly the
+    // same function. A second copy of this pipeline would drift on the parts
+    // that decide money while both surfaces carried on rendering perfectly.
+    //
     // ⚠️ `scopedAnswers`, NEVER the raw list. This is the figure the customer
     // sees and then authorises, so a stale answer applied here widens the
     // claim into the authorisation snapshot.
-    const applied = applyAnswers(
+    const figure = caseFigureFrom({
       proposals,
       scopedAnswers,
       locks,
       knownVehicles,
-    );
-    const built = recomputeInputFromAnswers({
-      applied,
-      answers: scopedAnswers,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told
-      // the truth. A lead captured before the region question existed has
-      // null, which falls back to rest-of-UK: the same assumption the
-      // calculator makes for an unanswered region, and the one that was
-      // already live for every such lead.
-      region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
+      // the truth. The null fallback to rest-of-UK lives inside
+      // `caseFigureFrom` so this page and the authorise route resolve an
+      // absent region identically.
+      region: selectedCase.taxRegion,
     });
-    const outcome = built.ok ? recompute(built.input) : null;
 
-    if (outcome?.ok) {
+    // Every non-`ready` outcome falls through to the plain card at the bottom
+    // of this branch, exactly as `built.ok ? … : null` plus `outcome?.ok` did
+    // before: recompute REFUSES rather than approximating, and a refusal must
+    // never render a figure we don't stand behind. `outstanding` is
+    // unreachable from here — `applied.outstanding` is `buildQuestions` over
+    // the same four arguments `surface.questions` came from, and this branch
+    // only runs when that list is empty — but it maps to the same fallback so
+    // the impossible state cannot produce a figure either.
+    if (figure.kind === "ready") {
       // Does this customer have to save a card before authorising? Decided here,
       // server-side, and only at the point they are actually about to authorise —
       // which is also where their cohort is first assigned, so their price is
@@ -533,15 +536,23 @@ export default async function QuestionsPage({
             batchId={sourceBatchId}
           >
             <AuthorizationFlow
-              leadId={selectedCase.leadId}
-              result={outcome.result}
-              applied={applied}
-              // Run HERE, not in the component, which never runs the check
-              // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
+              // The session proof, spelled out. `AuthorizationFlow` now serves
+              // the tokenised close as well, so which credential it is acting
+              // on is named at the mount point rather than implied by a bare
+              // lead id. Behaviour here is unchanged: the route reads this
+              // exactly as it read the legacy `{ leadId }` body.
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              result={figure.result}
+              applied={figure.applied}
+              // Run inside `caseFigureFrom`, not in the component, which never
+              // runs the check itself — and not here either, so the screen and
+              // the authorise route fire the SAME flags on the same case, which
+              // is what makes `acknowledgedFlagCodes` comparable at all.
+              // SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
               // live rather than always-empty: a case whose claims trip Aaron's
               // thresholds gets the "please double-check these" screen in place of
               // the authorise button, and answering it is what lets the charge fire.
-              flags={runSecondCheck(outcome.result, applied.confirmed)}
+              flags={figure.flags}
               needsCard={needsCard}
               // Resolved HERE, server-side, exactly like `needsCard` — the component
               // never works out who is chargeable or what they pay.
@@ -567,6 +578,14 @@ export default async function QuestionsPage({
         </main>
       );
     }
+
+    // A fifth CaseFigureOutcome member must be a compile error here, not a
+    // silent fall-through onto the plain card. The `if` above is kept
+    // deliberately (a switch with three empty arms reads as an omission, and
+    // this fallback is the fail-closed direction), so nothing else would notice
+    // a new outcome arriving.
+    const _exhaustive: "outstanding" | "missing_input" | "refused" =
+      figure.kind;
 
     return (
       <main className={PAGE_SHELL}>

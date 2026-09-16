@@ -1,0 +1,402 @@
+"use client";
+
+/**
+ * The close, as the subbie sees it: the return we prepared, then the card, then
+ * the authorisation, then the declaration, then their tax identity, and finally
+ * the clean return with no stamp on it.
+ *
+ * ⛔ THE FIVE STAGES ARE GATES, NOT LAYOUT, and the last two are the ones that
+ * bite. Nobody who has not authorised (and so not paid) is shown the
+ * declaration; nobody without a RECORDED declaration is shown the form that
+ * collects a UTR, a National Insurance number, a date of birth, an address and
+ * bank details. `PrepareReturnForm` hard-codes all four declaration
+ * confirmations to `true` on the strength of being reachable only through
+ * `DeclarationGate`, and `/api/prepared-return` cannot catch a breach because it
+ * re-validates version and completeness, which a hard-coded `true` satisfies. So
+ * mounting the form early does not fail loudly: it produces a signed-looking
+ * return whose declaration nobody made.
+ *
+ * ⛔ DELIBERATELY THIN. Everything about deciding WHO may authorise, WHAT the
+ * figure is, WHETHER a card is needed and HOW FAR this case has already got
+ * happens on the server, in `app/upload/[token]/return/page.tsx`, and arrives
+ * here as plain data. Both stage facts are read from `return_authorizations` and
+ * `return_declarations` on every load, so a reload lands on the same stage; this
+ * component's own state only ever moves them forward within one visit.
+ *
+ * ⛔ `AuthorizationFlow` IS REUSED, NOT REIMPLEMENTED. Its entire coupling to the
+ * signed-in dashboard was one prop, and Stage 4 replaced that prop with the
+ * shared `CaseOwnership` discriminant. A second component that takes money would
+ * be the last place in this product duplication belongs: the branch order (done,
+ * needs-card, flagged, default), the second-check acknowledgement, the receipt
+ * and the decline notice are all decisions that must not exist twice.
+ *
+ * ⚠️ THE PREVIEW IS FETCHED, NEVER SRC'D. `/api/upload/return-preview` is a POST,
+ * because the token is a credential and a credential must never sit in a URL. So
+ * there is no `<iframe src>` to write: the bytes are fetched, wrapped in an
+ * object URL and revoked when this component goes away.
+ */
+
+import { useEffect, useState } from "react";
+import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { Card } from "@/components/ui/card";
+import type { TaxRegion } from "@/config/tax-rates";
+import type { PreparePane } from "@/lib/calculator/steps";
+import type { FilingFigures } from "@/lib/filing/sa103s-return";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { SecondCheckFlag } from "@/lib/recompute/second-check";
+import type { RecomputeResult } from "@/lib/recompute/types";
+
+/**
+ * What the preview fetch has got to.
+ *
+ * TWO failure kinds, not one, because they need different sentences. `refused`
+ * is the route's own 409: the figures are readable but this return cannot be
+ * produced (turnover above the short form's ceiling, a net loss, a tax year we
+ * hold no template for). Reloading will never change that, so the honest offer
+ * is a person. `failed` is anything else, which a retry can genuinely fix.
+ */
+type PreviewState =
+  | { kind: "loading" }
+  | { kind: "ready"; url: string }
+  | { kind: "refused" }
+  | { kind: "failed" };
+
+/**
+ * Fetch the stamped preview and hand back an object URL for it.
+ *
+ * ⚠️ REVOKED ON UNMOUNT. An object URL pins the whole PDF in memory for the life
+ * of the document, and this page is one a subbie moves back and forth on.
+ */
+function useReturnPreview(token: string): PreviewState {
+  const [state, setState] = useState<PreviewState>({ kind: "loading" });
+
+  useEffect(() => {
+    let canceled = false;
+    let created: string | null = null;
+
+    (async () => {
+      try {
+        const res = await fetch("/api/upload/return-preview", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          // The shared ownership discriminant, exactly as every other
+          // token-capable route takes it. No lead id: there is nothing here for
+          // a caller to assert.
+          body: JSON.stringify({ ownership: { kind: "token", token } }),
+        });
+        if (!res.ok) {
+          if (!canceled) {
+            setState({ kind: res.status === 409 ? "refused" : "failed" });
+          }
+          return;
+        }
+        const blob = await res.blob();
+        if (canceled) return;
+        created = URL.createObjectURL(blob);
+        setState({ kind: "ready", url: created });
+      } catch {
+        if (!canceled) setState({ kind: "failed" });
+      }
+    })();
+
+    return () => {
+      canceled = true;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [token]);
+
+  return state;
+}
+
+/**
+ * The preview panel.
+ *
+ * Four states, and the copy has to be true in all of them. Neither failure
+ * branch claims the figures are wrong, because they are not: the document could
+ * not be produced, the case is fine.
+ */
+function ReturnPreview({ preview }: { preview: PreviewState }) {
+  return (
+    <Card className="rounded-3xl p-5 sm:p-6" data-slot="return-preview">
+      <h2 className="text-2xl font-bold">Your return, ready to check</h2>
+      <p className="text-muted-foreground mt-1 text-sm">
+        Every page is stamped while this is a preview. Nothing has been signed
+        and nothing has been posted.
+      </p>
+
+      {preview.kind === "loading" && (
+        <p
+          data-slot="preview-loading"
+          className="text-muted-foreground mt-4 text-sm"
+        >
+          Getting your return ready to look at…
+        </p>
+      )}
+
+      {preview.kind === "failed" && (
+        <p data-slot="preview-failed" className="text-destructive mt-4 text-sm">
+          We couldn&apos;t produce your return just now. Nothing you&apos;ve
+          answered has been lost. Please reload this page to try again.
+        </p>
+      )}
+
+      {preview.kind === "refused" && (
+        <div data-slot="preview-refused" className="mt-4 text-sm">
+          <p>
+            Your return needs one of us to look at it before it can be finished.
+            Nothing you&apos;ve answered has been lost.
+          </p>
+          <p className="mt-2">
+            {/* A real control. Telling someone to get in touch with nothing to
+                press is the defect this journey removed from four screens on 15
+                Sep 2026. */}
+            <a href="/contact" className="underline">
+              Get in touch
+            </a>{" "}
+            and we will pick it up with you.
+          </p>
+        </div>
+      )}
+
+      {preview.kind === "ready" && (
+        <>
+          {/*
+            `<object>` rather than `<iframe>`: a browser with no built-in PDF
+            viewer renders the fallback inside it instead of an empty white box,
+            and the fallback is a real control rather than an apology.
+          */}
+          <object
+            data={preview.url}
+            type="application/pdf"
+            aria-label="Your prepared tax return"
+            className="mt-4 h-[70vh] w-full rounded-2xl border"
+          >
+            <p className="text-sm">
+              Your browser can&apos;t show PDFs on the page.{" "}
+              <a
+                href={preview.url}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Open your return in a new tab
+              </a>
+              .
+            </p>
+          </object>
+          <p className="mt-3 text-sm">
+            <a
+              data-slot="preview-new-tab"
+              href={preview.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Open your return in a new tab
+            </a>
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The close.
+ *
+ * Every decision below arrives as plain data, decided server-side.
+ * ⛔ NO FUNCTION CROSSES THE SERVER/CLIENT BOUNDARY into this component, not
+ * even a no-op arrow: that throws as the masked React error #441, which neither
+ * `tsc` nor the jsdom suite can see.
+ */
+export function ReturnCloseBody({
+  token,
+  result,
+  applied,
+  flags,
+  needsCard,
+  feePence,
+  alreadyAuthorized,
+  declarationRecorded,
+  figures,
+  taxYear,
+  region,
+  businessDescription,
+}: {
+  token: string;
+  result: RecomputeResult;
+  applied: AppliedAnswers;
+  flags: readonly SecondCheckFlag[];
+  /** Billing eligible and no mandate yet. Decided server-side. */
+  needsCard: boolean;
+  /**
+   * The fee already resolved onto this person's saved mandate, in pence, or
+   * null when there is none to name.
+   *
+   * ⚠️ THE STORED AMOUNT, NEVER A RE-DERIVED ONE. It is read off the payment row
+   * the charge will actually bill, through `feeToShowPence`, so the figure named
+   * here cannot differ from the figure taken.
+   */
+  feePence: number | null;
+  alreadyAuthorized: boolean;
+  /**
+   * Whether `return_declarations` already holds one for this case.
+   *
+   * ⛔ SERVER-DERIVED, LIKE `alreadyAuthorized` AND FOR THE SAME REASON. The
+   * stage of this page has to survive a reload: held in client memory alone, a
+   * subbie who declared and came back on their link would be asked to declare
+   * again, and one who closed the tab mid-form would find the gate gone.
+   */
+  declarationRecorded: boolean;
+  /**
+   * The authorised figures, for DISPLAY on the identity form.
+   *
+   * `/api/prepared-return` re-reads all of them from the `return_authorizations`
+   * snapshot server-side on the token branch and ignores whatever the form
+   * posts, so these can never change what is printed.
+   */
+  figures: FilingFigures;
+  taxYear: string;
+  /**
+   * The region the figure was computed under. Supplied, so `PrepareReturnForm`
+   * does not re-ask it: a subbie must not be able to contradict the band table
+   * their authorised figure was built on.
+   */
+  region: TaxRegion;
+  businessDescription: string;
+}) {
+  const preview = useReturnPreview(token);
+  /**
+   * The two facts that decide the stage, each seeded from the server and only
+   * ever moved FORWARD by this session's own success.
+   *
+   * ⛔ `justDeclared` IS THE ONLY THING THAT MOUNTS THE IDENTITY FORM, alongside
+   * the server's own count. `PrepareReturnForm` hard-codes all four declaration
+   * confirmations to `true` on the strength of being reachable only through
+   * `DeclarationGate`, and `/api/prepared-return` cannot catch a breach because
+   * it re-validates the declaration's version and completeness — which a
+   * hard-coded `true` satisfies perfectly. So mounting the form before a row
+   * exists does not fail: it produces a signed-looking return whose declaration
+   * nobody made. Same invariant `PreparedReturnFlow` records for the dashboard.
+   */
+  const [justAuthorized, setJustAuthorized] = useState(false);
+  const [justDeclared, setJustDeclared] = useState(false);
+  // Panes are local state here, exactly as they are in `PreparedReturnFlow`:
+  // this page is a station reached by its own URL, not a step in a client-side
+  // wizard, so there is no step token for a pane to hang off.
+  const [pane, setPane] = useState<PreparePane | null>(null);
+
+  const authorized = alreadyAuthorized || justAuthorized;
+  const declared = declarationRecorded || justDeclared;
+
+  /**
+   * ⛔ NOTHING THAT TAKES MONEY RENDERS UNTIL THE RETURN IS ON SCREEN.
+   *
+   * This page's server-side gate refuses wherever `POST /api/dashboard/authorize`
+   * refuses, but the PREVIEW route refuses in three further places the figure
+   * itself cannot show: turnover at or above the short form's ceiling, a net
+   * loss, and a tax year we hold no template for. A subbie can therefore pass
+   * every gate the page checks and still be someone whose return we cannot
+   * produce — and offering them a card there would take a fee for a document
+   * `/api/prepared-return` then refuses, which is the precise failure the
+   * preview exists to prevent.
+   *
+   * An ALREADY-AUTHORISED case is the exception, and it must be: they have paid,
+   * and hiding the acknowledgement of a payment because a document failed to
+   * render would be the worse error by a distance.
+   */
+  const canClose = preview.kind === "ready" || alreadyAuthorized;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <ReturnPreview preview={preview} />
+
+      {canClose && (
+        <>
+          <AuthorizationFlow
+            // The token is the whole proof. The route resolves the lead from it
+            // server-side, so nothing here names a case.
+            ownership={{ kind: "token", token }}
+            result={result}
+            applied={applied}
+            flags={flags}
+            needsCard={needsCard}
+            alreadyAuthorized={alreadyAuthorized}
+            // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
+            //
+            // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
+            // the reason it did is now gone. The priced button reads "Pay £X and
+            // see my form", which was FALSE here while authorising led only to
+            // "we'll be in touch" — an instruction the screen gave no way to
+            // follow. The declaration and identity steps below make it true, so
+            // the substitute line is deleted rather than kept: two places naming
+            // one price is exactly how a screen ends up quoting two.
+            savedFeePence={feePence}
+            // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
+            // to a separate page, and there is no separate page here: the onward
+            // step renders below, on this one. A href pointing anywhere would
+            // either leave the journey or reload the screen they are already on.
+            preparedReturnHref={null}
+            // Reveals the declaration below without a round trip. The same fact
+            // is read from `return_authorizations` on every load, so a reload
+            // lands in the same place rather than back at the button.
+            onAuthorized={() => setJustAuthorized(true)}
+          />
+
+          {/*
+            ⛔ THE ORDER IS AUTHORISE → DECLARE → IDENTITY, and every step of it
+            is a gate rather than a layout. Nobody who has not authorised (and so
+            not paid) reaches the declaration, and nobody without a recorded
+            declaration reaches the form that collects a UTR, a National
+            Insurance number, a date of birth, an address and bank details.
+
+            `AuthorizationFlow` stays mounted above rather than being swapped
+            out: its done branch is the ONLY place a customer whose card was
+            declined is ever told, and the only place the receipt appears.
+          */}
+          {authorized && !declared && (
+            <DeclarationGate
+              heading="Before we prepare your return"
+              intro="Please confirm each of these. All four are required before we prepare your return."
+              ctaLabel="Confirm and continue"
+              // The token is the proof here too. The route resolves the lead
+              // from it and records the declaration against that case.
+              ownership={{ kind: "token", token }}
+              source="upload_token_return"
+              onConfirmed={() => setJustDeclared(true)}
+            />
+          )}
+
+          {authorized && declared && (
+            <PrepareReturnForm
+              figures={figures}
+              // What makes this return's box 20 evidence-backed rather than
+              // self-reported: the route re-reads the snapshot for the lead the
+              // token resolves to and ignores the figures above.
+              ownership={{ kind: "token", token }}
+              taxYear={taxYear}
+              region={region}
+              businessDescription={businessDescription}
+              pane={pane}
+              onPane={setPane}
+              // ⛔ BACK GOES TO THE QUESTIONS STATION, never to /dashboard: this
+              // subbie has no session and would land on a sign-in wall.
+              //
+              // A document navigation rather than a router push, matching
+              // `CisSkipButton`: every station on this journey is its own
+              // server-rendered page whose stage is derived on the server, so a
+              // client-side push would carry stale state across.
+              onBack={() => {
+                window.location.assign(
+                  `/upload/${encodeURIComponent(token)}/questions`,
+                );
+              }}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}

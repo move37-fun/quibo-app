@@ -14,10 +14,19 @@
  * used to read "INTRODUCTORY_FEE_AMOUNT is £10 and is the ONLY reachable price … never
  * mention the £49/£99 bands here". Rich ended the £10 launch offer in the Gmail thread
  * "Update", so the bands are now what a new lead is assigned and the £10 is what no new
- * lead can reach — the exact reverse. This panel is the ONLY customer-facing surface that
- * names a price, so leaving it on the old constant would have quoted £10 to a subbie who
- * is then charged £49 or £99. Read the bands from config (never hardcode a figure) and
- * keep them in step with app/terms/page.tsx, which publishes the same two.
+ * lead can reach — the exact reverse. Leaving it on the old constant would have quoted £10
+ * to a subbie who is then charged £49 or £99. Read the bands from config (never hardcode a
+ * figure).
+ *
+ * ⛔ THIS IS NOT THE ONLY SURFACE THAT NAMES A PRICE, AND SAYING SO HERE FOR THREE WEEKS IS
+ * WHAT MADE CLAUDE.md AND .claude/rules/billing.md REPEAT IT (corrected 16 Sep 2026). Four
+ * customer-facing surfaces publish the price list and all four move together: this panel,
+ * app/terms/page.tsx §2, app/page.tsx's FAQ answer, and components/TrustStrip.tsx's "Fixed
+ * fee from £49". ⚠️ Only this one reads config — the other three are hard-coded literals, so
+ * changing a constant moves this panel and nothing else. The close
+ * (app/upload/[token]/return, CardMandateForm, AuthorizationFlow) is a different kind and is
+ * NOT on that list: it shows this customer's own stored payments.amount_pence via
+ * feeToShowPence, which cannot re-derive a band.
  *
  * VALUE BEFORE PRICE, on purpose: the three steps say what the subbie gets before the fee
  * is named, and the fee is named with its trigger ("only when your return is ready") so

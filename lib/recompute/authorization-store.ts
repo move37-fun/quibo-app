@@ -24,8 +24,13 @@ import type { RecomputeResult } from "./types";
 
 export interface SaveAuthorizationInput {
   leadId: string;
-  /** WHO authorised. The attributable half of the evidence. */
-  profileId: string;
+  /**
+   * WHO authorised. NULL when the holder of the upload token did, with no
+   * verified session behind it — the same meaning `live_question_answers`
+   * gives a null `profile_id`, and never backfilled for the same reason
+   * (this table is append-only).
+   */
+  profileId: string | null;
   taxYear: string;
   /** An INPUT to the figures, so it is stored alongside them. */
   taxRegion: TaxRegion;
@@ -232,7 +237,9 @@ class MemoryAuthorizationStore implements AuthorizationStore {
   }
 }
 
-class SupabaseAuthorizationStore implements AuthorizationStore {
+// Exported for authorization-store.test.ts, which constructs it directly
+// against a fake Supabase client to assert on the actual insert payload.
+export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {

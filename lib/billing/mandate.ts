@@ -35,12 +35,21 @@ export interface CreateMandateInput {
    */
   leadId: string;
   /**
-   * Signed-in person this mandate belongs to. REQUIRED, unlike the store's
-   * optional column: the setup-intent route always has a verified session, and an
-   * optional field here would let a future caller silently re-create the
+   * The verified profile saving this card, or NULL when the holder of the
+   * upload token is. With no profile there is no Customer to reuse, so the
+   * token path mints one per lead — see the reuse branch below.
+   *
+   * ⛔ RESOLVING A PROFILE FROM THE LEAD'S EMAIL INSTEAD IS FORBIDDEN.
+   * `createCustomerAccount` reports success for an account that already exists,
+   * so one mistyped address at capture would attach a stranger's card record to
+   * this claim.
+   *
+   * ⚠️ Still REQUIRED as a field, and deliberately `| null` rather than
+   * optional: the caller has to state which of the two it is. An optional field
+   * would let a future caller omit it by accident and silently re-create the
    * one-Stripe-Customer-per-mandate bug this exists to fix.
    */
-  profileId: string;
+  profileId: string | null;
   /** Email to attach to the Stripe Customer (for receipts / dashboard lookup). */
   email?: string;
   /**
@@ -136,13 +145,27 @@ export async function createMandate(
     // A null here means either "no Customer yet" or "the lookup failed", and both
     // resolve the same way — mint one. See PaymentStore.customerForProfile for why
     // that is the deliberate direction.
-    const existingCustomerId = await store.customerForProfile(input.profileId);
+    //
+    // ⛔ NO PROFILE, NO REUSE. `customerForProfile(null)` would be a lookup
+    // against a column whose nulls belong to unrelated leads, so the Customer it
+    // came back with would be some other subbie's. The token path therefore
+    // mints a Customer per lead, and the resulting duplicates in Stripe are the
+    // accepted cost of not having proved who this is.
+    const existingCustomerId = input.profileId
+      ? await store.customerForProfile(input.profileId)
+      : null;
     const customerId =
       existingCustomerId ??
       (await createCustomer(stripe, {
         email: input.email,
+        // The only id a Stripe-side human can trace a token-path Customer by,
+        // since there is no profile on it.
         leadId: input.leadId,
-        profileId: input.profileId,
+        // `undefined`, never the string "null": Stripe metadata values must be
+        // strings, and `createCustomer` writes "" for an absent one. A stringified
+        // null would read on the Stripe dashboard as a profile id that resolves
+        // to nothing.
+        profileId: input.profileId ?? undefined,
         cohort,
       }));
 
@@ -151,7 +174,8 @@ export async function createMandate(
       {
         customerId,
         leadId: input.leadId,
-        profileId: input.profileId,
+        // Same reasoning as the Customer metadata above.
+        profileId: input.profileId ?? undefined,
       },
     );
 
@@ -161,7 +185,10 @@ export async function createMandate(
 
     const saved = await store.createMandate({
       leadId: input.leadId,
-      profileId: input.profileId,
+      // The store's column is nullable and it coerces an absent value to NULL,
+      // which is exactly what a token-path mandate should carry: no person has
+      // been identified, and NULL says so.
+      profileId: input.profileId ?? undefined,
       // The RESOLVED cohort, so chargeFilingFee later re-checks the same value this
       // mandate was created under rather than anything a caller supplies.
       cohort,

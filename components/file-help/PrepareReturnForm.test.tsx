@@ -510,6 +510,47 @@ describe("PrepareReturnForm — the finished return", () => {
     expect(sent.personal.supplementaryPages.employment).toBe(false);
   });
 
+  // ⛔ ONE PROP, ONE BODY KEY. `authorizedCase: { leadId }` came OFF this
+  // component on 16 Sep 2026 when the route grew a second door: two props
+  // meaning the same claim is how the two ends of a wire drift apart. The route
+  // still ACCEPTS the old key (see its own test), but nothing here sends it.
+  it("sends the ownership proof, and no authorizedCase beside it", async () => {
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit({ ownership: { kind: "token", token: "tok_live" } });
+
+    const sent = JSON.parse(bodyOf(fetchMock, 0));
+    expect(sent.ownership).toEqual({ kind: "token", token: "tok_live" });
+    // A stray legacy key would let the route's precedence decide which case is
+    // prepared, rather than this component saying it once.
+    expect(sent.authorizedCase).toBeUndefined();
+    expect(sent.authorisedCase).toBeUndefined();
+  });
+
+  it("sends the session proof the dashboard gives it", async () => {
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit({ ownership: { kind: "session", leadId: "lead-1" } });
+
+    expect(JSON.parse(bodyOf(fetchMock, 0)).ownership).toEqual({
+      kind: "session",
+      leadId: "lead-1",
+    });
+  });
+
+  it("sends no ownership at all when it was given none", async () => {
+    // The anonymous mode. An `ownership` key appearing here would put the route
+    // on a branch that reads server state for a caller who proved nothing.
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+
+    expect(JSON.parse(bodyOf(fetchMock, 0)).ownership).toBeUndefined();
+  });
+
   it("builds the PDF from the same body the boxes came from", async () => {
     // THE one-payload-builder invariant, as a byte comparison: the paper route re-POSTs, and
     // a PDF prepared from a different body than the boxes already on screen is the exact
@@ -658,9 +699,7 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labeled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
       (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");
@@ -698,9 +737,7 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labeled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
       (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");

@@ -516,3 +516,119 @@ describe("memoryLeadStore.findLeadByEmail", () => {
     ).resolves.toBeNull();
   });
 });
+
+/**
+ * `taxContextFor` (added in ad4a0ed for the token branch of
+ * `POST /api/dashboard/authorize`) had no tests on either implementation
+ * before this. Three properties, each a real failure mode:
+ *  - the SELECT must name only `tax_year, tax_region` — the row also carries
+ *    name, mobile, email and the consent record, and the token path must
+ *    never read them just to resolve a tax context;
+ *  - a stored region the app does not recognise must read as "not captured"
+ *    (null), never be echoed back as though it were a real, signed-off
+ *    region — the column is free-form text at the database level;
+ *  - ⛔ a query error must return null, NEVER throw. The route turns null
+ *    into a 404, so a throw would make a Supabase outage answer 500 for a
+ *    REAL token and 404 for a bogus one, telling an attacker the token was
+ *    real.
+ */
+type TaxContextRow = { tax_year: string | null; tax_region: string | null };
+
+/**
+ * Minimal stand-in for the `.select().eq().maybeSingle()` chain
+ * `taxContextFor` uses. `spy`, when given, captures the exact string passed
+ * to `.select()` so a test can assert the query itself, not just its result
+ * — a fake row can pass either way, but only the captured argument proves
+ * the column list. (This repo's fakes have discarded column names three
+ * times already; capturing the argument is what stops a fourth.)
+ */
+function taxContextClient(
+  row: TaxContextRow | null,
+  error: PgError | null,
+  spy?: { selectArg?: string },
+) {
+  return {
+    from: () => ({
+      select: (arg: string) => {
+        if (spy) spy.selectArg = arg;
+        return {
+          eq: () => ({
+            maybeSingle: async () => ({ data: row, error }),
+          }),
+        };
+      },
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseLeadStore.taxContextFor", () => {
+  it("selects ONLY tax_year and tax_region, never the whole row", async () => {
+    const spy: { selectArg?: string } = {};
+    const store = new SupabaseLeadStore(
+      taxContextClient({ tax_year: "2025/26", tax_region: null }, null, spy),
+    );
+
+    await store.taxContextFor("lead-1");
+
+    expect(spy.selectArg).toBe("tax_year, tax_region");
+  });
+
+  it("reports an unrecognised stored region as null, not the raw string", async () => {
+    const store = new SupabaseLeadStore(
+      taxContextClient({ tax_year: "2025/26", tax_region: "atlantis" }, null),
+    );
+
+    await expect(store.taxContextFor("lead-1")).resolves.toEqual({
+      taxYear: "2025/26",
+      taxRegion: null,
+    });
+  });
+
+  it("returns null on a query error rather than throwing", async () => {
+    const store = new SupabaseLeadStore(
+      taxContextClient(null, { code: "500", message: "boom", details: null }),
+    );
+
+    await expect(store.taxContextFor("lead-1")).resolves.toBeNull();
+  });
+
+  it("returns null for an unknown lead id", async () => {
+    const store = new SupabaseLeadStore(taxContextClient(null, null));
+
+    await expect(store.taxContextFor("nope")).resolves.toBeNull();
+  });
+});
+
+describe("memoryLeadStore.taxContextFor", () => {
+  it("returns the stored year and region", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "taxcontext-ok@example.com",
+      consentEvidenceRef: "l:taxcontext-ok",
+      taxRegion: "rest_of_uk",
+    });
+
+    await expect(
+      memoryLeadStore.taxContextFor(saved.id as string),
+    ).resolves.toEqual({ taxYear: TAX_YEAR, taxRegion: "rest_of_uk" });
+  });
+
+  it("reports an unrecognised stored region as null, not the raw string", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "taxcontext-bad-region@example.com",
+      consentEvidenceRef: "l:taxcontext-bad-region",
+      taxRegion: "atlantis",
+    });
+
+    await expect(
+      memoryLeadStore.taxContextFor(saved.id as string),
+    ).resolves.toEqual({ taxYear: TAX_YEAR, taxRegion: null });
+  });
+
+  it("returns null for an unknown lead id", async () => {
+    await expect(
+      memoryLeadStore.taxContextFor("nonexistent-lead"),
+    ).resolves.toBeNull();
+  });
+});

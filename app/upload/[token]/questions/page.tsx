@@ -49,6 +49,7 @@ import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener"
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -345,22 +346,58 @@ export default async function TokenQuestionsPage({
 
             {/*
               THE ENDING. Everything asked has been answered, so this is where
-              the token journey hands over.
+              the token journey hands over — and WHERE IT HANDS OVER TO depends
+              on which world we are in.
 
-              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL ARE NOT HERE. Producing a
-              refund figure runs recompute and the second check, and authorising
-              it snapshots `return_authorizations` and takes a payment — none of
-              which this surface builds yet. Rather than imply otherwise, the
-              panel offers the one-tap sign-in that already exists, which is the
-              SAME panel this journey lost when the identity form left the
-              upload page. Restoring it here is deliberate: it is the only door
-              onward, and two doors would be worse than one.
+              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL MOVED HERE, THEY ARE NOT
+              MISSING. Until Stage 4 this comment said producing a refund figure
+              and authorising it were "none of which this surface builds yet",
+              and the panel offered a sign-in because the dashboard was the only
+              door to a price. Both now exist on the link itself:
+              `/upload/<token>/return` shows the stamped preview, takes a card
+              and authorises, with no session anywhere. So in the stepped world
+              the ending is a Next to that step, and the sign-in panel would be
+              a second door to a journey that no longer needs one.
+
+              ⛔ NOT A SECOND "IS IT FINISHED" CHECK. This branch stays on
+              `surface.questions.length === 0`, which is `buildQuestions` over
+              the SCOPED answers — the identical derivation the return page's
+              own gate runs through `caseFigureFrom`'s `applied.outstanding`,
+              over the same lead-scoped artefacts. Gating the button on anything
+              else would offer a Next that the destination bounces straight back
+              here, or withhold one the destination would have accepted.
+
+              With the flag off, `/upload/<token>/return` does not exist, so the
+              panel stays exactly as it was: the sign-in is then genuinely the
+              only door onward.
             */}
             {surface.questions.length === 0 ? (
-              <NextStepsPanel
-                token={token}
-                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-              />
+              TOKEN_JOURNEY_STEPPED ? (
+                <div className="mt-10 text-center">
+                  <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+                    That&apos;s everything we needed. Next you&apos;ll see the
+                    return we&apos;ve prepared for you.
+                  </p>
+                  {/* A plain anchor inside the Button's `render`, never
+                      `<Link>`: the path carries the token, which is a
+                      credential, and prefetching it would put it through the
+                      router's own cache. Same rule as every other onward
+                      control in this journey. */}
+                  <Button
+                    className="mt-4"
+                    render={
+                      <a href={`/upload/${encodeURIComponent(token)}/return`} />
+                    }
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : (
+                <NextStepsPanel
+                  token={token}
+                  accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+                />
+              )
             ) : null}
           </>
         )}

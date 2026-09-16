@@ -5,6 +5,7 @@
  * customer has already replaced), and an incomplete row must produce null
  * rather than a partially-zeroed set of boxes.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
 // getAuthorizationStore() calls getServiceSupabase() internally rather than
@@ -12,7 +13,12 @@ import { describe, expect, it, vi } from "vitest";
 // the same pattern as lib/live-questions/store.test.ts.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: () => null }));
 
-import { getAuthorizationStore, toRow } from "./authorization-store";
+import {
+  getAuthorizationStore,
+  type SaveAuthorizationInput,
+  SupabaseAuthorizationStore,
+  toRow,
+} from "./authorization-store";
 import type { RecomputeResult } from "./types";
 
 /** A minimal recompute result whose boxes are what we assert on. */
@@ -165,5 +171,56 @@ describe("latestForLead", () => {
     expect((await getAuthorizationStore().latestForLead("lead-4"))?.box20).toBe(
       2_222,
     );
+  });
+});
+
+/**
+ * A minimal, valid save input, spread and overridden per test. Only
+ * `profileId` varies across the cases below.
+ */
+const baseInput: SaveAuthorizationInput = {
+  leadId: "lead-1",
+  profileId: "p-1",
+  taxYear: "2025/26",
+  taxRegion: "rest_of_uk",
+  result: result(5_000),
+  claimCount: 3,
+  acknowledgedFlagCodes: [],
+};
+
+/**
+ * A fake Supabase client that records the ACTUAL insert payload rather than
+ * merely that insert was called — this repo's fakes have discarded column
+ * names three times, and a fake that only records "insert happened" would
+ * pass against a wrong `toRow` implementation.
+ */
+function fakeClient(
+  onInsert: (row: Record<string, unknown>) => void,
+): SupabaseClient {
+  return {
+    from: () => ({
+      insert: (row: Record<string, unknown>) => {
+        onInsert(row);
+        return { error: null };
+      },
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseAuthorizationStore.saveAuthorization", () => {
+  it("writes profile_id NULL when the token-holder authorised", async () => {
+    const inserted: Record<string, unknown>[] = [];
+    const client = fakeClient((row) => inserted.push(row));
+    const store = new SupabaseAuthorizationStore(client);
+
+    await store.saveAuthorization({
+      ...baseInput,
+      profileId: null,
+    });
+
+    expect(inserted).toHaveLength(1);
+    // Explicitly null, not absent: an absent key would take the column's
+    // default, and there is none.
+    expect(inserted[0]).toHaveProperty("profile_id", null);
   });
 });

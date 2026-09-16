@@ -15,6 +15,7 @@ import type {
 } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { AuthorizationSummary } from "./AuthorizationSummary";
 
 /**
@@ -37,12 +38,20 @@ type AuthorizeOutcome = {
  * authorisation and nothing else, exactly as `LiveQuestionsFlow` does for
  * answers.
  *
- * It sends ONLY the lead id. The figure is recomputed server-side; posting the
- * number back would let a customer authorise any figure they liked, and it
- * would render perfectly everywhere afterwards.
+ * It sends ONLY a proof of ownership. The figure is recomputed server-side;
+ * posting the number back would let a customer authorise any figure they liked,
+ * and it would render perfectly everywhere afterwards.
+ *
+ * ⛔ ONE AUTHORISE STEP, TWO MOUNT POINTS (Stage 4, 16 Sep 2026). The signed-in
+ * dashboard mounts this, and so does the tokenised journey's close page. Its
+ * whole coupling to a session was the single `leadId` prop, which is now the
+ * shared `CaseOwnership` discriminant instead — so the branch order, the
+ * second-check acknowledgement, the receipt and the decline notice exist once.
+ * A second copy of the component that takes money is the last duplication this
+ * product should carry.
  */
 export function AuthorizationFlow({
-  leadId,
+  ownership,
   result,
   applied,
   flags,
@@ -50,8 +59,18 @@ export function AuthorizationFlow({
   preparedReturnHref = null,
   alreadyAuthorized = false,
   savedFeePence = null,
+  onAuthorized,
 }: {
-  leadId: string;
+  /**
+   * How the caller proves it may authorise this case: a signed-in customer's
+   * `{ kind: "session", leadId }`, or the upload link holder's
+   * `{ kind: "token", token }`.
+   *
+   * ⛔ IT IS A CLAIM, NEVER A CREDENTIAL ON ITS OWN. `POST /api/dashboard/authorize`
+   * re-derives the lead server-side from whichever member arrives, so nothing
+   * this component sends decides which case is authorised.
+   */
+  ownership: CaseOwnership;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
@@ -104,6 +123,20 @@ export function AuthorizationFlow({
    * inert until a caller supplies it.
    */
   savedFeePence?: number | null;
+  /**
+   * Fired once THIS render has successfully authorised, so a parent can reveal
+   * the step that follows without a round trip to the server.
+   *
+   * ⛔ NOT FIRED FOR `alreadyAuthorized`. That is a fact the server already
+   * established and the parent already knows; firing here as well would make
+   * one prop arrive twice by two routes. It is the seam for "they just pressed
+   * the button", nothing more.
+   *
+   * ⚠️ IT DOES NOT REPLACE THE SERVER-SIDE READ. A parent that revealed its next
+   * step on this alone would lose it on reload, which is why the tokenised close
+   * derives the same fact from `return_authorizations` and only ORs this in.
+   */
+  onAuthorized?: () => void;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "done" | "failed"
@@ -141,7 +174,9 @@ export function AuthorizationFlow({
       const res = await fetch("/api/dashboard/authorize", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId, acknowledgedFlagCodes }),
+        // The proof, and the acknowledged codes. No figure and no lead id of
+        // its own: the route resolves the case from whichever proof arrives.
+        body: JSON.stringify({ ownership, acknowledgedFlagCodes }),
       });
       if (!res.ok) {
         // A second check fired. Aaron's ruling is that this ASKS rather than
@@ -171,6 +206,10 @@ export function AuthorizationFlow({
         (await res.json().catch(() => null)) as AuthorizeOutcome | null,
       );
       setState("done");
+      // The authorisation is committed server-side by now, so a parent may
+      // safely reveal whatever comes next. Called AFTER the state move, so a
+      // parent that re-renders us cannot race the receipt onto the screen.
+      onAuthorized?.();
     } catch {
       setState("failed");
     }
@@ -250,7 +289,7 @@ export function AuthorizationFlow({
       <div className="flex flex-col gap-4">
         <AuthorizationSummary result={result} applied={applied} flags={flags} />
         <CardMandateForm
-          leadId={leadId}
+          ownership={ownership}
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}

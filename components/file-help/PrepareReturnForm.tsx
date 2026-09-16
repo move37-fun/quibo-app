@@ -94,6 +94,7 @@ import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /** The optional repayment block (SA100 boxes 4–7) — all four, or none. */
 const BANK_FIELDS = [
@@ -304,7 +305,7 @@ type PrepareValues = z.infer<typeof prepareSchema>;
 
 export function PrepareReturnForm({
   figures,
-  authorizedCase,
+  ownership,
   leadId,
   taxYear,
   region,
@@ -319,20 +320,27 @@ export function PrepareReturnForm({
    * The filing figures to SHOW. From the calculator's estimate on the calculator
    * route, and from the authorised snapshot on the dashboard route.
    *
-   * Display only when `authorizedCase` is set: the route re-reads the money
+   * Display only when `ownership` is set: the route re-reads the money
    * server-side in that mode and ignores whatever this posts, so these two can
    * never disagree on the printed return even though both travel in the body.
    */
   figures: FilingFigures;
   /**
-   * Prepare the return from the figures this customer already AUTHORISED,
-   * rather than from the posted ones.
+   * Prepare the return from the figures this case already has AUTHORISED,
+   * rather than from the posted ones — and prove which case that is.
    *
-   * Set only by the dashboard route, where a real, evidence-backed box 20
-   * exists. Absent in the calculator, whose estimate is the subbie's own
-   * assertion and has no authorisation behind it.
+   * ⛔ ONE PROP, NOT TWO. It replaced `authorizedCase?: { leadId }` on 16 Sep
+   * 2026, when the route grew a second door. Both members mean the same claim
+   * ("prepare from the snapshot for this case"), and keeping a lead-shaped prop
+   * beside a proof-shaped one is how the two ends of a wire drift apart.
+   *
+   * Two callers set it: the signed-in dashboard's `{ kind: "session", leadId }`,
+   * and the tokenised journey's `{ kind: "token", token }`. It is a CLAIM, never
+   * a credential — the route re-derives the lead from whichever member arrives.
+   * Absent in the anonymous mode, whose figures are the caller's own assertion
+   * with no authorisation behind them.
    */
-  authorizedCase?: { leadId: string };
+  ownership?: CaseOwnership;
   /**
    * The calculator's captured lead, when there is one.
    *
@@ -561,7 +569,7 @@ export function PrepareReturnForm({
       // neither — it ignores the body's figures entirely whenever this is
       // present. Keeping both in one shape means the request is identical on
       // both routes apart from this key.
-      ...(authorizedCase ? { authorizedCase } : {}),
+      ...(ownership ? { ownership } : {}),
       // Only so a refusal can be attributed to a lead — the route reads it
       // nowhere else, and prefers the verified authorised case when both exist.
       ...(leadId ? { leadId } : {}),
