@@ -326,31 +326,37 @@ describe("/upload/[token] — the journey rail", () => {
       declarationCount: 0,
     };
     const { container } = await renderPage();
-    expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
-    // Both documents are in; the current station is the next unstarted one —
-    // `ai_review`, waiting on us rather than on the subbie.
-    //
-    // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
-    // why. `proposalCount` is 0, so ai_review's own artefact is ABSENT:
-    // nothing has been read yet. This test used to assert the old "in the queue
-    // to be checked" wording, which claimed a queue position we had not yet
-    // given anything, and it passed because the caption was chosen from the
-    // POSITION rather than from the artefact (fixed 14 Sep 2026).
-    expect(
-      screen.getByText(/as soon as your statements are with us/i),
-    ).toBeTruthy();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    expect(rail).toBeTruthy();
+    // ⚠️ TASK 2 (16 Sep 2026): THIS TEST USED TO ASSERT THE VERY BUG THAT TASK
+    // FIXED. This page IS the CIS station, so `here: "cis_documents"` now pins
+    // the current marker to it regardless of how far the case has moved on —
+    // before the fix, `current` followed `position` alone and drifted to
+    // `ai_review`'s pending caption the moment bank statements arrived, which
+    // is exactly the "stand on CIS, see Bank light up" defect from staging.
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "CIS documents",
+    );
+    expect(screen.getByText(/send us your cis statements/i)).toBeTruthy();
+    // Progress is still visible even though the page's own marker stays put:
+    // bank statements are in, so that station is marked done.
+    const bankStation = Array.from(rail?.querySelectorAll("li") ?? []).find(
+      (li) => li.textContent?.includes("Bank documents"),
+    );
+    expect(bankStation?.getAttribute("data-state")).toBe("done");
   });
 
-  it("moves the rail on to Questions once categorisation has produced proposals", async () => {
+  it("marks a later station done, without moving its own current marker, once categorisation has produced proposals", async () => {
     // ⚠️ THE TRIGGER IS PROPOSALS, NOT PARSED ROWS, and this test was renamed on
     // 15 Sep 2026 because its old title said the opposite. `ai_review`'s artefact
     // used to be "any `parsed_statements` row exists", which a FAILED parse
     // satisfies, so twelve unreadable card statements advanced a subbie to
     // Questions with nothing to ask them. It now reads `proposalCount`.
     //
-    // Once categorisation has produced something, the rail's current station
-    // advances past `ai_review` to the next unstarted one: it does not linger on
-    // "checking" the way the retired three-stage panel did.
+    // Renamed again for Task 2 (16 Sep 2026): this page's own `current` marker
+    // never moves off `cis_documents` any more (it is the page being drawn),
+    // so what proves categorisation moved things on is the DOWNSTREAM
+    // station's state, not a caption that no longer changes here.
     state.artefacts = {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
@@ -358,8 +364,15 @@ describe("/upload/[token] — the journey rail", () => {
       answerCount: 0,
       declarationCount: 0,
     };
-    await renderPage();
-    expect(screen.getByText(/finish working out your figure/i)).toBeTruthy();
+    const { container } = await renderPage();
+    const rail = container.querySelector('[data-slot="journey-rail"]');
+    const aiReviewStation = Array.from(rail?.querySelectorAll("li") ?? []).find(
+      (li) => li.textContent?.includes("AI review"),
+    );
+    expect(aiReviewStation?.getAttribute("data-state")).toBe("done");
+    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "CIS documents",
+    );
   });
 
   // A failed read must render NOTHING. Rendering the first station's copy would

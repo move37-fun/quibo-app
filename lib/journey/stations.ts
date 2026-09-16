@@ -463,6 +463,22 @@ export function journeyStationsFrom(
     // Required, not optional with a default: a caller that forgets it is a
     // compile error, not a silently unstepped rail.
     stepped: boolean;
+    /**
+     * The station whose own page is being drawn, when one is.
+     *
+     * ⚠️ TWO QUESTIONS, NOT ONE, AND THEY HAVE DIFFERENT ANSWERS. `position`
+     * answers "how far has this case got", which drives done / upcoming and
+     * must stay monotone so the rail never walks backwards. `here` answers
+     * "which page is the reader looking at", which drives the current marker.
+     * Collapsing them is what lit "Bank documents" while a subbie stood on the
+     * CIS page, having sent their bank statements earlier (Gabriel, staging,
+     * 16 Sep 2026).
+     *
+     * Absent on the calculator's rail, which has no page of its own on the
+     * line; there the position IS the answer to both, and the behaviour is
+     * unchanged.
+     */
+    here?: JourneyStation;
     nav?: JourneyNavSource;
   },
 ): JourneyRailModel[] | null {
@@ -476,7 +492,13 @@ export function journeyStationsFrom(
   // A `form` position with the form closed would index to -1 and mark every
   // station upcoming. Clamp to the last station we are actually drawing.
   const raw = stations.indexOf(position);
-  const current = raw === -1 ? stations.length - 1 : raw;
+  const reached = raw === -1 ? stations.length - 1 : raw;
+
+  // Same clamp, same reason: a `here` we are not drawing (the form, with the
+  // form closed) falls back to the reached position rather than marking
+  // nothing current.
+  const rawHere = options.here ? stations.indexOf(options.here) : -1;
+  const current = rawHere === -1 ? reached : rawHere;
 
   return stations.map((station, i) => ({
     station,
@@ -484,7 +506,11 @@ export function journeyStationsFrom(
     state:
       i === current
         ? "current"
-        : i < current
+        : // `<=` rather than `<`, and that is what keeps the FURTHEST station
+          // resolved when the reader is standing behind it. With `here`
+          // absent the two indexes are equal, the first branch already caught
+          // `i === reached`, and this behaves exactly as `<` did.
+          i <= reached
           ? hasArtifact(station, knowledge)
             ? "done"
             : "passed_without_sending"

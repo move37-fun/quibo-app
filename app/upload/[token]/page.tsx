@@ -124,6 +124,10 @@ export default async function UploadPage({
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
+          // The page you are ON. The position above stays the furthest the case
+          // has reached, so the rail is still monotone; this is what stops it
+          // lighting a station you are not standing on.
+          here: "cis_documents",
           nav: { kind: "token", token, here: "cis_documents" },
         },
       )

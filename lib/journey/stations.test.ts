@@ -706,3 +706,66 @@ describe("stepPathFor", () => {
     ).toBe("/upload/a%2Fb/return");
   });
 });
+
+describe("journeyStationsFrom with `here`", () => {
+  // The brief's snippet named this field `parsedStatementCount`; the real
+  // `JourneyArtifacts` calls it `proposalCount` and also requires `cisSkipped`
+  // (verified against lib/journey/stations.ts before writing this test).
+  const knowledge = {
+    kind: "known" as const,
+    artifacts: {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 0,
+      answerCount: 0,
+      declarationCount: 0,
+      cisSkipped: false,
+    },
+  };
+
+  it("marks the station you are on, not the furthest you have reached", () => {
+    // Bank statements have arrived, so the artefacts put the position at
+    // `ai_review` — but the subbie is standing on the CIS page.
+    const stations = journeyStationsFrom(knowledge, "ai_review", {
+      formReachable: false,
+      stepped: true,
+      here: "cis_documents",
+      nav: { kind: "token", token: "tok", here: "cis_documents" },
+    });
+
+    const byId = Object.fromEntries(
+      (stations ?? []).map((s) => [s.station, s]),
+    );
+    expect(byId.cis_documents.state).toBe("current");
+    expect(byId.bank_documents.state).toBe("done");
+    // Still reached, so still not `upcoming`: the furthest station keeps its
+    // resolved state rather than falling off the end of the comparison.
+    expect(byId.ai_review.state).not.toBe("upcoming");
+    expect(byId.questions.state).toBe("upcoming");
+  });
+
+  it("still links the stations you are not standing on", () => {
+    const stations = journeyStationsFrom(knowledge, "ai_review", {
+      formReachable: false,
+      stepped: true,
+      here: "cis_documents",
+      nav: { kind: "token", token: "tok", here: "cis_documents" },
+    });
+    const byId = Object.fromEntries(
+      (stations ?? []).map((s) => [s.station, s]),
+    );
+    expect(byId.bank_documents.nav).toBeDefined();
+    // No self-link for the page being drawn.
+    expect(byId.cis_documents.nav).toBeUndefined();
+  });
+
+  it("is unchanged when no `here` is given", () => {
+    const without = journeyStationsFrom(knowledge, "bank_documents", {
+      formReachable: false,
+      stepped: true,
+    });
+    expect(without?.find((s) => s.state === "current")?.station).toBe(
+      "bank_documents",
+    );
+  });
+});
