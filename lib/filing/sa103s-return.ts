@@ -602,6 +602,31 @@ export function postChecklistFor(
 }
 
 /**
+ * The cover copy for the UNPAID PREVIEW, kept here beside the other two covers so all cover
+ * wording lives in one file.
+ *
+ * WHY THE PREVIEW NEEDS ITS OWN COVER AT ALL. The preview is built on the `handwritten`
+ * identifier route, because that route already leaves the identity boxes empty for free. But
+ * the handwritten COVER is an instruction sheet: it names every blank the subbie must fill in
+ * by hand and walks them through posting the result. Printing it on a document somebody has
+ * not paid for hands them the product and the instructions for using it, which is the one
+ * thing an unpaid preview must not do.
+ *
+ * ⚠️ NOTHING HERE MAY INSTRUCT THE READER TO FILE. No "sign it", no "post it", no deadline,
+ * no list of blanks. `drawCoverSheet` branches the handwritten callout, the "Before you post
+ * it" checklist and PREPARE_AND_POST_NOTICE out of this variant for exactly that reason.
+ *
+ * ⚠️ THE NOTICE DELIBERATELY DOES NOT CLAIM THE NAME IS BLANK. It is not: the preview route
+ * prints the lead's own name, because a return with somebody else's name on it does not read
+ * as theirs. Only the three identifiers are withheld, and the copy names those three.
+ */
+export const PREVIEW_COVER_TITLE = "Your tax return, ready to unlock";
+export const PREVIEW_COVER_NOTICE =
+  "This is a preview of the return we have prepared from your documents and your answers. " +
+  "Every figure in it is the real one. Your UTR, National Insurance number and date of birth " +
+  "are left blank until you unlock it, and the wording across each page comes off then too.";
+
+/**
  * SA103S box 7 — "Date your books or accounts are made up to".
  *
  * DERIVED, never asked. Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash

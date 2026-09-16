@@ -77,6 +77,8 @@ import {
   HANDWRITTEN_BLANKS_HEADING,
   HANDWRITTEN_BLANKS_NOTICE,
   PREPARE_AND_POST_NOTICE,
+  PREVIEW_COVER_NOTICE,
+  PREVIEW_COVER_TITLE,
   type PreparedReturn,
   postChecklistFor,
 } from "@/lib/filing/sa103s-return";
@@ -109,6 +111,18 @@ export interface FillPdfOptions {
    * while the coordinates are unsigned, so a draft can never be mistaken for a final layout.
    */
   draftStamp?: boolean;
+  /**
+   * Which cover sheet to print. "standard" (the default) is the post-it-yourself pack, whose
+   * cover is route-aware via `coverSheetTitleFor` / `postChecklistFor`. "preview" is the unpaid
+   * preview: it must NOT print the handwritten-blanks callout or the "Before you post it"
+   * checklist, because both instruct the reader to complete and file the document, which is
+   * precisely what an unpaid preview must not tell them how to do.
+   *
+   * ⛔ THIS IS NOT THE STAMP CONTROL. The preview stamp lives in `lib/filing/preview-return.ts`
+   * and is unconditional there, applied to the finished document. Do not add a stamp option
+   * here: an option is something a caller can pass `false` to.
+   */
+  coverVariant?: "standard" | "preview";
 }
 
 /** Cover-sheet body text metrics — shared by the drawing code and the fit assertion. */
@@ -334,7 +348,14 @@ export function issueAddressValue(prepared: PreparedReturn): string {
  * would make the output non-deterministic (and smuggle a clock into a module that promises not
  * to read one). Borrowing the template's document keeps the bytes reproducible.
  */
-function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
+function drawCoverSheet(
+  page: PDFPage,
+  prepared: PreparedReturn,
+  variant: NonNullable<FillPdfOptions["coverVariant"]> = "standard",
+): void {
+  // The preview cover is the SAME sheet with every filing instruction removed, rather than a
+  // second drawing routine, so the two can never drift about what a cover sheet looks like.
+  const preview = variant === "preview";
   const left = 56;
   const width = 483; // A4 (595.28) less the 56pt margins
   let y = 780;
@@ -351,9 +372,12 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
   };
 
   // Route-aware: the handwritten pack must not open by claiming it is ready to post, because
-  // it is not — a page of boxes is still waiting for the subbie's pen.
+  // it is not — a page of boxes is still waiting for the subbie's pen. The preview must not
+  // claim it either, for a different reason: it is not ready to post until it is paid for.
   line(
-    coverSheetTitleFor(prepared.sa100.identifiers),
+    preview
+      ? PREVIEW_COVER_TITLE
+      : coverSheetTitleFor(prepared.sa100.identifiers),
     17,
     StandardFonts.HelveticaBold,
     26,
@@ -371,12 +395,28 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     16,
     rgb(0.7, 0.1, 0.1),
   );
-  line(
-    "This page is from Quibo, not HMRC. Keep it: post only the SA100 and SA103S pages that follow.",
-    10,
-    StandardFonts.Helvetica,
-    34,
-  );
+  if (preview) {
+    // The preview's own orientation line replaces the "post only the pages that follow"
+    // instruction: naming which pages go in the envelope is itself a filing instruction.
+    page.drawText(PREVIEW_COVER_NOTICE, {
+      x: left,
+      y,
+      size: COVER_BODY_SIZE,
+      font: StandardFonts.Helvetica,
+      color: rgb(0, 0, 0),
+      maxWidth: width,
+      lineHeight: COVER_LINE_HEIGHT,
+    });
+    // Advance by the notice's own wrapped height, never a guess — same hazard as below.
+    y -= checklistItemGap(PREVIEW_COVER_NOTICE) + 10;
+  } else {
+    line(
+      "This page is from Quibo, not HMRC. Keep it: post only the SA100 and SA103S pages that follow.",
+      10,
+      StandardFonts.Helvetica,
+      34,
+    );
+  }
 
   // The blanks callout, handwritten route only. Placed ABOVE "Before you post it" so it is read
   // before the eleven-item checklist rather than inside it — being inside it, below a three-line
@@ -384,7 +424,10 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
   // all-caps heading mirrors "DO NOT POST THIS PAGE" above, which is the one treatment on this
   // sheet already proven to catch an eye. Black rather than red: the red warning is about not
   // posting our page, and two competing red alarms weaken both.
-  if (prepared.sa100.identifiers === "handwritten") {
+  // ⛔ `!preview` is load-bearing, not tidiness. The preview rides the handwritten identifier
+  // route (it is the route that leaves the identity boxes empty), so without this guard the
+  // unpaid preview would print the list of blanks to fill in by hand.
+  if (!preview && prepared.sa100.identifiers === "handwritten") {
     line(HANDWRITTEN_BLANKS_HEADING, 12, StandardFonts.HelveticaBold, 15);
     page.drawText(HANDWRITTEN_BLANKS_NOTICE, {
       x: left,
@@ -400,35 +443,46 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     y -= checklistItemGap(HANDWRITTEN_BLANKS_NOTICE);
   }
 
-  line("Before you post it", 13, StandardFonts.HelveticaBold, 20);
-  // Which checklist depends on the route: the handwritten pack has to name every box the subbie
-  // must fill in, because those blanks are otherwise indistinguishable from a bug in our filler.
-  for (const item of postChecklistFor(prepared.sa100.identifiers)) {
-    page.drawText(`•  ${item}`, {
-      x: left,
-      y,
-      size: COVER_BODY_SIZE,
-      font: StandardFonts.Helvetica,
-      color: rgb(0, 0, 0),
-      maxWidth: width,
-      lineHeight: COVER_LINE_HEIGHT,
-    });
-    // Advance by THIS item's wrapped height, not a fixed step — see checklistItemGap.
-    y -= checklistItemGap(item);
+  // ⛔ THE WHOLE CHECKLIST IS OUT OF THE PREVIEW, heading included. It is the how-to-file
+  // instructions and the two statutory deadlines, which is the product rather than a trailer
+  // for it.
+  if (!preview) {
+    line("Before you post it", 13, StandardFonts.HelveticaBold, 20);
+    // Which checklist depends on the route: the handwritten pack has to name every box the
+    // subbie must fill in, because those blanks are otherwise indistinguishable from a bug in
+    // our filler.
+    for (const item of postChecklistFor(prepared.sa100.identifiers)) {
+      page.drawText(`•  ${item}`, {
+        x: left,
+        y,
+        size: COVER_BODY_SIZE,
+        font: StandardFonts.Helvetica,
+        color: rgb(0, 0, 0),
+        maxWidth: width,
+        lineHeight: COVER_LINE_HEIGHT,
+      });
+      // Advance by THIS item's wrapped height, not a fixed step — see checklistItemGap.
+      y -= checklistItemGap(item);
+    }
+    y -= 10;
   }
 
-  y -= 10;
   line("What we filled in for you", 13, StandardFonts.HelveticaBold, 20);
-  page.drawText(PREPARE_AND_POST_NOTICE, {
-    x: left,
-    y,
-    size: 10,
-    font: StandardFonts.Helvetica,
-    color: rgb(0.2, 0.2, 0.2),
-    maxWidth: width,
-    lineHeight: 13,
-  });
-  y -= 60;
+  // PREPARE_AND_POST_NOTICE ends "sign and post the return to HMRC yourself", so it is an
+  // instruction too and stays out of the preview. The SA103S figure summary below it is the
+  // part the preview keeps: it is what makes the preview worth unlocking.
+  if (!preview) {
+    page.drawText(PREPARE_AND_POST_NOTICE, {
+      x: left,
+      y,
+      size: 10,
+      font: StandardFonts.Helvetica,
+      color: rgb(0.2, 0.2, 0.2),
+      maxWidth: width,
+      lineHeight: 13,
+    });
+    y -= 60;
+  }
 
   const boxSummary = prepared.sa103s
     .map((b) => `Box ${b.box}: ${b.value}`)
@@ -442,8 +496,13 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     maxWidth: width,
   });
 
+  // The footer names who prepared the document. On the standard pack it also carries the
+  // software-not-agent line; on the preview that line would be a filing instruction, so the
+  // preview says only where the figures came from.
   page.drawText(
-    `Prepared by Quibo for you to check, sign and post yourself. Declaration wording version ${prepared.declarationVersion}.`,
+    preview
+      ? `Prepared by Quibo from your documents and your answers. Declaration wording version ${prepared.declarationVersion}.`
+      : `Prepared by Quibo for you to check, sign and post yourself. Declaration wording version ${prepared.declarationVersion}.`,
     {
       x: left,
       y: 60,
@@ -581,7 +640,11 @@ export async function fillPreparedReturnPdf(
   for (let i = SA100_RETURN_FIRST_PAGE - 1; i >= 0; i--) sa100.removePage(i);
 
   // Our keep-back cover sheet goes in front, in this same document (see drawCoverSheet).
-  drawCoverSheet(sa100.addPage({ size: "a4", insertAt: 0 }), prepared);
+  drawCoverSheet(
+    sa100.addPage({ size: "a4", insertAt: 0 }),
+    prepared,
+    options.coverVariant ?? "standard",
+  );
   const sa100Bytes = await sa100.save();
 
   // ── SA103S ───────────────────────────────────────────────────────────────────────────
