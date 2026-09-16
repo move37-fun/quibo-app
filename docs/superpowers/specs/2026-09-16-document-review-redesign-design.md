@@ -135,15 +135,38 @@ is append-only so the past is not rewritten.
 Bank lines carry no id (`GroupLines.tsx` notes this: the index is the only stable key
 available today), and a merchant can legitimately bill the same amount on the same day
 twice. So the key must be deterministic across re-parses *and* distinguish genuine
-duplicates:
+duplicates.
+
+`lib/expense-form/scope.ts` already defines line identity, and it is **already correct on
+the first half and deliberately insufficient on the second**:
+
+```ts
+lineKeys(lines) => lines.map(l => JSON.stringify([l.date, l.description, l.moneyOutPence]))
+```
+
+⛔ **Do not add `sourceFileIndex` to this.** An earlier draft of this spec did. Its own
+docblock in `lib/expense-categorize/types.ts` says it is neither stable nor stored, and
+`scope.ts` records the consequence: keying on it would make the same statement re-parsed in
+a different file order produce a different identity for no real reason.
+
+⚠️ **What it does need is an ordinal, and only for dispositions.** `lineKeys` feeds
+`scopeDigest`, which hashes a **sorted set**, so two genuinely identical payments collapsing
+to one key is harmless there. For a disposition it is not: two identical payments would
+share one row and the subbie could not categorise them differently. So add a sibling in the
+same module, leaving `lineKeys` untouched:
 
 ```
-line_key = hash(batch_id, sourceFileIndex, date, description, moneyOutPence, ordinal)
+dispositionKey = JSON.stringify([date, description, moneyOutPence, ordinal])
 ```
 
-where `ordinal` is the 0-based position among lines in the same batch that are otherwise
-identical. `lib/expense-form/scope.ts` already has a `lineKeys` primitive; this should
-extend it rather than mint a second notion of line identity.
+where `ordinal` is the 0-based position among lines in the same **group** that are otherwise
+identical. Group rather than batch, because the group is what the resolution reads and what a
+re-parse reproduces.
+
+**A re-parse of the same batch must reproduce the same keys**, or dispositions detach from
+their lines. That is the single most important invariant in this section and it deserves a
+test that parses a fixture twice and asserts key equality, plus one that asserts two
+identical lines in one group get distinct keys.
 
 **A re-parse of the same batch must reproduce the same keys**, or dispositions detach from
 their lines. That is the single most important invariant in this section and it deserves a
