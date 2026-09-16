@@ -78,7 +78,9 @@ create table if not exists public.transaction_dispositions (
   -- Tie-break for two rows written in the same transaction (a bulk write of a
   -- whole group shares one `decided_at`). Latest-wins reads order by
   -- `decided_at desc, seq desc`, matching live_question_answers.
-  seq bigserial not null
+  -- `not null` omitted deliberately: `bigserial` already expands to
+  -- `bigint not null default nextval(...)`, so restating it is redundant.
+  seq bigserial
 );
 
 -- The only read shape: this lead's current decision per line, newest first.
@@ -94,7 +96,16 @@ create index if not exists transaction_dispositions_lead_merchant_idx
 -- what lets us show what was claimed and when it changed. Correcting a line
 -- INSERTS; nothing is ever rewritten.
 create or replace function public.tg_transaction_dispositions_append_only()
-returns trigger language plpgsql as $$
+returns trigger
+language plpgsql
+-- Pinned empty so this function cannot be redirected by a schema shadowing
+-- public.* earlier in a caller's search_path. Belt-and-braces here — this is
+-- an ordinary invoker-rights function, so nothing runs with elevated
+-- privilege — but every sibling append-only trigger function in this family
+-- (tg_live_question_answers_append_only, tg_expense_method_locks_append_only)
+-- pins it, and this table shouldn't be the one exception a grants audit finds.
+set search_path = ''
+as $$
 begin
   raise exception 'transaction_dispositions is append-only';
 end;
@@ -111,6 +122,13 @@ create trigger tg_transaction_dispositions_append_only
 -- which bypasses RLS. A policy here would be inert and would look exactly like
 -- a control that is not there.
 alter table public.transaction_dispositions enable row level security;
+
+-- Belt-and-braces alongside RLS-with-no-policies above, which already
+-- default-denies anon/authenticated through PostgREST: matches the explicit
+-- revoke every sibling append-only table in this family carries
+-- (live_question_answers, expense_method_locks), so a reader auditing grants
+-- doesn't find this table the one that relies on RLS alone.
+revoke all on public.transaction_dispositions from anon, authenticated;
 
 comment on table public.transaction_dispositions is
   'One row per transaction the customer has decided about. Only a line with a row here reaches a return. The AI never writes here — it writes categorize_proposals.';
