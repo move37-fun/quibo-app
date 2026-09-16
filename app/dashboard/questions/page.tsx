@@ -381,11 +381,11 @@ export default async function QuestionsPage({
     proposals.map((p) => p.group),
     proposalsByMerchantKey,
     dispositions,
-    applied.lineEditableMerchantKeys,
-    // The share each group's own answers imply, so a suggested line is shown
-    // (and its "Change this" control seeded) with the figure the claim will
-    // actually use rather than a bare 100.
-    applied.groupWorkShareByMerchantKey,
+    // Both facts together: which groups may be corrected line by line, and the
+    // share each group's own answers imply — so a suggested line is shown (and
+    // its "Change this" control seeded) with the figure the claim will actually
+    // use rather than a bare 100.
+    applied,
   );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see

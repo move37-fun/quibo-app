@@ -2303,3 +2303,93 @@ describe("applyAnswers — groupWorkShareByMerchantKey", () => {
     );
   });
 });
+
+/**
+ * ⛔ THE FRESH-CASE SEQUENCE, END TO END, IN THE FIGURES IT MOVES.
+ *
+ * A subbie opens ONE payment on a brand-new case and presses Save without
+ * changing anything, THEN answers the apportionment. Six £100 phone payments,
+ * 40% private. The claim must be £360 — what the group path would have
+ * produced — and not £400.
+ *
+ * ⚠️ THE FIX IS AT WRITE TIME, AND THIS PAIR OF TESTS IS WHY. The second test
+ * pins what `applyAnswers` does with an UNCAPPED `"line"` row at 100: it
+ * honours it, for £400. That is the exemption working as designed and it is
+ * not a bug to fix here — a row genuinely written after the group answer
+ * SHOULD win. Read time cannot tell the two apart (`Answer` carries no
+ * timestamp, and the `"bulk"` rows whose `decided_at` would proxy for one are
+ * hidden by the latest-per-line read), which is exactly why the fan-out caps
+ * the row when it writes it. If someone ever "simplifies" that away, the first
+ * test goes red and the second explains what they have re-enabled.
+ */
+describe("applyAnswers — the fresh-case no-change Save cannot out-rank a later group answer", () => {
+  const EE_LINES = Array.from({ length: 6 }, (_, i) =>
+    line(`2025-0${i + 1}-01`, "EE MOBILE", 10_000),
+  );
+  const EE_GROUP: MerchantGroup = {
+    merchantKey: "ee",
+    exampleDescription: "EE MOBILE",
+    lines: EE_LINES,
+    totalPence: 60_000,
+  };
+  const EE: Proposal = asProposal({
+    group: EE_GROUP,
+    outcome: {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Mobile network.",
+    },
+  });
+  const KEYS = dispositionKeys(EE_LINES);
+  const ANSWERS: readonly Answer[] = [
+    {
+      questionId: "confirm_batch:ee",
+      kind: "confirm_batch",
+      accepted: true,
+      category: null,
+    },
+    {
+      questionId: "apportionment:ee",
+      kind: "apportionment",
+      privateUsePercent: 40,
+    },
+  ];
+
+  /** `first` is the share on the one line the subbie touched. */
+  const claimWithFirstLineAt = (first: number) => {
+    const dispositions = new Map(
+      KEYS.map((lineKey, i) => [
+        lineKey,
+        disposition({
+          lineKey,
+          merchantKey: "ee",
+          category: "phone_and_internet",
+          workUsePercent: i === 0 ? first : 60,
+          decidedBy: i === 0 ? "line" : "bulk",
+        }),
+      ]),
+    );
+    // ⚠️ SUMMED, never `confirmed[0]`. `claimsFromResolvedLines` emits one
+    // cluster per distinct (category, share) pair, so an uncapped line at a
+    // different share splits the group into TWO claims and reading the first
+    // would silently assert about whichever cluster happened to come out on
+    // top. The figure that matters is what the group claims in total.
+    return applyAnswers([EE], ANSWERS, [], [], dispositions).confirmed.reduce(
+      (total, c) => total + c.claimablePence,
+      0,
+    );
+  };
+
+  it("claims £360 once the fan-out has capped the stranded row", () => {
+    // What the fan-out now leaves behind: the touched line reduced to the
+    // group's own 60, the other five written at 60.
+    expect(claimWithFirstLineAt(60)).toBe(36_000);
+  });
+
+  it("would claim £400 if that row reached here uncapped — the defect, pinned", () => {
+    // 5 × £100 × 0.6 + £100 × 1.0. Every figure is real and the arithmetic
+    // reconciles, which is why nobody notices.
+    expect(claimWithFirstLineAt(100)).toBe(40_000);
+  });
+});

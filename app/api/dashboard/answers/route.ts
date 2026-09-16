@@ -1523,28 +1523,82 @@ export async function POST(request: Request) {
       proposal.group.totalPence,
     );
 
-    const dispositionInputs: SaveDispositionInput[] = dispositionKeys(
-      proposal.group.lines,
-    )
-      // ⛔ A `"line"` ROW IS NEVER OVERWRITTEN BY A GROUP ANSWER. See the read
-      // above. The narrower, later, payment-specific statement wins: the
-      // customer can still change that one payment back in the ledger, which is
-      // a gesture they can see, whereas the clobber was one they could not.
-      .filter(
-        (lineKey) => existingDispositions.get(lineKey)?.decidedBy !== "line",
-      )
-      .map((lineKey) => ({
+    const dispositionInputs: SaveDispositionInput[] = [];
+    for (const lineKey of dispositionKeys(proposal.group.lines)) {
+      const existing = existingDispositions.get(lineKey);
+      const base = {
         leadId,
         profileId: answeredByProfileId,
         batchId: proposalsResult.batchId,
         lineKey,
         merchantKey,
+        ruleVersion: EXPENSE_FORM_RULE_VERSION,
+      };
+
+      // ⛔ A `"line"` ROW'S CATEGORY IS NEVER OVERWRITTEN BY A GROUP ANSWER, AND
+      // ITS SHARE IS CAPPED RATHER THAN LEFT ALONE. Two separate rules, and the
+      // second one was missing.
+      //
+      // The category rule is the C1 fix: the narrower, payment-specific
+      // statement wins, and the customer can change that one payment back in
+      // the ledger, which is a gesture they can see.
+      //
+      // ⛔ THE SHARE RULE IS THE ORDERING THE CAP'S OWN JUSTIFICATION ASSUMES,
+      // ENFORCED HERE BECAUSE HERE IS WHERE IT IS KNOWN. `reconcileGroupLines`
+      // exempts a `"line"` row from the group-share cap on the reasoning that
+      // such a row is "later and more specifically than the group answer it
+      // departs from". On a FRESH CASE that is false, and every group is in
+      // that state at first contact: no group answer exists yet, so the ledger
+      // shows a line at 100%, a Save that changes nothing mints a cap-exempt
+      // `"line"` row at 100, and the apportionment answered MINUTES LATER can
+      // no longer reduce it. Six £100 payments at 40% private became a £400
+      // claim against the group path's £360 — the same magnitude and the same
+      // gesture as the defect the ledger's own reconciliation already closed,
+      // arriving from the other side of the clock.
+      //
+      // At READ time the ordering cannot be recovered: `Answer` carries no
+      // timestamp, and the `"bulk"` rows whose `decided_at` would proxy for one
+      // are hidden by the latest-per-line read as soon as a `"line"` row
+      // supersedes them. At WRITE time it is free — this answer IS the later
+      // event, by construction — so the reduction is applied here.
+      //
+      // ⚠️ `Math.min`, SO IT REMAINS A CAP AND NOT AN OVERWRITE. A row BELOW the
+      // group's share is the narrower statement and must survive: a subbie who
+      // said one payment was 40% work keeps 40 when the group answer says 60.
+      // Only a row ABOVE it moves, which is the stale direction.
+      if (existing?.decidedBy === "line") {
+        const capped = Math.min(existing.workUsePercent, workUsePercent);
+        // Nothing to say: the group answer does not reduce this line. Skipping
+        // keeps a re-answer over an untouched group a genuine no-op rather than
+        // appending a row per line per answer to an append-only table.
+        if (capped === existing.workUsePercent) continue;
+        dispositionInputs.push({
+          ...base,
+          // ⛔ THEIRS, BOTH OF THEM. Only the share moves.
+          category: existing.category,
+          exclusionReason: existing.exclusionReason,
+          workUsePercent: capped,
+          // ⚠️ `"line"`, NOT `"bulk"`, AND THE CHOICE IS THE CATEGORY'S. This
+          // row still carries a category the customer picked payment by
+          // payment, so the ledger must keep saying "You changed this";
+          // relabelling it "From your group answer" would tell them we had
+          // overridden a choice we have in fact preserved. See the narrowed
+          // rule on `decidedBy` in app/api/dashboard/dispositions/route.ts:
+          // that route is the only place a `"line"` row is MINTED from fresh
+          // input, and this is the only place one is REDUCED.
+          decidedBy: "line",
+        });
+        continue;
+      }
+
+      dispositionInputs.push({
+        ...base,
         category,
         workUsePercent,
         exclusionReason,
         decidedBy: "bulk",
-        ruleVersion: EXPENSE_FORM_RULE_VERSION,
-      }));
+      });
+    }
 
     // Every line of this group already carries the customer's own per-line
     // decision, so the group answer has nothing left to say about it. Skipped

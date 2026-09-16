@@ -123,8 +123,18 @@ export function reconciledWorkUsePercent(
  * ⚠️ THREE SOURCES, TWO OF WHICH ARE STORED. "suggested" is the case where
  * there is NO disposition row and the display falls back to the group's
  * proposal. Do not read it as a stored value and do not add an 'ai' row to make
- * the three symmetrical: a row exists if and only if the customer decided, and
- * that is what makes "only a line with a row reaches a return" structural.
+ * the three symmetrical: a row exists if and only if the CUSTOMER decided, which
+ * is what keeps the AI out of this table entirely.
+ *
+ * ⛔ BUT NOT "ONLY A LINE WITH A ROW REACHES A RETURN" — that sentence used to
+ * end this paragraph and it is FALSE. `reconcileGroupLines`
+ * (lib/live-questions/apply.ts) makes an undecided line INHERIT its group's own
+ * answer, deliberately: dropping it would make a payment added to an
+ * already-answered merchant by a later upload vanish from the claim, a silent
+ * under-claim. What a row gives a line is AUTHORITY — it outranks the group
+ * answer it departs from — not presence on the return. The migration header and
+ * lib/dispositions/store.ts carry the same correction; this was the last live
+ * copy of the old wording.
  *
  * `decided` is the field a claim builder reads. `source` is the field the
  * ledger renders. They are not the same question: `decided` is false for

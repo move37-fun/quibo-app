@@ -2849,6 +2849,150 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
       expect(inputs.map((i) => i.lineKey)).toContain(EXCLUDED_LINE_KEY);
     });
 
+    /**
+     * ⛔ THE FRESH-CASE ORDERING, WHICH IS THE COMMONEST STATE A CASE IS IN.
+     *
+     * `reconcileGroupLines` exempts a `"line"` row from the group-share cap
+     * because such a row is "later and more specifically than the group answer
+     * it departs from". On a fresh case that is EXACTLY BACKWARDS: no group
+     * answer exists yet, every group is line-editable by design, so the ledger
+     * shows a payment at 100%, a Save that changes nothing mints a cap-exempt
+     * `"line"` row at 100, and the apportionment answered minutes later can no
+     * longer reduce it. Six £100 payments at 40% private then claim £400 against
+     * the group path's £360.
+     *
+     * The ordering cannot be recovered at read time, so the fan-out enforces it
+     * here, where this answer IS the later event by construction.
+     *
+     * ⚠️ 40% PRIVATE / 60% WORK. A 50/50 share is invariant under the inversion
+     * and would pass against an implementation holding the two backwards.
+     */
+    describe("a group answer CAPS a per-line share it arrives after", () => {
+      /** Six £100 phone payments — the reviewer's own worked example. */
+      const EE_GROUP = {
+        merchantKey: "ee",
+        exampleDescription: "EE MOBILE",
+        totalPence: 60_000,
+        lines: Array.from({ length: 6 }, (_, i) => ({
+          date: `2025-0${i + 1}-01`,
+          description: "EE MOBILE",
+          moneyOutPence: 10_000,
+        })),
+      };
+      const EE_PROPOSAL: Proposal = asProposal({
+        group: EE_GROUP,
+        outcome: {
+          kind: "proposed",
+          category: "phone_and_internet",
+          confidence: "high",
+          reason: "Mobile network.",
+        },
+      });
+      const EE_KEYS = dispositionKeys(EE_GROUP.lines as never);
+      const APPORTION_40_PRIVATE = {
+        questionId: "apportionment:ee",
+        kind: "apportionment",
+        privateUsePercent: 40,
+      } as const;
+
+      /** One line carrying a `"line"` row at `share`, the rest undecided. */
+      const withFirstLineAt = (share: number) =>
+        new Map([
+          [
+            EE_KEYS[0],
+            {
+              lineKey: EE_KEYS[0],
+              merchantKey: "ee",
+              category: "phone_and_internet",
+              workUsePercent: share,
+              exclusionReason: null,
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]);
+
+      beforeEach(() => {
+        state.proposals = [EE_PROPOSAL];
+      });
+
+      it("reduces a stranded 100 to the group's 60, keeping the category and the 'line' provenance", async () => {
+        listDispositions.mockResolvedValue(withFirstLineAt(100));
+
+        const res = await POST(
+          post({ leadId: "lead-1", answer: APPORTION_40_PRIVATE }),
+        );
+
+        expect(res.status).toBe(201);
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+          category: string | null;
+          workUsePercent: number;
+          decidedBy: string;
+        }[];
+        // All six lines are written: five fresh `"bulk"` rows plus the capping
+        // row for the one the customer had already touched.
+        expect(inputs).toHaveLength(6);
+
+        const capped = inputs.find((i) => i.lineKey === EE_KEYS[0]);
+        expect(capped?.workUsePercent).toBe(60);
+        // ⚠️ STILL THEIRS. Only the share moves — the category and the
+        // provenance are the customer's and survive, which is the C1 rule.
+        expect(capped?.category).toBe("phone_and_internet");
+        expect(capped?.decidedBy).toBe("line");
+
+        for (const input of inputs.filter((i) => i.lineKey !== EE_KEYS[0])) {
+          expect(input.workUsePercent).toBe(60);
+          expect(input.decidedBy).toBe("bulk");
+        }
+      });
+
+      it("does NOT raise a line the customer put BELOW the group share", async () => {
+        // A CAP, not an overwrite. 40 is narrower than the group's 60 and is
+        // the customer's own statement about that payment; raising it to 60
+        // would claim spend they deliberately left out.
+        listDispositions.mockResolvedValue(withFirstLineAt(40));
+
+        const res = await POST(
+          post({ leadId: "lead-1", answer: APPORTION_40_PRIVATE }),
+        );
+
+        expect(res.status).toBe(201);
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+        }[];
+        // Five rows: nothing is written for the untouched line at all, so its
+        // 40 stays the newest row for that key.
+        expect(inputs).toHaveLength(5);
+        expect(inputs.map((i) => i.lineKey)).not.toContain(EE_KEYS[0]);
+      });
+
+      it("writes no capping row when the group answer implies no reduction", async () => {
+        // A plain re-confirmation implies 100% work, so `Math.min` moves
+        // nothing and a re-answer over an untouched group stays a genuine
+        // no-op rather than appending a row per line to an append-only table.
+        listDispositions.mockResolvedValue(withFirstLineAt(100));
+
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: "confirm_batch:ee",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "phone_and_internet",
+            },
+          }),
+        );
+
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+        }[];
+        expect(inputs).toHaveLength(5);
+        expect(inputs.map((i) => i.lineKey)).not.toContain(EE_KEYS[0]);
+      });
+    });
+
     it("SKIPS the fan-out entirely when the disposition read fails", async () => {
       // ⚠️ FAIL-CLOSED, unlike every other branch of this block. A blind
       // fan-out would destroy a decision the customer cannot get back, while a

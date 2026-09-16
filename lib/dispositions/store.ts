@@ -180,6 +180,10 @@ const DISPOSITION_PAGE_SIZE = 1000;
  * 50,000 rows for one lead is far beyond anything a year of statements can
  * produce, so hitting it means something is wrong — and a wrong-but-plausible
  * map here moves money, which is why it is a refusal and not a truncation.
+ *
+ * ⚠️ IT DOES NOT GUARD A LOW `db-max-rows`. See the short-page comment in
+ * `listDispositions`: a server-side cap below `DISPOSITION_PAGE_SIZE` ends the
+ * read at page one and never reaches this ceiling at all.
  */
 const MAX_DISPOSITION_PAGES = 50;
 
@@ -251,9 +255,14 @@ export class SupabaseDispositionStore implements DispositionStore {
           decidedAt: row.decided_at,
         });
       }
-      // A short page is the end of the data. PostgREST may also cap a page below
-      // what we asked for (`db-max-rows`), in which case this reads as the end
-      // too — which is why the ceiling below exists rather than trusting it.
+      // ⚠️ A SHORT PAGE IS READ AS THE END OF THE DATA, AND THE CEILING BELOW
+      // DOES NOT RESCUE THAT. If PostgREST were ever configured with
+      // `db-max-rows` BELOW our page size, every page would come back short and
+      // this would stop after the first one — silently, and without ever
+      // reaching the ceiling. That is safe at Supabase's default (1000 here is
+      // under it), and it is the reason the page size must never be raised
+      // without checking the project's `db-max-rows` first. The ceiling below
+      // guards the opposite case: a lead whose row count is implausibly large.
       if (rows.length < DISPOSITION_PAGE_SIZE) return dispositions;
     }
 

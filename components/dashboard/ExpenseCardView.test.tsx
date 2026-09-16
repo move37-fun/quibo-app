@@ -2417,12 +2417,12 @@ function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
     },
   });
   const proposals = [screwfixProposal, shellProposal];
-  return buildLedger(
-    proposals.map((p) => p.group),
+  return buildLedger(proposals.map((p) => p.group),
     new Map(proposals.map((p) => [p.group.merchantKey, p])),
-    new Map(),
-    new Set(["screwfix", "shell"]),
-  );
+    new Map(), {
+      lineEditableMerchantKeys: new Set(["screwfix", "shell"]),
+      groupWorkShareByMerchantKey: new Map(),
+    });
 }
 
 describe("ExpenseCardView payment disclosure", () => {

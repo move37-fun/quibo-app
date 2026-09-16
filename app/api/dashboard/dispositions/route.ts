@@ -460,7 +460,7 @@ export async function POST(request: Request) {
     // Never `personal`/`never_allowable`, which are the AI's own readings.
     exclusionReason: edit.category === null ? "declined" : null,
     // ⛔ `"line"` MEANS GENUINE FRESH PER-LINE INPUT, AND THIS IS THE ONLY
-    // PLACE IN PRODUCTION THAT MAY STAMP IT. `reconcileGroupLines`
+    // PLACE IN PRODUCTION THAT MINTS ONE. `reconcileGroupLines`
     // (lib/live-questions/apply.ts) EXEMPTS a `"line"` row from the cap that
     // protects against a stale group share being over-claimed, on the reasoning
     // that such a row can only be an explicit, later, narrower statement by the
@@ -468,6 +468,16 @@ export async function POST(request: Request) {
     // person standing in the ledger looking at one payment. Stamping it on a
     // mechanical value — a default, a copy-forward of an existing row, a
     // migration — would silently turn that exemption into an over-claim route.
+    //
+    // ⚠️ ONE OTHER PLACE WRITES A `"line"` ROW, AND IT CAN ONLY EVER REDUCE ONE.
+    // The group-answer fan-out in app/api/dashboard/answers/route.ts caps a
+    // PRE-EXISTING `"line"` row's share down to the group's own share
+    // (`Math.min`), preserving its category and exclusion reason. That is not
+    // the mechanical stamp this rule forbids: it mints nothing, it raises
+    // nothing, and it exists because the exemption above assumes an ordering
+    // ("later than the group answer") that a fresh case violates. Read the two
+    // rules together as: FRESH per-line input comes from here, and a `"line"`
+    // row's share may be reduced from there. Nothing else may touch either.
     decidedBy: "line",
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
   }));

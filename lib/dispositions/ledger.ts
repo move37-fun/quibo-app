@@ -100,31 +100,55 @@ function unclassifiedLines(
   });
 }
 
+/**
+ * What `applyAnswers` knows about per-line editing for a case: which groups
+ * would actually READ a per-line decision, and the work share each of those
+ * groups' own answers implies.
+ *
+ * ⚠️ THEY TRAVEL TOGETHER BECAUSE THEY MEAN NOTHING APART. A group the ledger
+ * may offer a control for is exactly a group whose seed value has to be right.
+ */
+export interface LedgerEditability {
+  /** `applyAnswers(...).lineEditableMerchantKeys`. */
+  lineEditableMerchantKeys: ReadonlySet<string>;
+  /** `applyAnswers(...).groupWorkShareByMerchantKey`. */
+  groupWorkShareByMerchantKey: ReadonlyMap<string, number>;
+}
+
+/**
+ * The honest answer for a caller that cannot say: no group is line-editable, so
+ * no control is offered and no seed is ever read.
+ */
+export const NO_LINE_EDITING: LedgerEditability = {
+  lineEditableMerchantKeys: new Set(),
+  groupWorkShareByMerchantKey: new Map(),
+};
+
 export function buildLedger(
   groups: readonly MerchantGroup[],
   proposalsByMerchantKey: ReadonlyMap<string, Proposal>,
   dispositions: ReadonlyMap<string, Disposition>,
   /**
-   * `applyAnswers(...).lineEditableMerchantKeys` — the groups whose claim would
-   * actually read a per-line decision. Defaulted EMPTY, which declines every
-   * control: a caller that cannot say is a caller that must not offer one.
-   */
-  lineEditableMerchantKeys: ReadonlySet<string> = new Set(),
-  /**
-   * `applyAnswers(...).groupWorkShareByMerchantKey` — the work share each
-   * group's own answers imply.
+   * The two facts `applyAnswers` produces about per-line editing, taken as ONE
+   * value.
    *
-   * ⛔ WITHOUT IT THE SCREEN AND THE CLAIM DISAGREE ABOUT A FIGURE THE CUSTOMER
-   * CAN POST BACK. An undecided line was shown at 100% work while the claim
-   * path gave it the group's share, so opening that row and pressing Save
-   * without changing anything wrote the invented 100 as a cap-exempt `"line"`
-   * row and grew the claim. Defaulted EMPTY, which reproduces exactly that
-   * pre-existing 100 for a caller that cannot say — safe only because such a
-   * caller is also defaulting `lineEditableMerchantKeys` to empty and therefore
-   * offering no control at all.
+   * ⛔ ONE PARAMETER, NOT TWO, AND THAT IS THE WHOLE PROTECTION. The producer
+   * side already makes them inseparable — `noteLineEditable` records the
+   * line-editable key and the group's share in a single call. The consumer side
+   * did not: while the share was a separate, defaulted argument, a caller could
+   * pass a real `lineEditableMerchantKeys`, omit the share map, compile clean,
+   * and silently reproduce the whole defect — the ledger showing an undecided
+   * line at 100% work while the claim gave it the group's share, so a Save that
+   * changed nothing minted a cap-exempt `"line"` row at 100. Bundled, omitting
+   * one is a TYPE ERROR rather than a quiet 100.
+   *
+   * Defaulted to `NO_LINE_EDITING`, which declines every control: a caller that
+   * cannot say is a caller that must not offer one, and with no control offered
+   * the seed is unreachable.
    */
-  groupWorkShareByMerchantKey: ReadonlyMap<string, number> = new Map(),
+  editability: LedgerEditability = NO_LINE_EDITING,
 ): readonly LedgerRow[] {
+  const { lineEditableMerchantKeys, groupWorkShareByMerchantKey } = editability;
   const rows: LedgerRow[] = [];
   for (const group of groups) {
     const proposal = proposalsByMerchantKey.get(group.merchantKey);

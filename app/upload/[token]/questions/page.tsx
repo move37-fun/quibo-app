@@ -266,10 +266,9 @@ export default async function TokenQuestionsPage({
         proposals.map((p) => p.group),
         new Map(proposals.map((p) => [p.group.merchantKey, p])),
         dispositions as NonNullable<typeof dispositions>,
-        applied.lineEditableMerchantKeys,
-        // Same seed as the session door — the two question doors must not
+        // Same pair as the session door — the two question doors must not
         // disagree about what a payment says it claims.
-        applied.groupWorkShareByMerchantKey,
+        applied,
       )
     : [];
 

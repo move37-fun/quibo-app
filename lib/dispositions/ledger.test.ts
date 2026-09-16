@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { asProposal, type CandidateLine } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
-import { buildLedger, filterLedger } from "./ledger";
+import { buildLedger, filterLedger, NO_LINE_EDITING } from "./ledger";
 import { disposition, group, proposalFor } from "./test-fixtures";
 
 const line = (
@@ -123,7 +123,10 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
   const EDITABLE = new Set(["ee"]);
 
   it("shows an UNDECIDED line at the group's own share, not a bare 100", () => {
-    const rows = buildLedger([EE], eeProposals, new Map(), EDITABLE, SHARES);
+    const rows = buildLedger([EE], eeProposals, new Map(), {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: SHARES,
+    });
     for (const r of rows) {
       expect(r.workUsePercent).toBe(60);
       // ⚠️ AND IT IS STILL "suggested". A reconciled share does not turn a
@@ -149,7 +152,10 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
         }),
       ],
     ]);
-    const rows = buildLedger([EE], eeProposals, stale, EDITABLE, SHARES);
+    const rows = buildLedger([EE], eeProposals, stale, {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: SHARES,
+    });
     expect(rows.find((r) => r.lineKey === keys[0])?.workUsePercent).toBe(60);
   });
 
@@ -180,7 +186,10 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
         }),
       ],
     ]);
-    const rows = buildLedger([EE], eeProposals, edited, EDITABLE, SHARES);
+    const rows = buildLedger([EE], eeProposals, edited, {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: SHARES,
+    });
     expect(rows.find((r) => r.lineKey === keys[0])?.workUsePercent).toBe(90);
     expect(rows.find((r) => r.lineKey === keys[1])?.workUsePercent).toBe(25);
   });
@@ -188,7 +197,10 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
   it("falls back to 100 for a group with no recorded share, unchanged from before", () => {
     // No group-level answer would have reduced this group's claim, so there is
     // nothing to cap against and the pre-existing behaviour stands.
-    const rows = buildLedger([EE], eeProposals, new Map(), EDITABLE, new Map());
+    const rows = buildLedger([EE], eeProposals, new Map(), {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: new Map(),
+    });
     expect(rows.every((r) => r.workUsePercent === 100)).toBe(true);
   });
 });
@@ -275,7 +287,7 @@ describe("filterLedger", () => {
  */
 describe("buildLedger — which payments may be corrected on their own", () => {
   it("offers no control, and says why, for a merchant never classified", () => {
-    const rows = buildLedger([COSTA], proposals, new Map(), new Set());
+    const rows = buildLedger([COSTA], proposals, new Map(), NO_LINE_EDITING);
     expect(rows.every((r) => r.notEditableReason === "not_classified")).toBe(
       true,
     );
@@ -288,19 +300,19 @@ describe("buildLedger — which payments may be corrected on their own", () => {
    * refusal). The set it reports is the only thing that knows.
    */
   it("declines a proposed group applyAnswers did NOT reach the line path for", () => {
-    const rows = buildLedger([SCREWFIX], proposals, new Map(), new Set());
+    const rows = buildLedger([SCREWFIX], proposals, new Map(), NO_LINE_EDITING);
     expect(
       rows.every((r) => r.notEditableReason === "decided_as_a_whole"),
     ).toBe(true);
   });
 
   it("offers the control for a group applyAnswers reports as line-editable", () => {
-    const rows = buildLedger(
-      [SCREWFIX],
+    const rows = buildLedger([SCREWFIX],
       proposals,
-      new Map(),
-      new Set(["screwfix"]),
-    );
+      new Map(), {
+      lineEditableMerchantKeys: new Set(["screwfix"]),
+      groupWorkShareByMerchantKey: new Map(),
+    });
     expect(rows.every((r) => r.notEditableReason === null)).toBe(true);
   });
 
