@@ -78,9 +78,12 @@ import {
   HANDWRITTEN_BLANKS_NOTICE,
   PREPARE_AND_POST_NOTICE,
   PREVIEW_COVER_NOTICE,
+  PREVIEW_COVER_PREPARED_BY,
   PREVIEW_COVER_TITLE,
   type PreparedReturn,
   postChecklistFor,
+  STANDARD_COVER_KEEP_BACK,
+  STANDARD_COVER_PREPARED_BY,
 } from "@/lib/filing/sa103s-return";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
@@ -410,12 +413,7 @@ function drawCoverSheet(
     // Advance by the notice's own wrapped height, never a guess — same hazard as below.
     y -= checklistItemGap(PREVIEW_COVER_NOTICE) + 10;
   } else {
-    line(
-      "This page is from Quibo, not HMRC. Keep it: post only the SA100 and SA103S pages that follow.",
-      10,
-      StandardFonts.Helvetica,
-      34,
-    );
+    line(STANDARD_COVER_KEEP_BACK, 10, StandardFonts.Helvetica, 34);
   }
 
   // The blanks callout, handwritten route only. Placed ABOVE "Before you post it" so it is read
@@ -500,9 +498,7 @@ function drawCoverSheet(
   // software-not-agent line; on the preview that line would be a filing instruction, so the
   // preview says only where the figures came from.
   page.drawText(
-    preview
-      ? `Prepared by Quibo from your documents and your answers. Declaration wording version ${prepared.declarationVersion}.`
-      : `Prepared by Quibo for you to check, sign and post yourself. Declaration wording version ${prepared.declarationVersion}.`,
+    `${preview ? PREVIEW_COVER_PREPARED_BY : STANDARD_COVER_PREPARED_BY} Declaration wording version ${prepared.declarationVersion}.`,
     {
       x: left,
       y: 60,

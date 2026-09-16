@@ -21,9 +21,20 @@ const state = vi.hoisted(() => ({
 
 const listMethodLocks = vi.hoisted(() => vi.fn(async () => []));
 const listVehicles = vi.hoisted(() => vi.fn(async () => []));
+/**
+ * Spied, not stubbed. Whether the lead row is read AT ALL is the difference
+ * between a session caller recomputing against the case it authorises and
+ * recomputing against a second, independently readable source.
+ */
+const taxContextFor = vi.hoisted(() => vi.fn(async (_leadId: string) => null));
 
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxContextFor: async () => state.context }),
+  getLeadStore: () => ({
+    taxContextFor: async (leadId: string) => {
+      await taxContextFor(leadId);
+      return state.context;
+    },
+  }),
 }));
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
@@ -46,7 +57,25 @@ const caseFigureFrom = vi.hoisted(() =>
 );
 vi.mock("./case-figures", () => ({ caseFigureFrom }));
 
-import { loadCaseFigure } from "./load-case-figure";
+import { type CaseFigureSubject, loadCaseFigure } from "./load-case-figure";
+
+/** The upload-link caller: lead-scoped artefacts, tax context off the lead row. */
+const TOKEN_SUBJECT: CaseFigureSubject = { kind: "lead", leadId: "lead-1" };
+
+/**
+ * The signed-in caller, with its adoptable case already resolved.
+ *
+ * The year and region here are DELIBERATELY different from `state.context`, so
+ * a test asserting which of the two reached `caseFigureFrom` cannot pass by
+ * coincidence.
+ */
+const SESSION_SUBJECT: CaseFigureSubject = {
+  kind: "profile",
+  leadId: "lead-1",
+  profileId: "profile-9",
+  taxYear: "2024/25",
+  taxRegion: "scotland",
+};
 
 beforeEach(() => {
   state.context = { taxYear: "2025/26", taxRegion: "rest_of_uk" };
@@ -56,6 +85,7 @@ beforeEach(() => {
   caseFigureFrom.mockClear();
   listMethodLocks.mockClear();
   listVehicles.mockClear();
+  taxContextFor.mockClear();
 });
 
 describe("loadCaseFigure — what refuses", () => {
@@ -65,7 +95,7 @@ describe("loadCaseFigure — what refuses", () => {
     // the authorisation snapshot taken from it.
     state.context = { taxYear: null, taxRegion: "rest_of_uk" };
 
-    await expect(loadCaseFigure("lead-1")).resolves.toEqual({
+    await expect(loadCaseFigure(TOKEN_SUBJECT)).resolves.toEqual({
       kind: "unreadable",
     });
     expect(caseFigureFrom).not.toHaveBeenCalled();
@@ -73,7 +103,7 @@ describe("loadCaseFigure — what refuses", () => {
 
   it("refuses an unknown lead the same way", async () => {
     state.context = null;
-    await expect(loadCaseFigure("lead-1")).resolves.toEqual({
+    await expect(loadCaseFigure(TOKEN_SUBJECT)).resolves.toEqual({
       kind: "unreadable",
     });
   });
@@ -84,7 +114,7 @@ describe("loadCaseFigure — what refuses", () => {
     // widened, on the surface that then takes money for the result.
     state.scopes = null;
 
-    await expect(loadCaseFigure("lead-1")).resolves.toEqual({
+    await expect(loadCaseFigure(TOKEN_SUBJECT)).resolves.toEqual({
       kind: "unreadable",
     });
     expect(caseFigureFrom).not.toHaveBeenCalled();
@@ -95,7 +125,7 @@ describe("loadCaseFigure — what refuses", () => {
     // which RAISES taxable profit and LOWERS the refund, invisibly.
     state.proposals = { kind: "unavailable" };
 
-    await expect(loadCaseFigure("lead-1")).resolves.toEqual({
+    await expect(loadCaseFigure(TOKEN_SUBJECT)).resolves.toEqual({
       kind: "unreadable",
     });
     expect(caseFigureFrom).not.toHaveBeenCalled();
@@ -107,7 +137,7 @@ describe("loadCaseFigure — what refuses", () => {
     // wrong would be false about their case.
     state.proposals = { kind: "awaiting_processing" };
 
-    await expect(loadCaseFigure("lead-1")).resolves.toEqual({
+    await expect(loadCaseFigure(TOKEN_SUBJECT)).resolves.toEqual({
       kind: "awaiting_processing",
     });
     expect(caseFigureFrom).not.toHaveBeenCalled();
@@ -121,7 +151,7 @@ describe("loadCaseFigure — what does NOT refuse", () => {
     // `kind !== "ready"` here would be exactly backwards.
     state.proposals = { kind: "none" };
 
-    const loaded = await loadCaseFigure("lead-1");
+    const loaded = await loadCaseFigure(TOKEN_SUBJECT);
 
     expect(loaded.kind).toBe("figure");
     expect(caseFigureFrom).toHaveBeenCalledWith(
@@ -137,18 +167,18 @@ describe("loadCaseFigure — what it hands over", () => {
     // second copy of the rule, free to drift.
     state.context = { taxYear: "2025/26", taxRegion: null };
 
-    await loadCaseFigure("lead-1");
+    await loadCaseFigure(TOKEN_SUBJECT);
 
     expect(caseFigureFrom).toHaveBeenCalledWith(
       expect.objectContaining({ taxYear: "2025/26", region: null }),
     );
   });
 
-  it("reads the per-person artefacts as the LEAD's, never a profile's", async () => {
+  it("reads the per-person artefacts as the LEAD's on the token subject, never a profile's", async () => {
     // ⛔ A token proves the CASE, never the PERSON. Resolving a profile from the
     // lead's never-verified email would put one subbie's permanent method lock
     // on a stranger's profile whenever an address was mistyped at capture.
-    await loadCaseFigure("lead-1");
+    await loadCaseFigure(TOKEN_SUBJECT);
 
     expect(listMethodLocks).toHaveBeenCalledWith({
       kind: "lead",
@@ -196,11 +226,73 @@ describe("loadCaseFigure — what it hands over", () => {
       ],
     };
 
-    await loadCaseFigure("lead-1");
+    await loadCaseFigure(TOKEN_SUBJECT);
 
     const [input] = caseFigureFrom.mock.calls[0] as unknown as [
       { scopedAnswers: readonly Answer[] },
     ];
     expect(input.scopedAnswers).toEqual([]);
+  });
+});
+
+/**
+ * THE SESSION SUBJECT, which this module used to refuse to serve in its doc
+ * while `POST /api/billing/setup-intent` called it on both branches anyway.
+ *
+ * Both halves matter, and both are money. A signed-in customer's method locks
+ * and vehicles are PROFILE-scoped once `promoteLeadArtefacts` has run, so a
+ * lead-scoped read returns an empty roster; and their tax year and region come
+ * off the adoptable case their authorisation is derived from, so re-reading the
+ * lead row is a second source free to disagree with it. The fee band chosen
+ * here is snapshotted into `payments.amount_pence` and billed without being
+ * re-derived.
+ */
+describe("loadCaseFigure — the session subject", () => {
+  it("reads the per-person artefacts as the PROFILE's", async () => {
+    await loadCaseFigure(SESSION_SUBJECT);
+
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-9",
+    });
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-9",
+    });
+  });
+
+  it("recomputes against the CASE's own tax context and never re-reads the lead row", async () => {
+    // `state.context` still holds 2025/26 + rest_of_uk, deliberately different
+    // from the subject, so a fall-through to the lead row is visible rather
+    // than indistinguishable.
+    await loadCaseFigure(SESSION_SUBJECT);
+
+    expect(taxContextFor).not.toHaveBeenCalled();
+    expect(caseFigureFrom).toHaveBeenCalledWith(
+      expect.objectContaining({ taxYear: "2024/25", region: "scotland" }),
+    );
+  });
+
+  it("still reads the answers, proposals and scopes as the LEAD's", async () => {
+    // Only the two per-person artefacts follow the subject. Answers, proposals
+    // and scopes are facts about the CASE, so scoping them to a profile would
+    // read a different case's claims for a customer with more than one.
+    const loaded = await loadCaseFigure(SESSION_SUBJECT);
+
+    expect(loaded.kind).toBe("figure");
+    expect(caseFigureFrom).toHaveBeenCalledWith(
+      expect.objectContaining({ proposals: [] }),
+    );
+  });
+
+  it("refuses a case whose resolved year is missing, rather than reading one off the lead", async () => {
+    // The caller may not have refused a lead with no tax year yet. Falling back
+    // to `taxContextFor` here would silently price a mandate against a year the
+    // authorise route would refuse.
+    await expect(
+      loadCaseFigure({ ...SESSION_SUBJECT, taxYear: null }),
+    ).resolves.toEqual({ kind: "unreadable" });
+    expect(taxContextFor).not.toHaveBeenCalled();
+    expect(caseFigureFrom).not.toHaveBeenCalled();
   });
 });

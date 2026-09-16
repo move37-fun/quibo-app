@@ -29,8 +29,11 @@ import {
   HANDWRITTEN_BLANKS_HEADING,
   PREPARE_AND_POST_NOTICE,
   PREVIEW_COVER_NOTICE,
+  PREVIEW_COVER_PREPARED_BY,
   PREVIEW_COVER_TITLE,
   prepareSa103sReturn,
+  STANDARD_COVER_KEEP_BACK,
+  STANDARD_COVER_PREPARED_BY,
 } from "@/lib/filing/sa103s-return";
 import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 
@@ -135,6 +138,58 @@ async function pageStreamText(
     .join("");
 }
 
+/**
+ * The stamp's own glyphs on one page, WITH THEIR GEOMETRY, plus that page's box.
+ *
+ * ⚠️ WHY THIS EXISTS RATHER THAN A `toContain` ON THE TEXT. A string in the
+ * content stream is not a watermark on the page. `x: width * 1.2` puts every
+ * glyph outside the media box: the characters still extract, the assertion
+ * still passes, and the page a subbie receives renders clean and unstamped.
+ * The criterion is about the DOCUMENT, so the check has to be about where the
+ * ink lands.
+ *
+ * Positions are mapped character by character rather than by slicing the joined
+ * string: `ExtractedChar.char` may carry more than one code point, so a
+ * `slice(at, at + text.length)` over the glyph array would drift off the run.
+ */
+async function stampGlyphsOnPage(
+  bytes: Uint8Array,
+  pageIndex: number,
+): Promise<{
+  width: number;
+  height: number;
+  boxes: { x: number; y: number; width: number; height: number }[];
+}> {
+  const doc = await PDF.load(bytes);
+  const page = doc.getPages()[pageIndex];
+  const chars = page
+    .extractText()
+    .lines.flatMap((l) => l.spans.flatMap((s) => s.chars))
+    .map((c, fallback) => ({
+      char: c.char,
+      bbox: c.bbox,
+      order: c.sequenceIndex ?? fallback,
+    }))
+    .sort((a, b) => a.order - b.order);
+
+  // One entry per CHARACTER of the joined text, pointing back at its glyph.
+  const owners: (typeof chars)[number][] = [];
+  let text = "";
+  for (const glyph of chars) {
+    text += glyph.char;
+    for (let i = 0; i < glyph.char.length; i++) owners.push(glyph);
+  }
+
+  const at = text.indexOf(PREVIEW_STAMP_TEXT);
+  const run = at < 0 ? [] : owners.slice(at, at + PREVIEW_STAMP_TEXT.length);
+  return {
+    width: page.width,
+    height: page.height,
+    // De-duplicated: a multi-code-point glyph appears once per character above.
+    boxes: [...new Set(run)].map((g) => g.bbox),
+  };
+}
+
 /** HMRC draws one comb grid across both forms: every single-character cell is 13.7pt wide. */
 const CELL_WIDTH = 13.7;
 
@@ -169,7 +224,10 @@ describe("fillPreviewReturnPdf", () => {
     const bytes = await previewBytes();
     const doc = await PDF.load(bytes);
     const pages = doc.getPages();
-    expect(pages.length).toBeGreaterThan(1);
+    // The cover (0) + SA100 TR1-TR8 + SES 1-2. Pinned exactly rather than as "more than
+    // one", so a preview cover that overflowed onto a second page shows up here — the
+    // guard `sa103s-pdf.test.ts` already keeps on both of its sibling covers.
+    expect(pages.length).toBe(11);
 
     // Text extraction, not a draw-call spy: the criterion is about the document a subbie
     // receives, and a spy would pass against a stamper that drew onto a page the assembly later
@@ -182,9 +240,48 @@ describe("fillPreviewReturnPdf", () => {
     }
   });
 
+  it("puts the stamp's ink INSIDE every page's own box, not merely in its content stream", async () => {
+    // ⛔ THE HALF THE STRING ASSERTION ABOVE CANNOT SEE. A stamp off the edge of a page is an
+    // unstamped page: the glyphs still extract and the sheet still renders clean. HMRC's pages
+    // are not all the same size, which is why the stamper centres on each page's OWN box, and
+    // this is what holds it to that.
+    const bytes = await previewBytes();
+    const pageCount = (await PDF.load(bytes)).getPages().length;
+
+    for (let index = 0; index < pageCount; index++) {
+      const { width, height, boxes } = await stampGlyphsOnPage(bytes, index);
+      expect(boxes.length, `page ${index} has no stamp glyphs`).toBeGreaterThan(
+        0,
+      );
+      for (const box of boxes) {
+        expect(
+          box.x,
+          `page ${index}: stamp glyph left of the page`,
+        ).toBeGreaterThanOrEqual(0);
+        expect(
+          box.y,
+          `page ${index}: stamp glyph below the page`,
+        ).toBeGreaterThanOrEqual(0);
+        expect(
+          box.x + box.width,
+          `page ${index}: stamp glyph past the right edge`,
+        ).toBeLessThanOrEqual(width);
+        expect(
+          box.y + box.height,
+          `page ${index}: stamp glyph past the top edge`,
+        ).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
   it("has no way to ask for an unstamped preview", () => {
-    // The signature is the guard: one argument list, no options object. If this ever becomes
-    // (prepared, templates, options) the invariant has a hole.
+    // The signature is the guard: one argument list, no options object.
+    //
+    // ⚠️ WHAT THIS DOES AND DOES NOT CATCH. `Function.length` counts parameters BEFORE the
+    // first defaulted or rest one, so `(prepared, templates, options = {})` still reports 2
+    // and would slip straight past. What it does catch is a third REQUIRED parameter. The
+    // invariant itself is held by the signature in the module, which a reviewer reads; this
+    // is a tripwire for the careless version of the change, not a proof.
     expect(fillPreviewReturnPdf).toHaveLength(2);
   });
 
@@ -202,6 +299,17 @@ describe("fillPreviewReturnPdf", () => {
     expect(cover).not.toContain(HANDWRITTEN_BLANKS_HEADING);
     expect(cover).not.toContain("Before you post it");
     expect(cover).not.toContain(PREPARE_AND_POST_NOTICE.slice(0, 60));
+
+    // ⚠️ THE OTHER TWO, WHICH NOTHING PINNED. Both are drawn on the paid cover and branched
+    // out of the preview, and both could be restored with every assertion above still green:
+    // the footer's "check, sign and post yourself" role line, and the orientation line naming
+    // which pages go in the envelope. Asserted BY REFERENCE rather than retyped, so rewording
+    // either one cannot leave a `not.toContain` guarding a string nobody draws.
+    expect(cover).not.toContain(STANDARD_COVER_PREPARED_BY);
+    expect(cover).not.toContain(STANDARD_COVER_KEEP_BACK);
+    // And the preview's own replacements ARE there, so this is not passing because the footer
+    // and the orientation line vanished altogether.
+    expect(cover).toContain(PREVIEW_COVER_PREPARED_BY);
   });
 
   it("still fills every SA103S money box, so the preview is worth paying for", async () => {

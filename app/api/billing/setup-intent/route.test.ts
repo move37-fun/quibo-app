@@ -16,7 +16,19 @@ import {
 
 const state = vi.hoisted(() => ({
   profile: null as { id: string; email: string | null } | null,
-  cases: [] as { leadId: string }[],
+  /**
+   * The adoptable cases this session's verified email matches.
+   *
+   * ⚠️ CARRIES THE TAX CONTEXT, because the session branch reads its year and
+   * region off the matched case rather than off the lead row — the same source
+   * `POST /api/dashboard/authorize` uses for the authorisation this mandate is
+   * saved against.
+   */
+  cases: [] as {
+    leadId: string;
+    taxYear: string | null;
+    taxRegion: "rest_of_uk" | "scotland" | null;
+  }[],
   /** The lead an upload token resolves to, or null for unknown/expired/revoked. */
   tokenLead: null as string | null,
   /**
@@ -62,14 +74,17 @@ const loadCaseFigure = vi.fn(
   // `unknown` so a refusal outcome can be stubbed without casting at every call
   // site. The route is still typed against the real module; only this stub is
   // loose, which is the same latitude `vi.mock`'s own factory has.
-  async (_leadId: string): Promise<unknown> => ({
+  async (_subject: unknown): Promise<unknown> => ({
     kind: "figure",
     taxYear: "2025/26",
     figure: { kind: "ready", result: { overpaidPence: state.overpaidPence } },
   }),
 );
 vi.mock("@/lib/recompute/load-case-figure", () => ({
-  loadCaseFigure: (leadId: string) => loadCaseFigure(leadId),
+  // ⚠️ THE WHOLE SUBJECT, not just its lead id. WHICH artefacts and WHICH tax
+  // context the fee basis is derived from is what this argument decides, and a
+  // spy that forgot the rest of it could not tell the two proofs apart.
+  loadCaseFigure: (subject: unknown) => loadCaseFigure(subject),
 }));
 
 const createMandate = vi.fn(async (_i: unknown) => ({
@@ -98,7 +113,9 @@ const VALID = { leadId: "lead-1", claimPence: 82_900 };
 
 beforeEach(() => {
   state.profile = { id: "profile-1", email: "subbie@example.com" };
-  state.cases = [{ leadId: "lead-1" }];
+  state.cases = [
+    { leadId: "lead-1", taxYear: "2025/26", taxRegion: "rest_of_uk" },
+  ];
   state.tokenLead = "lead-from-token";
   state.overpaidPence = 500_000;
   createMandate.mockClear();
@@ -128,7 +145,13 @@ describe("POST /api/billing/setup-intent — the session gate", () => {
   it("404s for a lead this session does not own", async () => {
     // 404, not 403: answering "forbidden" would confirm that someone else's lead
     // exists. Same answer the authorise route gives for the same reason.
-    state.cases = [{ leadId: "someone-elses-lead" }];
+    state.cases = [
+      {
+        leadId: "someone-elses-lead",
+        taxYear: "2025/26",
+        taxRegion: "rest_of_uk",
+      },
+    ];
 
     const res = await POST(post(VALID));
 
@@ -319,7 +342,13 @@ describe("POST /api/billing/setup-intent — the two ownership proofs", () => {
       }),
     );
 
-    state.cases = [{ leadId: "someone-elses-lead" }];
+    state.cases = [
+      {
+        leadId: "someone-elses-lead",
+        taxYear: "2025/26",
+        taxRegion: "rest_of_uk",
+      },
+    ];
     const unownedRes = await POST(post(VALID));
 
     expect(tokenRes.status).toBe(404);
@@ -414,7 +443,35 @@ describe("POST /api/billing/setup-intent — the fee basis comes from the CASE",
       }),
     );
 
-    expect(loadCaseFigure).toHaveBeenCalledWith("lead-from-token");
+    // ⛔ LEAD-SCOPED, and the whole subject is asserted rather than just the id.
+    // A token proves the CASE and never the PERSON, so there is no profile whose
+    // vehicles and method locks could be read here.
+    expect(loadCaseFigure).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: "lead-from-token",
+    });
+  });
+
+  it("prices a SESSION's mandate from the profile's artefacts and the CASE's own tax context", async () => {
+    // ⚠️ THE TWO HALVES DRIFT TOGETHER OR NOT AT ALL. `promoteLeadArtefacts`
+    // MOVES vehicles and method locks off the lead the first time a verified
+    // session adopts the case, so a lead-scoped read here would price the card
+    // from a different artefact set than the authorisation this mandate is
+    // saved against — and the band chosen is snapshotted into
+    // `payments.amount_pence` and billed without being re-derived.
+    state.cases = [
+      { leadId: "lead-1", taxYear: "2024/25", taxRegion: "scotland" },
+    ];
+
+    await POST(post(VALID));
+
+    expect(loadCaseFigure).toHaveBeenCalledWith({
+      kind: "profile",
+      leadId: "lead-1",
+      profileId: "profile-1",
+      taxYear: "2024/25",
+      taxRegion: "scotland",
+    });
   });
 
   it("REFUSES a mandate while questions are still outstanding", async () => {

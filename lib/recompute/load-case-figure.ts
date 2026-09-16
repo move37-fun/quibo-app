@@ -22,18 +22,27 @@
  * deliberately left alone here so the money paths they already guard are not
  * rewritten in the same change that introduces this module.
  *
- * ⛔ LEAD-SCOPED ARTEFACTS ONLY. This loader serves surfaces proved by an
- * upload token, where nobody's identity has been established. A signed-in
- * caller's artefacts are profile-scoped and its tax context comes off the
- * adoptable case rather than the lead row, so the session path is NOT served
- * here: it would need a second owner argument and a second context source, and
- * the branch would be the thing that drifts.
+ * ⛔ BOTH PROOFS ARE SERVED, AND THE SUBJECT SAYS WHICH. This module doc used
+ * to declare it lead-scoped only, while `POST /api/billing/setup-intent` called
+ * it below its ownership switch, i.e. on both branches. That left a signed-in
+ * customer's mandate priced from LEAD-scoped artefacts while the authorisation
+ * they go on to give is derived from PROFILE-scoped ones, and
+ * `promoteLeadArtefacts` MOVES vehicles off the lead the first time a verified
+ * session adopts the case. It was harmless only by coincidence — today's
+ * `buildQuestions` puts locks and vehicles into presentational fields and never
+ * into `applied.outstanding` or the figure — and the coincidence is worth
+ * nothing the day one of those artefacts becomes figure-affecting, because the
+ * band it chooses is snapshotted into `payments.amount_pence` and billed
+ * without re-derivation. A comment asserting a constraint the code does not
+ * honour is worse than no comment, so the argument carries the fact instead.
  */
 
 import "server-only";
+import type { TaxRegion } from "@/config/tax-rates";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { type CaseFigureOutcome, caseFigureFrom } from "./case-figures";
 
@@ -56,27 +65,71 @@ export type LoadedCaseFigure =
   | { kind: "awaiting_processing" };
 
 /**
- * Load everything `caseFigureFrom` needs for one lead and derive the figure.
+ * WHO IS ASKING, which settles TWO things at once and must settle them together.
+ *
+ * Both vary with the proof, and they vary in lockstep, so they live on one
+ * discriminant rather than on two independent arguments: that makes the
+ * mismatched combination (profile-scoped artefacts read against the lead row's
+ * tax context, or the reverse) unrepresentable rather than merely discouraged.
+ *
+ *  - WHICH ARTEFACTS. Method locks and vehicles are per PERSON. A token proves
+ *    the CASE and never the person, so they are lead-scoped there; a verified
+ *    session proves the person, and `promoteLeadArtefacts` has moved them onto
+ *    the profile by then.
+ *  - WHERE THE TAX CONTEXT COMES FROM. A token surface has only the lead row.
+ *    A session caller has already resolved the adoptable case, which carries
+ *    the year and region it was matched on, so re-reading the lead row would be
+ *    a second source free to disagree with the one the authorise route uses.
+ */
+export type CaseFigureSubject =
+  /** Proved by an upload token: lead-scoped artefacts, tax context off the lead row. */
+  | { kind: "lead"; leadId: string }
+  /**
+   * Proved by a verified magic-link session, with the adoptable case already
+   * resolved. `taxYear` is nullable because the caller may not have refused a
+   * lead with none yet; an absent year comes back `unreadable` below, never a
+   * guess.
+   */
+  | {
+      kind: "profile";
+      leadId: string;
+      profileId: string;
+      taxYear: string | null;
+      taxRegion: TaxRegion | null;
+    };
+
+/**
+ * Load everything `caseFigureFrom` needs for one case and derive the figure.
  *
  * Never throws for an ordinary absence: an unknown lead has no tax context and
  * comes back `unreadable`, which every caller already has a refusal for.
  */
 export async function loadCaseFigure(
-  leadId: string,
+  subject: CaseFigureSubject,
 ): Promise<LoadedCaseFigure> {
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
   // the year is never shown on screen, so guessing stamps the wrong year onto
   // the figure — and onto the authorisation snapshot taken from it.
-  const context = await getLeadStore().taxContextFor(leadId);
+  const context =
+    subject.kind === "lead"
+      ? await getLeadStore().taxContextFor(subject.leadId)
+      : { taxYear: subject.taxYear, taxRegion: subject.taxRegion };
   if (!context?.taxYear) return { kind: "unreadable" };
 
+  const leadId = subject.leadId;
+  // Answers, proposals and scopes are per CASE and so are always lead-scoped.
+  // Only the two per-person artefacts follow the subject.
+  const owner: ArtefactOwner =
+    subject.kind === "lead"
+      ? { kind: "lead", leadId }
+      : { kind: "profile", profileId: subject.profileId };
+
   const store = getLiveQuestionStore();
-  // ⛔ THE OWNER IS THE LEAD, not a profile. See the module doc.
   const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
     await Promise.all([
       store.listAnswers(leadId),
-      store.listMethodLocks({ kind: "lead", leadId }),
-      store.listVehicles({ kind: "lead", leadId }),
+      store.listMethodLocks(owner),
+      store.listVehicles(owner),
       loadCaseProposals(leadId),
       store.listAnswerScopes(leadId),
     ]);

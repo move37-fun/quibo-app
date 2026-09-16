@@ -338,8 +338,9 @@ describe("what a subbie actually reads", () => {
       caption: COPY.form.pendingCaption,
     },
     {
-      // The other direction: the pending wording must not over-fire. A recorded
-      // declaration IS a prepared return, so the claim is true here.
+      // The other direction: the pending wording must not over-fire. The
+      // caption claims only that they confirmed their return is accurate, and
+      // a recorded declaration IS that confirmation, so it is true here.
       name: "answered everything, with a declaration recorded",
       step: null,
       artifacts: artifacts({
@@ -380,6 +381,72 @@ describe("what a subbie actually reads", () => {
       expect(current).toBeTruthy();
       if (!current) return;
       expect(journeyCaption(current, null)).toBe(persona.caption);
+    });
+  }
+});
+
+/**
+ * THE RAIL MAY NOT TELL ANYONE TO FILE, in either of its `form` states.
+ *
+ * The rail is a position summary and has no access to payment state, so on
+ * `/upload/<token>/return` it is drawn directly above a document stamped
+ * `PREVIEW: not for filing`. "Your return is ready to check, print, sign and
+ * post" rendered there instructed an unpaid reader to do the one thing the
+ * watermark exists to prevent, and it reached that screen because the only
+ * assertions on the rail were about which circle was `current`.
+ *
+ * Both states are covered, because both are reachable on that page: a subbie
+ * arriving with no declaration, and one who already has one on record (anyone
+ * who declared and then came back on their link). The sentences are read
+ * through the same feeders the real surfaces use, so this fails on the copy a
+ * person would actually see rather than on a constant.
+ */
+describe("the form station never instructs a reader to file", () => {
+  /** The verbs that turn a position summary into a filing instruction. */
+  const FILING_INSTRUCTIONS = ["print", "sign", "post", "file"];
+
+  const FORM_STATES: { name: string; artifacts: JourneyArtifacts }[] = [
+    {
+      // The unpaid preview: everything answered, nothing declared. The figure
+      // gate on the close page guarantees this state renders there.
+      name: "everything answered, no declaration yet",
+      artifacts: artifacts({
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 3,
+        answerCount: 6,
+      }),
+    },
+    {
+      name: "a declaration already on record",
+      artifacts: artifacts({
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 3,
+        answerCount: 6,
+        declarationCount: 1,
+      }),
+    },
+  ];
+
+  for (const state of FORM_STATES) {
+    it(`${state.name}: reads a sentence with no filing instruction in it`, () => {
+      const rail = journeyStationsFrom(
+        { kind: "known", artifacts: state.artifacts },
+        positionFromArtifacts(state.artifacts),
+        OPEN,
+      );
+      const current = rail?.find((s) => s.state === "current");
+      expect(current?.station).toBe("form");
+      expect(current).toBeTruthy();
+      if (!current) return;
+
+      const sentence = journeyCaption(current, null).toLowerCase();
+      for (const instruction of FILING_INSTRUCTIONS) {
+        expect(sentence, `caption instructs "${instruction}"`).not.toContain(
+          instruction,
+        );
+      }
     });
   }
 });

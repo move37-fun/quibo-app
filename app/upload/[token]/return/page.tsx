@@ -38,8 +38,18 @@
  * route only exists in the stepped world. `PAPER_POST_FLOW_ENABLED` because the
  * preview it shows is a real SA100/SA103S, and that flag gates every surface
  * that produces one. `EXPENSE_TAXONOMY_SIGNED_OFF` because the figure is built
- * out of Aaron's nine categories. They are the same three the preview route
- * itself checks, so this page cannot offer a document that route would refuse.
+ * out of Aaron's nine categories.
+ *
+ * ⚠️ THE PREVIEW ROUTE CHECKS ONLY TWO OF THEM, and the third is the one that
+ * matters. `POST /api/upload/return-preview` gates on `PAPER_POST_FLOW_ENABLED`
+ * and `EXPENSE_TAXONOMY_SIGNED_OFF` and NOT on `TOKEN_JOURNEY_STEPPED`, so in
+ * production — where that flag is absent from `wrangler.jsonc` — this page 404s
+ * while the route is live and will serve a stamped preview to anyone holding an
+ * upload token who posts to it directly. That is not a leak: the preview carries
+ * no identity by construction (see the route's own header) and the token is the
+ * same credential the rest of the journey rests on. It is recorded because the
+ * page and the route are NOT interchangeable gates, and reasoning from "they
+ * check the same flags" would be wrong in the one environment that takes money.
  *
  * ⛔ `CUSTOMER_DASHBOARD_ENABLED` IS DELIBERATELY ABSENT. That is the
  * dashboard's own go-live flag, and riding it would take the campaign's own
@@ -169,7 +179,10 @@ export default async function ReturnStepPage({
 
   // ── THE FIGURE GATE ────────────────────────────────────────────────────────
   // ⛔ THE REASON THIS PAGE IS SHAPED THE WAY IT IS. See the module doc.
-  const load = leadId ? await loadCaseFigure(leadId) : null;
+  // `kind: "lead"` because a token proves the CASE and never the person: the
+  // per-person artefacts are lead-scoped here and the tax context comes off the
+  // lead row, which is the only source this surface has.
+  const load = leadId ? await loadCaseFigure({ kind: "lead", leadId }) : null;
   if (
     load?.kind === "figure" &&
     // `outstanding` is the route's own 409 condition. `missing_input` is

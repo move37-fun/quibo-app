@@ -616,15 +616,40 @@ export function postChecklistFor(
  * no list of blanks. `drawCoverSheet` branches the handwritten callout, the "Before you post
  * it" checklist and PREPARE_AND_POST_NOTICE out of this variant for exactly that reason.
  *
- * ⚠️ THE NOTICE DELIBERATELY DOES NOT CLAIM THE NAME IS BLANK. It is not: the preview route
- * prints the lead's own name, because a return with somebody else's name on it does not read
- * as theirs. Only the three identifiers are withheld, and the copy names those three.
+ * ⚠️ THE NOTICE DELIBERATELY DOES NOT CLAIM THE NAME IS BLANK, and that is a claim about the
+ * COPY rather than about the document. `fillPreparedReturnPdf` does print whatever name it is
+ * handed on both routes, so a notice saying "your name is blank too" would be false on the
+ * paid pack. What the preview route itself hands over is the EMPTY STRING
+ * (`app/api/upload/return-preview/route.ts`: `LeadStore` exposes no name reader), so today's
+ * preview carries no name at all — which is why the notice names only the three identifiers
+ * and says nothing either way about the name.
  */
 export const PREVIEW_COVER_TITLE = "Your tax return, ready to unlock";
 export const PREVIEW_COVER_NOTICE =
   "This is a preview of the return we have prepared from your documents and your answers. " +
   "Every figure in it is the real one. Your UTR, National Insurance number and date of birth " +
   "are left blank until you unlock it, and the wording across each page comes off then too.";
+
+/**
+ * The two filing instructions the PAID cover carries and the preview must not.
+ *
+ * Exported constants rather than literals inside `drawCoverSheet` so the preview's negative
+ * assertions can name them BY REFERENCE. Retyped into a `not.toContain` they would rot in the
+ * one direction that matters: reword either sentence and the test goes on passing against a
+ * string nothing draws any more, while the real instruction is restored to an unpaid document.
+ *
+ * `STANDARD_COVER_PREPARED_BY` is the footer's role line (the declaration version is appended
+ * after it); `STANDARD_COVER_KEEP_BACK` is the orientation line the preview replaces with
+ * `PREVIEW_COVER_NOTICE`, because naming which pages go in the envelope is itself a filing
+ * instruction.
+ */
+export const STANDARD_COVER_PREPARED_BY =
+  "Prepared by Quibo for you to check, sign and post yourself.";
+export const STANDARD_COVER_KEEP_BACK =
+  "This page is from Quibo, not HMRC. Keep it: post only the SA100 and SA103S pages that follow.";
+/** The preview's footer role line: where the figures came from, and nothing to do. */
+export const PREVIEW_COVER_PREPARED_BY =
+  "Prepared by Quibo from your documents and your answers.";
 
 /**
  * SA103S box 7 — "Date your books or accounts are made up to".

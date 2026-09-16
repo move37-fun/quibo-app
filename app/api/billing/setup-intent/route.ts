@@ -27,7 +27,10 @@ import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
+import {
+  type CaseFigureSubject,
+  loadCaseFigure,
+} from "@/lib/recompute/load-case-figure";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 // Never prerender / cache — this mutates (creates Stripe objects).
@@ -114,6 +117,18 @@ export async function POST(request: Request) {
   let profileId: string | null;
   /** Attached to the Stripe Customer. Only ever a VERIFIED address. */
   let email: string | undefined;
+  /**
+   * Which artefacts the fee basis is derived from, and where its tax context
+   * comes from. Carried out of the switch rather than rebuilt below it: a
+   * session caller's method locks and vehicles are PROFILE-scoped (
+   * `promoteLeadArtefacts` moves them off the lead on first adoption) and its
+   * year and region come off the adoptable case, which is the same pair
+   * `POST /api/dashboard/authorize` uses for the authorisation this mandate is
+   * saved against. Reading lead-scoped artefacts for a signed-in customer would
+   * price the card from a different artefact set than the one the figure they
+   * later authorise is computed from.
+   */
+  let figureSubject: CaseFigureSubject;
 
   switch (ownership.kind) {
     case "session": {
@@ -141,15 +156,27 @@ export async function POST(request: Request) {
       const cases = profile.email
         ? await findAdoptableCases(profile.email)
         : [];
-      if (!cases.some((c) => c.leadId === ownership.leadId)) {
+      const selectedCase = cases.find((c) => c.leadId === ownership.leadId);
+      if (!selectedCase) {
         return NextResponse.json(
           { ok: false, error: "Not found." },
           { status: 404 },
         );
       }
 
-      leadId = ownership.leadId;
+      leadId = selectedCase.leadId;
       profileId = profile.id;
+      // The SAME artefact owner and tax context `POST /api/dashboard/authorize`
+      // uses for this caller, so the band this mandate is priced at is chosen
+      // from the figure they will later authorise rather than from a
+      // lead-scoped read of artefacts adoption has already moved.
+      figureSubject = {
+        kind: "profile",
+        leadId: selectedCase.leadId,
+        profileId: profile.id,
+        taxYear: selectedCase.taxYear,
+        taxRegion: selectedCase.taxRegion,
+      };
       // The MAGIC-LINK-VERIFIED address, never a body field. It used to come
       // from the request, which meant the email on a Stripe Customer was
       // whatever the client typed — and in practice nothing typed one, so every
@@ -182,6 +209,11 @@ export async function POST(request: Request) {
       }
 
       leadId = resolved;
+      // Lead-scoped, never profile-scoped, and the tax context comes off the
+      // lead row: a token proves the CASE and never the PERSON, so there is no
+      // profile whose artefacts could be read and no adoptable case to take a
+      // year and region from.
+      figureSubject = { kind: "lead", leadId: resolved };
       // ⛔ NULL, AND NEVER A PROFILE LOOKED UP FROM THE LEAD'S EMAIL. That
       // address was never verified, and `createCustomerAccount` reports success
       // for an account that already exists, so one mistyped address at capture
@@ -201,8 +233,10 @@ export async function POST(request: Request) {
   // `loadCaseFigure` runs the same assembly `POST /api/dashboard/authorize` runs
   // — the scope filter, the outstanding rule, `caseFigureFrom` — so the figure
   // this mandate is priced against is the figure that will later be authorised
-  // and charged.
-  const loaded = await loadCaseFigure(leadId);
+  // and charged. The subject carries the artefact owner and tax context each
+  // proof resolved above, so the two branches read the same artefacts their own
+  // authorisation will.
+  const loaded = await loadCaseFigure(figureSubject);
   if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
     // ⛔ REFUSE, NEVER FALL BACK. Neither to the body value (the hole itself)
     // nor to a default band (a price invented for a figure we cannot compute).

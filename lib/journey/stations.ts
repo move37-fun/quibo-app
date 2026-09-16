@@ -237,15 +237,37 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
       pendingCaption: null,
       awaitsUs: false,
     },
+    // ⛔ NO FILING INSTRUCTION HERE, IN EITHER CAPTION. The rail says where
+    // someone stands; it has no idea whether they have paid, and Stage 4 put a
+    // WATERMARKED preview on the page it is drawn beside. Both captions used to
+    // be false, in opposite directions:
+    //
+    //  - the old pending wording ("we'll have your return ready to print once
+    //    everything's answered") renders on `/upload/<token>/return`, where the
+    //    figure gate guarantees everything IS answered and the return is on
+    //    screen in front of them;
+    //  - the old caption ("ready to check, print, sign and post") renders for
+    //    anyone with a declaration on record, which on that same page sits
+    //    directly above a document stamped `PREVIEW: not for filing` — telling
+    //    an unpaid reader to do the one thing the watermark exists to prevent.
+    //
+    // The instruction belongs on the page that knows whether the document is
+    // the preview or the real pack. What is left here is positional, and each
+    // sentence is true in every state that produces it: mid-questions (ONE
+    // answered question already puts the position here, since
+    // `positionFromArtifacts` returns the station AFTER the furthest artefact),
+    // on the unpaid preview, after authorising, and after declaring.
     form: {
       label: "Form",
-      caption: "Your return is ready to check, print, sign and post.",
-      // ⚠️ ONE answered question already puts the position here, since
-      // `positionFromArtifacts` returns the station AFTER the furthest artefact.
-      // Saying a return was ready then would be the loosest claim this codebase
-      // makes, and it would sit directly above the questions still being asked.
+      // Reached only with `declarationCount > 0`, and a declaration is the
+      // subbie's own confirmation that the return is accurate — so this claims
+      // exactly the artefact the station is keyed on and nothing beyond it.
+      caption:
+        "The last step is your Self Assessment return. You've confirmed yours is accurate.",
+      // Claims nothing about what we hold, so it is safe wherever the position
+      // has run ahead of the artefacts.
       pendingCaption:
-        "We'll have your return ready to print once everything's answered.",
+        "The last step is your Self Assessment return, put together from the answers you give us.",
       awaitsUs: false,
     },
   };

@@ -22,7 +22,29 @@ import {
 const flags = vi.hoisted(() => ({
   paperPostEnabled: true,
   taxonomySignedOff: true,
+  /**
+   * The ONE form year `public/hmrc/` holds templates for, overridable per test.
+   *
+   * ⚠️ NULL MEANS "use the real constant", so every other test in this file runs
+   * against the shipped value. It exists because the form-year guard is
+   * otherwise unreachable: recompute refuses a year it has no signed-off rates
+   * for FIRST, and today exactly one year has both. The state that reaches it is
+   * real and foreseeable though — rates signed off for a new year while
+   * `public/hmrc/` still holds last year's forms, or the reverse — which is why
+   * it is constructed here rather than written off as dead code.
+   */
+  formTemplateVersion: null as string | null,
 }));
+vi.mock("@/config/hmrc-pdf-layout", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/hmrc-pdf-layout")>();
+  return {
+    ...actual,
+    get SA_PDF_TEMPLATE_VERSION() {
+      return flags.formTemplateVersion ?? actual.SA_PDF_TEMPLATE_VERSION;
+    },
+  };
+});
 vi.mock("@/config/paper-post", () => ({
   get PAPER_POST_FLOW_ENABLED() {
     return flags.paperPostEnabled;
@@ -274,6 +296,7 @@ const DOB_OUTPUT_PAGE = SA100_DOB_COMB.page - SA100_RETURN_FIRST_PAGE + 1;
 beforeEach(() => {
   flags.paperPostEnabled = true;
   flags.taxonomySignedOff = true;
+  flags.formTemplateVersion = null;
   state.leadFromToken = "lead-from-token";
   state.taxContext = { taxYear: "2025/26", taxRegion: null };
   state.answers = COMPLETE_ANSWERS;
@@ -500,16 +523,109 @@ describe("POST /api/upload/return-preview", () => {
     });
   });
 
-  it("refuses a tax year we hold no form for, rather than printing this year's layout", async () => {
+  it("refuses a tax year we hold no RATES for, at the recompute layer", async () => {
+    // ⚠️ THE EXACT CODE, not either of two. This used to accept
+    // `unsupported_tax_year` OR `unsupported_form_year`, which made it unable to
+    // fail: whichever guard fired, the assertion held, so deleting one of them
+    // would have gone unnoticed. Recompute's refusal is what actually happens
+    // here, and the form-year guard below it has its own test.
     state.taxContext = { taxYear: "2022/23", taxRegion: null };
+
     const response = await POST(post(tokenBody));
+
     expect(response.status).toBe(409);
-    // The recompute layer refuses an unsupported year first; either way no PDF is produced,
-    // and the form-year guard behind it is what stops a supported year without a template.
-    const body = (await response.json()) as { error: string };
-    expect(["unsupported_tax_year", "unsupported_form_year"]).toContain(
-      body.error,
+    await expect(response.json()).resolves.toEqual({
+      error: "unsupported_tax_year",
+    });
+    expect(response.headers.get("content-type")).not.toBe("application/pdf");
+  });
+});
+
+/**
+ * THE THREE REFUSALS THE CLOSE PAGE'S OWN GATE CANNOT SEE.
+ *
+ * `ReturnCloseBody` decides whether to offer a card on whether the preview
+ * rendered, precisely because these three live here and nowhere upstream: the
+ * figure gate on the page and `POST /api/dashboard/authorize` both pass a case
+ * that hits any of them. So each one is the difference between a subbie being
+ * shown a document they can buy and being sold one `/api/prepared-return` would
+ * then refuse to produce. None of the three was tested.
+ */
+describe("POST /api/upload/return-preview — refusing where the paid pack refuses", () => {
+  it("refuses at or above the short form's turnover ceiling", async () => {
+    // SA103S is the SHORT page and HMRC sized box 9's comb to suit: five
+    // whole-pound cells, so £100,000 physically does not fit and `placeCombChars`
+    // would throw on the sixth digit. A subbie here needs SA103F. £95,000 sits
+    // above the £90,000 limit and still inside five digits, so this exercises the
+    // ceiling rather than the comb.
+    state.answers = COMPLETE_ANSWERS.map((a) =>
+      (a as { kind: string }).kind === "turnover_declared"
+        ? { ...(a as object), turnoverPence: 9_500_000 }
+        : a,
     );
+
+    const response = await POST(post(tokenBody));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "turnover_above_short_form_limit",
+    });
+    expect(response.headers.get("content-type")).not.toBe("application/pdf");
+  });
+
+  it("refuses a net loss rather than drawing a minus sign into a pound cell", async () => {
+    // Box 21 is derived with no clamp, so a negative figure's "-" would be drawn
+    // into a whole-pound comb cell as though it were a digit. A loss belongs in
+    // box 22, which this flow does not model. Built the way a real one arises:
+    // a tiny turnover under a full year of the use-of-home flat rate.
+    state.answers = [
+      ...COMPLETE_ANSWERS.filter(
+        (a) =>
+          (a as { kind: string }).kind !== "turnover_declared" &&
+          (a as { kind: string }).kind !== "use_of_home_hours",
+      ),
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 100,
+        cisDeductedPence: 0,
+      },
+      // 101+ hours a month is the top flat-rate band (£26), and the month count
+      // is asked only once the hours answer yields a rate, so both are needed or
+      // the case comes back `outstanding` instead.
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 101,
+      },
+      {
+        questionId: "use_of_home_months",
+        kind: "use_of_home_months",
+        monthsWorkedFromHome: 12,
+      },
+    ];
+
+    const response = await POST(post(tokenBody));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: "net_loss" });
+    expect(response.headers.get("content-type")).not.toBe("application/pdf");
+  });
+
+  it("refuses a year we hold RATES for but no FORM, rather than printing another year's layout", async () => {
+    // ⚠️ THE STATE THIS MODELS. `config/tax-rates.ts` and `public/hmrc/` are
+    // signed off separately and can move apart: rates for a new year landing
+    // before its templates do (or the reverse) puts a case past recompute and
+    // into this guard. Without it the subbie would be previewing this year's
+    // layout while believing they were looking at another year's return.
+    flags.formTemplateVersion = "2024-25";
+
+    const response = await POST(post(tokenBody));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "unsupported_form_year",
+    });
     expect(response.headers.get("content-type")).not.toBe("application/pdf");
   });
 });

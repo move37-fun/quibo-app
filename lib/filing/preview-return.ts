@@ -95,6 +95,15 @@ export async function fillPreviewReturnPdf(
     // and HMRC's pages are not all the same size, and a stamp off the edge of a page is an
     // unstamped page. `width`/`height` are getters here (not `getSize()`) and already account
     // for page rotation.
+    //
+    // ⚠️ `opacity` IS UNASSERTED, AND KNOWINGLY SO. `opacity: 0` is an invisible watermark:
+    // the glyphs extract, their boxes sit inside the page, and the sheet renders clean. The
+    // extractor exposes each character's text, geometry and font and NOT the graphics state
+    // the alpha lives in, so there is no reading of the produced document that could catch it
+    // — and a spy over `drawText` is the check this module exists to avoid, because it passes
+    // against a stamper drawing onto pages the assembly later discards. Recorded here rather
+    // than left as a silent gap under a named success criterion: the value below is held by
+    // review, not by a test.
     const { width, height } = page;
     page.drawText(PREVIEW_STAMP_TEXT, {
       x: width * 0.12,
