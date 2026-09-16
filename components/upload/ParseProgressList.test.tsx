@@ -619,6 +619,23 @@ describe("ParseProgressList", () => {
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
       expect(screen.getByText(/send it again below/i)).toBeTruthy();
     });
+
+    it("renders Check again through the shared Button, so it matches Next", async () => {
+      answer(
+        progress({
+          categorised: "running",
+          files: [{ name: "a.pdf", state: "waiting" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const button = await screen.findByRole("button", {
+        name: /check again/i,
+      });
+      // The shared Button stamps its own slot; a hand-rolled <button> does not.
+      expect(button.getAttribute("data-slot")).toBe("button");
+    });
   });
 });
 

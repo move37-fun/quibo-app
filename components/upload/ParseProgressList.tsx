@@ -720,14 +720,15 @@ export function ParseProgressList(
           it to find, and a button that cannot change anything is a lie about
           control. */}
           {outstanding(progress) && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              className="mt-4"
               onClick={() => restartRef.current?.()}
               disabled={checking}
-              className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
             >
               {checking ? "Checking…" : "Check again"}
-            </button>
+            </Button>
           )}
 
           {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
