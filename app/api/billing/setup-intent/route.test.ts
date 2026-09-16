@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   profile: null as { id: string; email: string | null } | null,
   cases: [] as { leadId: string }[],
+  /** The lead an upload token resolves to, or null for unknown/expired/revoked. */
+  tokenLead: null as string | null,
 }));
 
 vi.mock("@/lib/admin/session", () => ({
@@ -20,6 +22,21 @@ vi.mock("@/lib/admin/session", () => ({
 const findAdoptableCases = vi.fn(async (_email: string) => state.cases);
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: (email: string) => findAdoptableCases(email),
+}));
+
+/**
+ * What `findLeadForUnexpiredToken` resolves the token to. Null is the store's
+ * ONE answer for unknown, expired and revoked alike, which is what the
+ * non-enumeration test below leans on.
+ */
+const findLeadForUnexpiredToken = vi.fn(
+  async (_token: string): Promise<string | null> => state.tokenLead,
+);
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: (token: string) =>
+      findLeadForUnexpiredToken(token),
+  }),
 }));
 
 const createMandate = vi.fn(async (_i: unknown) => ({
@@ -49,8 +66,10 @@ const VALID = { leadId: "lead-1", claimPence: 82_900 };
 beforeEach(() => {
   state.profile = { id: "profile-1", email: "subbie@example.com" };
   state.cases = [{ leadId: "lead-1" }];
+  state.tokenLead = "lead-from-token";
   createMandate.mockClear();
   findAdoptableCases.mockClear();
+  findLeadForUnexpiredToken.mockClear();
 });
 
 describe("POST /api/billing/setup-intent — the session gate", () => {
@@ -166,5 +185,132 @@ describe("POST /api/billing/setup-intent — validation still applies", () => {
       clientSecret: "seti_1_secret",
       amountPence: 1_000,
     });
+  });
+});
+
+/**
+ * Stage 4: the holder of an upload link saves a card without ever signing in.
+ *
+ * The body shape is ADDITIVE. `components/billing/CardMandateForm.tsx` posts
+ * `{ leadId, claimPence }` on mount and is live on the signed-in dashboard, so
+ * a bare `leadId` is still read as a session claim. That is the property the
+ * first test here exists to keep.
+ */
+describe("POST /api/billing/setup-intent — the two ownership proofs", () => {
+  it("still accepts the dashboard's current body shape", async () => {
+    // ⛔ C1. `CardMandateForm` sends exactly this and nothing else. Making
+    // `ownership` required would break the live dashboard's card step the
+    // moment this lands, with no way for a customer to pay.
+    const res = await POST(post({ leadId: "lead-1", claimPence: 82_900 }));
+
+    expect(res.status).toBe(201);
+    expect(createMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ leadId: "lead-1", profileId: "profile-1" }),
+    );
+  });
+
+  it("treats an explicit session ownership exactly like the bare leadId", async () => {
+    await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        claimPence: 82_900,
+      }),
+    );
+
+    // Same lookup, same profile, same lead: the explicit form is the legacy
+    // form spelled out, not a second code path.
+    expect(findAdoptableCases).toHaveBeenCalledWith("subbie@example.com");
+    expect(createMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ leadId: "lead-1", profileId: "profile-1" }),
+    );
+  });
+
+  it("resolves the lead from the TOKEN and ignores a leadId sent beside it", async () => {
+    // No session at all: the token is the whole proof, and requiring a session
+    // here would reintroduce the email round-trip this surface exists to remove.
+    state.profile = null;
+
+    const res = await POST(
+      post({
+        // ⛔ THE ATTACK, in BOTH the places a lead id can be written. The
+        // top-level one is the shape that matters: the route reads `body.leadId`
+        // for its own legacy session fallback, so a token branch that consulted
+        // it would hand an attacker-chosen case a Stripe Customer, a SetupIntent
+        // and a `payments` row with no check in between. The nested one is
+        // dropped by `parseCaseOwnership`, which is why asserting only against
+        // that one proves nothing — a mutation reading `body.leadId` survived it.
+        leadId: "someone-elses-lead",
+        ownership: {
+          kind: "token",
+          token: "tok_live",
+          leadId: "someone-elses-lead",
+        },
+        claimPence: 82_900,
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(findLeadForUnexpiredToken).toHaveBeenCalledWith("tok_live");
+    const [args] = createMandate.mock.calls[0] as [
+      { leadId: string; profileId: string | null },
+    ];
+    expect(args.leadId).toBe("lead-from-token");
+    // ⛔ NULL, never a profile resolved from the lead's (never verified) email:
+    // `createCustomerAccount` reports success for an account that already
+    // exists, so one mistyped address would bind a stranger's card record here.
+    expect(args.profileId).toBeNull();
+    // And no session lookup happened, so nothing about the caller's identity
+    // was consulted or needed.
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unresolvable token with the SAME answer as a lead the session does not own", async () => {
+    // ⛔ NON-ENUMERATION. `findLeadForUnexpiredToken` already collapses unknown,
+    // expired and revoked into one null; this keeps that property at the HTTP
+    // edge, and pins it against the route's other refusal too, so a prober
+    // cannot tell "no such token" from "not your case".
+    state.tokenLead = null;
+    const tokenRes = await POST(
+      post({
+        ownership: { kind: "token", token: "tok_unknown" },
+        claimPence: 82_900,
+      }),
+    );
+
+    state.cases = [{ leadId: "someone-elses-lead" }];
+    const unownedRes = await POST(post(VALID));
+
+    expect(tokenRes.status).toBe(404);
+    expect(unownedRes.status).toBe(404);
+    // Compared on the PARSED BODY, not on the status alone: two 404s carrying
+    // different wording would still tell a prober which one happened.
+    const tokenBody = await tokenRes.json();
+    expect(tokenBody).toEqual(await unownedRes.json());
+    expect(tokenBody).toEqual({ ok: false, error: "Not found." });
+    expect(createMandate).not.toHaveBeenCalled();
+  });
+
+  it("400s a token branch with no claim, before the token is looked at", async () => {
+    // The claim validation is shared and runs BEFORE the ownership switch, so a
+    // 400 here says only that the body was malformed. If it ran after, the
+    // 400-vs-404 split would itself become an oracle for "that token was real".
+    state.tokenLead = null;
+
+    const res = await POST(
+      post({ ownership: { kind: "token", token: "tok_unknown" } }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+  });
+
+  it("400s a body offering no usable proof at all", async () => {
+    // An `ownership` the parser rejects and no legacy leadId to fall back on.
+    const res = await POST(
+      post({ ownership: { kind: "token" }, claimPence: 82_900 }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(createMandate).not.toHaveBeenCalled();
   });
 });
