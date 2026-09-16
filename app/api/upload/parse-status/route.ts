@@ -31,10 +31,23 @@
  * statements were read last week — the same rule `loadCaseArtefacts` states for the
  * coarse stage.
  *
- * THE NEWEST BATCH ONLY. `listBatchIdsForLead` is newest-first, and a re-upload
- * supersedes an earlier attempt: the categorise route already refuses an older batch
- * with `batch_superseded`, so reporting one here would show a subbie the progress of
- * work that will never be used.
+ * EVERY BATCH, NEWEST FIRST — NOT THE NEWEST BATCH ALONE (changed 16 Sep 2026). One
+ * submit posts one batch per bank account, so a subbie whose questions cover two
+ * accounts used to watch only one being read here while `loadCaseProposals`
+ * (lib/live-questions/case-proposals.ts) already merged both for the questions screen —
+ * the two surfaces must agree about which documents exist. `listBatchIdsForLead` is
+ * newest-first, and this route now loops it, concatenating each batch's own `files` and
+ * `statuses` in that order and calling `buildParseProgress` ONCE over the combined pair
+ * — never by summing each batch's derived counts, which would be a second derivation of
+ * figures that function already derives and the two could drift. A read failure
+ * (`getBatch` or `getParsedStatementsForBatch`) on ANY batch answers `cisOnly()` for the
+ * WHOLE response, exactly like a failure on the sole batch used to: a SHORT list is the
+ * same lie as a zeroed one, so partially reporting the batches that did read is not an
+ * improvement (see NULL IS NEVER ZEROS below). `categorised` is likewise ANDed across
+ * batches and turns `unknown` if any one batch's proposal read failed — the screen
+ * claims the payments have been sorted, and one uncategorised account makes that claim
+ * false. The one read that stays non-gating, per batch as before, is
+ * `getProposalsForBatch`: see its own note further down.
  *
  * ---------------------------------------------------------------------------
  * TOKEN ONLY. Task 8 removed the `leadId` fallback this route used to accept.
@@ -56,11 +69,13 @@
  */
 
 import { NextResponse } from "next/server";
+import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import type { BatchRow } from "@/lib/bank-statements/store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
@@ -141,55 +156,87 @@ export async function POST(request: Request) {
 
   // null is a failed read and [] is a lead with nothing uploaded. Both answer the
   // same way, which is what makes the response non-distinguishing.
-  const batchId = batchIds?.[0];
-  if (!batchId) return cisOnly();
+  if (batchIds === null || batchIds.length === 0) return cisOnly();
 
-  // BEFORE the state is read, so `restarted` describes this request rather than the
-  // one before it. It re-reads some of the same rows the projection below needs;
-  // that duplication is accepted deliberately over threading state out of
-  // `resumeBatch`, which would couple the resume decision to whatever this screen
-  // happens to render.
-  const resume = await resumeBatch(batchId);
+  // Accumulated across every batch, newest first (the order `batchIds` is already
+  // in) — concatenating the INPUTS `buildParseProgress` takes rather than summing
+  // its OUTPUTS, so the counts it derives (read/total/spendLines/merchants) cannot
+  // drift from a second, hand-kept version of the same arithmetic.
+  const allFiles: BatchRow["files"] = [];
+  const allStatuses: FileParseStatus[] = [];
+  let restarted = false;
+  // `null` beats every boolean once seen: the proposal read failing on any one
+  // batch means the categorise state cannot be claimed at all, and a later
+  // batch's real boolean must not paper back over that.
+  let proposalsUnreadable = false;
+  let proposalsExist = true;
 
-  const batch = await store.getBatch(batchId);
-  if (!batch) return cisOnly();
+  for (const batchId of batchIds) {
+    // BEFORE the state is read, so `restarted` describes this request rather than
+    // the one before it. It re-reads some of the same rows the projection below
+    // needs; that duplication is accepted deliberately over threading state out of
+    // `resumeBatch`, which would couple the resume decision to whatever this
+    // screen happens to render. Runs for every batch — a stalled second account
+    // deserves the same free nudge as the first.
+    const resume = await resumeBatch(batchId);
+    if (resume.kind === "dispatched") restarted = true;
 
-  const parsedRows = await getParsedStatementsForBatch(batchId);
-  // null is never the empty array — see the null-is-never-zeros note above. The CIS
-  // half is unaffected by an unreadable bank batch, so it still answers: dropping it
-  // would let one table's failure hide a document we are holding.
-  if (parsedRows === null) return cisOnly();
+    const batch = await store.getBatch(batchId);
+    if (!batch) return cisOnly();
 
-  const statuses = summarizeParsedFiles(
-    // Index-aligned, keeping a pathless file as null rather than dropping it: the
-    // list rendered from this pairs a name with a state by index.
-    batch.files.map((f) => f.path ?? null),
-    parsedRows,
-  );
+    const parsedRows = await getParsedStatementsForBatch(batchId);
+    // null is never the empty array — see the null-is-never-zeros note above. A
+    // failure on ONE batch takes the WHOLE list down rather than reporting a
+    // short one: a subbie watching two accounts must never be shown one. The CIS
+    // half is unaffected by an unreadable bank batch, so it still answers: dropping
+    // it would let one table's failure hide a document we are holding.
+    if (parsedRows === null) return cisOnly();
 
-  // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through as null
-  // rather than flattened to false: `buildParseProgress` answers `unknown` and the
-  // screen draws no categorise line. Flattening would tell a subbie whose payments
-  // were sorted last week that nothing had started — the null-is-never-zeros rule
-  // the parsed rows above follow, one table across.
-  //
-  // ⚠️ IT DEGRADES TO NO LINE, NEVER TO NO PROGRESS. Unlike the parse read, this
-  // one does not gate the response: the per-file list is the point of the screen
-  // and is still entirely trustworthy when only the proposal table is unreadable.
-  const proposalRows = await getProposalsForBatch(batchId);
-  const proposalsExist =
-    proposalRows === null ? null : proposalsAttempted(proposalRows);
+    const statuses = summarizeParsedFiles(
+      // Index-aligned, keeping a pathless file as null rather than dropping it: the
+      // list rendered from this pairs a name with a state by index.
+      batch.files.map((f) => f.path ?? null),
+      parsedRows,
+    );
+
+    allFiles.push(...batch.files);
+    allStatuses.push(...statuses);
+
+    // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through
+    // rather than flattened to false: `buildParseProgress` answers `unknown` and
+    // the screen draws no categorise line. Flattening would tell a subbie whose
+    // payments were sorted last week that nothing had started — the
+    // null-is-never-zeros rule the parsed rows above follow, one table across.
+    //
+    // ⚠️ IT DEGRADES TO NO LINE, NEVER TO NO PROGRESS. Unlike the parse read, this
+    // one does not gate the response: the per-file list is the point of the screen
+    // and is still entirely trustworthy when only the proposal table is
+    // unreadable for one batch.
+    const proposalRows = await getProposalsForBatch(batchId);
+    if (proposalRows === null) {
+      proposalsUnreadable = true;
+    } else if (!proposalsUnreadable) {
+      // ANDed across batches: the screen claims the payments have been sorted,
+      // and one account still awaiting categorisation makes that claim false.
+      proposalsExist = proposalsExist && proposalsAttempted(proposalRows);
+    }
+  }
 
   return NextResponse.json({
     ok: true,
     progress: {
-      ...buildParseProgress(batch.files, statuses, proposalsExist, cis),
-      // TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED. The screen says "we've picked
-      // it back up", so anything weaker would be a claim we cannot back: a resume
-      // blocked at the hop ceiling means nothing automatic is coming (ops has been
-      // alerted instead), an idle resume means nothing needed doing, and
+      ...buildParseProgress(
+        allFiles,
+        allStatuses,
+        proposalsUnreadable ? null : proposalsExist,
+        cis,
+      ),
+      // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
+      // picked it back up", so anything weaker would be a claim we cannot back: a
+      // resume blocked at the hop ceiling means nothing automatic is coming (ops
+      // has been alerted instead), an idle resume means nothing needed doing, and
       // `not_configured` means the dispatch would have been a silent no-op.
-      restarted: resume.kind === "dispatched",
+      restarted,
     },
   });
 }
