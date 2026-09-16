@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
@@ -523,8 +517,15 @@ describe("TransactionLedger — correcting one payment", () => {
 });
 
 /**
- * ⚠️ TWO DELIBERATE CORRECTIONS TO THE BRIEF'S LITERAL TEST CODE, both kept
- * rather than pasted verbatim:
+ * ⚠️ FIX ROUND 1 REVERSAL (M1): bulk edits now go through the SAME
+ * pending/undo window a single-row edit does — reconsidered and overruled
+ * after the first pass shipped an immediate send. Every test below therefore
+ * uses fake timers and advances past `UNDO_WINDOW_MS` before asserting a
+ * write landed, exactly like the "correcting one payment" suite above.
+ *
+ * TWO DELIBERATE CORRECTIONS TO THE BRIEF'S LITERAL TEST CODE, both kept
+ * rather than pasted verbatim (unrelated to the fix round, carried over from
+ * the first pass):
  *
  *  1. Every render below passes `ownership={TOKEN_OWNERSHIP}`. Without it (as
  *     the brief's own snippets have it) `editable` is false — exactly the
@@ -557,20 +558,51 @@ describe("TransactionLedger bulk edit", () => {
     return fetchMock;
   };
 
+  /**
+   * A `fetch` stub whose responses are resolved by hand, one call at a time —
+   * used only by the M2 double-failure test below, which needs to guarantee a
+   * precise ordering (one request's failure landing before the other's is
+   * even sent) that a plain `mockResolvedValue` cannot promise.
+   */
+  const controllableFetch = () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    const fetchMock = vi.fn(
+      () => new Promise<Response>((resolve) => resolvers.push(resolve)),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return {
+      fetchMock,
+      resolveNext: (ok: boolean) => {
+        const resolve = resolvers.shift();
+        if (!resolve) throw new Error("no pending fetch call to resolve");
+        resolve(
+          new Response(JSON.stringify({ ok }), { status: ok ? 200 : 500 }),
+        );
+      },
+    };
+  };
+
   const selectRows = (...keys: string[]) => {
     for (const key of keys) {
       fireEvent.click(screen.getByTestId(`ledger-select-${key}`));
     }
   };
 
-  it("sets several rows to one category in ONE request", async () => {
+  it("sets several rows to one category in ONE request, once its undo window closes", async () => {
+    vi.useFakeTimers();
     const fetchMock = stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "c");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // ⛔ NOTHING IS SENT INSIDE THE UNDO WINDOW — same rule as a single-row
+    // edit, now that a bulk change shares its machinery.
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.edits).toHaveLength(2);
     expect(
@@ -579,43 +611,106 @@ describe("TransactionLedger bulk edit", () => {
   });
 
   it("stamps decidedBy 'line' for a multi-select, since the subbie picked the rows", async () => {
+    vi.useFakeTimers();
     const fetchMock = stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // ⚠️ 'line', NOT 'bulk'. 'bulk' means "this came from answering a whole
     // group", which is what the provenance label promises the subbie. Ticking
     // two rows by hand is two line decisions, and labelling them 'bulk' would
     // tell them their group answer did something it did not do.
+    //
+    // ⚠️ THIS ASSERTION IS WEAK ON ITS OWN, AND THAT IS WORTH SAYING PLAINLY:
+    // `LedgerEdit` carries no `decidedBy` field at all today, so
+    // `edit.decidedBy ?? "line"` is trivially `"line"` for ANY payload this
+    // component could possibly send — it cannot fail. It becomes a real
+    // regression guard the day someone adds a `decidedBy` to `LedgerEdit`.
+    // The load-bearing proof that a bulk edit reads as "line" rather than
+    // "bulk" is structural, not this assertion: the route
+    // (`app/api/dashboard/dispositions/route.ts`) stamps every write
+    // `decidedBy: "line"` unconditionally, and this component's optimistic
+    // overlay renders `source: "line"` for anything it holds regardless of
+    // how it got there — see the module doc's "MULTI-SELECT" section.
+    expect(fetchMock).toHaveBeenCalled();
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     for (const edit of body.edits)
       expect(edit.decidedBy ?? "line").toBe("line");
   });
 
-  it("clears the selection after a successful write", async () => {
+  it("clears the selection as soon as the bulk change is applied, before the write even lands", () => {
+    vi.useFakeTimers();
+    stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "b");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    expect(screen.getByText(/2 selected/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    // Same rule as a single-row edit closing its control on Save: the
+    // selection bar is replaced by the undo bar AT ONCE, well before the
+    // deferred write is ever sent (nothing has been advanced yet).
+    expect(screen.queryByText(/2 selected/i)).toBeNull();
+    expect(screen.getByTestId("ledger-undo")).toBeTruthy();
+  });
+
+  it("says how many payments changed, and never claims a completed save", () => {
+    vi.useFakeTimers();
     stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
-    await waitFor(() => expect(screen.queryByText(/2 selected/i)).toBeNull());
+    // ⛔ IT MUST NOT SAY "SAVED" — same rule Task 11 pinned for a single row.
+    // Nothing has been written yet: the write is what the undo window defers.
+    const bar = screen.getByTestId("ledger-undo");
+    expect(bar.textContent).toContain("Changed 2 payments.");
+    expect(bar.textContent).not.toMatch(/saved/i);
   });
 
-  it("leaves the selection intact when the write fails, so nothing is silently lost", async () => {
+  it("writes NOTHING for a bulk change when the subbie undoes inside the window", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "b");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Every row is back to what the server said.
+    expect(screen.getAllByText("We suggested this")).toHaveLength(3);
+  });
+
+  it("reverts a bulk change and says so when the deferred write fails, exactly like a single row", async () => {
+    vi.useFakeTimers();
     stubFetch(false);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
-    await waitFor(() =>
-      expect(screen.getByText(/couldn't save/i)).toBeTruthy(),
+    // The optimistic change is visible at once...
+    expect(screen.getAllByText("Phone & internet")).toHaveLength(2);
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    // ...and reverted once the deferred write actually fails, with the same
+    // error text the single-row path uses.
+    expect(screen.getByTestId("ledger-save-error").textContent).toMatch(
+      /couldn't save/i,
     );
-    expect(screen.getByText(/2 selected/i)).toBeTruthy();
+    expect(screen.queryByText("Phone & internet")).toBeNull();
+    expect(screen.getAllByText("We suggested this")).toHaveLength(3);
   });
 
   /**
@@ -626,6 +721,7 @@ describe("TransactionLedger bulk edit", () => {
    * selection time rather than re-checking at submit time.
    */
   it("SELECT ALL skips a row the case decided as a whole", async () => {
+    vi.useFakeTimers();
     const fetchMock = stubFetch(true);
     render(
       <TransactionLedger
@@ -643,8 +739,11 @@ describe("TransactionLedger bulk edit", () => {
     fireEvent.click(screen.getByTestId("ledger-select-all"));
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(
       body.edits.map((e: { lineKey: string }) => e.lineKey).sort(),
@@ -655,10 +754,12 @@ describe("TransactionLedger bulk edit", () => {
    * The pending-edit interaction this task's brief asks to be decided
    * deliberately: a single-row edit still waiting out its undo window must
    * not be silently dropped by a bulk action that fires before the window
-   * closes. It is flushed — sent in its own request — immediately, before the
-   * bulk write goes out in a second, separate request.
+   * closes. It is flushed — sent in its own request — immediately, while the
+   * bulk write itself still waits out its OWN, freshly-started undo window
+   * rather than sending straight away.
    */
-  it("flushes an outstanding single-row edit before firing the bulk write", async () => {
+  it("flushes an outstanding single-row edit before starting the bulk batch's own undo window", async () => {
+    vi.useFakeTimers();
     const fetchMock = stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
 
@@ -674,14 +775,74 @@ describe("TransactionLedger bulk edit", () => {
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Starting the bulk batch flushes "b" IMMEDIATELY (its window is
+    // cancelled), before the bulk batch's own window has even started
+    // counting down.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).edits).toEqual([
       expect.objectContaining({ lineKey: "b" }),
     ]);
+
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(
       JSON.parse(fetchMock.mock.calls[1][1].body)
         .edits.map((e: { lineKey: string }) => e.lineKey)
         .sort(),
     ).toEqual(["a", "c"]);
+  });
+
+  /**
+   * M2 (fix round 1): the bulk rollback used to be a captured Map SNAPSHOT
+   * restored whole on failure, which could resurrect an edit a DIFFERENT,
+   * concurrently-failing `flush` had already correctly removed. This
+   * reproduces exactly that interleaving — a flushed single-row write fails
+   * FIRST, then a bulk write covering different rows fails too — with a
+   * hand-resolved fetch stub so the ordering is guaranteed rather than
+   * hoped-for, and asserts the overlay ends up containing NEITHER edit.
+   */
+  it("a flushed single-row failure and a failing bulk write revert only their own rows", async () => {
+    vi.useFakeTimers();
+    const { fetchMock, resolveNext } = controllableFetch();
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
+    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
+      target: { value: "other" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    // Bulk-set "a" and "c" before b's window closes: this flushes "b"
+    // immediately (cancelling its window) and starts a NEW window for the
+    // bulk batch — "b"'s request is already in flight at this point.
+    selectRows("a", "c");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Resolve "b"'s request as a failure and let its revert land FIRST —
+    // well before the bulk batch has sent anything at all.
+    await act(async () => {
+      resolveNext(false);
+    });
+
+    // Now let the bulk batch's own window close and its write fail too.
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveNext(false);
+    });
+
+    // A snapshot-restore bug would have this bulk failure's rollback
+    // resurrect "b"'s edit, which its OWN flush had already correctly
+    // removed a moment earlier. Neither survives: every row reads its
+    // original "We suggested this" provenance, and none reads "You changed
+    // this".
+    expect(screen.getAllByText("We suggested this")).toHaveLength(3);
+    expect(screen.queryByText("You changed this")).toBeNull();
   });
 });

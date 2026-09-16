@@ -76,14 +76,23 @@ const UNDO_WINDOW_MS = 6000;
  * call — it is how a sweep card's "See the 7 payments" link opens this
  * component straight onto one merchant group's rows.
  *
- * MULTI-SELECT (Task 12) IS A SEPARATE WRITE PATH FROM THE PER-ROW ONE, NOT A
- * CONVENIENCE WRAPPER AROUND IT. Three deliberate differences:
- *  - It sends ONE request for the whole selection (`post([...])` once), never
- *    one per row — the route pays for five reads plus a full `applyAnswers` on
- *    every call, so a per-row loop would multiply that cost by the batch size.
- *  - It skips the undo window entirely: a bulk action already commits several
- *    rows at once and needs no additional pause to feel deliberate, and it
- *    lets the write land (and the selection clear) the moment it succeeds.
+ * MULTI-SELECT (Task 12) IS A SEPARATE ENTRY POINT INTO THE SAME PENDING/UNDO
+ * MACHINERY, NOT A SECOND ONE BESIDE IT. `pending` holds an array of
+ * `LedgerEdit` (one element for a single-row correction, several for a bulk
+ * one), and `flush`/the undo timer/the unmount flush/the `beforeunload` guard
+ * all operate on that array uniformly — two parallel pending-edit mechanisms
+ * would be free to drift, and this component already carries enough state.
+ * ⛔ **A bulk change gets the SAME undo window a single-row one does — this
+ * was reconsidered and reversed after the first pass shipped an immediate
+ * send.** The immediate version inverted the risk it should have reduced: a
+ * bulk action is the more consequential mistake (a stray tap on the wrong
+ * category after "select all" commits N rows at once), so it is the LAST
+ * place to remove the six-second window that a single-row edit still gets.
+ * Two things stay true across both shapes:
+ *  - Still ONE request for the whole selection (`post([...])` once, when the
+ *    window closes), never one per row — the route pays for five reads plus a
+ *    full `applyAnswers` on every call, so a per-row loop would multiply that
+ *    cost by the batch size.
  *  - Every batched edit reuses `LedgerEdit` and lands in the SAME `applied`
  *    overlay the per-row path writes to, so it renders `source: "line"` and
  *    "You changed this" — never a `"bulk"` reading. That is not a convention
@@ -98,10 +107,14 @@ const UNDO_WINDOW_MS = 6000;
  * control already declines on, so "select all" can never gather a line the
  * route would 409 back, and there is never a checkbox with nothing behind it.
  *
- * A bulk write FLUSHES any single-row edit still waiting out its own undo
- * window first, exactly as a second single-row correction already does — see
- * `save` below — so a correction already on screen is never silently dropped
- * by a bulk action that runs before its window closes.
+ * Starting a bulk change FLUSHES any edit still waiting out ITS OWN undo
+ * window first — a single row, or an earlier bulk batch — exactly as a second
+ * single-row correction already does (see `save`), so a correction already on
+ * screen is never silently dropped by a bulk action that runs before its
+ * window closes. `flush` reverts only the KEYS in the batch that failed (a
+ * functional `Map` update over that batch's own `lineKey`s), never a snapshot
+ * of the whole overlay — a snapshot restore would be able to resurrect an
+ * edit a DIFFERENT, concurrently-failing flush had just correctly removed.
  */
 export function TransactionLedger({
   rows,
@@ -138,8 +151,12 @@ export function TransactionLedger({
   const [applied, setApplied] = useState<ReadonlyMap<string, LedgerEdit>>(
     new Map(),
   );
-  /** The edit whose send is still inside its undo window, if any. */
-  const [pending, setPending] = useState<LedgerEdit | null>(null);
+  /**
+   * The batch still inside its undo window, if any — ONE element for a
+   * single-row correction, several for a bulk one. Always the whole array
+   * that will be sent together in one request when the window closes.
+   */
+  const [pending, setPending] = useState<readonly LedgerEdit[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** Which row has its controls open. One at a time: this is a correction, not a form. */
   const [editing, setEditing] = useState<string | null>(null);
@@ -148,8 +165,6 @@ export function TransactionLedger({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** Whether the "Set all" category menu is open. */
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
-  /** True while a bulk write is in flight, so a second click cannot overlap it. */
-  const [bulkSaving, setBulkSaving] = useState(false);
 
   const post = useCallback(
     async (edits: readonly LedgerEdit[]): Promise<boolean> => {
@@ -166,20 +181,29 @@ export function TransactionLedger({
   );
 
   /**
-   * Send one deferred edit, reverting the row if the write did not land.
+   * Send one deferred batch (one edit for a single-row correction, several
+   * for a bulk one), reverting only ITS OWN rows if the write did not land.
    *
-   * ⚠️ REVERTING ON FAILURE IS NOT OPTIONAL. Leaving the optimistic row in
+   * ⚠️ REVERTING ON FAILURE IS NOT OPTIONAL. Leaving the optimistic rows in
    * place after a failed write is the invisible disagreement this whole plan
    * exists to avoid: the screen would show a correction the return does not
    * carry, and nothing would say so.
+   *
+   * ⛔ A FUNCTIONAL DELETE OF THIS BATCH'S OWN KEYS, NEVER A SNAPSHOT RESTORE.
+   * Two batches can be in flight and fail independently (a flushed single-row
+   * edit and a bulk write started after it, say); a snapshot taken before
+   * EITHER started would restore whatever the other one had already correctly
+   * reverted, resurrecting a write that failed. Deleting only this batch's own
+   * `lineKey`s cannot clobber a concurrent caller's own revert.
    */
   const flush = useCallback(
-    async (edit: LedgerEdit) => {
-      const ok = await post([edit]);
+    async (edits: readonly LedgerEdit[]) => {
+      const ok = await post(edits);
       if (ok) return;
+      const failedKeys = new Set(edits.map((e) => e.lineKey));
       setApplied((prev) => {
         const next = new Map(prev);
-        next.delete(edit.lineKey);
+        for (const key of failedKeys) next.delete(key);
         return next;
       });
       setFailed("We couldn't save that change. Please try again.");
@@ -189,10 +213,10 @@ export function TransactionLedger({
 
   /**
    * ⚠️ HELD IN A REF AS WELL AS STATE so the unmount cleanup below can read the
-   * CURRENT pending edit without re-subscribing (and therefore re-arming) the
+   * CURRENT pending batch without re-subscribing (and therefore re-arming) the
    * timer on every render.
    */
-  const pendingRef = useRef<LedgerEdit | null>(null);
+  const pendingRef = useRef<readonly LedgerEdit[] | null>(null);
   pendingRef.current = pending;
 
   // The undo window itself. When it expires the edit is sent; `undo` clears
@@ -259,13 +283,20 @@ export function TransactionLedger({
     setEditing(null);
     // A second correction while one is still waiting: send the first
     // immediately rather than dropping it, so two edits in quick succession
-    // both land and land in order.
+    // both land and land in order. Re-editing the SAME row while its own
+    // window is still open is the one exception — that outstanding entry is
+    // about to be overwritten below anyway, so flushing its stale value first
+    // would be a wasted, superseded request rather than a saved one.
     const outstanding = pendingRef.current;
-    if (outstanding && outstanding.lineKey !== edit.lineKey) {
+    const isSameRowStillPending =
+      outstanding !== null &&
+      outstanding.length === 1 &&
+      outstanding[0].lineKey === edit.lineKey;
+    if (outstanding && !isSameRowStillPending) {
       void flush(outstanding);
     }
     setApplied((prev) => new Map(prev).set(edit.lineKey, edit));
-    setPending(edit);
+    setPending([edit]);
   };
 
   const undo = () => {
@@ -274,7 +305,7 @@ export function TransactionLedger({
     setPending(null);
     setApplied((prev) => {
       const next = new Map(prev);
-      next.delete(outstanding.lineKey);
+      for (const edit of outstanding) next.delete(edit.lineKey);
       return next;
     });
   };
@@ -329,12 +360,13 @@ export function TransactionLedger({
   };
 
   /**
-   * Set one category (or "not for the business") on every selected row, in
-   * ONE request — see the module doc's "MULTI-SELECT" section for why this is
-   * a separate write path from the per-row one rather than a loop over it.
+   * Set one category (or "not for the business") on every selected row.
+   * Goes through the SAME pending/undo machinery a single-row `save` does —
+   * see the module doc's "MULTI-SELECT" section for why this is one request
+   * for the whole batch, sent when ITS OWN undo window closes, rather than a
+   * loop over the per-row path or a second, immediate write path beside it.
    */
-  const applyBulkCategory = async (category: ExpenseCategoryId | null) => {
-    if (bulkSaving) return;
+  const applyBulkCategory = (category: ExpenseCategoryId | null) => {
     setBulkMenuOpen(false);
     setFailed(null);
     const targets = visibleRows.filter((r) => selected.has(r.lineKey));
@@ -350,35 +382,29 @@ export function TransactionLedger({
       workUsePercent: category === null ? 0 : row.workUsePercent,
     }));
 
-    // Nothing is silently lost: a single-row edit still waiting out its undo
-    // window is cancelled and sent NOW, in its own request, before the bulk
-    // write goes out — the same rule `save` already applies to a second
-    // single-row correction.
+    // Nothing is silently lost: any batch still waiting out ITS OWN undo
+    // window — a single row, or an earlier bulk one — is cancelled and sent
+    // NOW, in its own request, before this batch starts its own window. Same
+    // rule `save` applies to a second single-row correction, generalised to
+    // whatever `pending` currently holds.
     const outstanding = pendingRef.current;
     if (outstanding) {
       setPending(null);
       void flush(outstanding);
     }
 
-    // Optimistic, like the per-row path — and reverted below if the write
-    // fails. Captured before the overlay changes so a failed batch can be
-    // rolled back to exactly what was on screen before it.
-    const priorApplied = applied;
+    // Optimistic, exactly like the per-row path: the rows change and the
+    // selection bar is replaced by the SAME undo bar a single edit uses,
+    // before anything is sent. `flush` (fired when this batch's own window
+    // closes) reverts only THESE rows on failure — see its own doc comment
+    // for why that must be a functional delete, not a snapshot restore.
     setApplied((prev) => {
       const next = new Map(prev);
       for (const edit of edits) next.set(edit.lineKey, edit);
       return next;
     });
-
-    setBulkSaving(true);
-    const ok = await post(edits);
-    setBulkSaving(false);
-    if (ok) {
-      setSelected(new Set());
-    } else {
-      setApplied(priorApplied);
-      setFailed("We couldn't save that change. Please try again.");
-    }
+    setSelected(new Set());
+    setPending(edits);
   };
 
   return (
@@ -399,8 +425,14 @@ export function TransactionLedger({
               write is what the undo window defers. Claiming a save here and
               then losing the edit to a closed tab would be a lie the subbie
               acts on, and for a "not for the business" correction it would
-              leave spend claimed that they believe they removed. */}
-          <span>Changed this payment.</span>
+              leave spend claimed that they believe they removed. Singular vs
+              plural is the only difference between a single-row and a bulk
+              change — both wait out the identical window. */}
+          <span>
+            {pending.length === 1
+              ? "Changed this payment."
+              : `Changed ${pending.length} payments.`}
+          </span>
           <Button type="button" variant="subtle-link" size="xs" onClick={undo}>
             Undo
           </Button>
@@ -443,7 +475,6 @@ export function TransactionLedger({
                 type="button"
                 variant="secondary"
                 size="xs"
-                disabled={bulkSaving}
                 onClick={() => setBulkMenuOpen((open) => !open)}
               >
                 Set all
@@ -466,11 +497,11 @@ export function TransactionLedger({
                       aria-selected={false}
                       tabIndex={0}
                       className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-                      onClick={() => void applyBulkCategory(c.id)}
+                      onClick={() => applyBulkCategory(c.id)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          void applyBulkCategory(c.id);
+                          applyBulkCategory(c.id);
                         }
                       }}
                     >
@@ -482,11 +513,11 @@ export function TransactionLedger({
                     aria-selected={false}
                     tabIndex={0}
                     className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-                    onClick={() => void applyBulkCategory(null)}
+                    onClick={() => applyBulkCategory(null)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        void applyBulkCategory(null);
+                        applyBulkCategory(null);
                       }
                     }}
                   >
