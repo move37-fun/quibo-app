@@ -12,6 +12,8 @@ import {
   type MerchantGroup,
   type Proposal,
 } from "@/lib/expense-categorize/types";
+import { exclusionReasonFor } from "@/lib/expense-form/exclusion-reason";
+import { fieldsFor } from "@/lib/expense-form/fields";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import {
   specimenAnswers,
@@ -1482,6 +1484,96 @@ describe("applyAnswers with dispositions", () => {
     ).toMatchObject({ status: "ready_for_draft", claimablePence: 6020 });
   });
 
+  it("⛔ keeps a PARTLY refused group's controls, not only its figure", () => {
+    // S3. The same shape as the test above — materials group, the £310 line
+    // corrected to motor spend, the one van on mileage — so the group lands in
+    // BOTH of `applyAnswers`' buckets: £60.20 claimed, one cluster refused.
+    // `cardStatusFor` reports `ready_for_draft` with the surviving figure, so
+    // the card has to keep the controls that produced it.
+    //
+    // ⛔ IT DID NOT. Reading `excludedByApply` alone, `exclusionReasonFor`
+    // called this `claimed_elsewhere`, for which `fieldsFor` deliberately
+    // returns NO fields (nothing to correct on a double-claim refusal). The
+    // subbie saw a live figure with nothing on the card to change, which reads
+    // as a card-layer bug rather than the per-line refusal it is.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = bulkMaterials(g);
+    all.set(
+      keys[2],
+      disposition({ lineKey: keys[2], category: "motor_and_fuel" }),
+    );
+
+    const applied = applyAnswers(
+      [proposalFor(g)],
+      [rosterAnswer(VAN), methodAnswer(VAN, "mileage"), ACCEPTED],
+      [],
+      [],
+      all,
+    );
+
+    // The two facts the card layer reads, derived exactly as `build.ts` derives
+    // them rather than asserted by hand.
+    const excludedByApply = applied.excluded.some(
+      (e) => e.group.merchantKey === "screwfix",
+    );
+    const claimedByApply = applied.confirmed.some(
+      (c) => c.proposal.group.merchantKey === "screwfix",
+    );
+    expect(excludedByApply).toBe(true);
+    expect(claimedByApply).toBe(true);
+
+    expect(
+      cardStatusFor({
+        merchantKeys: ["screwfix"],
+        vehicleId: null,
+        outstanding: applied.outstanding,
+        confirmed: applied.confirmed,
+        excluded: applied.excluded,
+        reviewReasons: [],
+      }),
+    ).toMatchObject({ status: "ready_for_draft", claimablePence: 6020 });
+
+    // A partly refused group is CLAIMABLE, which is what null means here.
+    const reason = exclusionReasonFor(
+      proposalFor(g).outcome,
+      ACCEPTED,
+      false,
+      excludedByApply,
+      claimedByApply,
+    );
+    expect(reason).toBeNull();
+
+    const fieldContext = {
+      presentation: "tools_materials" as const,
+      merchantKey: "screwfix",
+      merchants: [g.exampleDescription],
+      statementTotalPence: g.totalPence,
+      vehicleId: null,
+      vehicleKind: null,
+      arrangementEstablished: false,
+      answers: new Map(),
+      confirmQuestionId: "confirm_batch:screwfix",
+      rescued: false,
+    };
+    // The confirm choice AND the work-amount box, i.e. the ordinary controls
+    // this card would carry if nothing had been refused at all.
+    expect(
+      fieldsFor({ ...fieldContext, exclusionReason: reason }).map((f) => f.id),
+    ).toEqual(["business_use", "work_amount_minor"]);
+
+    // THE CONTRAST THAT MAKES THE ASSERTION ABOVE MEAN SOMETHING: a group with
+    // no surviving claim is still `claimed_elsewhere`, and still gets no
+    // control. Without this, a `fieldsFor` that had simply stopped honouring the
+    // reason would pass the test above.
+    expect(
+      exclusionReasonFor(proposalFor(g).outcome, ACCEPTED, false, true, false),
+    ).toBe("claimed_elsewhere");
+    expect(
+      fieldsFor({ ...fieldContext, exclusionReason: "claimed_elsewhere" }),
+    ).toEqual([]);
+  });
+
   it("⛔ records a FULLY refused group as excluded, with no phantom question", () => {
     // Every line re-categorised into use of home, so every cluster is refused
     // and the group produces no claim at all. Dropping them silently left
@@ -1516,7 +1608,7 @@ describe("applyAnswers with dispositions", () => {
     expect(status.outstandingQuestionIds).toEqual([]);
   });
 
-  it("leaves an UNATTRIBUTED motor line outstanding, neither claimed nor excluded", () => {
+  it("leaves an UNATTRIBUTED motor line outstanding, and ASKS which vehicle", () => {
     // Mixed methods (one van on mileage, one on actuals) and no
     // `vehicle_attribution` answer, so no bank line says which vehicle the
     // corrected line belongs to. Excluding it would answer a question the
@@ -1551,25 +1643,20 @@ describe("applyAnswers with dispositions", () => {
     expect(
       applied.confirmed.find((c) => c.category === "materials")?.claimablePence,
     ).toBe(6020);
-    // ⛔⛔ AND NOTHING IS ASKING. This assertion looks backwards and is not: the
-    // review expected a `vehicle_attribution` question here, on the reasoning
-    // that an outstanding question is what makes "neither bucket" safe rather
-    // than a silent drop. It does not exist, and the assertion is written this
-    // way to PIN THE GAP rather than let a future reader assume the safety net
-    // is there.
+    // ⛔⛔ AND SOMETHING IS ASKING — THE GAP IS CLOSED (Task 10A). This assertion
+    // was written INVERTED, asserting the ABSENCE of this question, to pin a
+    // real hole rather than let a reader assume a safety net that was not there:
+    // `buildQuestions` computed `motorDisposed` from the GROUP's effective
+    // category, this group is materials, and only a group whose OWN category was
+    // `motor_and_fuel` reached `pushAttribution`. So a line re-categorised into
+    // motor spend inside a non-motor group was neither claimed, nor excluded,
+    // nor outstanding: money disappeared and nobody was asked why.
     //
-    // WHY. `buildQuestions` computes `motorDisposed` from the GROUP's effective
-    // category (questions.ts:397, the same shape apply.ts uses), and this group
-    // is materials. Only a group whose OWN category is `motor_and_fuel` reaches
-    // `pushAttribution`. `buildQuestions` knows nothing about dispositions, so a
-    // line re-categorised into motor spend inside a non-motor group is asked
-    // about by nobody — it is neither claimed, nor excluded, nor outstanding.
-    //
-    // ⚠️ UNREACHABLE TODAY, for exactly the reason the two fall-backs above are
-    // safe today: the group fan-out is the only writer, so a line cannot carry a
-    // category its group does not. The day a per-line category control ships,
-    // this becomes a real silent drop and `buildQuestions` has to learn about
-    // dispositions — the same prerequisite, on the same task.
+    // `buildQuestions` now takes the disposition map and asks when ANY LINE of a
+    // group is motor spend (`anyLineIsMotorSpend`, questions.ts), so "neither
+    // bucket" means "we are still asking" on this path exactly as it does on the
+    // group path. That is what makes `apply.ts`'s per-cluster `unattributed`
+    // early return safe rather than a silent drop.
     expect(
       applied.outstanding.some(
         (q) =>
@@ -1577,7 +1664,7 @@ describe("applyAnswers with dispositions", () => {
           "group" in q &&
           q.group.merchantKey === "screwfix",
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("⛔ refuses a line RE-CATEGORISED into use of home", () => {
@@ -1631,14 +1718,72 @@ describe("applyAnswers with dispositions", () => {
     expect(confirmed[0]?.claimablePence).toBe(37020); // the whole group total
   });
 
+  it("⛔ does NOT claim a line decided not-for-business beside an undecided one", () => {
+    // S1, and the reason this task had to land before the per-line control.
+    // Line 1 (£48.20) is decided as materials, line 3 (£310.00) is marked "not
+    // for the business", and line 2 (£12.00) is a payment nobody has decided
+    // yet — a later statement, or a line the subbie simply has not reached.
+    //
+    // ⛔ THE OLD GATE CLAIMED THE EXCLUDED £310. "Every line decided" failed on
+    // line 2, which sent the whole group back to the group path, and that path
+    // ignores the lines entirely: it claimed all £370.20 under the group's own
+    // answer. Every figure on the screen stayed correct and the return was
+    // wrong, in the direction HMRC cares about.
+    //
+    // ⚠️ THE THREE AMOUNTS ARE ASYMMETRIC ON PURPOSE. With equal lines an
+    // implementation that dropped the WRONG one would pass.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const partial = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          category: "materials",
+          decidedBy: "bulk",
+        }),
+      ],
+      [
+        keys[2],
+        disposition({ lineKey: keys[2], category: null, decidedBy: "line" }),
+      ],
+    ]);
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      partial,
+    );
+
+    // 4820 decided + 1200 inherited from the group's own answer. Not 37020 (the
+    // old over-claim), and not 4820 either (dropping the undecided line, which
+    // is the opposite error).
+    expect(confirmed.reduce((t, c) => t + c.claimablePence, 0)).toBe(6020);
+    expect(
+      confirmed.find((c) => c.category === "materials")?.claimablePence,
+    ).toBe(6020);
+    // Asserted as an ABSENCE as well as a total: a cluster carrying the excluded
+    // line would have to show up somewhere, and a total alone could be reached
+    // by a coincidence of apportionment.
+    expect(confirmed.some((c) => c.claimablePence === 31000)).toBe(false);
+    expect(confirmed.some((c) => c.claimablePence === 37020)).toBe(false);
+  });
+
   it("⛔ does not drop a NEWLY UPLOADED line from a part-decided group", () => {
     // THE MIDPOINT. A later statement adds a fourth payment to a merchant the
     // subbie already answered: the first three lines carry dispositions, the new
     // one does not. `claimsFromResolvedLines` drops an undecided line — rightly,
-    // nobody has accepted it — so an "any line decided" gate would route this
-    // group down the disposition path and make the £99 vanish from the claim
-    // with nothing on screen to say so. The gate is "every line decided", so
-    // this falls back and the new spend is still claimed.
+    // nobody has accepted it — so taking the disposition path naively would make
+    // the £99 vanish from the claim with nothing on screen to say so.
+    //
+    // ⚠️ THE MECHANISM CHANGED IN TASK 10A AND THE FIGURE DID NOT. This used to
+    // be protected by an "every line decided" gate that sent the whole group
+    // back to the group path; that gate also re-claimed any line the customer
+    // had EXCLUDED, which is why it had to go. Now `reconcileGroupLines` fills
+    // the undecided line in from the group's own answer instead, so the new
+    // spend is still claimed and a decided exclusion is still honoured.
     const grown = group([...THREE, line("2025-07-08", "SCREWFIX 402", 9900)]);
     const partial = new Map(
       dispositionKeys(THREE).map((k) => [
@@ -1695,11 +1840,17 @@ describe("applyAnswers with dispositions", () => {
     privateUsePercent: 30,
   };
 
-  it("⛔ falls back when an APPORTIONMENT answer is not carried by the rows", () => {
+  it("⛔ caps the rows at the group share when an APPORTIONMENT is not carried", () => {
     // The customer said 70% work. The rows still say 100% — the fan-out was
-    // missing, partial, or predates the answer. Taking the disposition path here
-    // claims the full 37020 where the group path claims 25914: an over-claim on
-    // a real return, every figure real and the arithmetic reconciling.
+    // missing, partial, or predates the answer. Trusting the rows here claims the
+    // full 37020 where the group's own answer claims 25914: an over-claim on a
+    // real return, every figure real and the arithmetic reconciling.
+    //
+    // ⚠️ IT USED TO REFUSE THE WHOLE PATH; SINCE TASK 10A IT CAPS EACH LINE AT
+    // THE GROUP'S SHARE. Same figure, and the reason for the change is what the
+    // refusal ALSO did: it discarded every per-line category correction and
+    // re-claimed every per-line exclusion in the group. Capping touches only the
+    // share, which is the only thing that was wrong.
     const all = new Map(
       dispositionKeys(PHONE_LINES).map((k) => [
         k,
@@ -1724,6 +1875,58 @@ describe("applyAnswers with dispositions", () => {
     expect(confirmed[0]?.claimablePence).toBe(25914); // 37020 × 70%
     expect(confirmed[0]?.claimablePence).not.toBe(37020);
     expect(confirmed[0]?.basis?.privateUsePercent).toBe(30);
+  });
+
+  it("⛔ keeps a per-line CATEGORY correction when the share is not carried", () => {
+    // S1's sibling, and the half the old refusal got wrong quietly. The rows say
+    // 100% work where the customer's apportionment says 70, so the SHARE cannot
+    // be trusted — but the CATEGORY on line 3 can: the subbie moved that £310
+    // payment to materials. The whole-group refusal threw both away and re-filed
+    // all £370.20 as phone spend at 70%, so the correction vanished with nothing
+    // on screen to say so. Two different facts; only one of them was wrong.
+    const keys = dispositionKeys(PHONE_LINES);
+    const all = new Map(
+      keys.map((k) => [
+        k,
+        disposition({
+          lineKey: k,
+          merchantKey: "vodafone",
+          category: "phone_and_internet",
+          workUsePercent: 100,
+          decidedBy: "bulk",
+        }),
+      ]),
+    );
+    all.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        merchantKey: "vodafone",
+        category: "materials",
+        workUsePercent: 100,
+      }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [phoneProposal],
+      [acceptPhone, apportionPhone],
+      [],
+      [],
+      all,
+    );
+
+    // 70%, not the rows' 100%: the stale share is still capped at what the
+    // customer declared, so the over-claim guard has not been traded away.
+    expect(
+      confirmed.find((c) => c.category === "phone_and_internet")
+        ?.claimablePence,
+    ).toBe(4214); // (4820 + 1200) × 70%
+    // AND the correction survives. The discard produced a single 25,914p phone
+    // claim and no materials claim at all.
+    expect(
+      confirmed.find((c) => c.category === "materials")?.claimablePence,
+    ).toBe(21700); // 31000 × 70%
+    expect(confirmed).toHaveLength(2);
   });
 
   it("takes the disposition path when the rows DO carry the apportionment", () => {
@@ -1769,9 +1972,10 @@ describe("applyAnswers with dispositions", () => {
     ).toBe(21700); // 31000 × 70%
   });
 
-  it("⛔ falls back when a DECLARED WORK AMOUNT is not carried by the rows", () => {
+  it("⛔ caps the rows at the group share when a DECLARED WORK AMOUNT is not carried", () => {
     // Rich's "Some" box: £277.65 of £370.20 was for work, i.e. 75%. The rows say
-    // 100%, so the disposition path would claim the whole group.
+    // 100%, so trusting them unchecked would claim the whole group. Capped at
+    // 75, every cluster carries the reduction the customer actually declared.
     const g = group(THREE);
     const all = bulkMaterials(g);
 

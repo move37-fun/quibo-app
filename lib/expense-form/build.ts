@@ -686,6 +686,14 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const staleAnswers: ReadonlyMap<string, Answer> =
     input.staleAnswers ?? new Map();
 
+  // ⚠️ THESE TWO MUST ALWAYS BE GIVEN THE SAME DISPOSITION MAP. Both now take
+  // one (defaulted empty, which is why this form is unchanged for every lead
+  // that has never been through the ledger), and `applyAnswers` derives its own
+  // third bucket from `buildQuestions` internally. Threading the map into only
+  // one of these calls would leave the card layer's `outstanding` disagreeing
+  // with the claim layer's about whether a question is still open — a card
+  // reading `ready_for_draft` over spend that is actually still being asked
+  // about, or the reverse. Whoever threads the real map in threads it into both.
   const outstanding = buildQuestions(proposals, answers, locks, knownVehicles);
   const applied = applyAnswers(proposals, answers, locks, knownVehicles);
   const byId = new Map(answers.map((a) => [a.questionId, a]));
@@ -723,6 +731,17 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     const excludedByApply = applied.excluded.some(
       (e) => e.group.merchantKey === p.group.merchantKey,
     );
+    // ⚠️ BOTH BUCKETS CAN HOLD THE SAME GROUP once per-line dispositions reach
+    // `applyAnswers`: one cluster refused (a line re-categorised into motor
+    // spend under a mileage lock, say) while another is claimed. That group is
+    // `ready_for_draft` with the surviving figure, so it must keep its controls
+    // — `exclusionReasonFor` needs this second fact to tell "the whole group is
+    // claimed elsewhere" from "one line of it is". Structurally impossible on
+    // the group path, where each proposal pushes into exactly one bucket, which
+    // is why this is always false for a lead with no dispositions.
+    const claimedByApply = applied.confirmed.some(
+      (c) => c.proposal.group.merchantKey === p.group.merchantKey,
+    );
     // ⚠️ BOTH HALVES LOAD-BEARING, evaluated in this order. `effective ===
     // null` catches an unanswered `personal`, a `personal` call the customer
     // confirmed as personal, and an uncorrected deny-list hit — none of these
@@ -734,7 +753,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // only `effective` would render a declined card as claimable.
     const reason =
       effective === null || excludedByApply
-        ? exclusionReasonFor(p.outcome, deciding, isCash, excludedByApply)
+        ? exclusionReasonFor(
+            p.outcome,
+            deciding,
+            isCash,
+            excludedByApply,
+            claimedByApply,
+          )
         : null;
 
     // ⚠️ THE AUTHORITATIVE DERIVATION of which `exclusionReason` values reach

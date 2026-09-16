@@ -56,6 +56,12 @@ export type ExclusionReason =
    * way"), so both resolve to one reason rather than the caller stamping
    * `status: "excluded"` on a card with `exclusionReason: null`, which reads
    * as claimable.
+   *
+   * ⚠️ THE WHOLE GROUP, NOT ONE LINE OF IT. Per-line dispositions let one
+   * cluster of a group be refused while another survives, and such a group is
+   * still claimable — it returns null here and keeps its controls. See
+   * `exclusionReasonFor`'s `claimedByApply` parameter for why a partial
+   * refusal must not carry this reason.
    */
   | "claimed_elsewhere";
 
@@ -107,7 +113,38 @@ export function exclusionReasonFor(
    * every existing call in this file's own test suite, is unaffected.
    */
   excludedByApply = false,
+  /**
+   * Whether `applyAnswers` ALSO produced at least one claim for this group —
+   * i.e. the exclusion it recorded covers only PART of it.
+   *
+   * ⛔ THE DISTINCTION THIS PARAMETER EXISTS FOR: "this whole group is already
+   * claimed elsewhere" against "one line of it is". Before per-line
+   * dispositions a group had exactly one verdict, so `excludedByApply` alone
+   * was the whole story. It is not any more. A group where one cluster is
+   * refused (a line re-categorised into motor spend under a mileage lock, say)
+   * and another survives lands in BOTH of `applyAnswers`' buckets, and
+   * `cardStatusFor` rightly reports it `ready_for_draft` with the surviving
+   * figure — while this function, reading `excludedByApply` alone, called it
+   * `claimed_elsewhere`, for which `fieldsFor` returns NO fields. The subbie
+   * saw a correct figure they could not act on, and it read as a card-layer
+   * bug.
+   *
+   * A partly-refused group is CLAIMABLE, which is exactly what this function's
+   * null already means, so the partial case takes the ordinary claimable path
+   * and keeps its controls. The refused part is not lost: `applyAnswers` still
+   * carries its reason in `excluded`, which is what the authorisation summary
+   * and the HMRC-enquiry backup pack render. Saying "already claimed a
+   * different way" beside a live figure and a live control would be the
+   * untruthful option, not the informative one.
+   *
+   * Defaults to false so every existing caller and test is unaffected, and
+   * because a group with no claim is the shape every pre-dispositions lead has.
+   */
+  claimedByApply = false,
 ): ExclusionReason | null {
+  // WHOLE-GROUP exclusion. A group that also has a surviving claim is not
+  // excluded at all from this function's point of view — see `claimedByApply`.
+  const wholeGroupExcluded = excludedByApply && !claimedByApply;
   // ⚠️ CHECKED FIRST, and it can only ever fire for a `proposed` outcome —
   // `decidingAnswer` returns a `confirm_*` row for no other kind — so hoisting
   // it above the outcome-kind branches changes nothing for them. It has to sit
@@ -138,7 +175,7 @@ export function exclusionReasonFor(
   // refusal is downstream of the category they just chose: a loop with no way
   // out. `claimed_elsewhere` carries no control at all, which is the truthful
   // answer — the cost IS claimed, by a different mechanism.
-  if (excludedByApply && effectiveCategory(outcome, answer) !== null) {
+  if (wholeGroupExcluded && effectiveCategory(outcome, answer) !== null) {
     return "claimed_elsewhere";
   }
   const fromOutcome = correctionReasonFor(outcome, isCash);
@@ -155,5 +192,5 @@ export function exclusionReasonFor(
   // categoriser's own) while an unanswered `personal` group does not — so this
   // line is what still catches a `proposed` group whose `effectiveCategory`
   // somehow reads null.
-  return excludedByApply ? "claimed_elsewhere" : null;
+  return wholeGroupExcluded ? "claimed_elsewhere" : null;
 }

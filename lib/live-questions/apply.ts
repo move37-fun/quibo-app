@@ -221,61 +221,43 @@ function declaredWorkPence(
 }
 
 /**
- * Has this lead decided EVERY line of this group?
+ * Has this lead decided ANY line of this group?
  *
- * ⚠️ ALL, NOT ANY, AND THE DIFFERENCE IS A SILENT UNDER-CLAIM. The disposition
- * path is all-or-nothing about a group but decidedness is not: a later statement
- * can add a line to a merchant the subbie already answered, leaving the old keys
- * decided and the new one not. `claimsFromResolvedLines` DROPS an undecided line
- * (correctly — it has no row, so nobody has accepted it), so an "any" gate would
- * route such a group down the disposition path and make that new spend vanish
- * from the claim, where the group path would have claimed it. Nothing errors and
- * nothing on screen says so; the subbie simply gets less back. Caller-side
- * `splitByScope` staleness would usually strip the group answer first, but
- * `applyAnswers` does not enforce that and `POST /api/dashboard/answers`
- * deliberately does not filter, so it cannot be relied on here.
+ * ⚠️ THIS USED TO BE `everyLineDecided`, AND THE LOOSENING IS THE WHOLE POINT OF
+ * TASK 10A. The old gate sent a part-decided group down the untouched group path,
+ * which ignores the lines entirely — INCLUDING a line the customer marked "not
+ * for the business" — and claims the WHOLE group total under the group's answer.
+ * A group holding one excluded line beside one line nobody has decided yet
+ * therefore CLAIMED THE EXCLUDED SPEND. That was unreachable only because the
+ * group-level fan-out was the sole writer of dispositions, so no line could
+ * disagree with its siblings; the per-line "not for the business" control breaks
+ * that, which is why this had to change before it ships.
  *
- * ⚠️ KEYED ON THE GROUP'S OWN LINE KEYS, never on `merchantKey` alone — which
- * "all" now gives for free: after a re-parse reshapes a group none of the stored
- * keys survive, so the group is not fully decided and falls back to the
- * group-keyed path rather than emitting no cluster at all.
+ * ⚠️ THE UNDER-CLAIM THE OLD GATE WAS PROTECTING AGAINST IS STILL CLOSED, just
+ * somewhere else. `claimsFromResolvedLines` DROPS an undecided line (correctly —
+ * it has no row, so nobody has accepted it), so loosening this gate on its own
+ * would make a newly uploaded fourth payment vanish from a merchant the subbie
+ * already answered. `reconcileGroupLines` below is what stops that: an undecided
+ * line INHERITS the group's own answer instead of being dropped, so both error
+ * directions are handled by the same pass and neither needs an all-or-nothing
+ * refusal any more.
  *
- * ⛔⛔ THE FALL-BACK ITSELF OVER-CLAIMS, AND ONE PRECONDITION IS ALL THAT MAKES
- * IT SAFE. Falling back ignores the decided lines entirely — INCLUDING a line the
- * customer marked "not for the business" — and claims the WHOLE group under the
- * group's answer. So a group holding one line excluded by the customer plus one
- * line nobody has decided yet CLAIMS THE EXCLUDED SPEND. That is an over-claim,
- * the same direction the work-share guard below exists to prevent, and saying
- * only that it "matches today's behaviour" answers a different question than the
- * one that matters.
- *
- * ⛔ THE SAFETY CONDITION, WHICH IS NOT PERMANENT: it is safe today ONLY because
- * every disposition row currently mirrors its group answer. The sole writer is
- * the group-level fan-out (`workUsePercentFromAnswer`), so no line can disagree
- * with its siblings and "ignore the lines, claim the group" cannot differ from
- * what the lines said. THE MOMENT A PER-LINE EXCLUSION WRITER EXISTS — a ledger
- * control letting a subbie mark ONE payment as not for the business — this
- * fall-back silently re-claims that payment whenever any sibling line is
- * undecided. Whoever builds that control owns this: either the gate loosens to
- * "any decided" with the undecided remainder surfaced as OUTSTANDING (which
- * `buildQuestions` cannot do until it learns about dispositions), or this
- * function must stop ignoring a decided exclusion. Do not treat the present
- * safety as a property of this code; it is a property of there being only one
- * writer.
+ * ⚠️ KEYED ON THE GROUP'S OWN LINE KEYS, never on `merchantKey` alone: after a
+ * re-parse reshapes a group none of the stored keys survive, so no line is
+ * decided, and the group takes the untouched group path rather than emitting no
+ * cluster at all.
  *
  * The `size === 0` short-circuit is not only an optimisation: it is what makes
  * "a lead with no dispositions is byte-identical to today" true by inspection
- * rather than by argument.
+ * rather than by argument. An empty group needs no separate guard — `some` over
+ * no keys is already false.
  */
-function everyLineDecided(
+function anyLineDecided(
   group: MerchantGroup,
   dispositions: ReadonlyMap<string, Disposition>,
 ): boolean {
   if (dispositions.size === 0) return false;
-  // An empty group has no line anyone could have decided; `every` would return
-  // true for it and route a line-less group into a claim of nothing.
-  if (group.lines.length === 0) return false;
-  return dispositionKeys(group.lines).every((key) => dispositions.has(key));
+  return dispositionKeys(group.lines).some((key) => dispositions.has(key));
 }
 
 /**
@@ -290,7 +272,9 @@ function everyLineDecided(
  * predates the dispositions feature, every line still says 100% work and the
  * disposition path claims the FULL group total where the group path would have
  * cut it down. Every figure is real, the arithmetic reconciles, and the return
- * is wrong in the direction HMRC cares about.
+ * is wrong in the direction HMRC cares about. This value is what
+ * `reconcileGroupLines` caps each line against, and what it fills an undecided
+ * line in with.
  *
  * ⚠️ PRECEDENCE MIRRORS `claimFrom` EXACTLY — a declared work amount wins, and
  * an apportionment counts only where the effective category actually needs one.
@@ -323,39 +307,75 @@ function groupWorkSharePercent(
 }
 
 /**
- * Do the stored per-line shares actually carry the group-level reduction?
+ * Make a group's resolved lines safe to claim from, in BOTH error directions,
+ * without ever discarding what the customer decided per line.
  *
- * Lines the customer excluded (`category === null`) are skipped: they claim
- * nothing, so there is no share for them to honour. Every other line must carry
- * the group's own share exactly — anything else means the fan-out did not run,
- * ran against a different answer, or ran before the answer existed, and the only
- * safe response is to fall back to the group path rather than claim a share
- * nobody recorded.
+ * ⚠️ THIS REPLACES TWO ALL-OR-NOTHING FALL-BACKS (`everyLineDecided`'s and the
+ * old `dispositionsHonorGroupShare`'s), and replacing them is the point of Task
+ * 10A. Both used to answer a per-line problem by throwing the lines away and
+ * claiming the whole group under its group-level answer — which silently
+ * re-claimed a line the customer had excluded and silently re-filed a line they
+ * had re-categorised. Both losses were in the OVER-claiming direction, and both
+ * were unreachable only while the group fan-out was the sole writer of
+ * dispositions. Two narrower rules do the same protecting without the loss:
  *
- * ⛔ THIS FALL-BACK DISCARDS PER-LINE CATEGORY CORRECTIONS TOO, AND IT
- * OVER-CLAIMS BY THE SAME ROUTE AS `everyLineDecided`'s. Returning false sends
- * the whole group down the group path, so a line the customer re-categorised is
- * claimed under the group's category instead, and a line the customer marked
- * "not for the business" is claimed at all. The share it protects is the bigger
- * exposure (a missing reduction is the full group total), so the trade is right
- * — but it is a trade, not a free refusal.
+ * 1. AN UNDECIDED LINE INHERITS THE GROUP'S ANSWER rather than being dropped.
+ *    `claimsFromResolvedLines` drops a line with no disposition row, so a later
+ *    statement adding a fourth payment to a merchant the subbie already answered
+ *    would otherwise make that spend vanish from the claim with nothing on screen
+ *    to say so — a pure under-claim. Inheriting keeps exactly what the group path
+ *    would have claimed for it, which is what the customer's group-level answer
+ *    actually said.
  *
- * ⛔ SAME SAFETY CONDITION as `everyLineDecided`: harmless today only because the
- * group fan-out is the sole writer, so no line carries a category or an exclusion
- * its group does not. A per-line control makes both fall-backs lossy in the
- * over-claiming direction on the day it ships.
+ * 2. A DECIDED LINE'S WORK SHARE IS CAPPED AT THE GROUP'S OWN SHARE. The
+ *    disposition path bypasses `claimFrom`, so a `group_work_amount` ("some of it
+ *    was for work") or an `apportionment` (a private-use share) reaches the claim
+ *    ONLY through the `work_use_percent` the write side stamped on each row. If
+ *    that fan-out was missing, partial, or predates the dispositions feature,
+ *    every line still says 100% work and the lines would claim the FULL group
+ *    total where the group path would have cut it down. Every figure is real, the
+ *    arithmetic reconciles, and the return is wrong in the direction HMRC cares
+ *    about. Capping refuses that without touching a line's CATEGORY, so a
+ *    legitimate correction survives a stale share.
  *
- * Every line is decided by the time this is called (`everyLineDecided` gates
- * it), so `decided` is not re-checked here.
+ * ⚠️ A CAP, NOT AN OVERWRITE, AND THE ASYMMETRY IS DELIBERATE. A row BELOW the
+ * group's share is a narrower statement than the group answer, and honouring the
+ * narrower one is the direction that cannot put spend on a return the customer
+ * did not put there. A row ABOVE it is exactly the stale-fan-out case, and it is
+ * the only one that moves.
+ *
+ * `expected` is null when no group-level answer would have reduced the claim at
+ * all, in which case there is nothing to cap against and the rows govern alone.
+ *
+ * Lines the customer excluded (`category === null`) pass through untouched: they
+ * claim nothing, so their share is never read.
  */
-function dispositionsHonorGroupShare(
+function reconcileGroupLines(
   lines: readonly ResolvedLine[],
+  groupCategory: ExpenseCategoryId,
   expected: number | null,
-): boolean {
-  if (expected === null) return true;
-  return lines.every(
-    (line) => line.category === null || line.workUsePercent === expected,
-  );
+): readonly ResolvedLine[] {
+  return lines.map((line) => {
+    if (!line.decided) {
+      // `decided`/`source` are synthesized here and never persisted — this array
+      // goes straight to `claimsFromResolvedLines` and nowhere near the ledger,
+      // whose own `resolveGroupLines` call still reports the honest "suggested".
+      // "bulk" is the truthful description of the authority being used: the
+      // customer's whole-group answer, which is the same gesture the write-side
+      // fan-out records that way.
+      return {
+        ...line,
+        category: groupCategory,
+        workUsePercent: expected ?? 100,
+        source: "bulk" as const,
+        decided: true,
+      };
+    }
+    if (expected !== null && line.workUsePercent > expected) {
+      return { ...line, workUsePercent: expected };
+    }
+    return line;
+  });
 }
 
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
@@ -674,21 +694,25 @@ export function applyAnswers(
     //
     // THE LINES DECIDE CATEGORY AND WORK SHARE, AND NOTHING ELSE.
     //
-    // TWO ENTRY CONDITIONS, one against each error direction. `everyLineDecided`
-    // stops the path UNDER-claiming a line nobody has decided yet;
-    // `dispositionsHonorGroupShare` stops it OVER-claiming a group whose stored
-    // shares do not carry the reduction the group-level answer already recorded.
-    // Either failing falls through to the untouched group path below.
-    const lines = everyLineDecided(group, dispositions)
-      ? resolveGroupLines(group, proposal, dispositions)
+    // ONE ENTRY CONDITION, and it is deliberately the weakest one that is still
+    // honest: has the customer decided ANY line of this group? A group none of
+    // whose current line keys carries a row has nothing per-line to honour (a
+    // re-parse reshaped it, or the lead has only ever answered other merchants),
+    // so it takes the untouched group path below and today's figure is unchanged.
+    //
+    // ⚠️ THE TWO ERROR DIRECTIONS ARE NOW HANDLED INSIDE `reconcileGroupLines`,
+    // not by refusing the path. That is the Task 10A change: the old pair of
+    // all-or-nothing gates protected the same two directions by throwing the
+    // lines away, which silently re-claimed a decided exclusion and silently
+    // re-filed a decided category. See that function's doc for both rules.
+    const lines = anyLineDecided(group, dispositions)
+      ? reconcileGroupLines(
+          resolveGroupLines(group, proposal, dispositions),
+          category,
+          groupWorkSharePercent(group, category, byId),
+        )
       : null;
-    if (
-      lines !== null &&
-      dispositionsHonorGroupShare(
-        lines,
-        groupWorkSharePercent(group, category, byId),
-      )
-    ) {
+    if (lines !== null) {
       // One entry per DISTINCT reason. Two refused clusters sharing a reason are
       // one fact about the group, and `AuthorizationSummary` renders this list
       // verbatim, so pushing twice would show the customer the same sentence
@@ -715,19 +739,16 @@ export function applyAnswers(
         // "mileage already claimed this", which may simply be false: the vehicle
         // it belongs to might be the one on actual costs.
         //
-        // ⛔ BUT THE GROUP PATH'S SAFETY NET DOES NOT EXTEND HERE, AND THE
-        // DIFFERENCE IS NOT OBVIOUS. There, questions.ts is asking which vehicle
-        // the spend was for, so "neither bucket" means "we are still asking".
-        // Here the group's own category is what `buildQuestions` reads
-        // (questions.ts:397 computes `motorDisposed` from it, exactly as this
-        // function does), so a line re-categorised INTO motor spend inside a
-        // non-motor group is asked about by nobody: not claimed, not excluded,
-        // not outstanding. Unreachable while the group fan-out is the only
-        // writer of dispositions — a line cannot carry a category its group does
-        // not — and a real silent drop the day a per-line category control
-        // ships. `buildQuestions` must learn about dispositions before then;
-        // pinned by the `leaves an UNATTRIBUTED motor line outstanding` test,
-        // which asserts the ABSENCE of the question on purpose.
+        // ⚠️ AND THE GROUP PATH'S SAFETY NET NOW DOES EXTEND HERE — Task 10A
+        // closed the gap this comment used to record as open. `buildQuestions`
+        // takes the same disposition map (see the call at the foot of this
+        // function) and asks `vehicle_attribution` when ANY LINE of a group is
+        // motor spend, not only when the group's own category is. So a line
+        // re-categorised INTO motor spend inside a materials group is asked
+        // about, and "neither bucket" means "we are still asking" on this path
+        // exactly as it does on the group path. Pinned by the `leaves an
+        // UNATTRIBUTED motor line outstanding` test, which asserts the PRESENCE
+        // of that question; it used to assert its absence, to pin the gap.
         if (clusterDisposition === "unattributed") continue;
         const refusal =
           refusalBeforeAsking(claim.category, clusterDisposition) ??
@@ -777,6 +798,17 @@ export function applyAnswers(
   return {
     confirmed,
     excluded,
-    outstanding: buildQuestions(proposals, answers, locks, knownVehicles),
+    // ⚠️ THE SAME MAP THE CLAIM PATH ABOVE READ. `buildQuestions` needs it to
+    // ask `vehicle_attribution` for a group whose LINES are motor spend even
+    // though its own category is not — without it, that line is claimed by
+    // nobody, excluded by nobody and asked about by nobody. Handing the two
+    // halves different maps would reopen exactly that gap from the other side.
+    outstanding: buildQuestions(
+      proposals,
+      answers,
+      locks,
+      knownVehicles,
+      dispositions,
+    ),
   };
 }
