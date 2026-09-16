@@ -78,6 +78,7 @@ export function CisStatementUploadForm({
   ownership,
   onDone,
   onSkip,
+  doneHref,
 }: {
   ownership: CisStatementOwnership;
   /**
@@ -103,6 +104,20 @@ export function CisStatementUploadForm({
    * all rather than rendered inert.
    */
   onSkip?: () => void;
+  /**
+   * Where to go when the statements land, for a host that cannot pass a
+   * function.
+   *
+   * ⛔ A STRING, NEVER A CALLBACK, and that is a hard constraint rather than a
+   * style choice: the stepped CIS page is a Server Component, and any function
+   * crossing that boundary throws at render as the masked React error #441 —
+   * which type-checks, and which the jsdom tests cannot see because they
+   * render this form directly rather than across an RSC boundary.
+   *
+   * A DOCUMENT navigation, never a soft one: `/upload` paths are credentials,
+   * and a soft navigation carries a resident fbevents.js onto the destination.
+   */
+  doneHref?: string;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move focus
@@ -163,17 +178,21 @@ export function CisStatementUploadForm({
       return;
     }
     // ADVANCING IS THE CONFIRMATION (James, 11 Sep 2026): where there is a next
-    // step, moving to it already tells the subbie the statements arrived, so the
+    // step, moving to it already tells the subbie the statements arrived, so a
     // separate "Statements received" screen is a click that says nothing new.
-    //
-    // Where there is NO next step — the tokenised page, whose way onward is the
-    // page's own continue control rather than a step change — that reasoning
-    // does not hold and the panel below is the only acknowledgement the subbie
-    // ever gets, so it still renders.
+    // The stepped journey gave this step a next step (16 Sep 2026), which is
+    // what `doneHref` carries.
     if (onDone) {
       onDone();
       return;
     }
+    if (doneHref) {
+      window.location.assign(doneHref);
+      return;
+    }
+    // Only where there is genuinely nowhere to go: the flag-off index page,
+    // whose way onward is its own control. Then this panel is the only
+    // acknowledgement the subbie ever gets, so it still renders.
     setSent(true);
   }
 

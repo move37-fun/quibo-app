@@ -180,8 +180,23 @@ export function CisStepBody({
                 Both props are optional for this reason. One page, so there is no
                 next step to advance to and nothing to skip past: the form shows
                 its own "Statements received" acknowledgement instead, and renders
-                no skip control. */}
-            <CisStatementUploadForm ownership={{ kind: "token", token }} />
+                no skip control.
+
+                `doneHref` is a STRING (never a callback) for the same RSC
+                reason, so it crosses this boundary safely where `onDone`
+                cannot. Only the stepped journey has a next step to advance
+                to: the flag-off index page keeps the acknowledgement panel,
+                because its own "Next" button below is the only way onward
+                and navigating away from it would skip the page's own
+                control. */}
+            <CisStatementUploadForm
+              ownership={{ kind: "token", token }}
+              doneHref={
+                stepped
+                  ? `/upload/${encodeURIComponent(token)}/bank`
+                  : undefined
+              }
+            />
             {/* THE SKIP CONTROL — gated on `stepped`, and now also withheld once the
                 statements are actually here. It used to be a plain sibling of the form,
                 so it survived the form swapping to its own acknowledgement and was still

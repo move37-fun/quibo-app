@@ -145,11 +145,15 @@ describe("CisStatementUploadForm", () => {
    * it must survive the interstitial's removal from the calculator.
    */
   describe("with no callbacks — the tokenised page's surface", () => {
-    function renderTokenForm() {
+    // `doneHref` is optional here so the two existing no-callback tests
+    // (which want the acknowledgement panel) keep rendering with neither
+    // `onDone` nor `doneHref`.
+    function renderTokenForm(doneHref?: string) {
       return fileInputIn(
         render(
           <CisStatementUploadForm
             ownership={{ kind: "token", token: "tok-1" }}
+            doneHref={doneHref}
           />,
         ).container,
       );
@@ -175,6 +179,29 @@ describe("CisStatementUploadForm", () => {
       expect(
         screen.queryByRole("button", { name: /i'll do this later/i }),
       ).toBeNull();
+    });
+
+    it("navigates onward instead of showing an acknowledgement when given a doneHref", async () => {
+      // Same seam CisSkipButton.test.tsx uses (that file's `location` stub,
+      // not a spread of `window.location`): jsdom will not let the real
+      // `window.location.assign` be observed, so the suite replaces it.
+      const assign = vi.fn();
+      vi.stubGlobal("location", { assign } as unknown as Location);
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+      );
+      const input = renderTokenForm("/upload/tok-1/bank");
+
+      pick(input, [pdf("cis-april.pdf")]);
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(
+        screen.getByRole("button", { name: /send my statements/i }),
+      );
+
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith("/upload/tok-1/bank"),
+      );
+      expect(screen.queryByText(/statements received/i)).toBeNull();
     });
   });
 
