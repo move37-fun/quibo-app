@@ -1,28 +1,64 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { expenseCategoryById } from "@/config/expense-categories";
+import { Input } from "@/components/ui/input";
+import {
+  type ExpenseCategoryId,
+  expenseCategoryById,
+} from "@/config/expense-categories";
 import {
   filterLedger,
   type LedgerFilter,
   type LedgerRow,
 } from "@/lib/dispositions/ledger";
+import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import { formatPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { cn } from "@/lib/utils";
+import { CATEGORY_SELECT_CLASS, CategoryOptions } from "./CategoryOptions";
 import { useStatementOpener } from "./StatementOpener";
 
+/** The correction a row's control posts. */
+interface LedgerEdit {
+  lineKey: string;
+  merchantKey: string;
+  category: ExpenseCategoryId | null;
+  workUsePercent: number;
+}
+
 /**
- * Every payment in a case, one row each, read-only.
+ * How long a correction sits on screen before it is actually sent.
+ *
+ * ⛔ THE WRITE IS DEFERRED, AND THAT IS WHAT MAKES "UNDO" HONEST.
+ * `transaction_dispositions` is append-only by database trigger, so a row
+ * cannot be un-written: an undo that posted the PREVIOUS values back would have
+ * to stamp them `decidedBy: "line"`, and that tag means "an explicit, later,
+ * narrower statement by the customer about this one payment". It is what
+ * EXEMPTS a row from `reconcileGroupLines`' group-share cap
+ * (lib/live-questions/apply.ts). Restoring a `"suggested"` predecessor would
+ * file the AI's own guess as the customer's decision; restoring a `"bulk"` one
+ * would freeze the group answer's current share into a row the cap can never
+ * touch again, which is precisely the over-claim route that exemption warns
+ * about. So undo cancels the send rather than reversing it, and nothing the
+ * subbie retracted is ever written.
+ */
+const UNDO_WINDOW_MS = 6000;
+
+/**
+ * Every payment in a case, one row each, correctable one at a time.
  *
  * WHY THIS EXISTS. `GroupLines` discloses the payments behind ONE merchant
  * group, nested inside the question that group is answering; this is the flat
  * view across every group at once (`buildLedger`, Task 9), which is what lets
  * a subbie find a specific payment or check the whole case rather than one
- * group at a time. Presentational only: it renders `LedgerRow` values and
- * decides nothing about categorisation. Editing (Task 11) and multi-select
- * (Task 12) build on top of this component; it stays read-only on purpose so
- * a reviewer can accept or reject the table without also reviewing a write
- * path.
+ * group at a time.
+ *
+ * ⚠️ THIS IS THE ONLY SURFACE THAT WRITES A PER-LINE DECISION. `onSave`
+ * defaults to posting `POST /api/dashboard/dispositions`, which is the one
+ * route that may stamp `decidedBy: "line"`; the prop exists so a test can
+ * observe the payload without a network, not so another caller can supply a
+ * different write path.
  *
  * PROVENANCE IS THE POINT OF THIS SCREEN. Every row says who decided it: "We
  * suggested this" (the AI's own fall-back reading, no disposition row yet),
@@ -39,61 +75,380 @@ import { useStatementOpener } from "./StatementOpener";
 export function TransactionLedger({
   rows,
   initialFilter,
+  ownership,
+  onSave,
 }: {
   rows: readonly LedgerRow[];
   initialFilter?: LedgerFilter;
+  /**
+   * How this caller proves it may act on the case — the SAME discriminant
+   * `POST /api/dashboard/answers` takes, so the dashboard and the token
+   * journey mount one component rather than two spellings of it.
+   *
+   * Absent means READ-ONLY: no control is offered at all. That is the honest
+   * rendering for a surface with no proof to send, and it keeps every existing
+   * mount of this component unchanged.
+   */
+  ownership?: CaseOwnership;
+  /** Test seam. Production callers leave this alone — see the module doc. */
+  onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
 }) {
-  const visibleRows = useMemo(
+  const filtered = useMemo(
     () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
     [rows, initialFilter],
   );
 
+  /**
+   * Corrections already applied on screen, keyed by `lineKey` — both the one
+   * awaiting its send and every one already sent. Overlaid onto `rows` below
+   * rather than mutating them: `rows` is server-derived and re-renders on the
+   * next navigation, at which point the overlay is simply redundant.
+   */
+  const [applied, setApplied] = useState<ReadonlyMap<string, LedgerEdit>>(
+    new Map(),
+  );
+  /** The edit whose send is still inside its undo window, if any. */
+  const [pending, setPending] = useState<LedgerEdit | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  /** Which row has its controls open. One at a time: this is a correction, not a form. */
+  const [editing, setEditing] = useState<string | null>(null);
+
+  const post = useCallback(
+    async (edits: readonly LedgerEdit[]): Promise<boolean> => {
+      if (onSave) return onSave(edits);
+      if (!ownership) return false;
+      const res = await fetch("/api/dashboard/dispositions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ownership, edits }),
+      });
+      return res.ok;
+    },
+    [onSave, ownership],
+  );
+
+  /**
+   * Send one deferred edit, reverting the row if the write did not land.
+   *
+   * ⚠️ REVERTING ON FAILURE IS NOT OPTIONAL. Leaving the optimistic row in
+   * place after a failed write is the invisible disagreement this whole plan
+   * exists to avoid: the screen would show a correction the return does not
+   * carry, and nothing would say so.
+   */
+  const flush = useCallback(
+    async (edit: LedgerEdit) => {
+      const ok = await post([edit]);
+      if (ok) return;
+      setApplied((prev) => {
+        const next = new Map(prev);
+        next.delete(edit.lineKey);
+        return next;
+      });
+      setFailed("We couldn't save that change. Please try again.");
+    },
+    [post],
+  );
+
+  /**
+   * ⚠️ HELD IN A REF AS WELL AS STATE so the unmount cleanup below can read the
+   * CURRENT pending edit without re-subscribing (and therefore re-arming) the
+   * timer on every render.
+   */
+  const pendingRef = useRef<LedgerEdit | null>(null);
+  pendingRef.current = pending;
+
+  // The undo window itself. When it expires the edit is sent; `undo` clears
+  // `pending` first, which cancels this effect's timer before it ever fires.
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => {
+      setPending(null);
+      void flush(pending);
+    }, UNDO_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [pending, flush]);
+
+  // ⚠️ FLUSH ON UNMOUNT, never discard. The subbie has already seen the row
+  // change, so navigating away inside the undo window must COMMIT it: silently
+  // dropping the write would leave the case disagreeing with what they were
+  // shown, which is the failure mode the undo window itself is designed around.
+  // Deliberately empty deps — this runs once, at unmount, over whatever the ref
+  // holds then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only flush
+  useEffect(() => {
+    return () => {
+      const outstanding = pendingRef.current;
+      if (outstanding) void flush(outstanding);
+    };
+  }, []);
+
+  const save = (edit: LedgerEdit) => {
+    setFailed(null);
+    setEditing(null);
+    // A second correction while one is still waiting: send the first
+    // immediately rather than dropping it, so two edits in quick succession
+    // both land and land in order.
+    const outstanding = pendingRef.current;
+    if (outstanding && outstanding.lineKey !== edit.lineKey) {
+      void flush(outstanding);
+    }
+    setApplied((prev) => new Map(prev).set(edit.lineKey, edit));
+    setPending(edit);
+  };
+
+  const undo = () => {
+    const outstanding = pending;
+    if (!outstanding) return;
+    setPending(null);
+    setApplied((prev) => {
+      const next = new Map(prev);
+      next.delete(outstanding.lineKey);
+      return next;
+    });
+  };
+
+  // The rows as the customer currently sees them: server truth with this
+  // session's own corrections laid over it. `source: "line"` on an overlaid row
+  // is the truth about it — the customer did change it — and matches what the
+  // next server render will say.
+  const visibleRows = useMemo(
+    () =>
+      filtered.map((row) => {
+        const edit = applied.get(row.lineKey);
+        return edit
+          ? {
+              ...row,
+              category: edit.category,
+              workUsePercent: edit.workUsePercent,
+              source: "line" as const,
+            }
+          : row;
+      }),
+    [filtered, applied],
+  );
+
+  const editable = ownership !== undefined || onSave !== undefined;
+
   return (
-    <ul data-slot="transaction-ledger" className="text-sm">
-      {visibleRows.map((row) => (
-        <li
-          key={row.lineKey}
-          data-testid="ledger-row"
-          className="flex flex-col gap-1 border-border border-b py-2 last:border-b-0"
+    <div>
+      {/* ⚠️ AN UNDO BAR, NEVER A CONFIRM DIALOG. A dialog asks a subbie to
+          commit before they can see what the change did; the bar lets the row
+          change at once and offers a way back. It sits ABOVE the list so it is
+          on screen wherever in a four-hundred-row ledger the corrected payment
+          happens to be. `aria-live` so it is announced rather than merely
+          drawn. */}
+      {pending ? (
+        <div
+          data-testid="ledger-undo"
+          aria-live="polite"
+          className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm"
         >
-          {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
+          <span>Saved your change to this payment.</span>
+          <Button type="button" variant="subtle-link" size="xs" onClick={undo}>
+            Undo
+          </Button>
+        </div>
+      ) : null}
+      {failed ? (
+        <p
+          data-testid="ledger-save-error"
+          aria-live="polite"
+          className="mb-2 text-destructive text-sm"
+        >
+          {failed}
+        </p>
+      ) : null}
+      <ul data-slot="transaction-ledger" className="text-sm">
+        {visibleRows.map((row) => (
+          <li
+            key={row.lineKey}
+            data-testid="ledger-row"
+            className="flex flex-col gap-1 border-border border-b py-2 last:border-b-0"
+          >
+            {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
               `GroupLines`: five-plus columns do not fit a phone, and without
               both the description is the only flexible column, so it absorbs
               every pixel the others do not want and wraps character by
               character into a ribbon (Gabriel, 10 Sep 2026). */}
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <span className="text-muted-foreground">{row.date}</span>
-            {/* Raw bank narrative, rendered as text, never as markup.
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <span className="text-muted-foreground">{row.date}</span>
+              {/* Raw bank narrative, rendered as text, never as markup.
                 `break-words` lets a long narrative wrap onto a second line
                 rather than being truncated with no way to read the tail;
                 `title` covers the pointer-device hover case. */}
-            <span
-              data-testid="ledger-row-description"
-              className="min-w-[12rem] flex-1 break-words"
-              title={row.description}
-            >
-              {row.description}
-            </span>
-            <span className="tabular-nums">{formatPence(row.amountPence)}</span>
-            <span className="shrink-0 text-muted-foreground">
-              {row.category === null
-                ? "Not yet classified"
-                : (expenseCategoryById(row.category)?.label ??
-                  "Not yet classified")}
-            </span>
-            <StatementCell fileIndex={row.sourceFileIndex} />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-            <span>{provenanceLabel(row.source)}</span>
-            {/* Only shown away from 100%: "100% for work" explains nothing and
+              <span
+                data-testid="ledger-row-description"
+                className="min-w-[12rem] flex-1 break-words"
+                title={row.description}
+              >
+                {row.description}
+              </span>
+              <span className="tabular-nums">
+                {formatPence(row.amountPence)}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {row.category === null
+                  ? "Not yet classified"
+                  : (expenseCategoryById(row.category)?.label ??
+                    "Not yet classified")}
+              </span>
+              <StatementCell fileIndex={row.sourceFileIndex} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+              <span>{provenanceLabel(row.source)}</span>
+              {/* Only shown away from 100%: "100% for work" explains nothing and
                 is noise on every single row, since 100 is the default. */}
-            {row.workUsePercent !== 100 ? (
-              <span>{row.workUsePercent}% for work</span>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ul>
+              {row.workUsePercent !== 100 ? (
+                <span>{row.workUsePercent}% for work</span>
+              ) : null}
+              {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key.
+                  `EditCell` seeds its draft from the row once, and closing the
+                  control does not unmount it, so without this a subbie who
+                  corrects a payment and reopens it would be shown the values
+                  from BEFORE their own change, and an Undo would leave the
+                  stale draft in place too. Remounting on a value change reseeds
+                  the draft from what is actually on screen. */}
+              <EditCell
+                key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                row={row}
+                editable={editable}
+                open={editing === row.lineKey}
+                onOpen={() => {
+                  setFailed(null);
+                  setEditing(row.lineKey);
+                }}
+                onCancel={() => setEditing(null)}
+                onSave={save}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * One payment's "Change this" control: a category picker and a work share.
+ *
+ * ⛔ IT DECLINES RATHER THAN DOING NOTHING. A group whose claim ignores
+ * per-line decisions (`LedgerRow.lineEditable` false, from `isLineEditable`)
+ * gets a sentence saying so instead of a button, because a control that writes
+ * a row nothing reads is worse than no control at all — the subbie would click,
+ * watch the row change, and find their refund unmoved with nothing to explain
+ * it. `POST /api/dashboard/dispositions` refuses the same lines from the same
+ * predicate, so this is a disclosure of a real rule rather than the rule itself.
+ */
+function EditCell({
+  row,
+  editable,
+  open,
+  onOpen,
+  onCancel,
+  onSave,
+}: {
+  row: LedgerRow;
+  editable: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onCancel: () => void;
+  onSave: (edit: LedgerEdit) => void;
+}) {
+  // `NOT_BUSINESS` is the sentinel for "not for the business"; a real category
+  // shows as itself. Seeded from what the row currently says, so opening the
+  // control and saving with no change is a no-op the customer can see is one.
+  const [choice, setChoice] = useState<string>(row.category ?? NOT_BUSINESS);
+  const [shareText, setShareText] = useState<string>(
+    String(row.workUsePercent),
+  );
+
+  if (!editable) return null;
+
+  if (!row.lineEditable) {
+    return (
+      <span data-testid="ledger-row-not-editable" className="shrink-0">
+        We answer this merchant as a whole, so this payment can&apos;t be
+        changed on its own.
+      </span>
+    );
+  }
+
+  if (!open) {
+    return (
+      <span className="shrink-0">
+        <Button type="button" variant="subtle-link" size="xs" onClick={onOpen}>
+          Change this
+        </Button>
+      </span>
+    );
+  }
+
+  const notBusiness = choice === NOT_BUSINESS;
+  const share = Number.parseInt(shareText, 10);
+  // Refused rather than coerced: a blank or out-of-range share is a question
+  // about what the customer meant, and guessing at it puts a figure they never
+  // gave onto their return. The route refuses the same values.
+  const shareValid = Number.isInteger(share) && share >= 0 && share <= 100;
+
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`cat-${row.lineKey}`}>
+        What was this payment for?
+      </label>
+      <select
+        id={`cat-${row.lineKey}`}
+        className={cn(CATEGORY_SELECT_CLASS, "max-w-56")}
+        value={choice}
+        onChange={(e) => setChoice(e.target.value)}
+      >
+        <CategoryOptions notBusinessLabel="Not for the business" />
+      </select>
+      {/* Hidden for "not for the business": such a line claims nothing, so a
+          work share for it is a figure with no meaning. The saved value is 0,
+          set below, never whatever was last typed here. */}
+      {notBusiness ? null : (
+        <>
+          <label className="sr-only" htmlFor={`share-${row.lineKey}`}>
+            How much of it was for work?
+          </label>
+          <Input
+            id={`share-${row.lineKey}`}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            className="h-8 w-20"
+            value={shareText}
+            aria-invalid={shareValid ? undefined : true}
+            onChange={(e) => setShareText(e.target.value)}
+          />
+          <span>% for work</span>
+        </>
+      )}
+      <Button
+        type="button"
+        variant="secondary"
+        size="xs"
+        disabled={!notBusiness && !shareValid}
+        onClick={() =>
+          onSave({
+            lineKey: row.lineKey,
+            merchantKey: row.merchantKey,
+            category: notBusiness ? null : (choice as ExpenseCategoryId),
+            // ⚠️ 0, NOT the typed share, for a line the customer has just said
+            // was not for the business. Carrying a stale 100 across would
+            // record "not for the business, fully work-use", which reads as a
+            // contradiction in the evidence pack even though it claims nothing.
+            workUsePercent: notBusiness ? 0 : share,
+          })
+        }
+      >
+        Save
+      </Button>
+      <Button type="button" variant="subtle-link" size="xs" onClick={onCancel}>
+        Cancel
+      </Button>
+    </span>
   );
 }
 

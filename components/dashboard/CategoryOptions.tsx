@@ -13,6 +13,20 @@ import {
   NOT_BUSINESS,
   TRANSACTION_CATEGORIES,
 } from "@/lib/expense-form/transaction-categories";
+import { cn } from "@/lib/utils";
+
+/**
+ * The native `<select>` class every surface rendering `CategoryOptions` uses.
+ *
+ * ⚠️ Native rather than a Base UI Select, for the reason `ExpenseCardView`
+ * records at its own copy: Base UI's Select needs a controlled open state this
+ * control has no use for. `ExpenseCardView` and `QuestionRunner` each still
+ * carry an identical private copy; they should converge on this one, but they
+ * are left alone here rather than restyled in a commit about the ledger.
+ */
+export const CATEGORY_SELECT_CLASS = cn(
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
+);
 
 export function CategoryOptions({
   notBusinessLabel,

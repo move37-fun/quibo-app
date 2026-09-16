@@ -3,11 +3,37 @@ import type {
   CandidateLine,
   MerchantGroup,
   Proposal,
+  ProposalOutcome,
 } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import type { Disposition } from "./store";
 
 export type LineSource = "suggested" | "bulk" | "line";
+
+/**
+ * Whether a group's CLAIM would actually read a per-line decision.
+ *
+ * ⛔ THE ONE PREDICATE, SHARED BY THE LEDGER AND THE WRITE ROUTE, and that
+ * sharing is the whole point. Only `applyAnswers`' `proposed` branch consults
+ * dispositions: a rescued group (`personal` put back into a category) and an
+ * unplaceable one (`place_unknown`, `cash_withdrawal`) are claimed group-wide
+ * through `claimRescuedGroup`, which never looks at a line. A per-line edit
+ * inside one of those would be stored and read by nothing, so the subbie would
+ * click, the row would change, and no figure would move.
+ *
+ * So the ledger DECLINES to offer the control on such a group and says why, and
+ * `POST /api/dashboard/dispositions` refuses the same lines with a 409 — a
+ * control that silently does nothing is worse than no control, and a UI-only
+ * decline would still let a direct POST mint the unread row.
+ *
+ * ⚠️ WIDEN THIS ONLY BY WIDENING THE READ PATH FIRST. The day `applyAnswers`
+ * honours lines inside a rescued group, this predicate is where that becomes
+ * visible to the customer; loosening it beforehand reintroduces exactly the
+ * dead control it exists to prevent.
+ */
+export function isLineEditable(outcome: ProposalOutcome): boolean {
+  return outcome.kind === "proposed";
+}
 
 export interface ResolvedLine {
   lineKey: string;

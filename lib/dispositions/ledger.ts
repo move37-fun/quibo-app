@@ -18,6 +18,7 @@ import type {
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import type { Pence } from "@/lib/statement-parse/money";
 import {
+  isLineEditable,
   type LineSource,
   type ResolvedLine,
   resolveGroupLines,
@@ -35,6 +36,21 @@ export interface LedgerRow {
   workUsePercent: number;
   source: LineSource;
   sourceFileIndex: number | null;
+  /**
+   * Whether correcting THIS payment on its own would actually change anything.
+   *
+   * ⛔ FALSE MEANS THE LEDGER DECLINES TO OFFER THE CONTROL, and says why. See
+   * `isLineEditable`: only `applyAnswers`' `proposed` branch reads per-line
+   * decisions, so a rescued or unplaceable group would store an edit and claim
+   * group-wide regardless. `POST /api/dashboard/dispositions` refuses the same
+   * lines from the same predicate, so this is not merely a presentational hint.
+   *
+   * ⚠️ FALSE FOR A GROUP WITH NO PROPOSAL AT ALL. Such a group is rendered
+   * (hiding real spend from the one screen that shows everything would be
+   * worse) but `applyAnswers` never visits it, so nothing it stored would be
+   * read either.
+   */
+  lineEditable: boolean;
 }
 
 /** Every field is ANDed by `filterLedger` below: two chips narrow, never widen. */
@@ -92,6 +108,10 @@ export function buildLedger(
   const rows: LedgerRow[] = [];
   for (const group of groups) {
     const proposal = proposalsByMerchantKey.get(group.merchantKey);
+    // No proposal at all means `applyAnswers` never visits this group, so a
+    // per-line edit here would be stored and read by nothing — the same reason
+    // `isLineEditable` refuses a rescued or unplaceable one.
+    const lineEditable = proposal ? isLineEditable(proposal.outcome) : false;
     // A group with no proposal has never been classified. Skipping it would
     // hide real spend from the one screen that claims to show everything, so
     // it is rendered with a null category and no decision instead.
@@ -112,6 +132,7 @@ export function buildLedger(
         // a `StatementLink` tests `=== null` rather than falsiness, because 0
         // is the FIRST file of a batch and therefore the commonest value.
         sourceFileIndex: r.line.sourceFileIndex ?? null,
+        lineEditable,
       });
     }
   }
