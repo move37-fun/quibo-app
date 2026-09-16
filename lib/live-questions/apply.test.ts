@@ -1551,6 +1551,33 @@ describe("applyAnswers with dispositions", () => {
     expect(
       applied.confirmed.find((c) => c.category === "materials")?.claimablePence,
     ).toBe(6020);
+    // ⛔⛔ AND NOTHING IS ASKING. This assertion looks backwards and is not: the
+    // review expected a `vehicle_attribution` question here, on the reasoning
+    // that an outstanding question is what makes "neither bucket" safe rather
+    // than a silent drop. It does not exist, and the assertion is written this
+    // way to PIN THE GAP rather than let a future reader assume the safety net
+    // is there.
+    //
+    // WHY. `buildQuestions` computes `motorDisposed` from the GROUP's effective
+    // category (questions.ts:397, the same shape apply.ts uses), and this group
+    // is materials. Only a group whose OWN category is `motor_and_fuel` reaches
+    // `pushAttribution`. `buildQuestions` knows nothing about dispositions, so a
+    // line re-categorised into motor spend inside a non-motor group is asked
+    // about by nobody — it is neither claimed, nor excluded, nor outstanding.
+    //
+    // ⚠️ UNREACHABLE TODAY, for exactly the reason the two fall-backs above are
+    // safe today: the group fan-out is the only writer, so a line cannot carry a
+    // category its group does not. The day a per-line category control ships,
+    // this becomes a real silent drop and `buildQuestions` has to learn about
+    // dispositions — the same prerequisite, on the same task.
+    expect(
+      applied.outstanding.some(
+        (q) =>
+          q.kind === "vehicle_attribution" &&
+          "group" in q &&
+          q.group.merchantKey === "screwfix",
+      ),
+    ).toBe(false);
   });
 
   it("⛔ refuses a line RE-CATEGORISED into use of home", () => {
@@ -1766,5 +1793,94 @@ describe("applyAnswers with dispositions", () => {
     expect(confirmed).toHaveLength(1);
     expect(confirmed[0]?.claimablePence).toBe(27765); // 37020 × 75%
     expect(confirmed[0]?.claimablePence).not.toBe(37020);
+  });
+
+  it("takes the disposition path when the rows DO carry the declared work amount", () => {
+    // ⚠️ THE ARITHMETIC COUNTERPART to the test above, and the pair is the point.
+    // The fall-back test catches a guard that NEVER FIRES (it would claim 37020);
+    // only this one catches a guard that fires with the WRONG SHARE, because it
+    // asserts the per-cluster figures the derived 75% produces rather than a
+    // group total. Invert the derivation to 25 and `expected` stops matching the
+    // rows' 75, so this falls back to a single 27,765p claim and fails.
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const all = new Map(
+      keys.map((k) => [
+        k,
+        disposition({
+          lineKey: k,
+          category: "materials",
+          workUsePercent: 75,
+          decidedBy: "bulk",
+        }),
+      ]),
+    );
+    all.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        category: "tools_and_equipment",
+        workUsePercent: 75,
+      }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [
+        ACCEPTED,
+        {
+          questionId: questionId("group_work_amount", "screwfix"),
+          kind: "group_work_amount",
+          merchantKey: "screwfix",
+          workPence: 27765, // 75% of 37020, exactly
+        },
+      ],
+      [],
+      [],
+      all,
+    );
+    expect(
+      confirmed.find((c) => c.category === "materials")?.claimablePence,
+    ).toBe(4515); // (4820 + 1200) × 75%
+    expect(
+      confirmed.find((c) => c.category === "tools_and_equipment")
+        ?.claimablePence,
+    ).toBe(23250); // 31000 × 75%
+    // The clusters still sum to the amount the customer declared as work — the
+    // split changed which box each part lands in, never the total claimed.
+    expect(confirmed.reduce((t, c) => t + c.claimablePence, 0)).toBe(27765);
+  });
+
+  it("claims the rows' own reduced share when NO group-level answer survives", () => {
+    // `groupWorkSharePercent` returns null — there is no `apportionment` and no
+    // `group_work_amount` — so `dispositionsHonorGroupShare` has nothing to
+    // require and the rows' own 60% governs. INTENDED, and an under-claim
+    // relative to the group path (which would claim the full 37,020p): the rows
+    // are a narrower statement than the group answer, and honouring the narrower
+    // one is the direction that cannot put spend on a return the customer did
+    // not put there.
+    const g = group(THREE);
+    const all = new Map(
+      dispositionKeys(g.lines).map((k) => [
+        k,
+        disposition({
+          lineKey: k,
+          category: "materials",
+          workUsePercent: 60,
+          decidedBy: "bulk",
+        }),
+      ]),
+    );
+
+    const { confirmed } = applyAnswers(
+      [proposalFor(g)],
+      [ACCEPTED],
+      [],
+      [],
+      all,
+    );
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]?.claimablePence).toBe(22212); // 37020 × 60%
+    expect(confirmed[0]?.basis?.privateUsePercent).toBe(40);
   });
 });

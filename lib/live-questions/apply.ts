@@ -240,14 +240,28 @@ function declaredWorkPence(
  * keys survive, so the group is not fully decided and falls back to the
  * group-keyed path rather than emitting no cluster at all.
  *
- * ⚠️ THE RESIDUAL, STATED RATHER THAN HIDDEN. While ANY line of a group is
- * undecided, the decided lines' dispositions are ignored entirely — including a
- * line the customer marked "not for the business". That is exactly today's
- * behaviour (the whole group is claimed under the group's answer), so it is
- * never WORSE than the pre-disposition path, and it resolves the moment the last
- * line is decided. Honouring a partial decision instead needs the undecided
- * remainder surfaced as OUTSTANDING, which `buildQuestions` cannot do until it
- * learns about dispositions — a later task, not a silent drop today.
+ * ⛔⛔ THE FALL-BACK ITSELF OVER-CLAIMS, AND ONE PRECONDITION IS ALL THAT MAKES
+ * IT SAFE. Falling back ignores the decided lines entirely — INCLUDING a line the
+ * customer marked "not for the business" — and claims the WHOLE group under the
+ * group's answer. So a group holding one line excluded by the customer plus one
+ * line nobody has decided yet CLAIMS THE EXCLUDED SPEND. That is an over-claim,
+ * the same direction the work-share guard below exists to prevent, and saying
+ * only that it "matches today's behaviour" answers a different question than the
+ * one that matters.
+ *
+ * ⛔ THE SAFETY CONDITION, WHICH IS NOT PERMANENT: it is safe today ONLY because
+ * every disposition row currently mirrors its group answer. The sole writer is
+ * the group-level fan-out (`workUsePercentFromAnswer`), so no line can disagree
+ * with its siblings and "ignore the lines, claim the group" cannot differ from
+ * what the lines said. THE MOMENT A PER-LINE EXCLUSION WRITER EXISTS — a ledger
+ * control letting a subbie mark ONE payment as not for the business — this
+ * fall-back silently re-claims that payment whenever any sibling line is
+ * undecided. Whoever builds that control owns this: either the gate loosens to
+ * "any decided" with the undecided remainder surfaced as OUTSTANDING (which
+ * `buildQuestions` cannot do until it learns about dispositions), or this
+ * function must stop ignoring a decided exclusion. Do not treat the present
+ * safety as a property of this code; it is a property of there being only one
+ * writer.
  *
  * The `size === 0` short-circuit is not only an optimisation: it is what makes
  * "a lead with no dispositions is byte-identical to today" true by inspection
@@ -317,6 +331,19 @@ function groupWorkSharePercent(
  * ran against a different answer, or ran before the answer existed, and the only
  * safe response is to fall back to the group path rather than claim a share
  * nobody recorded.
+ *
+ * ⛔ THIS FALL-BACK DISCARDS PER-LINE CATEGORY CORRECTIONS TOO, AND IT
+ * OVER-CLAIMS BY THE SAME ROUTE AS `everyLineDecided`'s. Returning false sends
+ * the whole group down the group path, so a line the customer re-categorised is
+ * claimed under the group's category instead, and a line the customer marked
+ * "not for the business" is claimed at all. The share it protects is the bigger
+ * exposure (a missing reduction is the full group total), so the trade is right
+ * — but it is a trade, not a free refusal.
+ *
+ * ⛔ SAME SAFETY CONDITION as `everyLineDecided`: harmless today only because the
+ * group fan-out is the sole writer, so no line carries a category or an exclusion
+ * its group does not. A per-line control makes both fall-backs lossy in the
+ * over-claiming direction on the day it ships.
  *
  * Every line is decided by the time this is called (`everyLineDecided` gates
  * it), so `decided` is not re-checked here.
@@ -684,9 +711,23 @@ export function applyAnswers(
             ? dispositionFor(group.merchantKey)
             : "claim";
         // Unattributed motor spend is OUTSTANDING, never excluded — the same
-        // reading the group path takes two guards up. questions.ts is still
-        // asking which vehicle it belongs to, so recording an exclusion here
-        // would answer a question the customer is being asked.
+        // reading the group path takes two guards up. Excluding it would assert
+        // "mileage already claimed this", which may simply be false: the vehicle
+        // it belongs to might be the one on actual costs.
+        //
+        // ⛔ BUT THE GROUP PATH'S SAFETY NET DOES NOT EXTEND HERE, AND THE
+        // DIFFERENCE IS NOT OBVIOUS. There, questions.ts is asking which vehicle
+        // the spend was for, so "neither bucket" means "we are still asking".
+        // Here the group's own category is what `buildQuestions` reads
+        // (questions.ts:397 computes `motorDisposed` from it, exactly as this
+        // function does), so a line re-categorised INTO motor spend inside a
+        // non-motor group is asked about by nobody: not claimed, not excluded,
+        // not outstanding. Unreachable while the group fan-out is the only
+        // writer of dispositions — a line cannot carry a category its group does
+        // not — and a real silent drop the day a per-line category control
+        // ships. `buildQuestions` must learn about dispositions before then;
+        // pinned by the `leaves an UNATTRIBUTED motor line outstanding` test,
+        // which asserts the ABSENCE of the question on purpose.
         if (clusterDisposition === "unattributed") continue;
         const refusal =
           refusalBeforeAsking(claim.category, clusterDisposition) ??
