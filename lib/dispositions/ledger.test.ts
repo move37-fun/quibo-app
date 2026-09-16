@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CandidateLine } from "@/lib/expense-categorize/types";
+import { asProposal, type CandidateLine } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { buildLedger, filterLedger } from "./ledger";
 import { disposition, group, proposalFor } from "./test-fixtures";
@@ -25,6 +25,17 @@ const proposals = new Map([
   ["shell", proposalFor(SHELL)],
 ]);
 
+// A group with NO entry in `proposals`, exercising `unclassifiedLines`: it has
+// never been classified, so `buildLedger` must still show its spend rather
+// than silently drop it because no proposal exists to fall back to.
+const COSTA = {
+  ...group([
+    line("2025-07-01", "COSTA COFFEE", 350),
+    line("2025-07-15", "COSTA COFFEE", 400),
+  ]),
+  merchantKey: "costa",
+};
+
 describe("buildLedger", () => {
   it("flattens every group into one list, newest payment first", () => {
     const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
@@ -43,6 +54,41 @@ describe("buildLedger", () => {
   it("gives a line with no sourceFileIndex an explicit null, never undefined", () => {
     const rows = buildLedger([SHELL], proposals, new Map());
     expect(rows[0].sourceFileIndex).toBeNull();
+  });
+
+  it("still shows a group with no proposal, as unclassified rather than hidden", () => {
+    // COSTA has no entry in `proposals`, so this exercises `unclassifiedLines`.
+    const rows = buildLedger([COSTA], proposals, new Map());
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r.category).toBeNull();
+      expect(r.workUsePercent).toBe(100);
+      expect(r.source).toBe("suggested");
+    }
+    // Neither COSTA line carries a sourceFileIndex: confirms the same `?? null`
+    // normalisation applies on the no-proposal path, not only alongside a proposal.
+    expect(rows.every((r) => r.sourceFileIndex === null)).toBe(true);
+  });
+
+  it("honours a disposition on an otherwise-unclassified group's line, leaving its sibling suggested", () => {
+    const keys = dispositionKeys(COSTA.lines);
+    const dispositions = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          merchantKey: "costa",
+          category: "tools_and_equipment",
+        }),
+      ],
+    ]);
+    const rows = buildLedger([COSTA], proposals, dispositions);
+    const decidedRow = rows.find((r) => r.lineKey === keys[0]);
+    const siblingRow = rows.find((r) => r.lineKey === keys[1]);
+    expect(decidedRow?.category).toBe("tools_and_equipment");
+    expect(decidedRow?.source).toBe("line");
+    expect(siblingRow?.category).toBeNull();
+    expect(siblingRow?.source).toBe("suggested");
   });
 });
 
@@ -66,6 +112,28 @@ describe("filterLedger", () => {
     const got = filterLedger(rows, { notClaimed: true });
     expect(got).toHaveLength(1);
     expect(got[0].date).toBe("2025-04-12");
+  });
+
+  it("notClaimed excludes an outstanding suggested null-category row, keeping only the genuinely excluded one", () => {
+    // An `unplaceable` proposal gives a "suggested" row with a null category:
+    // outstanding ("we cannot say and nor have you"), not excluded. A filter
+    // that checked `category === null` alone, with no `source` clause, would
+    // wrongly return this row too.
+    const mystery = {
+      ...group([line("2025-08-01", "MYSTERY MERCHANT", 500)]),
+      merchantKey: "mystery",
+    };
+    const unplaceable = asProposal({
+      group: mystery,
+      outcome: { kind: "unplaceable", reason: "Can't tell what this is." },
+    });
+    const rows = buildLedger(
+      [SCREWFIX, mystery],
+      new Map([...proposals, ["mystery", unplaceable]]),
+      decided(),
+    );
+    const got = filterLedger(rows, { notClaimed: true });
+    expect(got.map((r) => r.date)).toEqual(["2025-04-12"]);
   });
 
   it("search matches the raw narrative, case-insensitively", () => {
