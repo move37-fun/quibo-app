@@ -180,8 +180,13 @@ vi.mock("@/lib/auth/customer-session", async () => {
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: async () => state.cases,
 }));
+// Spy rather than a bare stub: this is one of the THREE reads that decide the
+// FIGURE (alongside listAnswers/listAnswerScopes below), and must be proven
+// to run against the lead resolved from ownership — token or session — never
+// a lead id a caller merely named in the body.
+const loadCaseProposals = vi.fn(async (_leadId: string) => state.proposals);
 vi.mock("@/lib/live-questions/case-proposals", () => ({
-  loadCaseProposals: async () => state.proposals,
+  loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
 }));
 // Spies rather than bare stubs: WHICH owner these two are scoped to is the
 // difference between reading this subbie's vehicles and a stranger's, and a
@@ -190,15 +195,26 @@ const listMethodLocks = vi.fn(
   async (_owner: unknown): Promise<unknown[]> => [],
 );
 const listVehicles = vi.fn(async (_owner: unknown): Promise<unknown[]> => []);
+// Spies, like loadCaseProposals above: these two, plus it, are the reads
+// that decide the FIGURE a customer authorises. A mutation that passed the
+// body's `claimedLeadId` to any of them instead of the lead resolved from
+// ownership would previously have been invisible to this file's mocks.
+const listAnswers = vi.fn(
+  async (_leadId: string): Promise<unknown[]> => state.answers,
+);
+const listAnswerScopes = vi.fn(
+  async (_leadId: string): Promise<ReadonlyMap<string, string | null> | null> =>
+    state.answerScopes,
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
-    listAnswers: async () => state.answers,
+    listAnswers: (leadId: string) => listAnswers(leadId),
     listMethodLocks: (owner: unknown) => listMethodLocks(owner),
     listVehicles: (owner: unknown) => listVehicles(owner),
     // The route reads this to drop any answer a later upload has outgrown
     // BEFORE applyAnswers — it used to skip the read entirely, which is why
     // this mock did not have the method at all.
-    listAnswerScopes: async () => state.answerScopes,
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
   }),
 }));
 
@@ -282,6 +298,9 @@ beforeEach(() => {
   taxContextFor.mockClear();
   listMethodLocks.mockClear();
   listVehicles.mockClear();
+  listAnswers.mockClear();
+  listAnswerScopes.mockClear();
+  loadCaseProposals.mockClear();
   sessionGate.calls = 0;
 });
 
@@ -824,6 +843,32 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(latestMandateForLead).toHaveBeenCalledWith("lead-from-token");
   });
 
+  it("reads the FIGURE-deciding data (answers, proposals, scopes) for the token's lead, never a rival leadId in the body", async () => {
+    // The three reads that decide the FIGURE itself, as distinct from the
+    // reads above that decide the CHARGE. A rival id in the body makes the
+    // assertion meaningful: without one, a mutation reading `claimedLeadId`
+    // instead of the token's resolved lead would still satisfy an assertion
+    // against "lead-from-token", since nothing in the fixture disagrees.
+    const res = await POST(
+      post({ ownership: TOKEN, leadId: "lead-belonging-to-someone-else" }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(listAnswers).toHaveBeenCalledWith("lead-from-token");
+    expect(loadCaseProposals).toHaveBeenCalledWith("lead-from-token");
+    expect(listAnswerScopes).toHaveBeenCalledWith("lead-from-token");
+    // And never once against the rival id from the body.
+    expect(listAnswers).not.toHaveBeenCalledWith(
+      "lead-belonging-to-someone-else",
+    );
+    expect(loadCaseProposals).not.toHaveBeenCalledWith(
+      "lead-belonging-to-someone-else",
+    );
+    expect(listAnswerScopes).not.toHaveBeenCalledWith(
+      "lead-belonging-to-someone-else",
+    );
+  });
+
   it("attributes the authorisation to NOBODY: profile_id is null", async () => {
     // NULL means "authorised by the holder of the upload token for this lead".
     // A token proves the CASE, never the PERSON, so naming a profile here would
@@ -876,6 +921,41 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(statuses).toEqual([404, 404, 404]);
     // Deep equality, so an extra field on any one of them fails: a `reason` or a
     // `leadId` added later to "help the client" would be the leak.
+    expect(bodies).toEqual([
+      { error: "not_found" },
+      { error: "not_found" },
+      { error: "not_found" },
+    ]);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("gives an unknown token, an expired one and a lead with no tax year the SAME 404 body", async () => {
+    // ⚠️ A missing tax year on the token branch must NOT fall through to the
+    // session branch's `lead_missing_tax_year` 400: that split would be an
+    // oracle for "that token was real" — reachable today only because
+    // `leads.tax_year` is NOT NULL, a constraint in a different file this
+    // route should not depend on. Asserted with toEqual on the parsed body,
+    // not a status-code check alone, so an extra field on any one of them
+    // (a `reason`, a `leadId`) would fail this test even if the status matched.
+    const statuses: number[] = [];
+    const bodies: unknown[] = [];
+
+    for (const token of ["tok_never_existed", "tok_expired_yesterday"]) {
+      tokenState.leadFromToken = null;
+      const res = await POST(post({ ownership: { kind: "token", token } }));
+      statuses.push(res.status);
+      bodies.push(await res.json());
+    }
+
+    // A live token whose lead resolves, but carries no tax year.
+    tokenState.leadFromToken = "lead-from-token";
+    tokenState.taxContext = { taxYear: null, taxRegion: null };
+    const res = await POST(post({ ownership: TOKEN }));
+    statuses.push(res.status);
+    bodies.push(await res.json());
+
+    expect(statuses).toEqual([404, 404, 404]);
     expect(bodies).toEqual([
       { error: "not_found" },
       { error: "not_found" },

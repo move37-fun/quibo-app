@@ -190,6 +190,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "not_found" }, { status: 404 });
       }
 
+      // ⛔ SAME 404 AS EVERY OTHER UNRESOLVABLE TOKEN, deliberately NOT the
+      // shared 400 below. `leads.tax_year` has been NOT NULL since migration
+      // 20260812120000, which is why this is unreachable in practice today —
+      // but a security property should never rest on a constraint in a
+      // different file. Falling through to the 400 here would make the
+      // 400-vs-404 split itself an oracle for "that token was real": an
+      // attacker probing tokens would learn a 400 means the lead exists.
+      if (!context.taxYear) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
       leadId = resolved;
       // Nobody's identity has been proved, so nobody is attributable. Recorded
       // as NULL rather than guessed at from the lead's (never verified) email.
@@ -205,7 +216,11 @@ export async function POST(request: Request) {
 
   // Refused rather than defaulted, exactly as the answers route does: a subbie
   // can claim four years back and the year is never shown, so a misattribution
-  // would be invisible.
+  // would be invisible. SESSION-BRANCH ONLY in practice: the token branch
+  // already refused its own missing-tax-year case above with the non-
+  // enumerating 404, since that caller has proved nothing about who they are
+  // and a useful 400 would leak that the token was real. A signed-in caller
+  // has already proved their identity and deserves the specific error.
   if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
