@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
@@ -513,5 +519,169 @@ describe("TransactionLedger — correcting one payment", () => {
       view.unmount();
     });
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * ⚠️ TWO DELIBERATE CORRECTIONS TO THE BRIEF'S LITERAL TEST CODE, both kept
+ * rather than pasted verbatim:
+ *
+ *  1. Every render below passes `ownership={TOKEN_OWNERSHIP}`. Without it (as
+ *     the brief's own snippets have it) `editable` is false — exactly the
+ *     invariant the module doc states ("Absent means READ-ONLY: no control is
+ *     offered at all") and the "offers no correction control at all without a
+ *     proof of ownership" test above already pins — so no selection checkbox
+ *     would ever render and every one of these tests would fail immediately
+ *     at its first `getByTestId("ledger-select-…")`. Loosening that gate for
+ *     bulk edit alone, instead, would let a genuinely read-only mount show a
+ *     working "Set all" bar with no way to save it.
+ *  2. The bulk category option is queried as "Phone & internet" — the REAL
+ *     label in `config/expense-categories.ts` — not the brief's "Phone and
+ *     internet", which does not exist anywhere in the codebase and would
+ *     never match an accessible name computed from that config.
+ */
+describe("TransactionLedger bulk edit", () => {
+  const threeRows = [
+    row({ lineKey: "a" }),
+    row({ lineKey: "b" }),
+    row({ lineKey: "c" }),
+  ];
+
+  const stubFetch = (ok: boolean) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok }), { status: ok ? 200 : 500 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  const selectRows = (...keys: string[]) => {
+    for (const key of keys) {
+      fireEvent.click(screen.getByTestId(`ledger-select-${key}`));
+    }
+  };
+
+  it("sets several rows to one category in ONE request", async () => {
+    const fetchMock = stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "c");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.edits).toHaveLength(2);
+    expect(
+      body.edits.map((e: { lineKey: string }) => e.lineKey).sort(),
+    ).toEqual(["a", "c"]);
+  });
+
+  it("stamps decidedBy 'line' for a multi-select, since the subbie picked the rows", async () => {
+    const fetchMock = stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "b");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // ⚠️ 'line', NOT 'bulk'. 'bulk' means "this came from answering a whole
+    // group", which is what the provenance label promises the subbie. Ticking
+    // two rows by hand is two line decisions, and labelling them 'bulk' would
+    // tell them their group answer did something it did not do.
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    for (const edit of body.edits)
+      expect(edit.decidedBy ?? "line").toBe("line");
+  });
+
+  it("clears the selection after a successful write", async () => {
+    stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "b");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() => expect(screen.queryByText(/2 selected/i)).toBeNull());
+  });
+
+  it("leaves the selection intact when the write fails, so nothing is silently lost", async () => {
+    stubFetch(false);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+    selectRows("a", "b");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/couldn't save/i)).toBeTruthy(),
+    );
+    expect(screen.getByText(/2 selected/i)).toBeTruthy();
+  });
+
+  /**
+   * C2, carried from earlier tasks' reviews and not in the brief's literal
+   * test list: select-all must filter a row the case has decided as a whole,
+   * because the route 409s the WHOLE batch if it contains one. There is no
+   * checkbox for such a row at all, so it can never be swept in — filtering at
+   * selection time rather than re-checking at submit time.
+   */
+  it("SELECT ALL skips a row the case decided as a whole", async () => {
+    const fetchMock = stubFetch(true);
+    render(
+      <TransactionLedger
+        rows={[
+          row({ lineKey: "a" }),
+          row({ lineKey: "b", notEditableReason: "decided_as_a_whole" }),
+          row({ lineKey: "c" }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+    // Nothing to sweep the non-editable row WITH: it never gets a checkbox.
+    expect(screen.queryByTestId("ledger-select-b")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("ledger-select-all"));
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(
+      body.edits.map((e: { lineKey: string }) => e.lineKey).sort(),
+    ).toEqual(["a", "c"]);
+  });
+
+  /**
+   * The pending-edit interaction this task's brief asks to be decided
+   * deliberately: a single-row edit still waiting out its undo window must
+   * not be silently dropped by a bulk action that fires before the window
+   * closes. It is flushed — sent in its own request — immediately, before the
+   * bulk write goes out in a second, separate request.
+   */
+  it("flushes an outstanding single-row edit before firing the bulk write", async () => {
+    const fetchMock = stubFetch(true);
+    render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
+    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
+      target: { value: "other" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // Still inside its own undo window: nothing sent yet.
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    selectRows("a", "c");
+    fireEvent.click(screen.getByRole("button", { name: /set all/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).edits).toEqual([
+      expect.objectContaining({ lineKey: "b" }),
+    ]);
+    expect(
+      JSON.parse(fetchMock.mock.calls[1][1].body)
+        .edits.map((e: { lineKey: string }) => e.lineKey)
+        .sort(),
+    ).toEqual(["a", "c"]);
   });
 });

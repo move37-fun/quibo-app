@@ -13,7 +13,10 @@ import {
   type LedgerRow,
 } from "@/lib/dispositions/ledger";
 import type { NotEditableReason } from "@/lib/dispositions/resolve";
-import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
+import {
+  NOT_BUSINESS,
+  TRANSACTION_CATEGORIES,
+} from "@/lib/expense-form/transaction-categories";
 import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
@@ -72,6 +75,33 @@ const UNDO_WINDOW_MS = 6000;
  * `filterLedger` a sweep card and the interactive chips (Task 12) will later
  * call — it is how a sweep card's "See the 7 payments" link opens this
  * component straight onto one merchant group's rows.
+ *
+ * MULTI-SELECT (Task 12) IS A SEPARATE WRITE PATH FROM THE PER-ROW ONE, NOT A
+ * CONVENIENCE WRAPPER AROUND IT. Three deliberate differences:
+ *  - It sends ONE request for the whole selection (`post([...])` once), never
+ *    one per row — the route pays for five reads plus a full `applyAnswers` on
+ *    every call, so a per-row loop would multiply that cost by the batch size.
+ *  - It skips the undo window entirely: a bulk action already commits several
+ *    rows at once and needs no additional pause to feel deliberate, and it
+ *    lets the write land (and the selection clear) the moment it succeeds.
+ *  - Every batched edit reuses `LedgerEdit` and lands in the SAME `applied`
+ *    overlay the per-row path writes to, so it renders `source: "line"` and
+ *    "You changed this" — never a `"bulk"` reading. That is not a convention
+ *    to remember: `POST /api/dashboard/dispositions` stamps every row it
+ *    writes `decidedBy: "line"` regardless of caller, and this overlay mirrors
+ *    what the server actually persists. A hand-ticked selection is genuinely a
+ *    set of individual line decisions, which is what "You changed this" says.
+ *
+ * A row offers its selection checkbox only when it is BOTH `editable` (a
+ * proof of ownership was given) and correctable on its own
+ * (`notEditableReason === null`) — the identical eligibility the per-row
+ * control already declines on, so "select all" can never gather a line the
+ * route would 409 back, and there is never a checkbox with nothing behind it.
+ *
+ * A bulk write FLUSHES any single-row edit still waiting out its own undo
+ * window first, exactly as a second single-row correction already does — see
+ * `save` below — so a correction already on screen is never silently dropped
+ * by a bulk action that runs before its window closes.
  */
 export function TransactionLedger({
   rows,
@@ -113,6 +143,13 @@ export function TransactionLedger({
   const [failed, setFailed] = useState<string | null>(null);
   /** Which row has its controls open. One at a time: this is a correction, not a form. */
   const [editing, setEditing] = useState<string | null>(null);
+
+  /** Line keys the subbie has ticked for a bulk "Set all" action. */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  /** Whether the "Set all" category menu is open. */
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  /** True while a bulk write is in flight, so a second click cannot overlap it. */
+  const [bulkSaving, setBulkSaving] = useState(false);
 
   const post = useCallback(
     async (edits: readonly LedgerEdit[]): Promise<boolean> => {
@@ -264,6 +301,86 @@ export function TransactionLedger({
 
   const editable = ownership !== undefined || onSave !== undefined;
 
+  // ⚠️ C2: THE ONE PLACE "SELECTABLE" IS DECIDED. A row with a
+  // `notEditableReason` is filtered out HERE, at the source, rather than
+  // filtered again when a batch is built — so "select all" cannot gather a
+  // line the route would refuse, and there is never a checkbox for a control
+  // that would 409 the whole batch it sits in.
+  const selectableLineKeys = editable
+    ? visibleRows
+        .filter((r) => r.notEditableReason === null)
+        .map((r) => r.lineKey)
+    : [];
+  const allSelected =
+    selectableLineKeys.length > 0 &&
+    selectableLineKeys.every((k) => selected.has(k));
+
+  const toggleSelected = (lineKey: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? new Set() : new Set(selectableLineKeys));
+  };
+
+  /**
+   * Set one category (or "not for the business") on every selected row, in
+   * ONE request — see the module doc's "MULTI-SELECT" section for why this is
+   * a separate write path from the per-row one rather than a loop over it.
+   */
+  const applyBulkCategory = async (category: ExpenseCategoryId | null) => {
+    if (bulkSaving) return;
+    setBulkMenuOpen(false);
+    setFailed(null);
+    const targets = visibleRows.filter((r) => selected.has(r.lineKey));
+    if (targets.length === 0) return;
+    const edits: LedgerEdit[] = targets.map((row) => ({
+      lineKey: row.lineKey,
+      merchantKey: row.merchantKey,
+      category,
+      // "Not for the business" claims nothing, so its share is 0 — same rule
+      // as the per-row control. Any real category keeps the row's OWN
+      // existing share rather than resetting it: setting a category in bulk
+      // says nothing about how much of any one payment was for work.
+      workUsePercent: category === null ? 0 : row.workUsePercent,
+    }));
+
+    // Nothing is silently lost: a single-row edit still waiting out its undo
+    // window is cancelled and sent NOW, in its own request, before the bulk
+    // write goes out — the same rule `save` already applies to a second
+    // single-row correction.
+    const outstanding = pendingRef.current;
+    if (outstanding) {
+      setPending(null);
+      void flush(outstanding);
+    }
+
+    // Optimistic, like the per-row path — and reverted below if the write
+    // fails. Captured before the overlay changes so a failed batch can be
+    // rolled back to exactly what was on screen before it.
+    const priorApplied = applied;
+    setApplied((prev) => {
+      const next = new Map(prev);
+      for (const edit of edits) next.set(edit.lineKey, edit);
+      return next;
+    });
+
+    setBulkSaving(true);
+    const ok = await post(edits);
+    setBulkSaving(false);
+    if (ok) {
+      setSelected(new Set());
+    } else {
+      setApplied(priorApplied);
+      setFailed("We couldn't save that change. Please try again.");
+    }
+  };
+
   return (
     <div>
       {/* ⚠️ AN UNDO BAR, NEVER A CONFIRM DIALOG. A dialog asks a subbie to
@@ -298,68 +415,167 @@ export function TransactionLedger({
           {failed}
         </p>
       ) : null}
+      {/* ⚠️ ONLY RENDERED WHEN THERE IS AT LEAST ONE SELECTABLE ROW — an empty
+          "Select all" is a dead control. Native checkbox + a plain button-and-
+          list menu, deliberately NOT Base UI's Select: that component needs a
+          pointerDown/pointerUp/click sequence to open and choose in jsdom (see
+          `.claude/rules/design-system.md`), where a plain click must work. */}
+      {editable && selectableLineKeys.length > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              data-testid="ledger-select-all"
+              aria-label="Select every correctable payment"
+              checked={allSelected}
+              onChange={toggleSelectAll}
+              className="size-4"
+            />
+            Select all
+          </label>
+          {selected.size > 0 ? (
+            <div
+              data-testid="ledger-bulk-bar"
+              className="relative flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-1.5"
+            >
+              <span>{selected.size} selected</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                disabled={bulkSaving}
+                onClick={() => setBulkMenuOpen((open) => !open)}
+              >
+                Set all
+              </Button>
+              {bulkMenuOpen ? (
+                // `div`/`div`, not `ul`/`li`: a list semantics is wrong here
+                // (Biome's own `noNoninteractiveElementToInteractiveRole`
+                // flags a `ul`/`li` carrying an interactive `option` role),
+                // and this is a small custom menu, not a native select — see
+                // the comment above on why Base UI's Select is not used here.
+                <div
+                  role="listbox"
+                  aria-label="Set a category for every selected payment"
+                  className="absolute top-full left-0 z-10 mt-1 flex max-w-64 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1 text-foreground shadow-md"
+                >
+                  {TRANSACTION_CATEGORIES.map((c) => (
+                    <div
+                      key={c.id}
+                      role="option"
+                      aria-selected={false}
+                      tabIndex={0}
+                      className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                      onClick={() => void applyBulkCategory(c.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void applyBulkCategory(c.id);
+                        }
+                      }}
+                    >
+                      {c.label}
+                    </div>
+                  ))}
+                  <div
+                    role="option"
+                    aria-selected={false}
+                    tabIndex={0}
+                    className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                    onClick={() => void applyBulkCategory(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void applyBulkCategory(null);
+                      }
+                    }}
+                  >
+                    Not for the business
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <ul data-slot="transaction-ledger" className="text-sm">
         {visibleRows.map((row) => (
           <li
             key={row.lineKey}
             data-testid="ledger-row"
-            className="flex flex-col gap-1 border-border border-b py-2 last:border-b-0"
+            className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
           >
-            {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
+            {/* One checkbox per correctable row, feeding the "Set all" bar
+                above — never rendered for a row `notEditableReason` has
+                already declined, so a batch can never gather a line the route
+                would refuse (see the module doc's C2 note). */}
+            {editable && row.notEditableReason === null ? (
+              <input
+                type="checkbox"
+                data-testid={`ledger-select-${row.lineKey}`}
+                aria-label={`Select ${row.description}`}
+                checked={selected.has(row.lineKey)}
+                onChange={() => toggleSelected(row.lineKey)}
+                className="mt-1.5 size-4 shrink-0"
+              />
+            ) : null}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
               `GroupLines`: five-plus columns do not fit a phone, and without
               both the description is the only flexible column, so it absorbs
               every pixel the others do not want and wraps character by
               character into a ribbon (Gabriel, 10 Sep 2026). */}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <span className="text-muted-foreground">{row.date}</span>
-              {/* Raw bank narrative, rendered as text, never as markup.
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="text-muted-foreground">{row.date}</span>
+                {/* Raw bank narrative, rendered as text, never as markup.
                 `break-words` lets a long narrative wrap onto a second line
                 rather than being truncated with no way to read the tail;
                 `title` covers the pointer-device hover case. */}
-              <span
-                data-testid="ledger-row-description"
-                className="min-w-[12rem] flex-1 break-words"
-                title={row.description}
-              >
-                {row.description}
-              </span>
-              <span className="tabular-nums">
-                {formatPence(row.amountPence)}
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {row.category === null
-                  ? "Not yet classified"
-                  : (expenseCategoryById(row.category)?.label ??
-                    "Not yet classified")}
-              </span>
-              <StatementCell fileIndex={row.sourceFileIndex} />
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-              <span>{provenanceLabel(row.source)}</span>
-              {/* Only shown away from 100%: "100% for work" explains nothing and
+                <span
+                  data-testid="ledger-row-description"
+                  className="min-w-[12rem] flex-1 break-words"
+                  title={row.description}
+                >
+                  {row.description}
+                </span>
+                <span className="tabular-nums">
+                  {formatPence(row.amountPence)}
+                </span>
+                <span className="shrink-0 text-muted-foreground">
+                  {row.category === null
+                    ? "Not yet classified"
+                    : (expenseCategoryById(row.category)?.label ??
+                      "Not yet classified")}
+                </span>
+                <StatementCell fileIndex={row.sourceFileIndex} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                <span>{provenanceLabel(row.source)}</span>
+                {/* Only shown away from 100%: "100% for work" explains nothing and
                 is noise on every single row, since 100 is the default. */}
-              {row.workUsePercent !== 100 ? (
-                <span>{row.workUsePercent}% for work</span>
-              ) : null}
-              {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key.
+                {row.workUsePercent !== 100 ? (
+                  <span>{row.workUsePercent}% for work</span>
+                ) : null}
+                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key.
                   `EditCell` seeds its draft from the row once, and closing the
                   control does not unmount it, so without this a subbie who
                   corrects a payment and reopens it would be shown the values
                   from BEFORE their own change, and an Undo would leave the
                   stale draft in place too. Remounting on a value change reseeds
                   the draft from what is actually on screen. */}
-              <EditCell
-                key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
-                row={row}
-                editable={editable}
-                open={editing === row.lineKey}
-                onOpen={() => {
-                  setFailed(null);
-                  setEditing(row.lineKey);
-                }}
-                onCancel={() => setEditing(null)}
-                onSave={save}
-              />
+                <EditCell
+                  key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                  row={row}
+                  editable={editable}
+                  open={editing === row.lineKey}
+                  onOpen={() => {
+                    setFailed(null);
+                    setEditing(row.lineKey);
+                  }}
+                  onCancel={() => setEditing(null)}
+                  onSave={save}
+                />
+              </div>
             </div>
           </li>
         ))}
