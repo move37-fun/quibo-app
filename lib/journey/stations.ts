@@ -331,17 +331,28 @@ function stationPassed(
  * `estimate` has no page here because it is where the subbie came from, and
  * returns null rather than a best guess: a caller that cannot be answered should
  * say so. `form` DOES have one as of Stage 4 — `/upload/<token>/return`, the
- * close — but only in the stepped world, exactly like `ai_review`.
+ * close — but only where that page actually answers, which takes BOTH options
+ * below.
  *
  * ⚠️ `cis_documents` MOVES. It is the index page while the stepped journey is
  * off and its own segment while it is on, which is why this takes the flag as an
  * argument rather than importing it: the module stays pure and every caller has
  * to say which world it is in.
+ *
+ * ⛔ `formReachable` IS REQUIRED, AND NOT MERELY THE RAIL'S BUSINESS. It used to
+ * be `journeyStationsFrom`'s option alone, which meant the rail withheld the
+ * close correctly while the two callers that route a subbie there — the
+ * `/upload/[token]` redirector and the questions step's Next — sent them to a
+ * hard 404 the moment `PAPER_POST_FLOW_ENABLED` closed. The close needs the
+ * paper-post flag as well as the journey flag (its page gates on both, plus the
+ * taxonomy), so one option could never answer for it. Required rather than
+ * defaulted for the same reason `journeyStationsFrom`'s is: a caller that
+ * forgets it is a compile error, not a silent link to a missing page.
  */
 export function stepPathFor(
   station: JourneyStation,
   token: string,
-  options: { stepped: boolean },
+  options: { stepped: boolean; formReachable: boolean },
 ): string | null {
   const t = encodeURIComponent(token);
   switch (station) {
@@ -357,11 +368,25 @@ export function stepPathFor(
     case "questions":
       return `/upload/${t}/questions`;
     case "form":
-      // Stage 4's close. Null while the stepped journey is off, exactly like
-      // `ai_review`: the route exists in the tree either way and only the flag
-      // decides whether it answers, so advertising it unstepped would link to
-      // a 404.
-      return options.stepped ? `/upload/${t}/return` : null;
+      // Stage 4's close. Null unless BOTH gates are open, because the page it
+      // points at gates on both: `TOKEN_JOURNEY_STEPPED` (the route only exists
+      // in the stepped world, exactly like `ai_review`) AND
+      // `PAPER_POST_FLOW_ENABLED` (it produces a real SA100/SA103S).
+      //
+      // ⛔ THE SECOND HALF WAS MISSING UNTIL 16 SEP 2026, and the missing half
+      // is the default-closed one. On `stepped` alone this returned a path the
+      // close page 404s, so the `/upload/[token]` redirector sent a FINISHED
+      // subbie from their only link straight to a dead end. The rail was never
+      // affected — `journeyStationsFrom` filters the station out on its own
+      // `formReachable` — which is precisely why it went unnoticed here.
+      //
+      // The taxonomy gate is deliberately NOT a third input: it 404s every
+      // station on this journey, so no path this function returns would be
+      // reachable and singling `form` out would say something false about the
+      // others.
+      return options.stepped && options.formReachable
+        ? `/upload/${t}/return`
+        : null;
   }
 }
 
@@ -403,9 +428,16 @@ function navFor(
   position: JourneyStation,
   source: JourneyNavSource | undefined,
   stepped: boolean,
+  formReachable: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
-  const href = stepPathFor(station, source.token, { stepped });
+  // `formReachable` is belt and braces here rather than the live rule:
+  // `journeyStationsFrom` has already filtered `form` out of the station list
+  // when it is unreachable, so this is never called for it in that state. It is
+  // passed anyway because the option is required, and because a rail that drew
+  // the station would otherwise get a link to a 404 out of the one helper that
+  // exists to prevent that.
+  const href = stepPathFor(station, source.token, { stepped, formReachable });
   if (!href) return undefined;
   const ahead =
     JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
@@ -463,7 +495,13 @@ export function journeyStationsFrom(
     artifactPresent: hasArtifact(station, knowledge),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
-    nav: navFor(station, position, options.nav, options.stepped),
+    nav: navFor(
+      station,
+      position,
+      options.nav,
+      options.stepped,
+      options.formReachable,
+    ),
   }));
 }
 

@@ -168,6 +168,62 @@ describe("AuthorizationFlow — a lead that has already authorised", () => {
   });
 });
 
+/**
+ * ⛔ ONE COMPONENT, TWO MOUNTS, AND THE DONE SENTENCE IS ONLY TRUE ON ONE OF THEM
+ * unless the caller says otherwise (fixed 16 Sep 2026).
+ *
+ * The dashboard hands the case back to us and really does get in touch. The
+ * tokenised close renders `DeclarationGate` immediately below this component and
+ * the identity form after that, and hands the return over ON THAT PAGE — so a
+ * subbie who has just pressed "Pay £X and see my form" was reading that we would
+ * be in touch instead, which is the same shape as an instruction a screen gives
+ * no way to follow.
+ */
+describe("AuthorizationFlow — what the done branch promises", () => {
+  beforeEach(() => {
+    stubAuthorize({ ok: true, charge: "none", feePence: null });
+  });
+
+  it("promises to be in touch on the DASHBOARD, which is where that is true", () => {
+    // The default, so the live dashboard's wording is unchanged by the new prop.
+    renderFlow({ alreadyAuthorized: true });
+
+    expect(
+      screen.getByText(/be in touch about signing and posting your return/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/carry on below/i)).toBeNull();
+  });
+
+  it("points DOWN THE PAGE instead when the next step renders there", () => {
+    renderFlow({ alreadyAuthorized: true, onwardStepFollows: true });
+
+    // ⛔ BOTH HALVES. Asserting only that the new sentence appears would pass
+    // against an implementation that printed both, which would promise to be in
+    // touch AND tell them to carry on in the same breath.
+    expect(
+      screen.getByText(/carry on below to finish your return/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/be in touch about signing and posting your return/i),
+    ).toBeNull();
+  });
+
+  it("keeps the decline notice's own 'be in touch', which is about PAYMENT either way", () => {
+    // A separate sentence with a separate subject: a failed card genuinely is
+    // something we follow up out of band, on both mounts. Conditioning it on
+    // `onwardStepFollows` would leave a declined token customer told nothing.
+    stubAuthorize({ ok: true, charge: "failed", feePence: 4900 });
+    const { container } = renderFlow({ onwardStepFollows: true });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+
+    return waitFor(() => {
+      const declined = container.querySelector('[data-slot="charge-failed"]');
+      expect(declined?.textContent).toMatch(/we'll be in touch about payment/i);
+    });
+  });
+});
+
 describe("AuthorizationFlow", () => {
   beforeEach(() => {
     stubAuthorize({ ok: true, charge: "none", feePence: null });

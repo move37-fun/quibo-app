@@ -51,6 +51,16 @@
  * page and the route are NOT interchangeable gates, and reasoning from "they
  * check the same flags" would be wrong in the one environment that takes money.
  *
+ * ⚠️ IT IS NOW THE ONLY ONE LEFT UNGATED, and deliberately so. The three routes
+ * this page drives that DO take money or produce a real return —
+ * `POST /api/dashboard/authorize`, `POST /api/billing/setup-intent` and
+ * `POST /api/prepared-return` — each gained `TOKEN_JOURNEY_STEPPED` on their
+ * TOKEN BRANCH ONLY on 16 Sep 2026, because without it a holder of any
+ * PRODUCTION upload link could have completed the whole paid close with no page
+ * and no sign-in. The preview stays open on the reasoning above: it carries no
+ * identity and takes no money. Do not read this paragraph as licence to leave
+ * the next money-bearing token route ungated.
+ *
  * ⛔ `CUSTOMER_DASHBOARD_ENABLED` IS DELIBERATELY ABSENT. That is the
  * dashboard's own go-live flag, and riding it would take the campaign's own
  * journey dark whenever the dashboard went dark.

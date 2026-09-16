@@ -618,27 +618,37 @@ describe("a recorded CIS skip", () => {
 
 describe("stepPathFor", () => {
   it("puts CIS on the index page while the stepped journey is off", () => {
-    expect(stepPathFor("cis_documents", "tok", { stepped: false })).toBe(
-      "/upload/tok",
-    );
+    expect(
+      stepPathFor("cis_documents", "tok", {
+        stepped: false,
+        formReachable: true,
+      }),
+    ).toBe("/upload/tok");
   });
 
   it("puts CIS on its own segment once the stepped journey is on", () => {
-    expect(stepPathFor("cis_documents", "tok", { stepped: true })).toBe(
-      "/upload/tok/cis",
-    );
+    expect(
+      stepPathFor("cis_documents", "tok", {
+        stepped: true,
+        formReachable: true,
+      }),
+    ).toBe("/upload/tok/cis");
   });
 
   it("offers the AI review step only while the stepped journey is on", () => {
-    expect(stepPathFor("ai_review", "tok", { stepped: false })).toBeNull();
-    expect(stepPathFor("ai_review", "tok", { stepped: true })).toBe(
-      "/upload/tok/review",
-    );
+    expect(
+      stepPathFor("ai_review", "tok", { stepped: false, formReachable: true }),
+    ).toBeNull();
+    expect(
+      stepPathFor("ai_review", "tok", { stepped: true, formReachable: true }),
+    ).toBe("/upload/tok/review");
   });
 
   it("has no page for the estimate in either world", () => {
     for (const stepped of [true, false]) {
-      expect(stepPathFor("estimate", "tok", { stepped })).toBeNull();
+      expect(
+        stepPathFor("estimate", "tok", { stepped, formReachable: true }),
+      ).toBeNull();
     }
   });
 
@@ -646,20 +656,53 @@ describe("stepPathFor", () => {
     // Stage 4 gave `form` a page. It exists in the tree in both worlds, but it
     // 404s while the flag is off, so advertising it unstepped would hand a
     // subbie a link to nothing — the same rule `ai_review` already follows.
-    expect(stepPathFor("form", "tok", { stepped: false })).toBeNull();
-    expect(stepPathFor("form", "tok", { stepped: true })).toBe(
-      "/upload/tok/return",
-    );
+    expect(
+      stepPathFor("form", "tok", { stepped: false, formReachable: true }),
+    ).toBeNull();
+    expect(
+      stepPathFor("form", "tok", { stepped: true, formReachable: true }),
+    ).toBe("/upload/tok/return");
+  });
+
+  it("offers the close only while the PAPER-POST flow is open too", () => {
+    // ⛔ THE HALF THAT WAS MISSING UNTIL 16 SEP 2026. `/upload/<token>/return`
+    // gates on `TOKEN_JOURNEY_STEPPED` AND `PAPER_POST_FLOW_ENABLED`, and the
+    // second is default-closed — so on `stepped` alone this handed the
+    // redirector and the questions step's Next a path the page 404s.
+    expect(
+      stepPathFor("form", "tok", { stepped: true, formReachable: false }),
+    ).toBeNull();
+    // And it is genuinely a conjunction: neither flag alone opens it.
+    expect(
+      stepPathFor("form", "tok", { stepped: false, formReachable: true }),
+    ).toBeNull();
+    expect(
+      stepPathFor("form", "tok", { stepped: true, formReachable: true }),
+    ).toBe("/upload/tok/return");
+  });
+
+  it("leaves every OTHER station's path untouched by formReachable", () => {
+    // The option must not leak beyond the one station it describes: withholding
+    // `/bank` or `/questions` because the close is dark would strand a subbie
+    // mid-journey, which is a worse failure than the one it fixes.
+    const shut = { stepped: true, formReachable: false } as const;
+    expect(stepPathFor("cis_documents", "tok", shut)).toBe("/upload/tok/cis");
+    expect(stepPathFor("bank_documents", "tok", shut)).toBe("/upload/tok/bank");
+    expect(stepPathFor("ai_review", "tok", shut)).toBe("/upload/tok/review");
+    expect(stepPathFor("questions", "tok", shut)).toBe("/upload/tok/questions");
   });
 
   it("percent-encodes the token in every path it returns", () => {
-    expect(stepPathFor("bank_documents", "a/b", { stepped: true })).toBe(
-      "/upload/a%2Fb/bank",
-    );
+    expect(
+      stepPathFor("bank_documents", "a/b", {
+        stepped: true,
+        formReachable: true,
+      }),
+    ).toBe("/upload/a%2Fb/bank");
     // The close too: it is the one path a subbie reaches holding a card, so a
     // token that survived encoding everywhere else must survive here as well.
-    expect(stepPathFor("form", "a/b", { stepped: true })).toBe(
-      "/upload/a%2Fb/return",
-    );
+    expect(
+      stepPathFor("form", "a/b", { stepped: true, formReachable: true }),
+    ).toBe("/upload/a%2Fb/return");
   });
 });

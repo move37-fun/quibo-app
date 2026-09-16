@@ -58,6 +58,7 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
@@ -274,6 +275,29 @@ export async function POST(request: Request) {
         break;
       }
       case "token": {
+        // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+        // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
+        // shared with the dashboard and with the anonymous mode, and it is TRUE
+        // in production. The only screen that offers a token holder this route is
+        // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
+        // deliberately absent from production's `wrangler.jsonc`. So without this
+        // check the page was dark in production while this branch stayed live,
+        // and a holder of ANY production upload link could take the clean,
+        // unstamped 11-page pack with no page and no sign-in. Before Stage 4
+        // there was no token branch, so the reachability was new.
+        //
+        // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+        // does, so the gate cannot become an oracle for which tokens are real.
+        //
+        // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
+        // dashboard must keep working in production exactly as it does today.
+        if (!TOKEN_JOURNEY_STEPPED) {
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
+        }
+
         // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
         // `TokenCaseOwnership` carries no lead id by construction, so there is
         // nothing here for a caller to assert — the same rule the authorise,

@@ -26,6 +26,14 @@ const state = vi.hoisted(() => ({
   taxonomySignedOff: true,
   stepped: false,
   /**
+   * `PAPER_POST_FLOW_ENABLED`, which the ending's Next needs ALONGSIDE
+   * `stepped`: `/upload/<token>/return` gates on both, so a Next offered on the
+   * journey flag alone sent a finished subbie to a hard 404 (fixed 16 Sep 2026).
+   * Default FALSE, matching the unset env every other suite in this repo runs
+   * under, so a test that wants the Next has to ask for both flags by name.
+   */
+  paperPost: false,
+  /**
    * The stored answers `deriveReviewSurface` scopes and then builds questions
    * from. Empty by default, which is the state every pre-existing test in this
    * file was written against: nothing answered, so every unconditional question
@@ -71,6 +79,16 @@ vi.mock("@/config/token-journey", async (importOriginal) => {
     ...actual,
     get TOKEN_JOURNEY_STEPPED() {
       return state.stepped;
+    },
+  };
+});
+
+vi.mock("@/config/paper-post", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/paper-post")>();
+  return {
+    ...actual,
+    get PAPER_POST_FLOW_ENABLED() {
+      return state.paperPost;
     },
   };
 });
@@ -205,6 +223,7 @@ beforeEach(() => {
   state.scopes = new Map();
   state.taxonomySignedOff = true;
   state.stepped = false;
+  state.paperPost = false;
   state.answers = [];
   state.artefacts = null;
   notFound.mockClear();
@@ -389,6 +408,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     it("sends a finished subbie to the return step, and offers no sign-in", async () => {
       state.stepped = true;
+      state.paperPost = true;
       state.answers = EVERYTHING_ANSWERED;
 
       await renderPage();
@@ -407,12 +427,56 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       // `/upload/<token>/return` 404s in this world (the page's own flag gate),
       // so a Next to it would be a control that goes nowhere.
       state.stepped = false;
+      state.paperPost = true;
       state.answers = EVERYTHING_ANSWERED;
 
       await renderPage();
 
       expect(screen.getByTestId("next-steps")).toBeTruthy();
       expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    });
+
+    it("offers NO return link while the PAPER-POST flow is closed, even with the stepped journey on", async () => {
+      // ⛔ THE DEFECT THIS EXISTS FOR (16 Sep 2026). The Next used to be gated on
+      // `TOKEN_JOURNEY_STEPPED` ALONE, but `/upload/<token>/return` needs
+      // `PAPER_POST_FLOW_ENABLED` too — and that flag is default-closed. So a
+      // subbie who had answered everything was sent from their ONLY link to a
+      // hard 404, with the sign-in panel suppressed as well because the stepped
+      // branch had already been taken. Both halves are asserted: no Next, AND
+      // the panel is back, so they are not left with nothing at all.
+      state.stepped = true;
+      state.paperPost = false;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+      expect(screen.getByTestId("next-steps")).toBeTruthy();
+    });
+
+    it("names the step rather than promising the return, because the destination may still be processing", async () => {
+      // ⛔ THE COPY IS THE REQUIREMENT, so the words are asserted and not merely
+      // that a control exists. `loadCaseFigure` has outcomes this page cannot
+      // see: `awaiting_processing` is reachable whenever a batch is
+      // uncategorised or nothing reconciled, and this page proceeds with
+      // `proposals = []` and takes the all-answered branch anyway. The subbie
+      // then presses Next and reads "We're still reading your statements" — so
+      // "Next you'll see the return we've prepared for you" was a promise the
+      // destination could not keep, and for a batch whose parses all failed it
+      // never keeps it.
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      // The promise must be gone...
+      expect(screen.queryByText(/return we've prepared for you/i)).toBeNull();
+      expect(screen.queryByText(/next you'll see/i)).toBeNull();
+      // ...and what replaces it must name the step rather than assert it is ready.
+      expect(
+        screen.getByText(/the last step is your self assessment return/i),
+      ).toBeTruthy();
     });
   });
 

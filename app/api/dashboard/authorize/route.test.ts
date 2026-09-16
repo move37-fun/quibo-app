@@ -5,6 +5,49 @@ import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
   taxonomySignedOff: true,
+  /**
+   * `TOKEN_JOURNEY_STEPPED`, which gates the TOKEN branch and nothing else.
+   * Defaults TRUE so every pre-existing token test in this file keeps testing
+   * what it was written to test; the gate's own tests turn it off by name.
+   */
+  tokenJourneyStepped: true,
+}));
+
+/**
+ * Billing, mocked as a faithful pair rather than stubbed to a constant.
+ *
+ * `isBillingEligible` closes over `BILLING_ENABLED`, a module-level const
+ * resolved at import, so it cannot be flipped per test — hence a stand-in that
+ * applies the same rule (billing on AND the cohort is one we price) against
+ * hoisted state. `enabled` defaults FALSE, which is the unset-env state every
+ * pre-existing test in this file was written under: no cohort is chargeable, so
+ * the card guard never fires and nothing here changes meaning.
+ */
+const billing = vi.hoisted(() => ({
+  enabled: false,
+  chargeable: ["test-2", "first-20"] as string[],
+  cohort: "test-2" as string | null,
+}));
+vi.mock("@/config/billing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/billing")>();
+  return {
+    ...actual,
+    isBillingEligible: (cohort: unknown) =>
+      billing.enabled &&
+      typeof cohort === "string" &&
+      billing.chargeable.includes(cohort),
+  };
+});
+const resolveCohortForLead = vi.hoisted(() =>
+  vi.fn(async (_leadId: string): Promise<string | null> => null),
+);
+vi.mock("@/lib/billing/cohort", () => ({
+  resolveCohortForLead: (leadId: string) => resolveCohortForLead(leadId),
+}));
+vi.mock("@/config/token-journey", () => ({
+  get TOKEN_JOURNEY_STEPPED() {
+    return flags.tokenJourneyStepped;
+  },
 }));
 vi.mock("@/config/customer-dashboard", () => ({
   get CUSTOMER_DASHBOARD_ENABLED() {
@@ -265,6 +308,11 @@ function post(body: unknown): Request {
 beforeEach(() => {
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
+  flags.tokenJourneyStepped = true;
+  billing.enabled = false;
+  billing.cohort = "test-2";
+  resolveCohortForLead.mockClear();
+  resolveCohortForLead.mockImplementation(async () => billing.cohort);
   state.profile = { id: "profile-1", email: "subbie@example.com" };
   state.mfaRequired = false;
   state.cases = [
@@ -1097,5 +1145,199 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: "bad_request" });
     expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * ⛔ THE TOKEN BRANCH IS GATED ON THE JOURNEY FLAG (16 Sep 2026).
+ *
+ * The only screen that offers a token holder this route is
+ * `/upload/<token>/return`, which 404s unless `TOKEN_JOURNEY_STEPPED` is on —
+ * and that flag is deliberately absent from production's `wrangler.jsonc`.
+ * Without the gate the page was dark there while the route stayed live, so a
+ * holder of ANY production upload link could authorise a return and be charged
+ * for it, with no page and no sign-in.
+ */
+describe("POST /api/dashboard/authorize — the stepped-journey gate", () => {
+  const TOKEN = { kind: "token", token: "tok_live" } as const;
+
+  it("refuses a token EXACTLY as it refuses an unknown one, and before reading it", async () => {
+    // ⛔ NON-ENUMERATION IS THE REQUIREMENT, so the two answers are compared
+    // rather than just checked for 404: a distinguishable refusal ("flag off")
+    // would tell a prober which tokens are real.
+    //
+    // ⚠️ The flag-off probe uses a token that RESOLVES (the default fixture), so
+    // removing the gate makes this 201 rather than 404. A bogus token here would
+    // 404 either way and the test would pass against no gate at all.
+    flags.tokenJourneyStepped = false;
+    const gated = await POST(post({ ownership: TOKEN }));
+    const gatedBody = await gated.json();
+
+    flags.tokenJourneyStepped = true;
+    tokenState.leadFromToken = null;
+    const unknown = await POST(
+      post({ ownership: { kind: "token", token: "tok_never_existed" } }),
+    );
+    const unknownBody = await unknown.json();
+
+    expect(gated.status).toBe(unknown.status);
+    expect(gated.status).toBe(404);
+    // Deep equality, so a `reason` field added later to "help the client" fails.
+    expect(gatedBody).toEqual(unknownBody);
+    expect(gatedBody).toEqual({ error: "not_found" });
+  });
+
+  it("never reads the token, saves an authorisation or charges while the flag is off", async () => {
+    flags.tokenJourneyStepped = false;
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(404);
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("⛔ leaves the SESSION branch working with the flag off, so the live dashboard cannot go dark", async () => {
+    // The whole reason the gate is inside the token branch rather than at the
+    // top of the route. Production has this flag unset and a live dashboard.
+    flags.tokenJourneyStepped = false;
+
+    const legacy = await POST(post({ leadId: "lead-1" }));
+    expect(legacy.status).toBe(201);
+
+    saveAuthorization.mockClear();
+    latestForLead.mockResolvedValue(null);
+    const explicit = await POST(
+      post({ ownership: { kind: "session", leadId: "lead-1" } }),
+    );
+    expect(explicit.status).toBe(201);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * ⛔ A CHARGEABLE CASE MUST HOLD A MANDATE BEFORE IT CAN AUTHORISE (16 Sep 2026).
+ *
+ * The card step existed only as a client branch in `AuthorizationFlow`, so a
+ * caller who skipped the form and POSTed here got an authorisation with
+ * `charge: "none"` — and then the clean, unstamped pack from
+ * `/api/prepared-return`, for free.
+ */
+describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
+  const TOKEN = { kind: "token", token: "tok_live" } as const;
+
+  it("409s a chargeable cohort with no mandate, and writes and charges NOTHING", async () => {
+    billing.enabled = true;
+    billing.cohort = "test-2";
+    state.mandate = null;
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "card_required" });
+    // ⛔ The refusal is worthless if the row was already written: this is the
+    // assertion that would survive a guard placed after `saveAuthorization`.
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("409s on the SESSION branch too, because the hole is not token-specific", async () => {
+    billing.enabled = true;
+    billing.cohort = "test-2";
+    state.mandate = null;
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "card_required" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("⚠️ still authorises a NON-CHARGEABLE cohort holding no card", async () => {
+    // The case the guard must NOT catch, and the reason it mirrors the page's
+    // `isBillingEligible(cohort) && mandate === null` rather than a bare "no
+    // mandate". `first-20-free` and `internal` are unpriced, so those customers
+    // are never asked for a card and must not be blocked by one.
+    billing.enabled = true;
+    billing.cohort = "first-20-free";
+    state.mandate = null;
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(201);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
+    // No mandate means no charge, exactly as before.
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("still authorises a lead with NO cohort at all, which `isBillingEligible` refuses", async () => {
+    // `resolveCohortForLead` fails closed to null on a read outage. That must
+    // not become a wall in front of an authorisation.
+    billing.enabled = true;
+    billing.cohort = null;
+    state.mandate = null;
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("authorises and charges a chargeable cohort that DOES hold a mandate", async () => {
+    // The other direction: the guard must be about the missing card, not about
+    // being chargeable.
+    billing.enabled = true;
+    billing.cohort = "test-2";
+    state.mandate = { id: "pay-1", amountPence: 4900 };
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(201);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
+    expect(chargeFilingFee).toHaveBeenCalledWith({ paymentId: "pay-1" });
+  });
+
+  it("reads the mandate ONCE, so the guard and the charge cannot disagree", async () => {
+    // Two reads would let the row that admitted this request and the row that
+    // is actually billed be different rows for the same person in the same
+    // request.
+    billing.enabled = true;
+    billing.cohort = "test-2";
+    state.mandate = { id: "pay-1", amountPence: 4900 };
+
+    await POST(post({ leadId: "lead-1" }));
+
+    expect(latestMandateForLead).toHaveBeenCalledTimes(1);
+  });
+
+  it("prices the lead the SERVER resolved, never one named in the body", async () => {
+    billing.enabled = true;
+    billing.cohort = "test-2";
+    state.mandate = { id: "pay-1", amountPence: 4900 };
+
+    await POST(
+      post({ ownership: TOKEN, leadId: "lead-belonging-to-someone-else" }),
+    );
+
+    expect(resolveCohortForLead).toHaveBeenCalledWith("lead-from-token");
+    expect(resolveCohortForLead).not.toHaveBeenCalledWith(
+      "lead-belonging-to-someone-else",
+    );
+  });
+
+  it("does NOT price a case whose questions are still outstanding", async () => {
+    // `resolveCohortForLead` WRITES a cohort on first call, so reaching it
+    // before the figure gate would price a subbie whose figure is not finished
+    // — the invariant `/upload/[token]/return` states on its own `ready` branch.
+    billing.enabled = true;
+    state.answers = [];
+
+    const res = await POST(post({ ownership: TOKEN }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({
+      error: "questions_outstanding",
+    });
+    expect(resolveCohortForLead).not.toHaveBeenCalled();
   });
 });

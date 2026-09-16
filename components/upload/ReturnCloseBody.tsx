@@ -334,6 +334,12 @@ export function ReturnCloseBody({
             // the substitute line is deleted rather than kept: two places naming
             // one price is exactly how a screen ends up quoting two.
             savedFeePence={feePence}
+            // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
+            // and it is what makes the done sentence honest here. The dashboard
+            // hands the case back to us and says so; this page hands the return
+            // over on the spot, so "we'll be in touch" would be a promise of the
+            // wrong thing to somebody who has just paid to see their form.
+            onwardStepFollows
             // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
             // to a separate page, and there is no separate page here: the onward
             // step renders below, on this one. A href pointing anywhere would

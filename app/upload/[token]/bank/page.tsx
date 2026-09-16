@@ -199,9 +199,11 @@ export default async function BankUploadPage({
               nextHref={
                 stepPathFor("ai_review", token, {
                   stepped: TOKEN_JOURNEY_STEPPED,
+                  formReachable: PAPER_POST_FLOW_ENABLED,
                 }) ??
                 stepPathFor("questions", token, {
                   stepped: TOKEN_JOURNEY_STEPPED,
+                  formReachable: PAPER_POST_FLOW_ENABLED,
                 })!
               }
               // Gabriel, staging, 15 Sep 2026: "please hide the CIS

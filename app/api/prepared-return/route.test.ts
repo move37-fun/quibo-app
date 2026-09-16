@@ -12,6 +12,20 @@ vi.mock("@/config/paper-post", () => ({
   },
 }));
 
+/**
+ * `TOKEN_JOURNEY_STEPPED`, which gates the TOKEN branch and nothing else.
+ * Defaults TRUE so every pre-existing token test here keeps testing what it was
+ * written to test; the gate's own tests turn it off by name. It is a SECOND flag
+ * on top of `state.flag`: the paper-post gate above is shared with the dashboard
+ * and the anonymous mode, and is true in production.
+ */
+const journeyState = vi.hoisted(() => ({ stepped: true }));
+vi.mock("@/config/token-journey", () => ({
+  get TOKEN_JOURNEY_STEPPED() {
+    return journeyState.stepped;
+  },
+}));
+
 // The real loader reads the templates through the Cloudflare ASSETS binding, which doesn't
 // exist under Vitest — which is why the `?format=pdf` branch had no coverage at all. Serve the
 // REAL committed templates off disk instead, so the customer's actual path is exercised.
@@ -1195,6 +1209,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
 
   beforeEach(() => {
     state.flag = true;
+    journeyState.stepped = true;
     // ⛔ NOBODY IS SIGNED IN on any test in this block. That is the point of the
     // door: the token is the whole proof.
     authState.email = null;
@@ -1263,6 +1278,66 @@ describe("POST /api/prepared-return — the token figure source", () => {
     );
 
     expect((await read(res)).status).toBe(404);
+  });
+
+  /**
+   * ⛔ THE TOKEN BRANCH IS GATED ON THE JOURNEY FLAG (16 Sep 2026).
+   *
+   * The route's own `PAPER_POST_FLOW_ENABLED` guard is SHARED with the dashboard
+   * and the anonymous mode, and is true in production. The only screen offering a
+   * token holder this route is `/upload/<token>/return`, which also needs
+   * `TOKEN_JOURNEY_STEPPED` — absent from production — so without this gate a
+   * holder of any production upload link could take the clean, unstamped pack.
+   */
+  it("refuses a token EXACTLY as it refuses an unknown one while the stepped journey is off", async () => {
+    tokenWithAuthorization();
+
+    // ⚠️ The flag-off probe uses a token that RESOLVES, so removing the gate
+    // makes this a 200 with a prepared return. A bogus token would 404 either
+    // way and the test would pass against no gate at all.
+    journeyState.stepped = false;
+    const gated = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      ),
+    );
+
+    journeyState.stepped = true;
+    const unknown = await read(
+      await POST(
+        boxesPost({
+          ...validBody(),
+          ownership: { kind: "token", token: "tok_never_existed" },
+        }),
+      ),
+    );
+
+    // Compared whole, body included: a distinguishable refusal would be an
+    // enumeration oracle.
+    expect(gated).toEqual(unknown);
+    expect(gated.status).toBe(404);
+  });
+
+  it("⛔ leaves the SESSION branch preparing a return with the stepped journey off", async () => {
+    // Production has this flag unset and a live paper-post dashboard. Gating the
+    // whole route, or the shared snapshot read, would have stopped it dead.
+    journeyState.stepped = false;
+    authState.email = "subbie@example.com";
+    authState.caseIds = [TOKEN_LEAD];
+    tokenWithAuthorization();
+
+    const res = await POST(
+      boxesPost({
+        ...validBody(),
+        ownership: { kind: "session", leadId: TOKEN_LEAD },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
   });
 
   // ⛔ NON-ENUMERATION. Any difference at all between these two — status, error

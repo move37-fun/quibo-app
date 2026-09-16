@@ -373,6 +373,19 @@ describe("ReturnCloseBody — declaration, then identity", () => {
     expect(screen.getByText(/we've taken the £49.00 filing fee/i)).toBeTruthy();
     // And still no identity form: authorising is one gate, not both.
     expect(identityForm()).toBeNull();
+
+    // ⛔ AND THE SENTENCE ABOVE IT MUST NOT PROMISE A CALLBACK. The declaration
+    // gate is on screen RIGHT NOW and the return is handed over on this page, so
+    // "we'll check it over and be in touch about signing and posting your
+    // return" was false here (fixed 16 Sep 2026). Asserted on this mount rather
+    // than only on the component's own prop, because the prop existing proves
+    // nothing about whether this page passes it.
+    expect(
+      screen.queryByText(/be in touch about signing and posting your return/i),
+    ).toBeNull();
+    expect(
+      screen.getByText(/carry on below to finish your return/i),
+    ).toBeTruthy();
   });
 
   it("reveals the identity form only after the gate's POST has succeeded", async () => {
