@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -37,8 +38,18 @@ const MAX_POLLS = 150;
  * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
  * A parse that failed fails identically on a second run — a password-protected PDF
  * is the clearest case — so a retry button would spend a model call to show the same
- * message. The bank-statement form below this list is the answer, and it already
- * exists.
+ * message.
+ *
+ * ⚠️ BOTH SAY "BELOW", SO SOMETHING MUST BE BELOW THEM — and what that is
+ * changed on 16 Sep 2026. It used to be a whole `StatementUploadForm` under
+ * this list; on the review step it is now the `showAddMore` popover inside the
+ * failed file's OWN family group, which is nearer and still opens a new batch
+ * rather than retrying anything. The bank step keeps the full form below.
+ * ⛔ Two mounts have neither, and the word is a promise there: the questions
+ * step renders no upload control at all, and the CIS step's form below takes
+ * CIS statements, not bank ones. Pre-dates this change and is recorded rather
+ * than fixed in passing, because the fix is a decision (give those mounts
+ * `showAddMore`, or narrow this copy) rather than a tidy-up.
  *
  * ⛔ `unreadable`'S ENTRY MAKES NO DIAGNOSIS — the action alone. It used to open
  * with "We couldn't read this one", which is FALSE for a `figures_missing` row:
@@ -305,6 +316,31 @@ type ParseProgressNext = {
    * keep the default.
    */
   showBlocked?: boolean;
+  /**
+   * Whether each bank/card group offers an "Add more" popover. Defaults to
+   * `false`, which is the opposite default to its two neighbours above and
+   * deliberately so.
+   *
+   * *"Remove the send us your statements section at the bottom, and put a
+   * small button under each collapsible instead."* (Gabriel, staging, 16 Sep
+   * 2026.) That report is about the AI REVIEW step, which is the one place
+   * this list is the only thing on the screen holding the subbie's documents,
+   * and the step that loses its `StatementUploadForm` in the same commit.
+   *
+   * ⛔ IT MUST NOT DEFAULT ON, because this component has four mounts and one
+   * of them is the BANK STEP, whose entire purpose is the full
+   * `StatementUploadForm` rendered forty lines below it. A trailing "Add
+   * more" there would put two ways to send a bank statement on one screen,
+   * the smaller of which silently drops the account label and period the
+   * bigger one asks for. The CIS step and the questions step have no
+   * bank-upload control at all, and giving them one here would be a new door
+   * arriving by default rather than by decision.
+   *
+   * The CIS group never gets one on any mount: its files go to a different
+   * route with different semantics, and the CIS step is repeatable and
+   * reachable from the rail.
+   */
+  showAddMore?: boolean;
 };
 
 /**
@@ -356,7 +392,13 @@ export function ParseProgressList(
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token, nextHref, showCis = true, showBlocked = true } = props;
+  const {
+    token,
+    nextHref,
+    showCis = true,
+    showBlocked = true,
+    showAddMore = false,
+  } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -597,6 +639,20 @@ export function ParseProgressList(
               <DocumentFamilyGroup
                 title="Bank statements"
                 count={bankRows.length}
+                trailing={
+                  showAddMore ? (
+                    <AddMoreStatements
+                      token={token}
+                      family="bank"
+                      // The EXISTING restart handle, not a second progress
+                      // mechanism: it clears the pending timer, resets the
+                      // `polls` ceiling and ticks immediately, so the new files
+                      // appear as "waiting to be read" and animate like the
+                      // originals.
+                      onSent={() => restartRef.current?.()}
+                    />
+                  ) : undefined
+                }
               >
                 <ul className="space-y-2">
                   {bankRows.map((file) => (
@@ -609,6 +665,15 @@ export function ParseProgressList(
               <DocumentFamilyGroup
                 title="Credit card statements"
                 count={cardRows.length}
+                trailing={
+                  showAddMore ? (
+                    <AddMoreStatements
+                      token={token}
+                      family="credit_card"
+                      onSent={() => restartRef.current?.()}
+                    />
+                  ) : undefined
+                }
               >
                 <ul className="space-y-2">
                   {cardRows.map((file) => (

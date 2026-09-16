@@ -1071,6 +1071,67 @@ describe("grouped by family", () => {
     expect(cardGroup?.textContent).not.toContain("march.pdf");
   });
 
+  /**
+   * ⛔ THE DEFAULT IS THE WHOLE POINT OF THESE TWO. This component has four
+   * mounts, and one of them is the bank step, which renders the full
+   * `StatementUploadForm` forty lines below it. A default-on "Add more" would
+   * put two ways to send a bank statement on that one screen, the smaller of
+   * which drops the account label and period the bigger one asks for — and it
+   * would arrive there by default rather than by anyone deciding it should.
+   *
+   * ⚠️ Note the query: "Add more bank statements" also matches a loose
+   * /bank statements/i, which is the disclosure trigger's own name, so the
+   * group queries elsewhere in this file only stay unambiguous while
+   * `showAddMore` is off. Ask for the full name when both are rendered.
+   */
+  it("offers no Add more control unless the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByRole("button", { name: /^bank statements/i });
+    expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
+  });
+
+  it("offers Add more under BOTH families when the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" showAddMore />);
+
+    // Each control sits inside ITS OWN family's panel. A single shared button,
+    // or two both scoped to the same family, would post a card statement as a
+    // bank statement — which reconciles perfectly while recording every
+    // purchase as income.
+    const bankGroup = (
+      await screen.findByRole("button", { name: /add more bank statements/i })
+    ).closest('[data-slot="collapsible-section"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /add more credit card statements/i })
+      .closest('[data-slot="collapsible-section"]');
+
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(bankGroup).not.toBe(cardGroup);
+  });
+
   it("renders no credit-card group at all when nothing is one", async () => {
     answer(
       progress({
