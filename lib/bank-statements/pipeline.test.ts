@@ -1101,39 +1101,32 @@ describe("runCategorize", () => {
     expect(fetchById).not.toHaveBeenCalled();
   });
 
-  /* ── step 6b: this batch must be the lead's CURRENT one ── */
+  /* ── the removed step 6b: a batch's POSITION in the lead's list no longer matters ── */
 
-  it("refuses a batch that a newer one has superseded", async () => {
-    // listBatchIdsForLead is newest-first; categorising an older batch would propose
-    // against statements the customer has already replaced.
+  it("categorises a batch that a newer one supersedes", async () => {
+    // THE FIRST ACCOUNT OF EVERY MULTI-ACCOUNT SUBMIT LOOKS EXACTLY LIKE THIS.
+    // One submit posts one batch per account, each kicking off its own pipeline, and
+    // categorisation lands long after parsing — so account 1 always reaches this step
+    // with account 2 already newest. It used to be refused `batch_superseded` every
+    // time, which is why its spend became groups nobody could ever be asked about.
+    // `loadCaseProposals` now reads every batch, so this work is necessary, not waste.
     listBatchIdsForLead.mockResolvedValue([NEWER_BATCH, BATCH]);
 
     await expect(
       runCategorize({ batchId: BATCH, force: false, actor: null }),
-    ).resolves.toEqual({
-      kind: "refused",
-      code: "batch_superseded",
-      status: 409,
-    });
-    // Checked before the lead's tax year is even read — nothing about the lead can
-    // make categorising a superseded batch worth doing.
-    expect(fetchById).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ kind: "ok" });
+    // It got PAST the position check rather than merely returning a different
+    // refusal: the narratives were actually transmitted.
+    expect(sendGroupsForCategorize).toHaveBeenCalled();
   });
 
-  it("reports a batches read failure as 503, not as superseded", async () => {
-    // null is a READ FAILURE, not an empty list. Conflating them would refuse a
-    // perfectly good batch with a message sending someone to look for a newer upload
-    // that does not exist.
-    listBatchIdsForLead.mockResolvedValue(null);
+  it("never reads the lead's batch list while categorising", async () => {
+    // The guard is gone at the SOURCE, not merely bypassed. A re-added position check
+    // would have to read this list first, so asserting the read never happens is what
+    // fails if someone restores it; asserting only on the outcome would not.
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
 
-    await expect(
-      runCategorize({ batchId: BATCH, force: false, actor: null }),
-    ).resolves.toEqual({
-      kind: "refused",
-      code: "batches_read_failed",
-      status: 503,
-    });
+    expect(listBatchIdsForLead).not.toHaveBeenCalled();
   });
 
   it("reports a lead read failure as its own 503, never an unhandled throw", async () => {

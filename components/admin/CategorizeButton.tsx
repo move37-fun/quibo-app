@@ -88,10 +88,6 @@ function messageFor(code: string | undefined, status: number): string {
       // for a month that was never missing. Re-parsing is the action, since the
       // dates are on the document even when the transcription missed them.
       return "Couldn't read this statement's period dates. Re-parse the file";
-    case "batch_superseded":
-      return "A newer upload supersedes this batch. Categorise that one instead";
-    case "batches_read_failed":
-      return "Can't check whether this is the lead's latest batch. Retry";
     case "no_money_out":
       return "No money-out lines to categorise";
     case "already_categorised":

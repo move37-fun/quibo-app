@@ -632,8 +632,6 @@ export type CategorizeRefusalCode =
   | "not_configured"
   | "not_found"
   | "lead_missing_tax_year"
-  | "batches_read_failed"
-  | "batch_superseded"
   | "lead_read_failed"
   | "read_failed"
   | "batch_incomplete"
@@ -718,16 +716,34 @@ export type CategorizeResult =
  * the missing-month message would be a false lead.
  *
  * ---------------------------------------------------------------------------
- * WHY A SUPERSEDED BATCH IS REFUSED (409 batch_superseded).
+ * WHY A SUPERSEDED BATCH IS NO LONGER REFUSED (the removed 409 batch_superseded).
  * ---------------------------------------------------------------------------
- * The customer-facing read takes the NEWEST batch only (`loadCaseProposals`), so
- * categorising an older one transmits every merchant narrative to Anthropic —
- * irreversibly, audited and chargeable — for a set of proposals no screen will
- * ever read. The admin sees a success report while the customer's dashboard says
- * "we're still reading your statements" forever, and that spend is then never
- * asked about: an invisible under-claim behind two healthy-looking surfaces. The
- * refusal lives HERE and not only in the UI because curl works and a stale tab is
- * a second caller.
+ * ⚠️ THIS GUARD EXISTED AND WAS REMOVED ON PURPOSE (16 Sep 2026). It sounds
+ * sensible, so without this note the next reader would helpfully add it back.
+ *
+ * It used to refuse any batch that was not `listBatchIdsForLead(leadId)[0]`, and
+ * its reasoning was: the customer-facing read takes the NEWEST batch only
+ * (`loadCaseProposals`), so categorising an older one transmits every merchant
+ * narrative to Anthropic — irreversibly, audited and chargeable — for a set of
+ * proposals no screen will ever read.
+ *
+ * ⛔ THAT PREMISE IS GONE. `loadCaseProposals` now merges EVERY batch a lead has
+ * sent, because one submit posts ONE BATCH PER ACCOUNT and taking only the newest
+ * silently dropped every account but the last. Every batch's proposals are now
+ * read, so there is no pointless disclosure left to prevent.
+ *
+ * AND THE GUARD HAD BECOME THE BUG. Every batch insert kicks off its own pipeline
+ * (`saveBatch` -> `kickOffStatementPipeline`), and categorisation happens long
+ * after parsing, so on a two-account submit the first account reached this step
+ * when the second was already newest. It was refused every time: not a race, the
+ * deterministic outcome of every multi-account submit. Its spend became groups
+ * with no proposals behind them, which `summarizeProposals` reports as missing
+ * merchant keys. The subbie could see the payments and could never be asked about
+ * them.
+ *
+ * What has NOT changed: this still refuses on an unreconciled or unchained batch,
+ * on an unreadable period, on a missing tax year, and on a failed audit write.
+ * Only the position of the batch in the lead's own list stopped mattering.
  *
  * ---------------------------------------------------------------------------
  * WHY THE AUDIT ROW IS WRITTEN BEFORE THE TRANSMISSION, AND FAILS CLOSED.
@@ -832,18 +848,8 @@ export async function runCategorize(
   if (!batch.leadId) {
     return { kind: "refused", code: "lead_missing_tax_year", status: 409 };
   }
-  // Step 6b: this batch must be the lead's CURRENT one. listBatchIdsForLead is
-  // newest-first and returns null (never []) on a read failure, so a transient
-  // blip is 503 rather than a confident refusal — the same null-vs-empty rule the
-  // parsed and proposal reads follow, and for the same reason: the wrong answer
-  // here either blocks a legitimate run or authorises a pointless disclosure.
-  const batchIds = await store.listBatchIdsForLead(batch.leadId);
-  if (batchIds === null) {
-    return { kind: "refused", code: "batches_read_failed", status: 503 };
-  }
-  if (batchIds[0] !== batchId) {
-    return { kind: "refused", code: "batch_superseded", status: 409 };
-  }
+  // There is deliberately no "is this the lead's newest batch?" step here any
+  // more. See WHY A SUPERSEDED BATCH IS NO LONGER REFUSED, above.
 
   let leadRow: Record<string, unknown> | null;
   try {
