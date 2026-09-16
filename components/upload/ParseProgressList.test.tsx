@@ -500,6 +500,10 @@ describe("ParseProgressList", () => {
         expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
       );
       expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+      // Direct assertion on the spinner itself, not just the paragraph it lives
+      // in — this must still fail if a future refactor ever rendered the
+      // spinner unconditionally (e.g. moved out of the "running" paragraph).
+      expect(document.querySelector('[data-slot="spinner"]')).toBeNull();
     });
 
     it("names the places ready to check once it is done", async () => {
