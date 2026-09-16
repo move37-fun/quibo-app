@@ -396,7 +396,7 @@ describe("InMemoryDispositionStore", () => {
     const store = new InMemoryDispositionStore();
     await store.saveDispositions([input({ decidedBy: "bulk" })]);
     await store.saveDispositions([
-      input({ decidedBy: "line", category: null, exclusionReason: "customer_declined" }),
+      input({ decidedBy: "line", category: null, exclusionReason: "declined" }),
     ]);
     const got = await store.listDispositions(LEAD);
     expect(got?.get("k1")?.category).toBeNull();
@@ -1752,7 +1752,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} />);
     selectRows("a", "c");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone and internet" }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -1765,7 +1765,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone and internet" }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // ⚠️ 'line', NOT 'bulk'. 'bulk' means "this came from answering a whole
@@ -1781,7 +1781,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone and internet" }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
     await waitFor(() =>
       expect(screen.queryByText(/2 selected/i)).toBeNull(),
@@ -1793,7 +1793,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone and internet" }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
 
     await waitFor(() => expect(screen.getByText(/couldn't save/i)).toBeTruthy());
     expect(screen.getByText(/2 selected/i)).toBeTruthy();
@@ -1922,3 +1922,17 @@ Then `/commit-push-pr`. PR title, which becomes the squashed commit: `feat(expen
 - It does not delete `answer-scope.ts`. The spec says the stale-scope mechanism becomes unnecessary, and it does, but only once **every** group-keyed read is off `live_question_answers`. Task 7 leaves a fallback path for leads with no dispositions, and that path still needs the scope filter. Deleting it belongs in stage 3, after the backfill has run in production and the fallback is removed.
 - It does not touch the sweep, the interview, the confirm screen, page 1 or page 2. Those are stages 2 to 5 and each needs its own plan.
 - It does not build the SMS code at authorise. That is spec §7, it is independent of everything here, and the spec says to build it first if the paid token path is switched on in production before this lands.
+
+---
+
+## Defects found in THIS PLAN while executing it
+
+Implemented in PR #575. Recorded here because a plan that hid its own errors would be worse than one that names them, and because the last two are a class rather than a slip.
+
+1. **`exclusionReason: "customer_declined"` does not exist.** The real `ExclusionReason` union has `"declined"`. Corrected above. Caught by the typecheck hook on the first task that used it.
+2. **`specimen-fixture.ts` cannot be used for line-level tests.** `specimenProposals()` builds every group with `lines: []`, so every assertion over lines would have passed vacuously. The plan pointed Task 4 at it. Tasks now build local fixtures.
+3. **`res.status).toBe(200)`** in Task 6's pseudocode. The route's real, everywhere-else-tested contract is **201**.
+4. **`"Phone and internet"` matches nothing.** The real config label is `"Phone & internet"`. Corrected above.
+5. **`screwfixCard` and the `ledger-row-category-picker` testid do not exist** anywhere in the repo. Task 13's illustrative test referenced both.
+6. **Three test miscounts** in the prose ("all five" against six, "ten tests" against nine, "all six" against seven). Harmless only because every implementer was told to count the actual `it(...)` blocks rather than trust the number.
+7. ⛔ **The single worst one: symmetric test data.** Task 5's brief supplied ten tests that all used a 50% share. A 50/50 split is invariant under inversion, so **a fully inverted implementation would have passed every one of them** and reached review green. The plan warned about the work-use/private-use inversion in Task 6's text and then handed Task 5 a fixture that could not detect it. Two fix rounds went into closing that. Every later brief in this run carried an explicit asymmetric-data instruction, and it is the single most valuable thing to copy into the stage 2 to 5 plans.
