@@ -267,6 +267,13 @@ describe("StatementUploadForm — onward control from the sent panel", () => {
     expect(
       screen.getByRole("button", { name: /add another account/i }),
     ).toBeTruthy();
+    // ⛔ AND THE SENTENCE BESIDE IT COUNTS NOTHING. It used to promise "one last
+    // step to finish", which is false the moment there is more than one: on the
+    // stepped journey /review is followed by /questions and then /return. Read
+    // off body text rather than through a matcher, because the sentence is
+    // assembled from two JSX children and no single node holds all of it.
+    expect(document.body.textContent).toContain("carry on when you're ready");
+    expect(document.body.textContent).not.toContain("one last step");
   });
 
   it("shows no onward control where there is nowhere to go", async () => {

@@ -116,6 +116,15 @@ export function CisStatementUploadForm({
    *
    * A DOCUMENT navigation, never a soft one: `/upload` paths are credentials,
    * and a soft navigation carries a resident fbevents.js onto the destination.
+   *
+   * ⛔ DELIBERATELY NOT THE SAME PROP AS `StatementUploadForm.nextHref`, though
+   * both carry a token path and both exist because a Server Component cannot pass
+   * a function. This one NAVIGATES on success and suppresses the "Statements
+   * received" panel entirely, because that extra screen was the reported defect:
+   * where there is a next step, arriving at it already says the statements landed.
+   * The bank form's prop does the opposite on purpose, keeping its panel and
+   * rendering the link inside it, because "Add another account" is a real and
+   * common next action there. Do not unify them.
    */
   doneHref?: string;
 }) {

@@ -219,10 +219,23 @@ export function StatementUploadForm({
   /**
    * The review step, as a STRING href, never a callback: the token pages that mount
    * this form are Server Components, and any function prop crossing that boundary
-   * throws at render as the masked React error #441 (see CisUploadForm's `doneHref`
-   * for the same reason). Rendered on the "sent" panel as a real anchor, alongside
-   * "Add another account" rather than in place of it — several accounts is still the
-   * common case, so the send-more path must survive having somewhere else to go.
+   * throws at render as the masked React error #441 (see `CisStatementUploadForm`'s
+   * `doneHref` for the same reason — NOT `CisUploadForm`, which is the separate,
+   * identity-bearing form and has no such prop).
+   *
+   * ⛔ IT IS NOT `doneHref` UNDER ANOTHER NAME, AND UNIFYING THE TWO WOULD UNDO A
+   * FIX AT EACH END. `CisStatementUploadForm.doneHref` NAVIGATES on success and
+   * renders no acknowledgement, because that acknowledgement screen was itself the
+   * reported defect: advancing IS the confirmation there. This prop KEEPS the sent
+   * panel and renders a link inside it, because "Add another account" is a real and
+   * common next action on this form, so the send-more path must survive having
+   * somewhere else to go. Same shape, opposite behaviour, both deliberate.
+   *
+   * ⚠️ AND IT IS NOT `ParseProgressList`'s `nextHref` EITHER, which is three-state
+   * (a string, omitted, or `null` for terminal) and gated on categorisation being
+   * done; nor `CisSkipButton`'s, which is where a subbie lands AFTER recording a
+   * skip. This one is a plain optional href, ungated: it renders once, on a panel
+   * that only exists after a successful send.
    */
   nextHref?: string;
 }) {
@@ -322,9 +335,15 @@ export function StatementUploadForm({
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank
           account? Add them now
-          {onDone || nextHref
-            ? ", otherwise there's one last step to finish."
-            : "."}
+          {/* ⛔ COUNTS NOTHING. This used to read "otherwise there's one last
+              step to finish", which was true only of a journey that ended at
+              this page. On the stepped journey /review is followed by
+              /questions and then /return, so the sentence became false the
+              moment this branch first rendered anywhere real (its other
+              trigger, `onDone`, has no production call site). Say that there is
+              more to do, never how much: the number changes with the journey
+              and nothing here can see it. */}
+          {onDone || nextHref ? ", otherwise carry on when you're ready." : "."}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button

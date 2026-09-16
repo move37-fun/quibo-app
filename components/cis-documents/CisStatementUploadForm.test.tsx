@@ -19,7 +19,15 @@ import { CisStatementUploadForm } from "./CisStatementUploadForm";
 const onDone = vi.fn();
 const onSkip = vi.fn();
 
-afterEach(cleanup);
+// ⚠️ `vi.unstubAllGlobals()` IS NOT OPTIONAL HERE, and `restoreAllMocks` below
+// does not cover it: it restores spies and mock implementations, never a
+// `vi.stubGlobal`, and this repo's vitest.config.ts sets no `unstubGlobals`. The
+// `doneHref` test stubs `location`, so without this the stub would survive to
+// the end of the file. Matches the fuller pattern in CisSkipButton.test.tsx.
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 /** The rendered container, for the tests that need the drop box as well as the input. */
 function renderIn() {
