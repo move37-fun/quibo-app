@@ -279,6 +279,26 @@ function declaredWorkPence(
  * rather than by argument. An empty group needs no separate guard — `some` over
  * no keys is already false.
  */
+/**
+ * Has the customer said this group is not a business cost?
+ *
+ * ⛔ ONE DEFINITION, READ BY TWO SITES, AND THAT IS WHY IT IS A FUNCTION. The
+ * decline is enforced further down the `proposed` branch as an `excluded` push;
+ * the unattributed-motor HOLD sits ABOVE that push and has to consult the same
+ * fact to decide whether the group is line-editable. Spelling the test out
+ * twice would let the hold go on offering a per-line control after the decline
+ * had changed shape, which is the exact class of drift this whole set exists to
+ * prevent.
+ *
+ * `undefined` (no answer at all) is NOT a decline — it is outstanding.
+ */
+function declinedByCustomer(answer: Answer | undefined): boolean {
+  return (
+    (answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
+    !answer.accepted
+  );
+}
+
 function anyLineDecided(
   group: MerchantGroup,
   dispositions: ReadonlyMap<string, Disposition>,
@@ -709,15 +729,35 @@ export function applyAnswers(
     // Unattributed motor spend stays outstanding — see the same guard in the
     // unplaceable branch above.
     if (disposition === "unattributed") {
-      // ⚠️ STILL LINE-EDITABLE. This is a HOLD, not a refusal: the moment the
-      // customer names the vehicle this group either claims (and reads its
-      // lines) or is refused. Until then `buildQuestions` is asking
-      // `vehicle_attribution`, so `applied.outstanding` is non-empty and
-      // `caseFigureFrom` shows NO figure — there is nothing on screen that
-      // could appear not to move. Declining here would take the control away
-      // from a subbie who is simply mid-journey. See
-      // `lineEditableMerchantKeys`' doc for the refused-vs-outstanding line.
-      lineEditableMerchantKeys.add(group.merchantKey);
+      // ⚠️ LINE-EDITABLE ONLY WHILE THE CUSTOMER HAS NOT DECLINED IT, and that
+      // condition is the whole of this branch's correction.
+      //
+      // The HOLD case is genuinely still editable: the moment the customer
+      // names the vehicle, this group either claims (and reads its lines) or is
+      // refused, and until then `buildQuestions` pushes `vehicle_attribution`,
+      // so `applied.outstanding` is non-empty and `caseFigureFrom` shows NO
+      // figure. Nothing on screen can appear not to move.
+      //
+      // ⛔ A DECLINED GROUP IS NOT THAT CASE, AND THIS GUARD SITS ABOVE THE
+      // DECLINE EXCLUSION, so without this test it took the hold's `add()` and
+      // `continue`d before the decline was ever considered. `questions.ts`
+      // gates `pushAttribution` on `accepted &&`, so a declined group pushes NO
+      // question either: `outstanding` can be EMPTY, a figure IS on screen, and
+      // a per-line edit would be written and read by nothing. That is exactly
+      // the dead control this set exists to prevent, surviving in the one
+      // sub-case where the hold and a refusal overlap.
+      //
+      // ⚠️ TESTED, NOT ASSUMED — the decline test that covers the ordinary path
+      // uses a NON-motor group, which is why this survived a review. There is
+      // now a declined-AND-unattributed-motor test at both ends.
+      //
+      // ⚠️ THE GUARDS THEMSELVES ARE NOT REORDERED. Moving the decline check
+      // above this one would change which bucket a declined unattributed group
+      // lands in (`excluded` rather than neither), which is claim behaviour and
+      // is not what this is for. Only the `add()` is conditional.
+      if (!declinedByCustomer(answer)) {
+        lineEditableMerchantKeys.add(group.merchantKey);
+      }
       continue;
     }
 
@@ -743,7 +783,10 @@ export function applyAnswers(
       lineEditableMerchantKeys.add(group.merchantKey);
       continue;
     }
-    if (!answer.accepted) {
+    // ⚠️ THE SAME PREDICATE THE UNATTRIBUTED HOLD ABOVE CONSULTS. Identical
+    // test, identical body, no reordering: this is the exclusion that has
+    // always been here, now expressed once so the hold cannot drift from it.
+    if (declinedByCustomer(answer)) {
       excluded.push({
         group,
         reason: "The customer said this is not a business cost.",

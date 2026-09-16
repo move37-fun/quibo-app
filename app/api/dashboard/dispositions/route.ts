@@ -314,7 +314,38 @@ export async function POST(request: Request) {
   // would hide this lead's own earlier corrections; both change which groups
   // come back line-editable, so either would refuse a legitimate edit or accept
   // one nothing reads.
-  if (answerScopes === null || dispositions === null) {
+  //
+  // ⛔ AND THE THIRD READ, WHICH CANNOT REPORT ITS OWN FAILURE. `listAnswers`
+  // SWALLOWS a Supabase error and returns `[]` (lib/live-questions/store.ts),
+  // and `[]` is the one value that WIDENS this predicate: every group then
+  // looks unanswered, takes the "outstanding, not refused" branch, and comes
+  // back line-editable. A blip would turn a correctly-declined control into an
+  // offered one, which is fail-OPEN on a predicate whose entire job is
+  // refusing.
+  //
+  // `answerScopes` is the cross-check, and it is an exact one rather than a
+  // heuristic: `listAnswerScopes` runs the SAME query, over the SAME table,
+  // with the SAME ordering, and its own doc requires the two to agree about
+  // which row is current — so it returns exactly one key per current answer
+  // row. A non-empty scopes map beside an empty answer list is therefore not a
+  // state a healthy pair of reads can produce; it means the answers read failed
+  // while the scopes read did not. A lead with genuinely no answers has both
+  // empty and passes, and a failure of both is already caught by the null above.
+  //
+  // ⚠️ `listMethodLocks` and `listVehicles` swallow errors the same way and are
+  // deliberately NOT guarded here, because an empty result from either CANNOT
+  // widen this predicate: inside `applyAnswers` both reach nothing but the
+  // final `buildQuestions` call that produces `outstanding`, which this route
+  // does not read. `lineEditableMerchantKeys` is derived entirely from the
+  // proposals, the answers and the dispositions. The smallest honest fix if
+  // that ever stops being true is to give those two store methods a nullable
+  // return like `listAnswerScopes` has, which is a change across every caller
+  // of both and does not belong inside a fix round.
+  if (
+    answerScopes === null ||
+    dispositions === null ||
+    (answerScopes.size > 0 && storedAnswers.length === 0)
+  ) {
     return NextResponse.json(
       { error: "case_state_unavailable" },
       { status: 503 },

@@ -1088,6 +1088,40 @@ describe("applyAnswers with more than one vehicle", () => {
     ).toBe(true);
   });
 
+  /**
+   * ⛔ THE OVERLAP THE UNATTRIBUTED HOLD USED TO SWALLOW. The hold sits ABOVE
+   * the decline exclusion, so a declined-AND-unattributed group took the hold's
+   * "still line-editable" branch and `continue`d before the decline was
+   * considered. `questions.ts` gates `pushAttribution` on `accepted &&`, so a
+   * declined group pushes NO question either: `outstanding` can be empty, a
+   * figure is on screen, and a per-line edit would be written and read by
+   * nothing. The ledger and the write route both read this set, so closing it
+   * here closes both ends at once.
+   */
+  it("reports a DECLINED unattributed motor group as NOT line-editable", () => {
+    const declined: Answer = {
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: false,
+      category: null,
+    };
+    const applied = applyAnswers([motor], [...mixed, declined]);
+    expect(applied.lineEditableMerchantKeys.has("shell")).toBe(false);
+    // ⚠️ AND IT STILL TAKES THE HOLD'S BUCKETING, unchanged: the guards were
+    // NOT reordered, so the group lands in neither bucket exactly as before.
+    // Only the editability flag moved.
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(0);
+  });
+
+  // The other side of the same line: an ACCEPTED unattributed group is a hold,
+  // not a refusal, so a per-line decision on it is read the moment the vehicle
+  // is named.
+  it("reports an ACCEPTED unattributed motor group as still line-editable", () => {
+    const applied = applyAnswers([motor], [...mixed, accepted]);
+    expect(applied.lineEditableMerchantKeys.has("shell")).toBe(true);
+  });
+
   it("asks which vehicle a corrected deny-list motor group belongs to", () => {
     // ⚠️ THE THIRD-BUCKET GUARD for this branch. `motorDisposition` returns
     // "unattributed" whenever the vehicles disagree on method and nothing names

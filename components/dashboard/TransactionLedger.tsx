@@ -190,12 +190,21 @@ export function TransactionLedger({
   // "not for the business", the line stays claimed: an over-claim they believe
   // they already corrected.
   //
-  // A WARNING, NOT A FLUSH, following `components/file-help/PrepareReturnForm.
-  // tsx`'s guard rather than inventing a second shape. A `fetch` started in a
-  // `beforeunload` handler is not guaranteed to be delivered, so flushing here
-  // would look like a fix while still losing the write; warning hands the
-  // decision to the person who made the change. Choosing to stay simply lets
-  // the ordinary timer run and the write land.
+  // A WARNING, NOT A FLUSH, and NOT because a flush is impossible —
+  // `navigator.sendBeacon` and `fetch(..., {keepalive: true})` exist precisely
+  // to make an unload-time write deliverable, and one edit is a few hundred
+  // bytes against sendBeacon's 64KB cap. Three reasons it is still a warning:
+  //
+  //  1. IT PRESERVES UNDO. The window's whole purpose is that nothing is
+  //     written until it closes. A beacon fired on unload writes an edit the
+  //     subbie may have been about to retract, and the table is append-only, so
+  //     that write cannot be taken back.
+  //  2. It matches the repo's only existing guard of this kind
+  //     (components/file-help/PrepareReturnForm.tsx), so there is one spelling
+  //     of "you have unsaved work" rather than two.
+  //  3. It never silently loses anything: the decision goes to the person who
+  //     made the change, and choosing to stay lets the ordinary timer run and
+  //     the write land.
   useEffect(() => {
     if (!pending) return;
     function warn(event: BeforeUnloadEvent) {

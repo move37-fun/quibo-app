@@ -699,17 +699,41 @@ describe("POST /api/dashboard/dispositions — groups whose claim ignores lines"
   });
 
   /**
-   * ⚠️ THE FOURTH CASE IS DELIBERATELY STILL OFFERED, and this test pins that
-   * rather than closing it. Unattributed motor spend is a HOLD, not a refusal:
-   * the moment the subbie names the vehicle the group either claims and reads
-   * its lines, or is refused. Until then `buildQuestions` is asking
-   * `vehicle_attribution`, so `applied.outstanding` is non-empty and
-   * `caseFigureFrom` shows NO figure at all. There is nothing on screen that
-   * could appear not to move, which is the failure the decline exists to
-   * prevent. Declining here would instead take the control away from a subbie
-   * who is simply mid-journey.
+   * ⛔ THE SUB-CASE THAT SURVIVED FIX ROUND 1, and the reason the test above is
+   * not enough: it uses a NON-motor group, so nothing exercised the overlap.
+   *
+   * The unattributed guard sits ABOVE the decline exclusion, so a
+   * declined-AND-unattributed motor group used to take the hold's "still
+   * editable" branch and `continue` before the decline was considered. And
+   * `questions.ts` gates `pushAttribution` on `accepted &&`, so a declined
+   * group pushes NO question either: `outstanding` can be EMPTY, a figure IS on
+   * screen, and the row would be written and read by nothing.
    */
-  it("still ACCEPTS unattributed motor spend, which is held rather than refused", async () => {
+  it("409s a DECLINED motor group even while its vehicle is unattributed", async () => {
+    state.proposals = [PROPOSED_FUEL];
+    state.vehicles = [VAN, CAR];
+    state.answers = [
+      roster([VAN, CAR]),
+      method(VAN.id, "mileage"),
+      method(CAR.id, "actuals"),
+      // Unattributed (the two methods disagree and no vehicle is named for this
+      // merchant) AND declined. Either alone is a different case.
+      confirm("shell", false),
+    ];
+    const res = await postFuel();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "group_not_line_editable" });
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  /**
+   * ⚠️ THE HOLD ITSELF IS STILL OFFERED, and that is what the decline above is
+   * distinguished FROM. An accepted unattributed group is genuinely mid-journey:
+   * `buildQuestions` pushes `vehicle_attribution`, so `applied.outstanding` is
+   * non-empty and `caseFigureFrom` shows no figure at all. Nothing on screen can
+   * appear not to move, and the row is read the moment the vehicle is named.
+   */
+  it("still ACCEPTS an ACCEPTED unattributed motor group, which is held rather than refused", async () => {
     state.proposals = [PROPOSED_FUEL];
     state.vehicles = [VAN, CAR];
     state.answers = [
@@ -730,6 +754,41 @@ describe("POST /api/dashboard/dispositions — groups whose claim ignores lines"
    */
   it("ACCEPTS a group whose own question has not been answered yet", async () => {
     state.answers = [];
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    expect(res.status).toBe(200);
+  });
+
+  /**
+   * ⛔ `listAnswers` SWALLOWS A FAILED READ AND RETURNS `[]`, and `[]` is the
+   * one value that WIDENS this predicate: every group then looks unanswered and
+   * comes back line-editable, so a Supabase blip turns a correctly-declined
+   * control into an offered one. `listAnswerScopes` runs the same query over
+   * the same table and returns one key per current answer row, so a non-empty
+   * scopes map beside an empty answer list is a state a healthy pair of reads
+   * cannot produce.
+   */
+  it("503s when the answers read silently returned [] while scopes still has rows", async () => {
+    state.answers = [];
+    state.answerScopes = new Map([
+      [questionId("confirm_batch", "screwfix"), null],
+    ]);
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    expect(res.status).toBe(503);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  // ⚠️ AND A LEAD THAT GENUINELY HAS NO ANSWERS STILL WORKS. Both reads come
+  // back empty together, which is the honest shape of a fresh case; a guard
+  // that refused it would make the ledger unusable at first contact.
+  it("does NOT 503 a lead that genuinely has no answers at all", async () => {
+    state.answers = [];
+    state.answerScopes = new Map();
     const res = await post({
       ownership: { kind: "token", token: LIVE_TOKEN },
       edits: [EDIT],
