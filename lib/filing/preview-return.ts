@@ -79,7 +79,7 @@ function withoutIdentifiers(prepared: PreparedReturn): PreparedReturn {
 export async function fillPreviewReturnPdf(
   prepared: PreparedReturn,
   templates: FilingTemplates,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const clean = await fillPreparedReturnPdf(
     withoutIdentifiers(prepared),
     templates,
