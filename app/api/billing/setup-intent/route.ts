@@ -23,6 +23,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -187,6 +188,31 @@ export async function POST(request: Request) {
       break;
     }
     case "token": {
+      // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+      // 2026). This file carried NO flag reference at all, while it mints a
+      // Stripe Customer, a SetupIntent and a `payments` row. The only screen
+      // that offers a token holder this route is `/upload/<token>/return`, which
+      // 404s unless `TOKEN_JOURNEY_STEPPED` is on — and that flag is deliberately
+      // absent from production's `wrangler.jsonc`. So without this check the page
+      // was dark in production while the route stayed live, and a holder of ANY
+      // production upload link could start a mandate here, authorise, and take
+      // the clean pack, with no page and no sign-in. Before Stage 4 there was no
+      // token branch, so the reachability was new.
+      //
+      // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+      // does. A distinguishable refusal would turn the gate into an oracle for
+      // which tokens are real, which is the property the 404 below exists to
+      // preserve.
+      //
+      // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live dashboard's
+      // card step must keep working in production exactly as it does today.
+      if (!TOKEN_JOURNEY_STEPPED) {
+        return NextResponse.json(
+          { ok: false, error: "Not found." },
+          { status: 404 },
+        );
+      }
+
       // ⛔ NO SESSION. Requiring one would reintroduce the email round-trip this
       // surface exists to remove.
       //

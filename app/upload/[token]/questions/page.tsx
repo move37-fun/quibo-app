@@ -359,24 +359,46 @@ export default async function TokenQuestionsPage({
               the ending is a Next to that step, and the sign-in panel would be
               a second door to a journey that no longer needs one.
 
-              ⛔ NOT A SECOND "IS IT FINISHED" CHECK. This branch stays on
+              ⛔ NOT A SECOND "IS IT FINISHED" CHECK — AND THE TWO GATES COINCIDE
+              ON *OUTSTANDING*, NOT ON *READINESS*. This branch stays on
               `surface.questions.length === 0`, which is `buildQuestions` over
-              the SCOPED answers — the identical derivation the return page's
-              own gate runs through `caseFigureFrom`'s `applied.outstanding`,
-              over the same lead-scoped artefacts. Gating the button on anything
-              else would offer a Next that the destination bounces straight back
-              here, or withhold one the destination would have accepted.
+              the SCOPED answers — the same derivation the return page's own gate
+              runs through `caseFigureFrom`'s `applied.outstanding`, over the
+              same lead-scoped artefacts. That is all they share.
+              `loadCaseFigure` has outcomes this page never sees, and
+              `awaiting_processing` is a REACHABLE one rather than a rarity:
+              `loadCaseProposals` reports it while a batch is uncategorised or
+              nothing reconciled, this page carries on with `proposals = []`, and
+              a subbie who has answered the unconditional questions then takes
+              this very branch. They press Next and land on "We're still reading
+              your statements", which for a batch whose parses all failed is
+              where they stay. So the sentence below NAMES THE STEP and does not
+              promise the return — the promise was the defect (16 Sep 2026).
 
-              With the flag off, `/upload/<token>/return` does not exist, so the
-              panel stays exactly as it was: the sign-in is then genuinely the
-              only door onward.
+              Gating the button on outstanding-ness is still right: anything
+              narrower would offer a Next the destination bounces straight back
+              here, and anything wider would withhold one it would have accepted.
+
+              ⛔ BOTH FLAGS, NEVER THE JOURNEY ONE ALONE. `/upload/<token>/return`
+              gates on `TOKEN_JOURNEY_STEPPED`, `PAPER_POST_FLOW_ENABLED` and the
+              taxonomy; the taxonomy already 404s this page, so the pair below is
+              what the destination actually needs. On the journey flag alone,
+              closing the default-closed paper-post flag sent a FINISHED subbie
+              from their only link to a hard 404, with the sign-in panel
+              suppressed as well. The rail had the pairing right all along
+              (`formReachable: PAPER_POST_FLOW_ENABLED`), which is exactly how it
+              came to be missed here.
+
+              With either flag off, `/upload/<token>/return` does not answer, so
+              the panel stays exactly as it was: the sign-in is then genuinely
+              the only door onward.
             */}
             {surface.questions.length === 0 ? (
-              TOKEN_JOURNEY_STEPPED ? (
+              TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
                 <div className="mt-10 text-center">
                   <p className="text-muted-foreground mx-auto max-w-sm text-sm">
-                    That&apos;s everything we needed. Next you&apos;ll see the
-                    return we&apos;ve prepared for you.
+                    That&apos;s everything we needed from you. The last step is
+                    your Self Assessment return.
                   </p>
                   {/* A plain anchor inside the Button's `render`, never
                       `<Link>`: the path carries the token, which is a

@@ -46,5 +46,5 @@ export function redirectTargetForStep(
   const hereIndex = JOURNEY_STATIONS.indexOf(here);
   const positionIndex = JOURNEY_STATIONS.indexOf(position);
   if (hereIndex <= positionIndex) return null;
-  return stepPathFor(position, token, { stepped: true });
+  return stepPathFor(position, token, { stepped: true, formReachable: true });
 }

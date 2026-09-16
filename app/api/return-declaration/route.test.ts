@@ -36,11 +36,25 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 const tokenState = vi.hoisted(() => ({
   leads: new Map<string, string>(),
 }));
+/** Spied, so a gate can be shown to refuse BEFORE the token is ever read. */
+const findLeadForUnexpiredToken = vi.hoisted(() =>
+  vi.fn(async (_token: string) => null as string | null),
+);
 vi.mock("@/lib/cis-documents/store", () => ({
-  getCisDocumentStore: () => ({
-    findLeadForUnexpiredToken: async (token: string) =>
-      tokenState.leads.get(token) ?? null,
-  }),
+  getCisDocumentStore: () => ({ findLeadForUnexpiredToken }),
+}));
+
+/**
+ * The stepped-journey flag, which gates the TOKEN branch only.
+ *
+ * A getter rather than a literal: the route reads the constant at call time,
+ * so a plain value would freeze whatever it held when the module first loaded.
+ */
+const journeyState = vi.hoisted(() => ({ stepped: true }));
+vi.mock("@/config/token-journey", () => ({
+  get TOKEN_JOURNEY_STEPPED() {
+    return journeyState.stepped;
+  },
 }));
 
 /** Every save, so a refusal can be shown to have written nothing. */
@@ -85,6 +99,11 @@ beforeEach(() => {
   authState.email = null;
   authState.caseIds = [];
   tokenState.leads = new Map([["tok_live", OWNED_LEAD]]);
+  findLeadForUnexpiredToken.mockImplementation(
+    async (token: string) => tokenState.leads.get(token) ?? null,
+  );
+  findLeadForUnexpiredToken.mockClear();
+  journeyState.stepped = true;
   save.mockClear();
 });
 
@@ -211,9 +230,81 @@ describe("POST /api/return-declaration — the token branch", () => {
 
     expect(ticked).toEqual(unticked);
   });
+
+  /**
+   * ⛔ THE PRODUCTION-REACHABILITY GATE, 16 Sep 2026. This route carries no flag
+   * of its own, and the only screen offering a token holder the declaration is
+   * `/upload/<token>/return`, which needs `TOKEN_JOURNEY_STEPPED` — deliberately
+   * absent from production. Without this gate the page was dark in production
+   * while this branch stayed live, so anyone holding a production upload link
+   * could record a legal attestation with no page and no sign-in.
+   *
+   * ⚠️ THE PROBE USES A TOKEN THAT RESOLVES. With a bogus one the route would
+   * 404 either way and the test would pass against no gate at all.
+   */
+  it("refuses a LIVE token exactly as it refuses an unknown one while the stepped journey is off", async () => {
+    journeyState.stepped = false;
+
+    const live = await read(
+      await POST(
+        post({
+          confirmations,
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      ),
+    );
+
+    journeyState.stepped = true;
+    const unknown = await read(
+      await POST(
+        post({
+          confirmations,
+          ownership: { kind: "token", token: "tok_bogus" },
+        }),
+      ),
+    );
+
+    // Whole-body equality: a refusal that merely shared a status could still
+    // name the flag and become an oracle for which tokens are real.
+    expect(live).toEqual(unknown);
+  });
+
+  it("never reads the token or writes a declaration while the stepped journey is off", async () => {
+    journeyState.stepped = false;
+
+    await POST(
+      post({ confirmations, ownership: { kind: "token", token: "tok_live" } }),
+    );
+
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/return-declaration — the session branch", () => {
+  /**
+   * ⛔ THE COUNTER-TEST TO THE GATE ABOVE, and the reason it is worth having:
+   * `TOKEN_JOURNEY_STEPPED` is absent from production, where the paper-post
+   * dashboard records declarations every day. Gating both branches instead of
+   * one would take that live surface dark, and every token-branch test above
+   * would still pass. This is what makes the pair mean something.
+   */
+  it("still records a declaration for a signed-in customer while the stepped journey is off", async () => {
+    journeyState.stepped = false;
+    authState.email = "subbie@example.com";
+    authState.caseIds = [OWNED_LEAD];
+
+    const res = await POST(
+      post({
+        confirmations,
+        ownership: { kind: "session", leadId: OWNED_LEAD },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("records a declaration for a case this session owns", async () => {
     authState.email = "subbie@example.com";
     authState.caseIds = [OWNED_LEAD];

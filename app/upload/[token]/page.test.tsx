@@ -10,6 +10,13 @@ const state = vi.hoisted(() => ({
   // every existing test above runs against exactly that world unless a test
   // below opts in.
   stepped: false,
+  /**
+   * `PAPER_POST_FLOW_ENABLED`, which the `form` station needs ALONGSIDE
+   * `stepped`: `/upload/<token>/return` gates on both, so a redirect chosen on
+   * the journey flag alone sent a finished subbie to a hard 404 (fixed 16 Sep
+   * 2026). Default FALSE, matching the unset env this suite runs under.
+   */
+  paperPost: false,
   // Shape matches `JourneyArtifacts` (lib/journey/stations.ts) — the six-station
   // rail's own counts, superseding the narrower three-field `CaseArtefacts`.
   artefacts: {
@@ -60,6 +67,16 @@ vi.mock("@/config/token-journey", async (importOriginal) => {
     ...actual,
     get TOKEN_JOURNEY_STEPPED() {
       return state.stepped;
+    },
+  };
+});
+
+vi.mock("@/config/paper-post", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/paper-post")>();
+  return {
+    ...actual,
+    get PAPER_POST_FLOW_ENABLED() {
+      return state.paperPost;
     },
   };
 });
@@ -127,6 +144,7 @@ beforeEach(() => {
   };
   state.status = "valid";
   state.stepped = false;
+  state.paperPost = false;
   notFound.mockClear();
   redirectSpy.mockClear();
   vi.mocked(recordStationVisit).mockClear();
@@ -426,6 +444,9 @@ describe("/upload/[token] — the redirector", () => {
 
   it("sends a `form` position to the close, which Stage 4 gave a page", async () => {
     state.stepped = true;
+    // BOTH gates, because the close needs both — see the test below for the
+    // half that was missing.
+    state.paperPost = true;
     // Every artefact including the declaration is in, so `positionFromArtifacts`
     // clamps at `form`. This used to fall back to `/questions` because
     // `stepPathFor("form", …)` returned null; Stage 4's
@@ -446,6 +467,30 @@ describe("/upload/[token] — the redirector", () => {
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/return");
     expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  it("falls back to /questions for a `form` position while the PAPER-POST flow is closed", async () => {
+    // ⛔ THE DEFECT THIS EXISTS FOR (16 Sep 2026). `/upload/<token>/return` gates
+    // on `TOKEN_JOURNEY_STEPPED` AND `PAPER_POST_FLOW_ENABLED`, but this
+    // redirector chose its destination on the journey flag alone — so with the
+    // default-closed paper-post flag shut, a subbie who had FINISHED was sent
+    // from their only link to a hard 404, with no way back. The fallback to
+    // `/questions` is what the redirector already does for any station with no
+    // page, and it is the honest landing place here too.
+    state.stepped = true;
+    state.paperPost = false;
+    state.artefacts = {
+      cisDocumentsReceived: true,
+      statementBatchCount: 1,
+      proposalCount: 1,
+      answerCount: 4,
+      declarationCount: 1,
+    };
+
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+    // ⚠️ ASSERTED AS THE EXACT DESTINATION, not merely "not /return": a
+    // redirect to some other wrong page would read identically on screen.
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/questions");
   });
 
   it("does NOT redirect an expired token, which has no step to go to", async () => {

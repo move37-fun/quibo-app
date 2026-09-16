@@ -44,7 +44,10 @@ describe("redirectTargetForStep", () => {
 
   it("never redirects a step to itself, at any position", () => {
     for (const here of JOURNEY_STATIONS) {
-      const herePath = stepPathFor(here, "tok", { stepped: true });
+      const herePath = stepPathFor(here, "tok", {
+        stepped: true,
+        formReachable: true,
+      });
       // `estimate` and `form` have no page of their own, so `herePath` is
       // null — and null is also what a served (non-redirected) request
       // returns. Asserting `target !== herePath` for those stations would

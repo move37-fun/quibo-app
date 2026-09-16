@@ -51,6 +51,24 @@
  * page and the route are NOT interchangeable gates, and reasoning from "they
  * check the same flags" would be wrong in the one environment that takes money.
  *
+ * ⚠️ IT IS NOW THE ONLY ONE LEFT UNGATED, and deliberately so. The four other
+ * routes this page drives — `POST /api/dashboard/authorize`,
+ * `POST /api/billing/setup-intent`, `POST /api/prepared-return` and
+ * `POST /api/return-declaration` — each gained `TOKEN_JOURNEY_STEPPED` on their
+ * TOKEN BRANCH ONLY on 16 Sep 2026, because without it a holder of any
+ * PRODUCTION upload link could have completed the whole paid close with no page
+ * and no sign-in. The preview stays open on the reasoning above: it carries no
+ * identity and takes no money. Do not read this paragraph as licence to leave
+ * the next money-bearing token route ungated.
+ *
+ * ⚠️ THE FOURTH WAS MISSED ON THE FIRST PASS. `return-declaration` writes no
+ * money and no document, so it read as out of scope next to the other three,
+ * and this very paragraph said "three" while a fourth token route was still
+ * live in production. It writes a legal attestation, which is why it belongs in
+ * the list: the test of what needs the gate is whether the token branch is
+ * reachable in an environment where the page that drives it is dark, not
+ * whether it moves money.
+ *
  * ⛔ `CUSTOMER_DASHBOARD_ENABLED` IS DELIBERATELY ABSENT. That is the
  * dashboard's own go-live flag, and riding it would take the campaign's own
  * journey dark whenever the dashboard went dark.

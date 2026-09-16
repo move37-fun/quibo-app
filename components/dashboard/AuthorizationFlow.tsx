@@ -57,6 +57,7 @@ export function AuthorizationFlow({
   flags,
   needsCard = false,
   preparedReturnHref = null,
+  onwardStepFollows = false,
   alreadyAuthorized = false,
   savedFeePence = null,
   onAuthorized,
@@ -83,6 +84,25 @@ export function AuthorizationFlow({
    * snapshot and the page refuses without one.
    */
   preparedReturnHref?: string | null;
+  /**
+   * Whether the caller renders the NEXT step of the journey directly beneath
+   * this component, rather than leaving the customer to hear from us.
+   *
+   * ⛔ IT DECIDES A SENTENCE, AND THE SENTENCE WAS FALSE ON ONE MOUNT (fixed 16
+   * Sep 2026). The done branch used to say unconditionally that we would "be in
+   * touch about signing and posting your return". On the signed-in dashboard
+   * that is true: a link is followed and we pick the case up. On the tokenised
+   * journey's close it is not — `DeclarationGate` renders immediately below and
+   * the identity form after it, and the return is handed over ON THAT PAGE. A
+   * subbie who has just pressed "Pay £X and see my form" was being told instead
+   * that we would get back to them, which is the same defect as an instruction a
+   * screen gives no way to follow.
+   *
+   * Decided by the CALLER and passed in, exactly like `preparedReturnHref` and
+   * `needsCard` — this component never works out what is mounted around it.
+   * Defaults false, so the dashboard's wording is untouched by anything here.
+   */
+  onwardStepFollows?: boolean;
   /**
    * Whether a card must be saved before this customer can authorise. Decided
    * SERVER-side (billing enabled, a priced cohort, no mandate yet) — this component
@@ -218,10 +238,15 @@ export function AuthorizationFlow({
   if (state === "done") {
     return (
       <div className="flex flex-col gap-4">
+        {/* ⛔ TWO SENTENCES, BECAUSE THIS COMPONENT HAS TWO MOUNTS AND ONLY ONE
+            OF THEM ENDS HERE. See `onwardStepFollows`: promising to be in touch
+            is true on the dashboard and false on the token journey's close,
+            where the next step renders directly below this. */}
         <p data-slot="authorised-notice" className="text-sm">
-          Thanks. We&apos;ve recorded that you&apos;re happy with this figure.
-          We&apos;ll check it over and be in touch about signing and posting
-          your return.
+          Thanks. We&apos;ve recorded that you&apos;re happy with this figure.{" "}
+          {onwardStepFollows
+            ? "Carry on below to finish your return."
+            : "We'll check it over and be in touch about signing and posting your return."}
         </p>
 
         {/* THE RECEIPT. Authorising is the moment the fee is taken, so a screen

@@ -14,6 +14,18 @@ import {
   QUIBO_FEE_LOWER_BAND_AMOUNT,
 } from "@/config/billing";
 
+/**
+ * `TOKEN_JOURNEY_STEPPED`, which gates the TOKEN branch and nothing else.
+ * Defaults TRUE so every pre-existing token test here keeps testing what it was
+ * written to test; the gate's own tests turn it off by name.
+ */
+const flags = vi.hoisted(() => ({ tokenJourneyStepped: true }));
+vi.mock("@/config/token-journey", () => ({
+  get TOKEN_JOURNEY_STEPPED() {
+    return flags.tokenJourneyStepped;
+  },
+}));
+
 const state = vi.hoisted(() => ({
   profile: null as { id: string; email: string | null } | null,
   /**
@@ -112,6 +124,7 @@ function post(body: unknown): Request {
 const VALID = { leadId: "lead-1", claimPence: 82_900 };
 
 beforeEach(() => {
+  flags.tokenJourneyStepped = true;
   state.profile = { id: "profile-1", email: "subbie@example.com" };
   state.cases = [
     { leadId: "lead-1", taxYear: "2025/26", taxRegion: "rest_of_uk" },
@@ -501,5 +514,71 @@ describe("POST /api/billing/setup-intent — the fee basis comes from the CASE",
 
     expect(res.status).toBe(409);
     expect(createMandate).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * ⛔ THE TOKEN BRANCH IS GATED ON THE JOURNEY FLAG (16 Sep 2026).
+ *
+ * This file carried NO flag reference at all, while the route mints a Stripe
+ * Customer, a SetupIntent and a `payments` row. The only screen offering a token
+ * holder this route is `/upload/<token>/return`, which 404s unless
+ * `TOKEN_JOURNEY_STEPPED` is on — and that flag is deliberately absent from
+ * production, so the page was dark there while this route stayed live.
+ */
+describe("POST /api/billing/setup-intent — the stepped-journey gate", () => {
+  const TOKEN = {
+    ownership: { kind: "token", token: "tok_live" },
+    claimPence: 0,
+  };
+
+  it("refuses a token EXACTLY as it refuses an unknown one, and before reading it", async () => {
+    // ⚠️ The flag-off probe uses a token that RESOLVES (the default fixture), so
+    // removing the gate makes this 201. A bogus token would 404 either way and
+    // the test would pass against no gate at all.
+    flags.tokenJourneyStepped = false;
+    const gated = await POST(post(TOKEN));
+    const gatedBody = await gated.json();
+
+    flags.tokenJourneyStepped = true;
+    state.tokenLead = null;
+    const unknown = await POST(post(TOKEN));
+    const unknownBody = await unknown.json();
+
+    expect(gated.status).toBe(unknown.status);
+    expect(gated.status).toBe(404);
+    // Deep equality: a distinguishable body would be an enumeration oracle.
+    expect(gatedBody).toEqual(unknownBody);
+    expect(gatedBody).toEqual({ ok: false, error: "Not found." });
+  });
+
+  it("never reads the token, prices a figure or mints a mandate while the flag is off", async () => {
+    flags.tokenJourneyStepped = false;
+
+    const res = await POST(post(TOKEN));
+
+    expect(res.status).toBe(404);
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(loadCaseFigure).not.toHaveBeenCalled();
+    expect(createMandate).not.toHaveBeenCalled();
+  });
+
+  it("⛔ leaves the SESSION branch working with the flag off, so the live dashboard cannot take a card", async () => {
+    // Production has this flag unset and a live dashboard card step. Gating the
+    // whole route would have stopped it dead.
+    flags.tokenJourneyStepped = false;
+
+    const legacy = await POST(post(VALID));
+    expect(legacy.status).toBe(201);
+
+    createMandate.mockClear();
+    const explicit = await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        claimPence: 82_900,
+      }),
+    );
+    expect(explicit.status).toBe(201);
+    expect(createMandate).toHaveBeenCalledTimes(1);
   });
 });

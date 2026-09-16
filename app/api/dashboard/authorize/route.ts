@@ -22,11 +22,14 @@
  * region is a legitimate state for a case to be in, not a fault.
  */
 import { NextResponse } from "next/server";
+import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import type { TaxRegion } from "@/config/tax-rates";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
+import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -163,6 +166,29 @@ export async function POST(request: Request) {
       break;
     }
     case "token": {
+      // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+      // 2026). `/upload/<token>/return` — the ONLY screen that offers a token
+      // holder this route — 404s unless `TOKEN_JOURNEY_STEPPED` is on, and that
+      // flag is deliberately absent from production's `wrangler.jsonc`. Without
+      // this check the page was dark there while the route stayed live, so a
+      // holder of ANY production upload link could POST setup-intent, then here,
+      // then `/api/prepared-return` and complete the whole paid close with no
+      // page and no sign-in. Before Stage 4 these routes had no token branch at
+      // all, so the reachability was new and the docs still described the
+      // stepped journey as staging-only.
+      //
+      // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+      // does. A distinguishable refusal ("flag off") would turn the gate into an
+      // oracle for which tokens are real, which is the property every other
+      // refusal on this branch is written to preserve.
+      //
+      // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED. The dashboard is a
+      // different surface with its own flags and must keep working in production
+      // exactly as it does today.
+      if (!TOKEN_JOURNEY_STEPPED) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
       // ⛔ NO SESSION AND NO DASHBOARD FLAG. Requiring either would reintroduce
       // the email round-trip this surface exists to remove, or take the campaign
       // journey dark with a screen it does not use.
@@ -356,6 +382,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: figure.refusal }, { status: 409 });
   }
 
+  // ── A CHARGEABLE CASE MUST HOLD A MANDATE ──────────────────────────────────
+  // ⛔ THE SERVER-SIDE HALF OF THE SCREEN'S OWN `needsCard`, and it was missing
+  // (16 Sep 2026). `AuthorizationFlow` renders `CardMandateForm` first and only
+  // reveals the authorise button once a card is saved — but that is a CLIENT
+  // branch, so a caller who skips the form and POSTs straight here used to get
+  // an authorisation with `charge: "none"` and then the clean, unstamped pack
+  // from `/api/prepared-return`, for free. This is the exact reasoning that moved
+  // the fee BAND server-side in the same stage; the symmetric hole, whether a fee
+  // exists AT ALL, was missed with it.
+  //
+  // ⚠️ THE SAME EXPRESSION THE PAGE USES, deliberately, so the screen and the
+  // route cannot disagree about who owes a card: `isBillingEligible(cohort) &&
+  // mandate === null`. An UNPRICED cohort (null, internal, the legacy free one)
+  // makes `isBillingEligible` false, so a dashboard customer in one still
+  // authorises exactly as they do today — which is the case this guard must not
+  // catch and the reason it is expressed this way rather than as "no mandate".
+  //
+  // ⚠️ BELOW THE FIGURE GATE, NEVER ABOVE IT. `resolveCohortForLead` WRITES the
+  // cohort the first time it is called, and `/upload/[token]/return` is careful
+  // to call it only on its `ready` branch: a subbie whose figure is not finished
+  // must not be priced. Reaching here means the figure IS ready, so this is the
+  // same moment the page prices them.
+  //
+  // ONE mandate read for two answers, reused by the charge below: reading the
+  // row twice would let the guard and the charge disagree about the same person
+  // in the same request.
+  const cohort = await resolveCohortForLead(leadId);
+  const payment = await getPaymentStore().latestMandateForLead(leadId);
+  if (isBillingEligible(cohort) && payment === null) {
+    return NextResponse.json({ error: "card_required" }, { status: 409 });
+  }
+
   // The auto second check GATES the authorisation rather than annotating it — but
   // as a RE-CONFIRMATION, not a wall. Aaron, 2026-08-18: "If one fires — yes, ask
   // them to double-check and confirm it", which is his option (a) rather than (b),
@@ -417,7 +475,11 @@ export async function POST(request: Request) {
   // No mandate (billing off, or a cohort we have not priced) means no charge and
   // nothing to report. It is no longer the common case for the launch cohort: they
   // are priced at £10, so they reach this line with a mandate like anyone else.
-  const payment = await getPaymentStore().latestMandateForLead(leadId);
+  //
+  // ⚠️ `payment` IS THE READ TAKEN BY THE CARD GUARD ABOVE, not a second one. It
+  // used to be read here for the first time; reading it twice would let the guard
+  // that decided this request may proceed and the row that is actually billed
+  // disagree about the same person in the same request.
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;

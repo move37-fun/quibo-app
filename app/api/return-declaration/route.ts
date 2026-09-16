@@ -38,6 +38,7 @@ import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import {
@@ -103,6 +104,26 @@ export async function POST(request: Request) {
       break;
     }
     case "token": {
+      // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+      // 2026), for the same reason as its three siblings on the token close.
+      // This route carries no flag of its own at all, and the only screen that
+      // offers a token holder the declaration is `/upload/<token>/return`,
+      // which needs `TOKEN_JOURNEY_STEPPED` — deliberately absent from
+      // production's `wrangler.jsonc`. So without this check the page was dark
+      // in production while this branch stayed live, and a holder of ANY
+      // production upload link could record a return declaration with no page
+      // and no sign-in. It writes no money and no document, which is why it is
+      // the least severe of the four, but it is a legal attestation and it is
+      // the last piece that kept "Stage 4 is staging only" from being true.
+      //
+      // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+      // does, so the gate cannot become an oracle for which tokens are real.
+      //
+      // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
+      // dashboard records declarations in production today and must keep
+      // working exactly as it does.
+      if (!TOKEN_JOURNEY_STEPPED) return notFound();
+
       // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
       // `TokenCaseOwnership` carries no lead id by construction, so there is
       // nothing here for a caller to assert.

@@ -192,7 +192,12 @@ export default async function ReviewStepPage({
             <div className="mb-10">
               <ParseProgressList
                 token={token}
-                nextHref={stepPathFor("questions", token, { stepped: true })!}
+                nextHref={
+                  stepPathFor("questions", token, {
+                    stepped: true,
+                    formReachable: PAPER_POST_FLOW_ENABLED,
+                  })!
+                }
               />
             </div>
 

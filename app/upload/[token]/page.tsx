@@ -82,8 +82,14 @@ export default async function UploadPage({
     // itself and sends an unfinished case back to `/questions`. Do not add a
     // figure check here as well: two copies would drift.
     const href =
-      stepPathFor(position, token, { stepped: true }) ??
-      stepPathFor("questions", token, { stepped: true });
+      stepPathFor(position, token, {
+        stepped: true,
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      }) ??
+      stepPathFor("questions", token, {
+        stepped: true,
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      });
     if (href) redirect(href);
   }
 
