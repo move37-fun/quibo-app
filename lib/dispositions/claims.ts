@@ -71,13 +71,33 @@ export function claimsFromResolvedLines(
 
   const confirmed = asConfirmed(proposal, answer);
 
+  // What we read the merchant as, or null when the outcome was never
+  // `proposed` at all (personal / unplaceable / never_allowable have no
+  // reading of ours to agree or disagree with).
+  const proposedCategory =
+    proposal.outcome.kind === "proposed" ? proposal.outcome.category : null;
+
   return Array.from(clusters.values()).map((cluster) => {
     const privateUsePercent = 100 - cluster.workUsePercent;
     return {
       proposal: confirmed,
       category: cluster.category,
       claimablePence: afterPrivateUse(cluster.grossPence, privateUsePercent),
-      evidence: "document",
+      // "document" when the cluster's category is what we read off the
+      // merchant: the statement evidences the spend and the customer merely
+      // confirmed our reading (matches lib/live-questions/apply.ts:520).
+      // "customer_assertion" when it CONTRADICTS our reading, or when there
+      // was no reading to agree with in the first place (`proposedCategory`
+      // null) — the classification rests entirely on the customer's own say-so
+      // even though a bank line exists, same reasoning as apply.ts:318's
+      // "Not 'document', though a bank line exists. The CLASSIFICATION rests
+      // entirely on the customer contradicting our reading of the merchant".
+      // Apportionment (`workUsePercent`) never enters this decision on its
+      // own — apply.ts:520 apportions and still says "document".
+      evidence:
+        cluster.category === proposedCategory
+          ? "document"
+          : "customer_assertion",
       // Null at full work use, matching today's convention that a basis
       // explains only what needs explaining: the claim IS the cluster's gross
       // and there is nothing to reconcile.

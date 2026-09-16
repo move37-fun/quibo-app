@@ -153,4 +153,58 @@ describe("claimsFromResolvedLines", () => {
     expect(reduced?.basis?.grossPence).toBe(31000); // the CLUSTER's gross, not the group's
     expect(reduced?.basis?.privateUsePercent).toBe(50);
   });
+
+  // `evidence` traps: added in fix round 1 after a review caught the wrong
+  // precedent (matching on "a bank line exists" rather than on "whose
+  // judgement the classification rests on" — see lib/live-questions/apply.ts:318).
+  it("gives a cluster that KEPT the proposal's category evidence 'document'", () => {
+    const g = group(THREE);
+    const claims = claimsFromResolvedLines(
+      g,
+      proposalFor(g),
+      ACCEPTED,
+      resolved(g, allMaterials(g)),
+    );
+    expect(claims[0].evidence).toBe("document");
+  });
+
+  it("gives a cluster whose category CONTRADICTS the proposal evidence 'customer_assertion'", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const map = allMaterials(g);
+    map.set(keys[2], disposition({ lineKey: keys[2], category: "other" }));
+    const claims = claimsFromResolvedLines(
+      g,
+      proposalFor(g),
+      ACCEPTED,
+      resolved(g, map),
+    );
+    const other = claims.find((c) => c.category === "other");
+    const materials = claims.find((c) => c.category === "materials");
+    expect(other?.evidence).toBe("customer_assertion");
+    expect(materials?.evidence).toBe("document");
+  });
+
+  it("does NOT flip evidence to 'customer_assertion' on apportionment alone", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const map = allMaterials(g);
+    map.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        category: "materials",
+        workUsePercent: 50,
+      }),
+    );
+    const claims = claimsFromResolvedLines(
+      g,
+      proposalFor(g),
+      ACCEPTED,
+      resolved(g, map),
+    );
+    const reduced = claims.find((c) => c.claimablePence === 15500);
+    // Same category as the proposal (materials), only the work share differs.
+    expect(reduced?.evidence).toBe("document");
+  });
 });
