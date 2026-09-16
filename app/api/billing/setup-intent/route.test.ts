@@ -7,12 +7,26 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  feeToChargePence,
+  PAID_COHORT,
+  QUIBO_FEE_AMOUNT,
+  QUIBO_FEE_LOWER_BAND_AMOUNT,
+} from "@/config/billing";
 
 const state = vi.hoisted(() => ({
   profile: null as { id: string; email: string | null } | null,
   cases: [] as { leadId: string }[],
   /** The lead an upload token resolves to, or null for unknown/expired/revoked. */
   tokenLead: null as string | null,
+  /**
+   * The refund this case computes to, in pence — the ONLY thing the fee band is
+   * allowed to be chosen from since 16 Sep 2026.
+   *
+   * The default sits ABOVE `FEE_BAND_BOUNDARY_PENCE` so the band a test is
+   * asserting is never the same as the band a zeroed body would have produced.
+   */
+  overpaidPence: 500_000,
 }));
 
 vi.mock("@/lib/admin/session", () => ({
@@ -37,6 +51,25 @@ vi.mock("@/lib/cis-documents/store", () => ({
     findLeadForUnexpiredToken: (token: string) =>
       findLeadForUnexpiredToken(token),
   }),
+}));
+
+/**
+ * The case's OWN computed figure, which is what the fee band is chosen from
+ * since 16 Sep 2026. `overpaidPence` is the refund; everything else on the
+ * result is irrelevant to this route.
+ */
+const loadCaseFigure = vi.fn(
+  // `unknown` so a refusal outcome can be stubbed without casting at every call
+  // site. The route is still typed against the real module; only this stub is
+  // loose, which is the same latitude `vi.mock`'s own factory has.
+  async (_leadId: string): Promise<unknown> => ({
+    kind: "figure",
+    taxYear: "2025/26",
+    figure: { kind: "ready", result: { overpaidPence: state.overpaidPence } },
+  }),
+);
+vi.mock("@/lib/recompute/load-case-figure", () => ({
+  loadCaseFigure: (leadId: string) => loadCaseFigure(leadId),
 }));
 
 const createMandate = vi.fn(async (_i: unknown) => ({
@@ -67,9 +100,16 @@ beforeEach(() => {
   state.profile = { id: "profile-1", email: "subbie@example.com" };
   state.cases = [{ leadId: "lead-1" }];
   state.tokenLead = "lead-from-token";
+  state.overpaidPence = 500_000;
   createMandate.mockClear();
   findAdoptableCases.mockClear();
   findLeadForUnexpiredToken.mockClear();
+  loadCaseFigure.mockClear();
+  loadCaseFigure.mockImplementation(async () => ({
+    kind: "figure",
+    taxYear: "2025/26",
+    figure: { kind: "ready", result: { overpaidPence: state.overpaidPence } },
+  }));
 });
 
 describe("POST /api/billing/setup-intent — the session gate", () => {
@@ -313,6 +353,96 @@ describe("POST /api/billing/setup-intent — the two ownership proofs", () => {
     );
 
     expect(res.status).toBe(400);
+    expect(createMandate).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * ⛔ THE FEE BASIS, AND THE REVENUE HOLE IT CLOSES (16 Sep 2026).
+ *
+ * `claimPence` used to travel from the request body straight into
+ * `createMandate` → `feeToChargePence` → `bandedFeePence`, which prices at £99
+ * at or above `FEE_BAND_BOUNDARY_PENCE` and £49 below it. Nothing compared it
+ * with the case. So a caller posting `claimPence: 0` against a £5,000 refund was
+ * priced at £49 — and since the resolved amount is snapshotted onto the payment
+ * row and `chargeFilingFee` deliberately never re-derives a price, the wrong
+ * band is what actually gets charged. It was reachable by a verified session
+ * over its own lead before Stage 4; the token proof widens that to anyone
+ * holding the link.
+ */
+describe("POST /api/billing/setup-intent — the fee basis comes from the CASE", () => {
+  it("prices the HIGHER band from the real figure even when the body claims zero", async () => {
+    // The attack, spelled out: a £5,000 refund with `claimPence: 0` beside it.
+    state.overpaidPence = 500_000;
+
+    const res = await POST(post({ leadId: "lead-1", claimPence: 0 }));
+
+    expect(res.status).toBe(201);
+    const [args] = createMandate.mock.calls[0] as [{ claimPence: number }];
+    // ⚠️ ASSERTED THROUGH THE REAL PRICING FUNCTION, not by re-stating the
+    // band boundary here. What the route hands down must band at £99, and the
+    // body's own value would have banded at £49 — which is what makes this
+    // about the PRICE rather than about a field being copied.
+    expect(feeToChargePence(PAID_COHORT, args.claimPence)).toBe(
+      QUIBO_FEE_AMOUNT,
+    );
+    expect(feeToChargePence(PAID_COHORT, 0)).toBe(QUIBO_FEE_LOWER_BAND_AMOUNT);
+  });
+
+  it("ignores a body claiming MORE than the case is worth, too", async () => {
+    // The hole runs both ways, and the direction that costs a customer money
+    // rather than us is the one nobody would report.
+    state.overpaidPence = 50_000;
+
+    await POST(post({ leadId: "lead-1", claimPence: 10_000_000 }));
+
+    const [args] = createMandate.mock.calls[0] as [{ claimPence: number }];
+    expect(args.claimPence).toBe(50_000);
+    expect(feeToChargePence(PAID_COHORT, args.claimPence)).toBe(
+      QUIBO_FEE_LOWER_BAND_AMOUNT,
+    );
+  });
+
+  it("derives the figure from the lead the TOKEN resolved, not from the body", async () => {
+    state.profile = null;
+
+    await POST(
+      post({
+        leadId: "someone-elses-lead",
+        ownership: { kind: "token", token: "tok_live" },
+        claimPence: 0,
+      }),
+    );
+
+    expect(loadCaseFigure).toHaveBeenCalledWith("lead-from-token");
+  });
+
+  it("REFUSES a mandate while questions are still outstanding", async () => {
+    // A card saved against a figure we cannot compute is a card saved against
+    // nothing — and the amount persisted here is the amount billed later
+    // without re-derivation, so falling back to the body value or to a default
+    // band would be exactly the hole this closes.
+    loadCaseFigure.mockImplementation(async () => ({
+      kind: "figure",
+      taxYear: "2025/26",
+      // The route reads `kind` and nothing else on a refusal, so the rest of
+      // the outcome is deliberately not modelled here.
+      figure: { kind: "outstanding" },
+    }));
+
+    const res = await POST(post(VALID));
+
+    expect(res.status).toBe(409);
+    expect(createMandate).not.toHaveBeenCalled();
+  });
+
+  it("REFUSES a mandate when the case could not be read at all", async () => {
+    // Not a fallback in either direction: an outage must not produce a price.
+    loadCaseFigure.mockImplementation(async () => ({ kind: "unreadable" }));
+
+    const res = await POST(post(VALID));
+
+    expect(res.status).toBe(409);
     expect(createMandate).not.toHaveBeenCalled();
   });
 });

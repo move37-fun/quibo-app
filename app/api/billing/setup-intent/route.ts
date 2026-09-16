@@ -15,6 +15,11 @@
  * everything after it is shared, so the two callers cannot drift about who may
  * be charged or what they pay. A legacy `{ leadId }` body is still read as a
  * session claim, so the live dashboard's card step keeps working untouched.
+ *
+ * ⛔ THE FEE BASIS IS SERVER-DERIVED (16 Sep 2026). The body's `claimPence` is
+ * still accepted and still validated, and it no longer decides anything: the
+ * price is banded from the case's own computed figure. See the note above the
+ * validation for the defect that change closes.
  */
 
 import { NextResponse } from "next/server";
@@ -22,6 +27,7 @@ import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 // Never prerender / cache — this mutates (creates Stripe objects).
@@ -65,8 +71,25 @@ export async function POST(request: Request) {
     );
   }
 
-  // The claim size sets the fee band, so it is required and validated here rather
-  // than defaulted — a missing or malformed claim must never resolve to a price.
+  // ⛔ `claimPence` IS STILL VALIDATED AND NO LONGER DECIDES ANYTHING (16 Sep
+  // 2026). It is kept purely for wire compatibility: `CardMandateForm` sends it,
+  // and a tab loaded before this deploy sends it too.
+  //
+  // THE DEFECT IT USED TO CARRY. This value was passed straight to
+  // `createMandate` → `feeToChargePence` → `bandedFeePence`, which prices at £99
+  // at or above `FEE_BAND_BOUNDARY_PENCE` and £49 below it. Nothing checked it
+  // against the case, so a caller posting `claimPence: 0` was priced at £49 on a
+  // £5,000 refund that should cost £99 — and because the amount is snapshotted
+  // into `payments.amount_pence` and `chargeFilingFee` deliberately never
+  // re-derives a price, the wrong band is what actually gets charged. It was
+  // reachable by a verified session over its own lead before Stage 4; with the
+  // token proof it becomes reachable by anyone holding the link.
+  //
+  // So the basis is derived from the case's own figure below. This is the same
+  // rule the rest of this codebase already applies to anything a body must not
+  // be allowed to name: `leads.consent_method` is server-determined, and the
+  // returning-lead mobile comes from the found lead and never from the request.
+  // A money figure that selects a price is that same class.
   //
   // ⚠️ VALIDATED BEFORE THE OWNERSHIP SWITCH, and that ordering is load-bearing
   // on the token branch: a 400 here depends only on the body, so it can never
@@ -172,6 +195,36 @@ export async function POST(request: Request) {
     }
   }
 
+  // ── THE FEE BASIS, DERIVED FROM THE CASE ───────────────────────────────────
+  // ⛔ NOT `body.claimPence`. See the note on the validation above: the band is
+  // chosen from this number, so the number has to come out of our own data.
+  // `loadCaseFigure` runs the same assembly `POST /api/dashboard/authorize` runs
+  // — the scope filter, the outstanding rule, `caseFigureFrom` — so the figure
+  // this mandate is priced against is the figure that will later be authorised
+  // and charged.
+  const loaded = await loadCaseFigure(leadId);
+  if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
+    // ⛔ REFUSE, NEVER FALL BACK. Neither to the body value (the hole itself)
+    // nor to a default band (a price invented for a figure we cannot compute).
+    // A card saved against a figure we cannot compute is a card saved against
+    // nothing, and the amount persisted here is the amount `chargeFilingFee`
+    // later bills without re-deriving it.
+    //
+    // 409 rather than 400: nothing about the request is malformed, and this is
+    // a "not yet" that clears on its own as soon as the case is finished. The
+    // message is client-safe and true in every state that produces it —
+    // outstanding questions, an undeclared turnover, an unsupported year or
+    // region, and a read we could not complete.
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "We can't work out your figure yet, so there is nothing to save a card for.",
+      },
+      { status: 409 },
+    );
+  }
+
   // Shared from here on, both proofs alike. The eligibility gate stays where it
   // has always been — inside `createMandate`, on the cohort resolved from the
   // lead — so the token path is gated by the same single check rather than a
@@ -180,7 +233,10 @@ export async function POST(request: Request) {
     leadId,
     profileId,
     email,
-    claimPence: body.claimPence as number,
+    // The refund this case actually computes to. A negative one (a subbie who
+    // owes tax rather than being owed) is refused downstream by
+    // `bandedFeePence`, which throws rather than pricing nonsense.
+    claimPence: loaded.figure.result.overpaidPence,
   });
 
   if (!result.ok) {
