@@ -485,18 +485,23 @@ describe("categorizeDisabledReason", () => {
     ).toBe("Couldn't read this statement's period dates. Re-parse the file.");
   });
 
-  it("names a superseded batch, ahead of every other condition", () => {
-    // Categorising an older batch transmits every merchant narrative for
-    // proposals the customer-facing read (newest batch only) will never look at.
-    // Checked first because nothing else about the batch can make that worth
-    // doing — including a missing tax year, which is otherwise the first refusal.
+  it("leaves the button OPEN on a batch a newer one supersedes", () => {
+    // `isNewest: false` describes the first account of every multi-account submit,
+    // because one submit posts one batch per account. Since `loadCaseProposals`
+    // began merging every batch, that account's proposals ARE read, so disabling
+    // the button here would strand its spend as groups nobody can be asked about.
+    // Nothing else is wrong with this batch, so there must be no reason at all.
     expect(
       categorizeDisabledReason(parse({ isNewest: false }), "2025/26"),
-    ).toBe(
-      "A newer upload supersedes this batch. Categorise that one instead.",
-    );
+    ).toBeNull();
+  });
+
+  it("reports the tax-year reason on a superseded batch, not a supersede reason", () => {
+    // The old gate ran AHEAD of the tax-year check, so this input used to report a
+    // supersede message. This pins that the removed gate did not simply move down
+    // the list: the only thing wrong with this batch is its missing year.
     expect(categorizeDisabledReason(parse({ isNewest: false }), null)).toBe(
-      "A newer upload supersedes this batch. Categorise that one instead.",
+      "This lead has no tax year on file, so it cannot be categorised yet.",
     );
   });
 

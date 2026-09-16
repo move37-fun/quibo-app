@@ -58,6 +58,15 @@ const defaultBatch = {
   files: [{ name: "march.pdf", path: `${NEWEST}/march.pdf` }],
 };
 
+/** A distinct batch for a given id, so a multi-batch test can tell which one a
+ * projected file came from. */
+const batchOf = (id: string, fileName: string) => ({
+  id,
+  leadId: LEAD,
+  uploadedAt: "2026-09-09T10:00:00.000Z",
+  files: [{ name: fileName, path: `${id}/${fileName}` }],
+});
+
 const bankStore = (
   opts: {
     ids?: string[] | null;
@@ -66,9 +75,17 @@ const bankStore = (
   } = {},
 ) =>
   mockBank.mockReturnValue({
+    // ⚠️ DEFAULT IS [NEWEST] ONLY, not [NEWEST, OLDER] (16 Sep 2026). The route
+    // now reads EVERY batch a lead has, so a two-id default here would make
+    // every existing single-batch test silently see two files where it
+    // asserts one. A test that actually wants several batches passes `ids`
+    // explicitly, along with a `getBatch` that returns a DISTINCT batch per id
+    // (see `batchOf` above) — the shared `defaultBatch` below answers the
+    // same row for any id, which is what makes it safe as the one-batch
+    // default and wrong for anything multi-batch.
     listBatchIdsForLead: vi
       .fn()
-      .mockResolvedValue(opts.ids === undefined ? [NEWEST, OLDER] : opts.ids),
+      .mockResolvedValue(opts.ids === undefined ? [NEWEST] : opts.ids),
     getBatch:
       opts.getBatch ??
       vi
@@ -91,7 +108,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/upload/parse-status", () => {
-  it("reports the newest batch's per-file state", async () => {
+  it("reports the per-file state of a lead with one batch", async () => {
     const res = await post({ token: TOKEN });
 
     expect(res.status).toBe(200);
@@ -125,22 +142,86 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 
-  it("reads the NEWEST batch, never an earlier one", async () => {
-    const getBatch = vi.fn().mockResolvedValue(defaultBatch);
-    bankStore({ getBatch });
+  it("lists the files from every batch, newest first", async () => {
+    // One submit posts one batch per bank account, so a subbie whose questions
+    // cover two accounts must see both being read here, in the same
+    // newest-first order `listBatchIdsForLead` returns.
+    const getBatch = vi.fn((id: string) =>
+      Promise.resolve(
+        id === NEWEST
+          ? batchOf(NEWEST, "halifax-june.pdf")
+          : batchOf(OLDER, "barclays-june.pdf"),
+      ),
+    );
+    bankStore({ ids: [NEWEST, OLDER], getBatch });
 
-    await post({ token: TOKEN });
+    const body = (await (await post({ token: TOKEN })).json()) as {
+      progress: { files: { name: string }[]; total: number };
+    };
 
-    // listBatchIdsForLead is documented as newest-first, and a re-upload supersedes
-    // an earlier attempt — the categorise route refuses an older batch outright.
+    expect(body.progress.files.map((f) => f.name)).toEqual([
+      "halifax-june.pdf",
+      "barclays-june.pdf",
+    ]);
+    expect(body.progress.total).toBe(2);
     expect(getBatch).toHaveBeenCalledWith(NEWEST);
-    expect(getBatch).not.toHaveBeenCalledWith(OLDER);
+    expect(getBatch).toHaveBeenCalledWith(OLDER);
   });
 
-  it("asks the pipeline to resume the batch being watched", async () => {
+  it("asks the pipeline to resume every batch being watched", async () => {
+    bankStore({ ids: [NEWEST, OLDER] });
+
     await post({ token: TOKEN });
 
     expect(mockResume).toHaveBeenCalledWith(NEWEST);
+    expect(mockResume).toHaveBeenCalledWith(OLDER);
+  });
+
+  it("restarted is true when ANY batch's resume actually dispatched, not only the last one checked", async () => {
+    bankStore({ ids: [NEWEST, OLDER] });
+    mockResume.mockImplementation((id: string) =>
+      Promise.resolve(
+        id === NEWEST
+          ? { kind: "dispatched", hop: 1 }
+          : { kind: "idle", reason: "too_soon" },
+      ),
+    );
+
+    const body = (await (await post({ token: TOKEN })).json()) as {
+      progress: { restarted: boolean };
+    };
+
+    expect(body.progress.restarted).toBe(true);
+  });
+
+  it("answers progress null when an OLDER batch's read fails, even though the newest one succeeded", async () => {
+    // Pins Ruling B4: skipping the bad batch and reporting the newest one alone
+    // would be a SHORT list, which is the same lie as a zeroed one.
+    const getBatch = vi.fn((id: string) =>
+      Promise.resolve(id === NEWEST ? defaultBatch : null),
+    );
+    bankStore({ ids: [NEWEST, OLDER], getBatch });
+
+    await expect((await post({ token: TOKEN })).json()).resolves.toEqual({
+      ok: true,
+      progress: null,
+    });
+  });
+
+  it("answers progress null when an OLDER batch's PARSE STATE cannot be read", async () => {
+    // Ruling B4 names both per-batch reads, and the `getBatch` case above leaves
+    // this one unguarded: an implementation that skipped a batch whose parsed
+    // rows were unreadable, while still refusing one whose row was, would pass
+    // that test and silently shorten the list here.
+    bankStore({ ids: [NEWEST, OLDER] });
+    mockParsed.mockImplementation((id: string) =>
+      Promise.resolve(id === NEWEST ? [] : null),
+    );
+
+    await expect((await post({ token: TOKEN })).json()).resolves.toEqual({
+      ok: true,
+      progress: null,
+    });
   });
 
   it("says it restarted the batch only when a hop was actually dispatched", async () => {
@@ -284,6 +365,67 @@ describe("POST /api/upload/parse-status", () => {
       expect(body.progress?.files).toEqual([
         { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
       ]);
+    });
+
+    it("is done when every batch has a proposal", async () => {
+      // A POSITIVE CONTROL ONLY, and named as one. Both batches answer the same
+      // non-empty rows (the mock is shared), so it survives a newest-only, a
+      // last-wins and an OR implementation alike and pins none of them. The AND
+      // is pinned by the next test, which is built to fail against exactly those.
+      bankStore({ ids: [NEWEST, OLDER] });
+      mockProposals.mockResolvedValue([
+        { batchId: NEWEST },
+      ] as unknown as Awaited<ReturnType<typeof getProposalsForBatch>>);
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { categorised: string };
+      };
+
+      expect(body.progress.categorised).toBe("done");
+    });
+
+    it("is not done while one account of several is still awaiting categorisation", async () => {
+      // Deliberately the NEWEST batch (read FIRST) that has NO proposal and the
+      // OLDER one (read LAST) that has one — a wrong implementation that only
+      // remembers the LAST batch checked, rather than ANDing across all of
+      // them, would report "done" here.
+      bankStore({ ids: [NEWEST, OLDER] });
+      mockProposals.mockImplementation((batchId: string) =>
+        Promise.resolve(
+          batchId === OLDER
+            ? ([{ batchId: OLDER }] as unknown as Awaited<
+                ReturnType<typeof getProposalsForBatch>
+              >)
+            : [],
+        ),
+      );
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { categorised: string };
+      };
+
+      expect(body.progress.categorised).not.toBe("done");
+    });
+
+    it("turns unknown when ANY batch's proposal read fails, even if the newest one succeeded", async () => {
+      // The screen claims the payments have been sorted; one unreadable account
+      // makes that claim unsafe to make at all — null, never a stale boolean.
+      bankStore({ ids: [NEWEST, OLDER] });
+      mockProposals.mockImplementation((batchId: string) =>
+        Promise.resolve(
+          batchId === NEWEST
+            ? ([{ batchId: NEWEST }] as unknown as Awaited<
+                ReturnType<typeof getProposalsForBatch>
+              >)
+            : null,
+        ),
+      );
+
+      const body = (await (await post({ token: TOKEN })).json()) as {
+        progress: { categorised: string };
+      };
+
+      expect(body.progress.categorised).toBe("unknown");
     });
   });
 

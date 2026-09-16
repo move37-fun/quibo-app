@@ -2,10 +2,12 @@
  * Load one batch's reviewable line list.
  *
  * Keyed on a BATCH id rather than a lead id, which is the one way this differs from
- * `loadCaseProposals`. That function deliberately takes a lead's NEWEST batch only,
- * because a customer is answering questions about the batch that will become their
- * return. A reviewer needs the opposite: any batch, including a superseded one, since
- * "why does this old batch look wrong" is exactly the question being asked.
+ * `loadCaseProposals`. That function answers for a whole CASE, merging every batch the
+ * lead has sent (16 Sep 2026; it took the newest batch alone before, which silently
+ * dropped every account but the last, since one submit posts one batch per account).
+ * A reviewer needs the opposite grain: ONE named batch on its own, because "why does
+ * this particular upload look wrong" is exactly the question being asked, and a merged
+ * answer cannot be attributed back to the documents that produced it.
  *
  * Every read failure is `unavailable`, never an empty review — the same rule
  * `loadCaseProposals` follows, for the same reason. An empty table rendered after a

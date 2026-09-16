@@ -266,9 +266,13 @@ export function categorizeDisabledReason(
   if (!parse) {
     return "This batch's state hasn't loaded. Retry.";
   }
-  if (!parse.isNewest) {
-    return "A newer upload supersedes this batch. Categorise that one instead.";
-  }
+  // ⚠️ `isNewest` DELIBERATELY DOES NOT DISABLE THIS BUTTON any more (16 Sep 2026).
+  // It is still true, and still worth showing an operator, but since
+  // `loadCaseProposals` began merging every batch a lead sent, an older batch's
+  // proposals ARE read — so categorising one is necessary work rather than a
+  // pointless disclosure. Re-adding a gate here would strand the first account of
+  // every multi-account submit exactly as the pipeline's own removed check did:
+  // see WHY A SUPERSEDED BATCH IS NO LONGER REFUSED in lib/bank-statements/pipeline.ts.
   if (!taxYear) {
     return "This lead has no tax year on file, so it cannot be categorised yet.";
   }

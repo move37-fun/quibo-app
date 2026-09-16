@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CandidateLine } from "@/lib/expense-categorize/types";
 
 /**
  * Every dependency is mocked at the module level, mirroring
@@ -8,6 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * what's under test HERE is this module's OWN wiring: which store reads it
  * makes, in what order, and which `null` (or absence) maps to which
  * `CaseProposals` kind.
+ *
+ * `dedupeCandidateLines` (Task 9, lib/expense-categorize/dedupe-lines.ts) is
+ * deliberately NOT mocked here, unlike everything else — its own suite covers
+ * its logic, but the "several batches across dedupeCandidateLines meets the
+ * real merge" test below (in the "across several batches" describe block)
+ * needs the REAL function to prove the merge actually collapses a repeated
+ * statement, not a mock that would pass regardless.
  */
 const listBatchIdsForLead = vi.fn();
 const getBatch = vi.fn();
@@ -22,7 +30,16 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 
 const summarizeParsedFiles = vi.fn();
 const assessBatchForGrouping = vi.fn();
-vi.mock("@/lib/bank-statements/parsed-status", () => ({
+// Spreads the REAL module and overrides only the two derivations this suite
+// stands in for. `mergeBlockedFamilies` in particular must stay real: it is a
+// pure dedupe with no reconciler behind it, and a stub could only disagree with
+// the behaviour `BlockedDocumentsNotice` actually renders. A factory that
+// returned a bare object would replace the whole module and make every export it
+// omitted undefined at run time, which `tsc` does not catch.
+vi.mock("@/lib/bank-statements/parsed-status", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/bank-statements/parsed-status")
+  >()),
   summarizeParsedFiles: (paths: unknown, rows: unknown) =>
     summarizeParsedFiles(paths, rows),
   // The "may this batch be grouped at all" verdict — every file reconciled AND
@@ -98,10 +115,15 @@ function readyVerdict(statements: unknown[]) {
   };
 }
 
-/** The normalised lines candidateLinesForVerdict hands to groupCandidates —
- * opaque and distinct-by-reference, since what those two functions actually do
- * with a statement is covered by their own suites. */
-const LINES = [{ sentinel: "lines" }];
+/** The normalised lines candidateLinesForVerdict hands to groupCandidates.
+ * A REAL (if arbitrary) `CandidateLine` rather than an opaque sentinel,
+ * because the merge now runs every batch's lines through the real, un-mocked
+ * `dedupeCandidateLines` before `groupCandidates` ever sees them — what
+ * `groupCandidates` itself does with a line is still covered by its own
+ * suite, but the shape has to survive the dedupe step first. */
+const LINES: CandidateLine[] = [
+  { date: "2025-06-01", description: "sentinel-line", moneyOutPence: 100 },
+];
 
 /** A group and a proposal, opaque and distinct-by-reference (groupCandidates/
  * summarizeProposals are mocked directly, so their real shapes never matter to
@@ -126,8 +148,17 @@ describe("loadCaseProposals", () => {
     candidateLinesForVerdict.mockReturnValue(LINES);
   });
 
-  it("returns the newest batch's proposals, regrouped from the live parse", async () => {
-    listBatchIdsForLead.mockResolvedValue(["batch-newest", "batch-older"]);
+  it("returns a lone batch's proposals, regrouped from the live parse", async () => {
+    // Retitled from "returns the NEWEST batch's proposals..." (Task 10, 16
+    // Sep 2026): this fixture's two mocks (getBatch, getParsedStatementsForBatch,
+    // etc.) all return the SAME value regardless of the id they are called
+    // with, which made the old two-id version of this test pass under the
+    // new every-batch behaviour for a coincidental reason (dedupeCandidateLines
+    // happened to collapse the resulting duplicate line) rather than a real
+    // one — see "the source-file resolver..." and the "across several
+    // batches" describe block below for the tests that actually exercise
+    // more than one batch. This test is now a genuine single-batch fixture.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
     getBatch.mockResolvedValue(batchRow(["a.pdf"]));
     getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
     summarizeParsedFiles.mockReturnValue([
@@ -148,10 +179,10 @@ describe("loadCaseProposals", () => {
       proposals: [PROPOSAL],
       missingMerchantKeys: ["some-merchant"],
       // Returned so the page can offer "open the statement behind this payment".
-      // The NEWEST batch's id, the same one every read above is scoped to — a
-      // stale id here would address a real document of theirs from a superseded
-      // upload, with nothing on screen to reveal it.
-      batchId: "batch-newest",
+      // The one contributing batch's id — a stale id here would address a
+      // real document of theirs from a batch these proposals were not
+      // actually built from.
+      batchId: "batch-1",
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -160,10 +191,9 @@ describe("loadCaseProposals", () => {
       // Nothing was blocked in this fixture — `readyVerdict`'s default.
       blockedFamilies: [],
     });
-    // Newest batch id only — never the older one.
-    expect(getBatch).toHaveBeenCalledWith("batch-newest");
-    expect(getParsedStatementsForBatch).toHaveBeenCalledWith("batch-newest");
-    expect(getProposalsForBatch).toHaveBeenCalledWith("batch-newest");
+    expect(getBatch).toHaveBeenCalledWith("batch-1");
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith("batch-1");
+    expect(getProposalsForBatch).toHaveBeenCalledWith("batch-1");
     // filePaths come from the BATCH's own file list (getBatch), not derived
     // from the parsed rows — pinning the exact argument is what would catch a
     // regression back to a rows-derived list, since `.mockReturnValue` alone
@@ -175,7 +205,8 @@ describe("loadCaseProposals", () => {
     // candidateLinesForVerdict is fed the LIVE verdict, not the stored row,
     // plus the resolver that stamps each line with the file it came from.
     // groupCandidates then receives exactly what candidateLinesForVerdict gave
-    // back — the hand-off this module owns.
+    // back, passed through the real dedupeCandidateLines (a no-op here, since
+    // there is only one line) — the hand-off this module owns.
     expect(candidateLinesForVerdict).toHaveBeenCalledWith(
       readyVerdict([RECONCILED_STATEMENT]),
       expect.any(Function),
@@ -507,11 +538,20 @@ describe("loadCaseProposals", () => {
       { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
     ]);
     groupCandidates.mockReturnValue([]);
+    getProposalsForBatch.mockResolvedValue([]);
 
     const result = await loadCaseProposals("lead-1");
 
     expect(result).toEqual({ kind: "none" });
-    expect(getProposalsForBatch).not.toHaveBeenCalled();
+    // Task 10 (16 Sep 2026) moved the proposal-rows read INSIDE the per-batch
+    // loop, so it now runs before the merged-across-every-batch
+    // `groups.length === 0` check rather than after it — a batch's own
+    // proposal rows are read unconditionally as part of building its
+    // contribution, whether or not the FINAL merge ends up empty. What must
+    // still never happen with no money-out lines is calling
+    // `summarizeProposals` — there is no group for it to summarise.
+    expect(getProposalsForBatch).toHaveBeenCalledWith("batch-1");
+    expect(summarizeProposals).not.toHaveBeenCalled();
   });
 
   it("returns 'unavailable' when the batch row itself cannot be read", async () => {
@@ -726,6 +766,455 @@ describe("loadCaseProposals", () => {
       await loadCaseProposals("lead-1");
 
       expect(resolverFromCall()({ sentinel: "stranger" })).toBeNull();
+    });
+  });
+
+  /**
+   * Task 10 (16 Sep 2026): one submit posts ONE BATCH PER ACCOUNT
+   * (StatementUploadForm's own module doc), so `listBatchIdsForLead` can
+   * return several ids for a single lead. These tests are translated from
+   * the plan's own snippets rather than copied verbatim: this file mocks
+   * `summarizeProposals`, `candidateLinesForVerdict` and `groupCandidates`
+   * (see the top-of-file comment), so assertions on grouped OUTPUT
+   * (`group.lines`, `group.merchantKey`) are unreachable here — what this
+   * module owns, and what these tests pin instead, is which store reads it
+   * makes per batch and what it hands to those mocked collaborators.
+   * `dedupeCandidateLines` is the one collaborator left un-mocked, so the
+   * "does not double-count" test below exercises the real function.
+   */
+  describe("loadCaseProposals across several batches", () => {
+    it("includes every account, not just the newest batch", async () => {
+      // Two ready batches. Every store mock returns a fixed value regardless
+      // of which id it is called with, so the only way to tell the two
+      // batches apart in the assertions below is which arguments each mock
+      // was called WITH, and which real CandidateLine reached groupCandidates.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      const lineFromB2: CandidateLine[] = [
+        {
+          date: "2025-06-02",
+          description: "TOOLSTATION 99",
+          moneyOutPence: 3000,
+        },
+      ];
+      const lineFromB1: CandidateLine[] = [
+        {
+          date: "2025-06-01",
+          description: "SCREWFIX 1234",
+          moneyOutPence: 4200,
+        },
+      ];
+      // b2 is processed first (listBatchIdsForLead is newest-first), so the
+      // first candidateLinesForVerdict call is for b2 and the second for b1.
+      candidateLinesForVerdict
+        .mockReturnValueOnce(lineFromB2)
+        .mockReturnValueOnce(lineFromB1);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+
+      // BOTH batches were read — the whole point of this task: a subbie who
+      // sent two accounts must have both looked at, not just the newest.
+      expect(getBatch).toHaveBeenCalledWith("b2");
+      expect(getBatch).toHaveBeenCalledWith("b1");
+      expect(getParsedStatementsForBatch).toHaveBeenCalledWith("b2");
+      expect(getParsedStatementsForBatch).toHaveBeenCalledWith("b1");
+      expect(getProposalsForBatch).toHaveBeenCalledWith("b2");
+      expect(getProposalsForBatch).toHaveBeenCalledWith("b1");
+      // groupCandidates receives the CONCATENATION of both batches' lines —
+      // the observable proof that neither account's spend was dropped. (The
+      // two lines are distinct, so dedupeCandidateLines — real here — is a
+      // no-op and does not disturb this assertion.)
+      expect(groupCandidates).toHaveBeenCalledWith([
+        ...lineFromB2,
+        ...lineFromB1,
+      ]);
+    });
+
+    it("groups every batch's lines in a SINGLE call, not once per batch and concatenated", async () => {
+      // Renamed from "counts one merchant once when it appears in both
+      // accounts": grouping BY merchant key is groupCandidates' own job and
+      // is already covered by its own suite. What THIS task adds is that
+      // grouping happens once over the merged array — grouping per batch and
+      // concatenating the results would give one merchant two cards.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      const lineFromB2: CandidateLine[] = [
+        {
+          date: "2025-06-02",
+          description: "SCREWFIX 1234",
+          moneyOutPence: 3000,
+        },
+      ];
+      const lineFromB1: CandidateLine[] = [
+        {
+          date: "2025-06-01",
+          description: "SCREWFIX 1234",
+          moneyOutPence: 4200,
+        },
+      ];
+      candidateLinesForVerdict
+        .mockReturnValueOnce(lineFromB2)
+        .mockReturnValueOnce(lineFromB1);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+
+      expect(groupCandidates).toHaveBeenCalledTimes(1);
+      expect(groupCandidates).toHaveBeenCalledWith([
+        ...lineFromB2,
+        ...lineFromB1,
+      ]);
+    });
+
+    it("does not double-count the same statement sent twice", async () => {
+      // The one place the REAL dedupeCandidateLines meets the real merge:
+      // both batches hand back an equal (same date, same normalised
+      // description, same pence) but DISTINCT-BY-REFERENCE line, mirroring a
+      // statement genuinely submitted twice across two batches.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      const sameLine = (): CandidateLine[] => [
+        {
+          date: "2025-06-01",
+          description: "SCREWFIX 1234",
+          moneyOutPence: 4200,
+        },
+      ];
+      candidateLinesForVerdict
+        .mockReturnValueOnce(sameLine())
+        .mockReturnValueOnce(sameLine());
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+
+      // dedupeCandidateLines (real, un-mocked in this file) must have
+      // collapsed the two equal-but-distinct lines into ONE before
+      // groupCandidates ever sees them — first occurrence wins, so the
+      // survivor is b2's copy.
+      expect(groupCandidates).toHaveBeenCalledWith(sameLine());
+    });
+
+    it("reports unavailable when the OLDER batch's getBatch read fails, not just the newest", async () => {
+      // A naive "only ever check the newest batch" implementation would
+      // report ready here, since the newest batch (b2) reads perfectly
+      // fine — the failure is on b1, the OLDER one.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockImplementation((id: string) =>
+        Promise.resolve(id === "b2" ? batchRow(["a.pdf"]) : null),
+      );
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      getProposalsForBatch.mockResolvedValue([]);
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "unavailable" });
+    });
+
+    it("reports unavailable when the OLDER batch's parsed-rows read fails, not just the newest", async () => {
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockImplementation((id: string) =>
+        Promise.resolve(id === "b2" ? [parsedRow("a.pdf")] : null),
+      );
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      getProposalsForBatch.mockResolvedValue([]);
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "unavailable" });
+    });
+
+    it("keeps sourceFileIndex only for the newest contributing batch", async () => {
+      // An index addresses ONE batch's file list, and CaseProposals.batchId
+      // names the batch the opener resolves against, so a kept index from
+      // another batch would open the wrong document as the source of a
+      // figure. Asserted on the RESOLVER passed to candidateLinesForVerdict
+      // per call — the same technique the nested "source-file resolver"
+      // describe block above uses — since candidateLinesForVerdict itself is
+      // mocked and does not stamp anything onto a real line here.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      getProposalsForBatch.mockResolvedValue([]);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.batchId).toBe("b2");
+
+      const resolverForNewest = candidateLinesForVerdict.mock.calls[0]?.[1] as
+        | ((statement: unknown) => number | null)
+        | undefined;
+      const resolverForOlder = candidateLinesForVerdict.mock.calls[1]?.[1] as
+        | ((statement: unknown) => number | null)
+        | undefined;
+      if (!resolverForNewest || !resolverForOlder) {
+        throw new Error("expected two candidateLinesForVerdict calls");
+      }
+
+      // The newest contributing batch (b2) keeps a real index into its own
+      // file list for the SAME statement object every batch's mock reuses...
+      expect(resolverForNewest(RECONCILED_STATEMENT)).toBe(0);
+      // ...but the older batch's (b1) resolver returns null for it — an
+      // index carried over from another batch would open a different
+      // document and present it as the source of a payment.
+      expect(resolverForOlder(RECONCILED_STATEMENT)).toBeNull();
+    });
+
+    it("still reports awaiting_processing when no batch is usable", async () => {
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summarizeParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
+      assessBatchForGrouping.mockReturnValue({
+        kind: "incomplete",
+        reconciled: 0,
+        files: 1,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "awaiting_processing" });
+      expect(candidateLinesForVerdict).not.toHaveBeenCalled();
+    });
+
+    /* ── a batch that is not ready is never SILENTLY dropped ── */
+
+    it("holds the whole case while ANY batch is still incomplete, rather than answering without it", async () => {
+      // THE MOST CONSEQUENTIAL BRANCH OF THE MERGE. A two-account submit starts
+      // two independent pipelines that finish at different times, so this window
+      // opens on every one of them. Answering `ready` here would hand back a
+      // figure with a whole bank account missing, which the subbie can authorise
+      // and be CHARGED for, with nothing on screen saying anything is absent.
+      // `incomplete` is temporary, so waiting costs a short delay and risks
+      // nothing.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      // b2 is ready and would carry the case on its own. b1 is still parsing.
+      assessBatchForGrouping
+        .mockReturnValueOnce(readyVerdict([RECONCILED_STATEMENT]))
+        .mockReturnValueOnce({ kind: "incomplete", reconciled: 0, files: 1 });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "awaiting_processing" });
+      // It did not quietly answer from b2 alone.
+      expect(summarizeProposals).not.toHaveBeenCalled();
+    });
+
+    it("still answers when a batch can NEVER chain, but names its families as blocked", async () => {
+      // `unchained` is permanent without new documents, so holding for ever would
+      // strand the case. This batch contributes no lines, but the figure must SAY
+      // it excludes them: a silent drop is the same invisible under-claim the
+      // merge exists to end.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles
+        .mockReturnValueOnce([
+          {
+            kind: "reconciled",
+            source: "bank",
+            statement: RECONCILED_STATEMENT,
+          },
+        ])
+        .mockReturnValueOnce([
+          {
+            kind: "reconciled",
+            source: "credit_card",
+            statement: RECONCILED_STATEMENT,
+          },
+        ]);
+      assessBatchForGrouping
+        .mockReturnValueOnce(readyVerdict([RECONCILED_STATEMENT]))
+        .mockReturnValueOnce({ kind: "unchained", reason: "broken" });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind).toBe("ready");
+      // The unusable batch's family is declared, with its own reason.
+      expect(result.kind === "ready" && result.blockedFamilies).toEqual([
+        { source: "credit_card", reason: "broken" },
+      ]);
+    });
+
+    it("names each blocked family ONCE, however many batches blocked it", async () => {
+      // `BlockedDocumentsNotice` renders one label per entry with no dedupe of
+      // its own, so without this the subbie reads "we could not use your credit
+      // card statements and credit card statements". That notice is the whole
+      // compensating control for a partial figure.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      // Both batches are usable on their bank chain and both block cards.
+      assessBatchForGrouping.mockReturnValue({
+        kind: "ready",
+        chains: [{ source: "bank", statements: [RECONCILED_STATEMENT] }],
+        blocked: [{ source: "credit_card", reason: "unreadable" }],
+      });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.blockedFamilies).toEqual([
+        { source: "credit_card", reason: "unreadable" },
+      ]);
+    });
+
+    /* ── the figures the screen NAMES the case by ── */
+
+    it("counts the files of every contributing batch, not just the newest", async () => {
+      // Rendered to the customer as how many documents these questions came
+      // from. It is the count that would have made the original bug visible, so
+      // reporting only the newest batch's would re-hide it.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch
+        .mockResolvedValueOnce(batchRow(["a.pdf", "b.pdf"]))
+        .mockResolvedValueOnce(batchRow(["c.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.fileCount).toBe(3);
+    });
+
+    it("dates the case by the NEWEST contributing batch, never the oldest", async () => {
+      // Customer-visible as when their documents arrived. The newest is the
+      // weaker true claim; the oldest would name a date that misdescribes when
+      // we actually received what the figure is built from.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch
+        .mockResolvedValueOnce({
+          ...batchRow(["a.pdf"]),
+          uploadedAt: "2026-09-10T10:00:00.000Z",
+        })
+        .mockResolvedValueOnce({
+          ...batchRow(["a.pdf"]),
+          uploadedAt: "2026-09-01T10:00:00.000Z",
+        });
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.uploadedAt).toBe(
+        "2026-09-10T10:00:00.000Z",
+      );
+    });
+
+    it("reports unavailable when the OLDER batch's proposal-rows read fails", async () => {
+      // The third of the three per-batch reads. Checking only the newest one
+      // would let a partial merge through on exactly the account this change
+      // exists to stop losing.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      getProposalsForBatch
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(null);
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "unavailable" });
     });
   });
 });
