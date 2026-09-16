@@ -59,18 +59,23 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import type { SaveDispositionInput } from "@/lib/dispositions/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
+import { workUsePercentFromAnswer } from "@/lib/dispositions/work-use";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import {
   groupScopedMerchantKey,
   splitByScope,
 } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
   asWorkUsePercent,
   privateUsePercentFromWorkUse,
 } from "@/lib/expense-form/percent";
 import {
+  dispositionKeys,
   lineKeys,
   scopeDigest,
   scopeLineCount,
@@ -89,6 +94,10 @@ import {
   parseAnswerOwnership,
 } from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import {
+  decidingAnswer,
+  effectiveCategory,
+} from "@/lib/live-questions/effective-category";
 import {
   isVehicleKind,
   lockFromAnswer,
@@ -1396,6 +1405,110 @@ export async function POST(request: Request) {
     : await store.saveAnswer(saveInputs[0]);
   if (!saved) {
     return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  }
+
+  // ==========================================================================
+  //  DISPOSITION DUAL-WRITE (Task 6 of the per-line-dispositions plan).
+  // ==========================================================================
+  //
+  // The answer above is saved exactly as it always has been — everything
+  // below is ADDITIVE. It fans a group-scoped answer just saved out to one
+  // `transaction_dispositions` row per line in the group it answers, so a
+  // later stage (Task 7) has a per-line ledger to read a claim from. Nothing
+  // reads dispositions for a claim yet, so a write failure here is a
+  // repairable gap (closed by Task 8's backfill), never a reason to refuse an
+  // answer the customer has already given — hence the try/catch below rather
+  // than propagating a failure into this request's response. That tolerance
+  // is deliberately narrower than every other failure path in this route,
+  // and is removed once dispositions become the only source (stage 3 of the
+  // plan).
+  //
+  // ⛔ WHICH ANSWERS QUALIFY is decided by `groupScopedMerchantKey`
+  // (lib/expense-form/answer-scope.ts), the SAME check `scopeForGroupScopedAnswer`
+  // above already runs to decide what to scope-stamp — both derive from the
+  // one exported `GROUP_SCOPED_QUESTION_ID_PREFIXES` list, so the set fanned
+  // out here can never disagree with the set treated as group-scoped
+  // elsewhere in this route. A case-level answer (turnover, disposal,
+  // use-of-home, every vehicle question) has no merchant-group prefix at all
+  // and is skipped outright.
+  const answersById = new Map<string, Answer>(
+    [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
+  );
+  for (const answer of answers) {
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    if (merchantKey === null) continue; // case-level or per-vehicle: no group to fan out over
+    if (proposalsResult.kind !== "ready") continue; // no batch to key rows on
+    const proposal = proposals.find((p) => p.group.merchantKey === merchantKey);
+    if (!proposal) continue; // no known group for this merchant — nothing to key rows on
+
+    // The SAME category-resolution logic every other reader of a group's
+    // category goes through (lib/live-questions/effective-category.ts) —
+    // never a second, hand-kept notion of "what category does this group
+    // carry", which is exactly how `apply.ts` and `questions.ts` used to
+    // disagree before that module existed.
+    const decided = decidingAnswer(proposal, answersById);
+    const effective = effectiveCategory(proposal.outcome, decided);
+    // Named directly off THIS answer's own kind and value — never
+    // re-derived from `apply.ts`'s downstream double-claim refusals (the
+    // mileage lock, the use-of-home flat rate), which need vehicle/lock
+    // state this fan-out has no reason to load and which nothing reads a
+    // disposition's `exclusionReason` for yet. `declined` and
+    // `never_allowable` are the only two reasons visible directly on the
+    // group-scoped answer kinds this loop ever sees.
+    const exclusionReason: ExclusionReason | null =
+      (answer.kind === "confirm_batch" || answer.kind === "confirm_group") &&
+      !answer.accepted
+        ? "declined"
+        : answer.kind === "deny_list_correction" && answer.category === null
+          ? "never_allowable"
+          : null;
+    const category = exclusionReason ? null : effective;
+    // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
+    // why `apportionment` must be inverted (private use stored, work use
+    // wanted) and `group_work_amount` must NOT be (already a work figure).
+    const workUsePercent = workUsePercentFromAnswer(
+      answer,
+      proposal.group.totalPence,
+    );
+
+    const dispositionInputs: SaveDispositionInput[] = dispositionKeys(
+      proposal.group.lines,
+    ).map((lineKey) => ({
+      leadId,
+      profileId: answeredByProfileId,
+      batchId: proposalsResult.batchId,
+      lineKey,
+      merchantKey,
+      category,
+      workUsePercent,
+      exclusionReason,
+      decidedBy: "bulk",
+      ruleVersion: EXPENSE_FORM_RULE_VERSION,
+    }));
+
+    try {
+      const dispositionsSaved =
+        await getDispositionStore().saveDispositions(dispositionInputs);
+      if (!dispositionsSaved) {
+        console.error(
+          "[dispositions] fan-out failed for merchant",
+          merchantKey,
+          "lead",
+          leadId,
+        );
+      }
+    } catch (err) {
+      // A THROW is treated exactly like a `false` return — logged, never
+      // propagated. See the module-level comment above for why a miss here
+      // must not cost the customer the answer already saved.
+      console.error(
+        "[dispositions] fan-out threw for merchant",
+        merchantKey,
+        "lead",
+        leadId,
+        err,
+      );
+    }
   }
 
   return NextResponse.json({ ok: true }, { status: 201 });

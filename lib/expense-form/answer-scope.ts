@@ -71,8 +71,15 @@ import { lineKeys, scopeStillCovers } from "./scope";
  * merchant-keyed category answers, so both COULD age out when a later upload
  * widens the group; adding `personal_spend:` would change what already-stored
  * answers mean and needs its own decision. See the spec's §4.2.
+ *
+ * ⚠️ EXPORTED so the DISPOSITION dual-write
+ * (`app/api/dashboard/answers/route.ts`) can import this exact list rather
+ * than keep a second copy of it — the same "one list" discipline
+ * `groupScopedMerchantKey`'s doc already states for the write side's scope
+ * stamp, and for the identical reason: a second copy is how `confirm_batch:`
+ * went missing from the read side once already.
  */
-const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
+export const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
   "confirm_batch:",
   "confirm_group:",
   "group_work_amount:",

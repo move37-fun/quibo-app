@@ -302,6 +302,19 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ taxYearFor: (leadId: string) => taxYearFor(leadId) }),
 }));
 
+/**
+ * The Task 6 dual-write spy. Resolves `true` by default (a successful fan-out)
+ * so every PRE-EXISTING test — none of which asserts on this — keeps its
+ * unchanged behaviour; the disposition-fan-out describe below overrides it per
+ * test to exercise the failure-swallowing path.
+ */
+const saveDispositions = vi.fn(async (_inputs: readonly unknown[]) => true);
+vi.mock("@/lib/dispositions/store", () => ({
+  getDispositionStore: () => ({
+    saveDispositions: (inputs: readonly unknown[]) => saveDispositions(inputs),
+  }),
+}));
+
 /** The vehicle this session's profile owns, for the ownership checks below. */
 const OWNED_VEHICLE = {
   id: "veh-van",
@@ -442,6 +455,33 @@ const VODAFONE_PROPOSAL: Proposal = asProposal({
   },
 });
 
+/**
+ * A builders' merchant with THREE lines — the disposition dual-write describe
+ * below (Task 6) fans a single group answer out to one row per line, so it
+ * needs a group with more than one line to prove the fan-out actually
+ * multiplies rather than coincidentally matching a single-line group. High
+ * confidence, matching every other `confirm_batch:`-keyed fixture above.
+ */
+const SCREWFIX_GROUP = {
+  merchantKey: "screwfix",
+  exampleDescription: "SCREWFIX 402",
+  totalPence: 37_000,
+  lines: [
+    { date: "2025-04-12", description: "SCREWFIX 402", moneyOutPence: 20_000 },
+    { date: "2025-05-19", description: "SCREWFIX 402", moneyOutPence: 12_000 },
+    { date: "2025-06-02", description: "SCREWFIX 402", moneyOutPence: 5_000 },
+  ],
+};
+const SCREWFIX_PROPOSAL: Proposal = asProposal({
+  group: SCREWFIX_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "materials",
+    confidence: "high",
+    reason: "Builders' merchant.",
+  },
+});
+
 import { POST } from "./route";
 
 function post(body: unknown): NextRequest {
@@ -500,6 +540,7 @@ beforeEach(() => {
   listAnswers.mockClear();
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
+  saveDispositions.mockClear();
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -2543,5 +2584,182 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "answer_scopes_unavailable" });
     expect(savedRows).toHaveLength(0);
+  });
+});
+
+/**
+ * THE DUAL WRITE (Task 6) — the group answer keeps being saved exactly as
+ * today, and additionally fans out to one `transaction_dispositions` row per
+ * line in that group. Nothing reads dispositions for a claim yet (Task 7 is
+ * that reader), so these tests only prove the fan-out itself: which answers
+ * trigger it, what each row carries, the private/work inversion, and — the
+ * one that matters most — that a disposition write failure never costs the
+ * customer their already-saved answer.
+ */
+describe("POST /api/dashboard/answers — disposition fan-out", () => {
+  /** Matches `state.profile.id` in the shared `beforeEach` above. */
+  const SESSION_PROFILE_ID = "profile-1";
+
+  const CONFIRM_SCREWFIX = {
+    questionId: "confirm_batch:screwfix",
+    kind: "confirm_batch",
+    accepted: true,
+    category: "materials",
+  } as const;
+
+  beforeEach(() => {
+    state.proposals = [SCREWFIX_PROPOSAL];
+  });
+
+  it("writes one disposition per line when a whole group is confirmed", async () => {
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveDispositions).toHaveBeenCalledTimes(1);
+    // SCREWFIX_GROUP carries three lines.
+    expect(saveDispositions.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it("stamps decidedBy 'bulk' and the confirmed category for a group answer", async () => {
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      decidedBy: string;
+      category: string | null;
+    }[];
+    for (const input of inputs) {
+      expect(input.decidedBy).toBe("bulk");
+      expect(input.category).toBe("materials");
+    }
+  });
+
+  it("stamps profileId NULL on the token branch and the profile on the session branch", async () => {
+    const tokenRes = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: CONFIRM_SCREWFIX,
+      }),
+    );
+    expect(tokenRes.status).toBe(201);
+    const tokenInputs = saveDispositions.mock.calls[0][0] as {
+      profileId: string | null;
+    }[];
+    expect(tokenInputs[0].profileId).toBeNull();
+
+    saveDispositions.mockClear();
+
+    const sessionRes = await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        answer: CONFIRM_SCREWFIX,
+      }),
+    );
+    expect(sessionRes.status).toBe(201);
+    const sessionInputs = saveDispositions.mock.calls[0][0] as {
+      profileId: string | null;
+    }[];
+    expect(sessionInputs[0].profileId).toBe(SESSION_PROFILE_ID);
+  });
+
+  it("writes NOTHING to dispositions for a CASE-LEVEL answer", async () => {
+    // turnover_declared is not in GROUP_SCOPED_QUESTION_ID_PREFIXES and has no
+    // group to fan out over. Same reasoning covers disposal, use-of-home and
+    // every vehicle question.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 4_200_000,
+          cisDeductedPence: 0,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("still saves the answer and returns success when the disposition write reports failure", async () => {
+    // ⚠️ THE DIRECTION THAT MATTERS. Nothing reads dispositions for a claim
+    // yet, so a miss here is a repairable gap Task 8's backfill closes,
+    // whereas refusing the answer would lose work the customer has already
+    // done. This tolerance is removed once dispositions are the only source.
+    saveDispositions.mockResolvedValueOnce(false);
+
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  it("still saves the answer and returns success when the disposition write THROWS", async () => {
+    saveDispositions.mockRejectedValueOnce(new Error("network blip"));
+
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  it("inverts an apportionment answer, since it stores PRIVATE use", async () => {
+    // A phone group's apportionment field is always visible with no prior
+    // confirm needed — the same fixture "work-use drafts" above uses.
+    state.proposals = [VODAFONE_PROPOSAL];
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 30,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      workUsePercent: number;
+    }[];
+    expect(inputs).toHaveLength(1);
+    // 30% private => 70% work — never 30, which an inverted implementation
+    // would (wrongly) write here.
+    expect(inputs[0].workUsePercent).toBe(70);
+  });
+
+  it("does NOT invert a group_work_amount, which is already a work figure", async () => {
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+
+    // £111.00 of SCREWFIX_GROUP's £370.00 total is an ASYMMETRIC 30% — a
+    // 50/50 split would pass whether or not the inversion bug were present
+    // (Task 5 shipped ten such tests that could not tell the two apart).
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:screwfix",
+          kind: "group_work_amount",
+          merchantKey: "screwfix",
+          workPence: 11_100,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      workUsePercent: number;
+    }[];
+    for (const input of inputs) {
+      expect(input.workUsePercent).toBe(30);
+    }
   });
 });
