@@ -487,9 +487,14 @@ field ids. Removing it would strand every brand-new lead on those questions.
 Both PRs are TDD, per the repo's normal workflow. The tests that matter, beyond
 the per-fix unit tests:
 
-- **The merge (3.2, 3.3).** Two batches, different account labels: both sets of
-  proposals reach the surface. Two batches, same label: only the newest does.
-  Any unreadable batch: the whole read is `unavailable`, never a partial merge.
+- **The merge (3.2, 3.3).** Two batches: both sets of proposals reach the
+  surface, grouped in ONE call so a merchant in both is one card. The same
+  statement in both: its payments counted once, through the real
+  `dedupeCandidateLines`. Any unreadable batch: the whole read is `unavailable`,
+  never a partial merge. Any batch still `incomplete`: the whole case holds. A
+  batch that can never chain: it contributes nothing and its families are named
+  on `blockedFamilies`. Each batch assessed on its OWN chain, since a
+  concatenation of two accounts can never join.
 - **The rail (4.3).** Standing on CIS with bank artefacts present marks CIS
   current and Bank done, and Bank still carries a link. The calculator's rail,
   which passes no `here`, is unchanged.
@@ -514,9 +519,15 @@ build`, `npm run check:american-identifiers`, `npm run check:no-em-dash`, and
 
 ## 7. Open, and deliberately left open
 
-- **Dedupe by typed account label** is the conservative approximation
-  (section 3.3). Deduping on a parsed sort code and account number would be
-  strictly better and needs the parse output to carry them.
+- **The cross-batch period overlap** (section 3.3). Line-level dedupe catches an
+  identical re-send and not the same period re-sent as a differently formatted
+  export, which over-states. The fix is a period-overlap check across batches,
+  using the `period_start` / `period_end` already on the batch rows;
+  `readBatch` would have to select them. Re-read before section 4.8 ships.
+  (This bullet used to propose deduping on a parsed sort code and account
+  number, as a better version of the account-label rule that section 3.3's
+  amendment replaced. Line identity needs no account key at all, so that
+  refinement is moot rather than pending.)
 - **Whether the stepped journey goes to production** is not this work's call.
 - **A popover on a narrow viewport** (4.8) may want to be a Sheet. Decided in
   testing, not now.
