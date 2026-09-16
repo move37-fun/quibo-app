@@ -468,6 +468,40 @@ describe("ParseProgressList", () => {
       );
     });
 
+    it("shows a spinner beside the sorting line while it runs, not a progress claim", async () => {
+      // A disabled Next control under a static line reads as a frozen page.
+      // The spinner says "something is running" and nothing about how much.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const status = await screen.findByText(/sorting the payments/i);
+      expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    });
+
+    it("shows no sorting line, and so no spinner, once categorising is done", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+    });
+
     it("names the places ready to check once it is done", async () => {
       answer(
         progress({

@@ -4,6 +4,7 @@ import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -626,7 +627,23 @@ export function ParseProgressList(
           confirms one. Do not upgrade this copy to say anything is agreed, applied,
           or on the return. */}
           {progress.categorised === "running" && (
-            <p className="text-muted-foreground mt-4 text-sm" role="status">
+            <p
+              className="text-muted-foreground mt-4 flex items-center gap-2 text-sm"
+              role="status"
+            >
+              {/* ⚠️ NOT A PROGRESS INDICATOR, and the distinction is this
+                  file's own standing rule (⛔ NO PERCENTAGE, NO PROGRESS BAR,
+                  NO SPINNER-AS-PROGRESS). This says "something is running",
+                  which is true; it claims no fraction of the work is done. The
+                  per-file rows above still carry the real state. It is here
+                  because the Next control below is correctly disabled while
+                  this runs, and a disabled button under a static line reads as
+                  a frozen page.
+
+                  `role="presentation"` overrides the Spinner's own
+                  `role="status"`: the paragraph is already the live region,
+                  and nesting two would announce it twice. */}
+              <Spinner aria-hidden="true" role="presentation" />
               Sorting the payments we found into categories…
             </p>
           )}
