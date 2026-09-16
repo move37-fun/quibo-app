@@ -24,7 +24,7 @@
 import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
+import type { TaxRegion } from "@/config/tax-rates";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
@@ -32,14 +32,11 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
-import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
-import { recompute } from "@/lib/recompute/recompute";
-import { runSecondCheck } from "@/lib/recompute/second-check";
+import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -238,9 +235,10 @@ export async function POST(request: Request) {
   }
 
   // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
-  // across tax years); answers are per lead. Both are passed to `applyAnswers`
-  // only so it can re-derive the OUTSTANDING set the same way the questions
-  // page does — what is claimed comes from this lead's own answers.
+  // across tax years); answers are per lead. Both are passed to `caseFigureFrom`
+  // only so its `applyAnswers` call can re-derive the OUTSTANDING set the same
+  // way the questions page does — what is claimed comes from this lead's own
+  // answers.
   const store = getLiveQuestionStore();
   const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
     await Promise.all([
@@ -297,45 +295,50 @@ export async function POST(request: Request) {
   }
 
   // Drop any answer a later upload has outgrown BEFORE anything is derived
-  // from it. A re-asked group leaves its question outstanding, which the
-  // `applied.outstanding` guard below turns into a 409 rather than a snapshot.
-  const { inScope: answers } = splitByScope(
+  // from it. A re-asked group leaves its question outstanding, which
+  // `caseFigureFrom`'s own outstanding guard turns into a 409 below rather
+  // than a snapshot.
+  const { inScope: scopedAnswers } = splitByScope(
     storedAnswers,
     proposals,
     answerScopes,
   );
 
-  const applied = applyAnswers(proposals, answers, locks, knownVehicles);
+  // ⚠️ THE SAME STEP THE SCREEN RAN, not a second copy of it.
+  // `/dashboard/questions` computes the figure it showed the customer through
+  // this exact function, so the number they pressed a button to authorise and
+  // the number snapshotted here cannot drift — including which second-check
+  // flags fired, which `acknowledgesExactly` below compares against what they
+  // confirmed. The null-region fallback lives inside it for the same reason:
+  // both proofs, and the screen, must resolve a never-captured region
+  // identically or they would compute different returns for one case.
+  const figure = caseFigureFrom({
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    taxYear,
+    region: taxRegion,
+  });
 
   // Nothing outstanding, or there is no final figure to authorise. Provisional
   // totals are silent under-claims, which is why the screen hides the control —
   // this is the server-side half of that rule, since the screen can be bypassed.
-  if (applied.outstanding.length > 0) {
+  if (figure.kind === "outstanding") {
     return NextResponse.json(
       { error: "questions_outstanding" },
       { status: 409 },
     );
   }
 
-  const built = recomputeInputFromAnswers({
-    applied,
-    answers,
-    taxYear,
-    // The fallback lives HERE, at the one call site, not in either branch and
-    // not in the lead store: a null region means "never captured", and both
-    // proofs must resolve it the same way or the two paths would compute
-    // different returns for the same case.
-    region: taxRegion ?? DEFAULT_TAX_REGION,
-  });
-  if (!built.ok) {
-    return NextResponse.json({ error: built.missing }, { status: 409 });
+  if (figure.kind === "missing_input") {
+    return NextResponse.json({ error: figure.missing }, { status: 409 });
   }
 
-  const outcome = recompute(built.input);
-  if (!outcome.ok) {
+  if (figure.kind === "refused") {
     // A legitimate state for a case to be in (unsupported year or region), not
     // a fault — so 409 rather than 500, and the reason is passed through.
-    return NextResponse.json({ error: outcome.refusal }, { status: 409 });
+    return NextResponse.json({ error: figure.refusal }, { status: 409 });
   }
 
   // The auto second check GATES the authorisation rather than annotating it — but
@@ -351,7 +354,7 @@ export async function POST(request: Request) {
   // below. A flagged case previously could not authorise and therefore could not be
   // charged; now it can, once the customer has confirmed. That follows from his
   // ruling and is not a side effect anyone should have to discover later.
-  const flags = runSecondCheck(outcome.result, applied.confirmed);
+  const flags = figure.flags;
   if (flags.length > 0 && !acknowledgesExactly(flags, body)) {
     return NextResponse.json(
       { error: "second_check_flags", flags },
@@ -366,9 +369,13 @@ export async function POST(request: Request) {
     // make the person who pressed the button knowable after the fact.
     profileId: authorizedByProfileId,
     taxYear,
-    taxRegion: built.input.region,
-    result: outcome.result,
-    claimCount: applied.confirmed.length,
+    // The region the figure was actually computed under, carried out of
+    // `caseFigureFrom` rather than re-derived: re-applying the null fallback
+    // here would be a second copy of the rule, free to drift from the one the
+    // figure was built with.
+    taxRegion: figure.region,
+    result: figure.result,
+    claimCount: figure.applied.confirmed.length,
     acknowledgedFlagCodes: flags.map((f) => f.code),
   });
 
