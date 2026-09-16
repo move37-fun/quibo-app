@@ -71,9 +71,13 @@
 import {
   assessBatchForGrouping,
   type BlockedFamily,
+  type FileParseStatus,
   summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
-import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
+import {
+  getParsedStatementsForBatch,
+  type StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
 import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import {
   getProposalsForBatch,
@@ -169,6 +173,47 @@ export type CaseProposals =
  * yet categorised; `ready` with the regrouped, re-branded proposals
  * otherwise, built from whichever batches turned out usable.
  */
+/**
+ * Which document families a batch actually holds, in a stable order.
+ *
+ * Read off the per-file statuses rather than the batch's own file metadata,
+ * because only a file that parsed tells us what family it turned out to be.
+ */
+function familiesIn(
+  statuses: readonly FileParseStatus[],
+): readonly StatementSourceType[] {
+  const seen = new Set<StatementSourceType>();
+  for (const status of statuses) {
+    if (status.kind === "reconciled") seen.add(status.source);
+  }
+  return [...seen];
+}
+
+/**
+ * Merge per-batch blocked-family lists into one, at most one entry per family.
+ *
+ * ⚠️ THE DEDUPE IS NOT COSMETIC. `BlockedDocumentsNotice` renders one label per
+ * entry with no dedupe of its own, so two batches that each block credit cards
+ * would tell the subbie we could not use "your credit card statements and
+ * credit card statements". That notice is the whole compensating control for a
+ * partial figure, so garbling it undermines the one sentence that makes an
+ * incomplete claim honest.
+ *
+ * FIRST ENTRY WINS, and the caller passes contributing batches newest first,
+ * so the reason shown is the newest one we have for that family.
+ */
+function mergeBlockedFamilies(
+  lists: readonly (readonly BlockedFamily[])[],
+): readonly BlockedFamily[] {
+  const bySource = new Map<StatementSourceType, BlockedFamily>();
+  for (const list of lists) {
+    for (const family of list) {
+      if (!bySource.has(family.source)) bySource.set(family.source, family);
+    }
+  }
+  return [...bySource.values()];
+}
+
 export async function loadCaseProposals(
   leadId: string,
 ): Promise<CaseProposals> {
@@ -183,10 +228,12 @@ export async function loadCaseProposals(
   if (batchIds === null) return { kind: "unavailable" };
   if (batchIds.length === 0) return { kind: "none" };
 
+  // Every document family named by a batch that could never be used, so the
+  // figure can declare what it excludes. Populated only for `unchained`
+  // batches: an `incomplete` one holds the whole case instead (see the loop).
+  const unusableFamilies: BlockedFamily[] = [];
   // Per-batch results, newest first (the order batchIds is already in).
-  // `contributing` holds only the batches that turned out `ready`; a batch
-  // that is not ready contributes nothing and blocks nothing — it is still
-  // parsing, or no family in it chained (Rule 3 below, unchanged per batch).
+  // `contributing` holds only the batches that turned out `ready`.
   const contributing: {
     batchId: string;
     lines: readonly CandidateLine[];
@@ -237,7 +284,35 @@ export async function loadCaseProposals(
     const filePaths = batch.files.map((file) => file.path ?? null);
     const statuses = summarizeParsedFiles(filePaths, parsedRows);
     const verdict = assessBatchForGrouping(statuses);
-    if (verdict.kind !== "ready") continue;
+
+    // ⛔ A BATCH THAT IS NOT READY IS NEVER SILENTLY SKIPPED. The two ways it
+    // can fail are not alike, and merging made the difference matter: before
+    // this function looked past the newest batch, an unusable batch WAS the
+    // case, so either way the answer was "not yet". Now a second batch can
+    // carry the case while this one is quietly dropped, and a dropped batch
+    // is a whole bank account missing from a figure the subbie authorises and
+    // is charged for, with nothing on screen saying so. That is the same
+    // invisible under-claim this merge exists to end, moved to the other end
+    // of it.
+    if (verdict.kind === "incomplete") {
+      // TEMPORARY: still parsing, or a file nothing has attempted yet. It is
+      // going to become usable, so hold the whole case rather than answer
+      // with a figure that is about to change. This is exactly what the
+      // pre-merge code did when the newest batch was incomplete.
+      return { kind: "awaiting_processing" };
+    }
+    if (verdict.kind === "unchained") {
+      // PERMANENT without new documents: every file reconciled and no family's
+      // chain joins up. Holding for ever would strand the case, so this batch
+      // contributes no lines, but it must still be SAID. Every family it holds
+      // goes on the blocked list, which is what `BlockedDocumentsNotice`
+      // renders, so the figure declares what it leaves out instead of quietly
+      // shrinking. Same compensating control the per-family rule already uses.
+      for (const source of familiesIn(statuses)) {
+        unusableFamilies.push({ source, reason: verdict.reason });
+      }
+      continue;
+    }
 
     // ⛔ ONLY THE NEWEST CONTRIBUTING BATCH KEEPS ITS FILE INDEXES. A
     // `sourceFileIndex` addresses ONE batch's file list, and the `batchId`
@@ -330,6 +405,14 @@ export async function loadCaseProposals(
     // latest arrival, which is the weaker true claim rather than a date no
     // batch has.
     uploadedAt: newest.uploadedAt,
-    blockedFamilies: contributing.flatMap((b) => b.blockedFamilies),
+    // Every family we could not use, from the contributing batches AND from
+    // any batch that could never chain at all. Deduped by family, because the
+    // notice this feeds renders one label per entry: see
+    // `mergeBlockedFamilies`. Contributing batches come first so a family
+    // blocked in both places keeps the newer, more specific reason.
+    blockedFamilies: mergeBlockedFamilies([
+      ...contributing.map((b) => b.blockedFamilies),
+      unusableFamilies,
+    ]),
   };
 }

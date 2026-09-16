@@ -1003,5 +1003,209 @@ describe("loadCaseProposals", () => {
       expect(result).toEqual({ kind: "awaiting_processing" });
       expect(candidateLinesForVerdict).not.toHaveBeenCalled();
     });
+
+    /* ── a batch that is not ready is never SILENTLY dropped ── */
+
+    it("holds the whole case while ANY batch is still incomplete, rather than answering without it", async () => {
+      // THE MOST CONSEQUENTIAL BRANCH OF THE MERGE. A two-account submit starts
+      // two independent pipelines that finish at different times, so this window
+      // opens on every one of them. Answering `ready` here would hand back a
+      // figure with a whole bank account missing, which the subbie can authorise
+      // and be CHARGED for, with nothing on screen saying anything is absent.
+      // `incomplete` is temporary, so waiting costs a short delay and risks
+      // nothing.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      // b2 is ready and would carry the case on its own. b1 is still parsing.
+      assessBatchForGrouping
+        .mockReturnValueOnce(readyVerdict([RECONCILED_STATEMENT]))
+        .mockReturnValueOnce({ kind: "incomplete", reconciled: 0, files: 1 });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "awaiting_processing" });
+      // It did not quietly answer from b2 alone.
+      expect(summarizeProposals).not.toHaveBeenCalled();
+    });
+
+    it("still answers when a batch can NEVER chain, but names its families as blocked", async () => {
+      // `unchained` is permanent without new documents, so holding for ever would
+      // strand the case. This batch contributes no lines, but the figure must SAY
+      // it excludes them: a silent drop is the same invisible under-claim the
+      // merge exists to end.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles
+        .mockReturnValueOnce([
+          {
+            kind: "reconciled",
+            source: "bank",
+            statement: RECONCILED_STATEMENT,
+          },
+        ])
+        .mockReturnValueOnce([
+          {
+            kind: "reconciled",
+            source: "credit_card",
+            statement: RECONCILED_STATEMENT,
+          },
+        ]);
+      assessBatchForGrouping
+        .mockReturnValueOnce(readyVerdict([RECONCILED_STATEMENT]))
+        .mockReturnValueOnce({ kind: "unchained", reason: "broken" });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind).toBe("ready");
+      // The unusable batch's family is declared, with its own reason.
+      expect(result.kind === "ready" && result.blockedFamilies).toEqual([
+        { source: "credit_card", reason: "broken" },
+      ]);
+    });
+
+    it("names each blocked family ONCE, however many batches blocked it", async () => {
+      // `BlockedDocumentsNotice` renders one label per entry with no dedupe of
+      // its own, so without this the subbie reads "we could not use your credit
+      // card statements and credit card statements". That notice is the whole
+      // compensating control for a partial figure.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      // Both batches are usable on their bank chain and both block cards.
+      assessBatchForGrouping.mockReturnValue({
+        kind: "ready",
+        chains: [{ source: "bank", statements: [RECONCILED_STATEMENT] }],
+        blocked: [{ source: "credit_card", reason: "unreadable" }],
+      });
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.blockedFamilies).toEqual([
+        { source: "credit_card", reason: "unreadable" },
+      ]);
+    });
+
+    /* ── the figures the screen NAMES the case by ── */
+
+    it("counts the files of every contributing batch, not just the newest", async () => {
+      // Rendered to the customer as how many documents these questions came
+      // from. It is the count that would have made the original bug visible, so
+      // reporting only the newest batch's would re-hide it.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch
+        .mockResolvedValueOnce(batchRow(["a.pdf", "b.pdf"]))
+        .mockResolvedValueOnce(batchRow(["c.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.fileCount).toBe(3);
+    });
+
+    it("dates the case by the NEWEST contributing batch, never the oldest", async () => {
+      // Customer-visible as when their documents arrived. The newest is the
+      // weaker true claim; the oldest would name a date that misdescribes when
+      // we actually received what the figure is built from.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch
+        .mockResolvedValueOnce({
+          ...batchRow(["a.pdf"]),
+          uploadedAt: "2026-09-10T10:00:00.000Z",
+        })
+        .mockResolvedValueOnce({
+          ...batchRow(["a.pdf"]),
+          uploadedAt: "2026-09-01T10:00:00.000Z",
+        });
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      getProposalsForBatch.mockResolvedValue([]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      groupCandidates.mockReturnValue([GROUP]);
+      summarizeProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result.kind === "ready" && result.uploadedAt).toBe(
+        "2026-09-10T10:00:00.000Z",
+      );
+    });
+
+    it("reports unavailable when the OLDER batch's proposal-rows read fails", async () => {
+      // The third of the three per-batch reads. Checking only the newest one
+      // would let a partial merge through on exactly the account this change
+      // exists to stop losing.
+      listBatchIdsForLead.mockResolvedValue(["b2", "b1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summarizeParsedFiles.mockReturnValue([
+        { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      ]);
+      assessBatchForGrouping.mockReturnValue(
+        readyVerdict([RECONCILED_STATEMENT]),
+      );
+      candidateLinesForVerdict.mockReturnValue(LINES);
+      getProposalsForBatch
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(null);
+
+      const result = await loadCaseProposals("lead-1");
+
+      expect(result).toEqual({ kind: "unavailable" });
+    });
   });
 });
