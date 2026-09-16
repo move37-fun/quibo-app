@@ -148,6 +148,7 @@ export default async function UploadPage({
         status={result.status}
         stations={stations}
         stepped={TOKEN_JOURNEY_STEPPED}
+        cisDocumentsReceived={artifacts?.cisDocumentsReceived ?? false}
       />
 
       <Footer />

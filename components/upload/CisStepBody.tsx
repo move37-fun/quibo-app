@@ -61,11 +61,23 @@ export function CisStepBody({
   status,
   stations,
   stepped,
+  cisDocumentsReceived,
 }: {
   token: string;
   status: ResolveTokenResult["status"];
   stations: JourneyRailModel[] | null;
   stepped: boolean;
+  /**
+   * Whether either CIS arrival marker has fired for this case.
+   *
+   * ⚠️ FALSE WHEN UNKNOWN, AND THAT DIRECTION IS DELIBERATE. An unreadable
+   * artefact read must still leave a subbie who genuinely has nothing to send
+   * a way past this step; withholding the control on a failed read would
+   * strand exactly the person it was built for. Showing it to someone who has
+   * already sent statements is the milder failure, and the caller only ever
+   * passes `false` here when it could not read, not when it read "no".
+   */
+  cisDocumentsReceived: boolean;
 }) {
   return (
     <>
@@ -171,16 +183,15 @@ export function CisStepBody({
                 its own "Statements received" acknowledgement instead, and renders
                 no skip control. */}
             <CisStatementUploadForm ownership={{ kind: "token", token }} />
-            {/* THE SKIP CONTROL — new since the stepped route landed, and gated on
-                `stepped` rather than shown unconditionally. On the flag-off index
-                page the "Next" button below already carries a subbie with nothing
-                to send past this step; adding the control there too would be a
-                second, unrequested way to say the same thing. `CisSkipButton`
-                records the skip explicitly (`cis_skipped_at`), which is what lets
-                the rail draw "passed_without_sending" rather than leaving a subbie
-                who never uploaded indistinguishable from one who told us they had
-                nothing to send — see lib/journey/stations.ts. */}
-            {stepped && (
+            {/* THE SKIP CONTROL — gated on `stepped`, and now also withheld once the
+                statements are actually here. It used to be a plain sibling of the form,
+                so it survived the form swapping to its own acknowledgement and was still
+                there on a later visit: a button offering to say "I have none" directly
+                below a list of the twelve we hold (Gabriel, staging, 16 Sep 2026).
+                `CisSkipButton` records `cis_skipped_at`, which is what lets the rail draw
+                `passed_without_sending`; recording one against a case whose statements
+                have arrived would make that marker lie. */}
+            {stepped && !cisDocumentsReceived && (
               <div className="mt-4 text-center">
                 <CisSkipButton
                   token={token}

@@ -126,6 +126,7 @@ export default async function CisStepPage({
         status={result.status}
         stations={stations}
         stepped
+        cisDocumentsReceived={artifacts?.cisDocumentsReceived ?? false}
       />
 
       <Footer />
