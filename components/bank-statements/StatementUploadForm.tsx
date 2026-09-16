@@ -209,12 +209,22 @@ export function StatementUploadForm({
   ownership,
   onDone,
   onSkip,
+  nextHref,
 }: {
   ownership: StatementUploadOwnership;
   /** Continue to the next step. Omitted where the upload IS the last step. */
   onDone?: () => void;
   /** Skip path. Omitted where the host offers no next step to skip to. */
   onSkip?: () => void;
+  /**
+   * The review step, as a STRING href, never a callback: the token pages that mount
+   * this form are Server Components, and any function prop crossing that boundary
+   * throws at render as the masked React error #441 (see CisUploadForm's `doneHref`
+   * for the same reason). Rendered on the "sent" panel as a real anchor, alongside
+   * "Add another account" rather than in place of it — several accounts is still the
+   * common case, so the send-more path must survive having somewhere else to go.
+   */
+  nextHref?: string;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -312,7 +322,9 @@ export function StatementUploadForm({
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank
           account? Add them now
-          {onDone ? ", otherwise there's one last step to finish." : "."}
+          {onDone || nextHref
+            ? ", otherwise there's one last step to finish."
+            : "."}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -323,8 +335,27 @@ export function StatementUploadForm({
           >
             Add another account
           </Button>
-          {/* Only where the host HAS a next step: on the tokenised page the upload
-              is the whole errand, so a "Continue" button would lead nowhere. */}
+          {/* THE WAY ONWARD, and the fix for a dead end rather than a convenience.
+              Without it the only control here was "Add another account", so a
+              subbie who had finished could reach the review step only by
+              reloading — which correctly re-serves THIS page, so its heading
+              then disagreed with the rail (Gabriel, staging, 16 Sep 2026,
+              reported as a wrong page title).
+
+              A plain anchor through Base UI's `render` prop, never a <Link>:
+              /upload paths are credentials. */}
+          {nextHref && (
+            <Button
+              type="button"
+              className="w-auto"
+              render={<a href={nextHref} />}
+            >
+              Next: see what we found
+            </Button>
+          )}
+          {/* Only where the host HAS a next step as a callback: on the tokenised
+              page the upload is the whole errand, so a "Continue" button would
+              lead nowhere. */}
           {onDone && (
             <Button type="button" onClick={onDone} className="w-auto">
               Continue →

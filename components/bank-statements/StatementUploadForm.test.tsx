@@ -47,9 +47,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderForm() {
+function renderForm(options: { nextHref?: string } = {}) {
   const { container } = render(
-    <StatementUploadForm ownership={{ kind: "case", leadId: "lead-1" }} />,
+    <StatementUploadForm
+      ownership={{ kind: "case", leadId: "lead-1" }}
+      nextHref={options.nextHref}
+    />,
   );
   // Queried by type rather than by label: "Bank statements" and "Credit card
   // statements" both match a loose /statements/i query, and the hint copy would too
@@ -90,6 +93,12 @@ async function submitForm() {
       screen.getByRole("button", { name: /send my statements/i }),
     );
   });
+}
+
+/** Attach one file to `input` and send it, landing on the "sent" panel. */
+async function sendOneAccount(input: HTMLInputElement) {
+  pick(input, [pdf("april.pdf")]);
+  await submitForm();
 }
 
 describe("StatementUploadForm file selection", () => {
@@ -236,6 +245,36 @@ describe("StatementUploadForm — credit-card zone", () => {
       <StatementUploadForm ownership={{ kind: "case", leadId: "lead-1" }} />,
     );
     expect(screen.queryByLabelText(/credit card statements/i)).toBeNull();
+  });
+});
+
+/**
+ * The success panel's only control used to be "Add another account", so a subbie who
+ * had finished could reach the review step only by reloading — which correctly
+ * re-serves the BANK page, disagreeing with a rail that had already moved on
+ * (Gabriel, staging, 16 Sep 2026, reported as a wrong page title). `nextHref` is the
+ * fix: a string, never a callback, per the RSC boundary (see Task 4's `doneHref`).
+ */
+describe("StatementUploadForm — onward control from the sent panel", () => {
+  it("offers the review step after a send when given a nextHref", async () => {
+    stubSuccessfulSubmit();
+    const input = renderForm({ nextHref: "/upload/tok/review" });
+    await sendOneAccount(input);
+
+    const next = await screen.findByRole("link", { name: /what we found/i });
+    expect(next.getAttribute("href")).toBe("/upload/tok/review");
+    // The secondary action survives: several accounts is still the common case.
+    expect(
+      screen.getByRole("button", { name: /add another account/i }),
+    ).toBeTruthy();
+  });
+
+  it("shows no onward control where there is nowhere to go", async () => {
+    stubSuccessfulSubmit();
+    const input = renderForm();
+    await sendOneAccount(input);
+
+    expect(screen.queryByRole("link", { name: /what we found/i })).toBeNull();
   });
 });
 

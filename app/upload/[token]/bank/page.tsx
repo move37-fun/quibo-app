@@ -39,13 +39,20 @@ export const metadata: Metadata = {
  * was wrong about where a subbie stood and the CIS half ended with no route
  * onward. One page per station is what makes the rail literally true.
  *
- * ⚠️ NO ONWARD CONTROL OF THE PAGE'S OWN, and this is still the asymmetry
- * with the CIS page: the next station is `ai_review`, which is a wait rather
- * than a task. ParseProgressList carries the onward route instead, gated on
- * its own `nextHref` prop (added 15 Sep 2026) so it can send a subbie to the
- * review step, when the stepped journey is on, rather than straight past it
- * to /questions. A second, independent route onward here would repeat the
- * mistake the footnote sign-in line made before NextStepsPanel replaced it.
+ * ⚠️ THE FORM ITSELF NOW CARRIES AN ONWARD CONTROL TOO (16 Sep 2026), and this
+ * is deliberately not the asymmetry with the CIS page it used to be. The next
+ * station, `ai_review`, is a wait rather than a task, and ParseProgressList
+ * already carries the onward route on its own `nextHref` prop (added 15 Sep
+ * 2026). But that list renders only while there is something to report, and
+ * before this the upload form's OWN "sent" panel had no route past it except
+ * "Add another account" — a subbie who had finished could reach the review
+ * step only by reloading, which correctly re-serves this page and so
+ * disagreed with a rail that had already moved on (reported as a wrong page
+ * title, not a wrong page). `StatementUploadForm`'s `nextHref` is that route,
+ * passed only under `TOKEN_JOURNEY_STEPPED` since `/review` 404s while it is
+ * off. It does not duplicate ParseProgressList's control: the two sit on
+ * different states of the same screen (still parsing vs. just finished
+ * sending) and both end at the same place.
  *
  * ⚠️ RENDERS FOR `used` AS WELL AS `valid`. Single use is a property of the CIS
  * submission, which carries UTR, NI number and date of birth and is claimed
@@ -241,8 +248,17 @@ export default async function BankUploadPage({
           // ⛔ NO `onDone` / `onSkip`. This is a Server Component, and passing
           // ANY function to a Client Component prop throws at render as the
           // masked React error #441. A no-op arrow is still a function. The
-          // form shows its own acknowledgement instead.
-          <StatementUploadForm ownership={{ kind: "token", token }} />
+          // form shows its own acknowledgement instead, and `nextHref` (a
+          // STRING, not a callback) gives that acknowledgement a way onward.
+          <StatementUploadForm
+            ownership={{ kind: "token", token }}
+            // Only on the stepped journey: `/review` 404s while the flag is off.
+            nextHref={
+              TOKEN_JOURNEY_STEPPED
+                ? `/upload/${encodeURIComponent(token)}/review`
+                : undefined
+            }
+          />
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
