@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
+import { type Answer, questionId } from "@/lib/live-questions/types";
 
 /**
  * Mirrors the mocking and request-construction style of the sibling
@@ -76,6 +77,74 @@ const UNPLACEABLE_CASH = asProposal({
   outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
 });
 
+/**
+ * A motor merchant, for the two motor-shaped refusals below. Its own effective
+ * category is `motor_and_fuel`, which is what makes `motorDisposition` apply.
+ */
+const FUEL_LINES = [
+  { date: "2025-08-03", description: "SHELL BRIDGWATER", moneyOutPence: 6500 },
+];
+const FUEL_GROUP = {
+  merchantKey: "shell",
+  exampleDescription: "SHELL BRIDGWATER",
+  lines: FUEL_LINES,
+  totalPence: 6500,
+};
+const FUEL_KEYS = dispositionKeys(FUEL_LINES as never);
+const PROPOSED_FUEL = asProposal({
+  group: FUEL_GROUP as never,
+  outcome: {
+    kind: "proposed",
+    category: "motor_and_fuel",
+    confidence: "high",
+    reason: "Fuel.",
+  },
+});
+
+/** A household-looking merchant the classifier routes to use of home. */
+const HOME_LINES = [
+  { date: "2025-08-09", description: "BRITISH GAS", moneyOutPence: 9000 },
+];
+const HOME_GROUP = {
+  merchantKey: "britishgas",
+  exampleDescription: "BRITISH GAS",
+  lines: HOME_LINES,
+  totalPence: 9000,
+};
+const HOME_KEYS = dispositionKeys(HOME_LINES as never);
+const PROPOSED_HOME = asProposal({
+  group: HOME_GROUP as never,
+  outcome: {
+    kind: "proposed",
+    category: "use_of_home",
+    confidence: "high",
+    reason: "Household energy.",
+  },
+});
+
+const VAN = { id: "veh-van", label: "Van", kind: "car_or_van" };
+const CAR = { id: "veh-car", label: "Car", kind: "car_or_van" };
+const roster = (vehicles: readonly { id: string; label: string }[]): Answer =>
+  ({
+    questionId: questionId("vehicle_roster"),
+    kind: "vehicle_roster",
+    vehicles,
+  }) as unknown as Answer;
+const method = (vehicleId: string, m: "mileage" | "actuals"): Answer =>
+  ({
+    questionId: questionId("motor_method", vehicleId),
+    kind: "motor_method",
+    vehicleId,
+    method: m,
+  }) as unknown as Answer;
+const confirm = (merchantKey: string, accepted: boolean): Answer =>
+  ({
+    questionId: questionId("confirm_batch", merchantKey),
+    kind: "confirm_batch",
+    accepted,
+    category: null,
+  }) as unknown as Answer;
+
 const state = vi.hoisted(() => ({
   profile: {
     id: "profile-1",
@@ -102,6 +171,15 @@ const state = vi.hoisted(() => ({
     | "awaiting_processing"
     | "unavailable",
   saveResult: true,
+  /** This lead's stored answers, which decide what `applyAnswers` refuses. */
+  answers: [] as Answer[],
+  /** The vehicle roster the method answers are filtered against. */
+  vehicles: [] as { id: string; label: string; kind: string }[],
+  answerScopes: new Map<string, string | null>() as ReadonlyMap<
+    string,
+    string | null
+  > | null,
+  dispositions: new Map() as ReadonlyMap<string, unknown> | null,
 }));
 
 const mfaGateRefuses = vi.fn(() => false);
@@ -158,9 +236,39 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 const saveDispositions = vi.fn(
   async (_inputs: readonly unknown[]) => state.saveResult,
 );
+/**
+ * The READ side. The route now runs the REAL `applyAnswers` to find out which
+ * groups a per-line decision would actually be read for, and that call takes
+ * this lead's existing dispositions.
+ */
+const listDispositions = vi.fn(async (_leadId: string) => state.dispositions);
 vi.mock("@/lib/dispositions/store", () => ({
   getDispositionStore: () => ({
     saveDispositions: (inputs: readonly unknown[]) => saveDispositions(inputs),
+    listDispositions: (leadId: string) => listDispositions(leadId),
+  }),
+}));
+
+/**
+ * The case state `applyAnswers` reads. ⚠️ NOT A STUB OF THE PREDICATE — the
+ * route runs the real `applyAnswers` and reads its own
+ * `lineEditableMerchantKeys`, so these fixtures drive the refusal through the
+ * same control flow production does. That is the whole point of K1's fix: a
+ * predicate over the proposal alone matched the branch and not the state.
+ */
+const listAnswers = vi.fn(async (_leadId: string) => state.answers);
+const listMethodLocks = vi.fn(async (_owner: unknown) => []);
+const listVehicles = vi.fn(async (_owner: unknown) => state.vehicles);
+const listAnswerScopes = vi.fn(
+  async (_leadId: string): Promise<ReadonlyMap<string, string | null> | null> =>
+    state.answerScopes,
+);
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    listAnswers: (leadId: string) => listAnswers(leadId),
+    listMethodLocks: (owner: unknown) => listMethodLocks(owner),
+    listVehicles: (owner: unknown) => listVehicles(owner),
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
   }),
 }));
 
@@ -197,6 +305,10 @@ beforeEach(() => {
   state.proposals = [PROPOSED_SCREWFIX, UNPLACEABLE_CASH];
   state.proposalsKind = "ready";
   state.saveResult = true;
+  state.answers = [];
+  state.vehicles = [];
+  state.answerScopes = new Map();
+  state.dispositions = new Map();
   mfaGateRefuses.mockReturnValue(false);
   saveDispositions.mockClear();
   requireCustomerApiSession.mockClear();
@@ -518,5 +630,126 @@ describe("POST /api/dashboard/dispositions", () => {
       edits: [EDIT],
     });
     expect(res.status).toBe(500);
+  });
+});
+
+/**
+ * K1 — THE DEAD CONTROL BY CASE STATE, NOT BY OUTCOME KIND.
+ *
+ * ⛔ Every group below has `outcome.kind === "proposed"`, so the first version
+ * of this route accepted all of them. `applyAnswers` `continue`s before its
+ * disposition path for each, so the row would have been written and read by
+ * nothing: the subbie changes the row, the figure does not move, which is the
+ * exact complaint this whole feature exists to answer.
+ */
+describe("POST /api/dashboard/dispositions — groups whose claim ignores lines", () => {
+  const postFuel = () =>
+    post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [
+        {
+          lineKey: FUEL_KEYS[0],
+          merchantKey: "shell",
+          category: "materials",
+          workUsePercent: 100,
+        },
+      ],
+    });
+
+  it("409s a group the customer DECLINED", async () => {
+    state.answers = [confirm("screwfix", false)];
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "group_not_line_editable" });
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("409s motor spend already covered by a MILEAGE claim", async () => {
+    state.proposals = [PROPOSED_FUEL];
+    state.vehicles = [VAN];
+    state.answers = [
+      roster([VAN]),
+      method(VAN.id, "mileage"),
+      confirm("shell", true),
+    ];
+    const res = await postFuel();
+    expect(res.status).toBe(409);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("409s a group the use-of-home flat rate already covers", async () => {
+    state.proposals = [PROPOSED_HOME];
+    state.answers = [confirm("britishgas", true)];
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [
+        {
+          lineKey: HOME_KEYS[0],
+          merchantKey: "britishgas",
+          category: "materials",
+          workUsePercent: 100,
+        },
+      ],
+    });
+    expect(res.status).toBe(409);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  /**
+   * ⚠️ THE FOURTH CASE IS DELIBERATELY STILL OFFERED, and this test pins that
+   * rather than closing it. Unattributed motor spend is a HOLD, not a refusal:
+   * the moment the subbie names the vehicle the group either claims and reads
+   * its lines, or is refused. Until then `buildQuestions` is asking
+   * `vehicle_attribution`, so `applied.outstanding` is non-empty and
+   * `caseFigureFrom` shows NO figure at all. There is nothing on screen that
+   * could appear not to move, which is the failure the decline exists to
+   * prevent. Declining here would instead take the control away from a subbie
+   * who is simply mid-journey.
+   */
+  it("still ACCEPTS unattributed motor spend, which is held rather than refused", async () => {
+    state.proposals = [PROPOSED_FUEL];
+    state.vehicles = [VAN, CAR];
+    state.answers = [
+      roster([VAN, CAR]),
+      method(VAN.id, "mileage"),
+      method(CAR.id, "actuals"),
+      confirm("shell", true),
+    ];
+    const res = await postFuel();
+    expect(res.status).toBe(200);
+    expect(saveDispositions).toHaveBeenCalled();
+  });
+
+  /**
+   * The same reasoning, one step earlier: on a FRESH case nothing is answered,
+   * so declining on "no answer yet" would make the whole ledger read-only at
+   * first contact.
+   */
+  it("ACCEPTS a group whose own question has not been answered yet", async () => {
+    state.answers = [];
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    expect(res.status).toBe(200);
+  });
+
+  // ⚠️ 503, NOT 409 OR 400. These reads decide which groups come back
+  // line-editable, so defaulting either would refuse a legitimate edit or
+  // accept one nothing reads.
+  it("503s rather than guessing when the case-state reads fail", async () => {
+    for (const broken of ["scopes", "dispositions"] as const) {
+      state.answerScopes = broken === "scopes" ? null : new Map();
+      state.dispositions = broken === "dispositions" ? null : new Map();
+      const res = await post({
+        ownership: { kind: "token", token: LIVE_TOKEN },
+        edits: [EDIT],
+      });
+      expect(res.status).toBe(503);
+    }
+    expect(saveDispositions).not.toHaveBeenCalled();
   });
 });

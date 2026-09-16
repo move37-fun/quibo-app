@@ -27,7 +27,12 @@ function claim(claimablePence: number): ConfirmedClaim {
 }
 
 function applied(confirmed: ConfirmedClaim[]): AppliedAnswers {
-  return { confirmed, excluded: [], outstanding: [] };
+  return {
+    confirmed,
+    excluded: [],
+    outstanding: [],
+    lineEditableMerchantKeys: new Set<string>(),
+  };
 }
 
 /** No confirmed claims — for tests where only the vehicle-cost side matters. */

@@ -88,6 +88,9 @@ const APPLIED: AppliedAnswers = {
   confirmed: [claim(500_000)],
   excluded: [],
   outstanding: [],
+  // No group is line-editable in these fixtures: none of them exercises the
+  // ledger, and an empty set declines every per-line control (fail-closed).
+  lineEditableMerchantKeys: new Set<string>(),
 };
 
 /** Stub the authorise route with the body it would return. */

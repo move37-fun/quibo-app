@@ -24,6 +24,9 @@ function input(over: Partial<RecomputeInput> = {}): RecomputeInput {
     confirmed: [claim(500_000)], // £5,000 of expenses
     excluded: [],
     outstanding: [],
+    // No group is line-editable in these fixtures: none of them exercises the
+    // ledger, and an empty set declines every per-line control (fail-closed).
+    lineEditableMerchantKeys: new Set<string>(),
   };
   return {
     taxYear: "2025/26",
@@ -215,7 +218,12 @@ describe("recompute", () => {
     ] as unknown as Question[];
     const out = recompute(
       input({
-        applied: { confirmed: [claim(500_000)], excluded: [], outstanding },
+        applied: {
+          confirmed: [claim(500_000)],
+          excluded: [],
+          outstanding,
+          lineEditableMerchantKeys: new Set<string>(),
+        },
       }),
     );
     if (!out.ok) throw new Error("expected ok");
@@ -234,7 +242,14 @@ describe("recompute", () => {
     // No confirmed claims ⇒ box 20 is ZERO, not 25% of turnover. Falling back to
     // an average here is the one thing Aaron ruled out outright.
     const out = recompute(
-      input({ applied: { confirmed: [], excluded: [], outstanding: [] } }),
+      input({
+        applied: {
+          confirmed: [],
+          excluded: [],
+          outstanding: [],
+          lineEditableMerchantKeys: new Set<string>(),
+        },
+      }),
     );
     if (!out.ok) throw new Error("expected ok");
     expect(out.result.boxes.box20).toBe(0);

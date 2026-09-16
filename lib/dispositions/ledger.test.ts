@@ -167,3 +167,46 @@ describe("filterLedger", () => {
     ).toHaveLength(0);
   });
 });
+
+/**
+ * K1 at the LEDGER end. The route 409s exactly these lines; this is the other
+ * half of the same rule, so a subbie sees a reason rather than a dead button.
+ */
+describe("buildLedger — which payments may be corrected on their own", () => {
+  it("offers no control, and says why, for a merchant never classified", () => {
+    const rows = buildLedger([COSTA], proposals, new Map(), new Set());
+    expect(rows.every((r) => r.notEditableReason === "not_classified")).toBe(
+      true,
+    );
+  });
+
+  /**
+   * ⛔ THE GROUP IS `proposed`, which is what the first version keyed on, and
+   * it is still not line-editable: `applyAnswers` `continue`s before its
+   * disposition path (a decline, a mileage-lock refusal, a use-of-home
+   * refusal). The set it reports is the only thing that knows.
+   */
+  it("declines a proposed group applyAnswers did NOT reach the line path for", () => {
+    const rows = buildLedger([SCREWFIX], proposals, new Map(), new Set());
+    expect(
+      rows.every((r) => r.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+  });
+
+  it("offers the control for a group applyAnswers reports as line-editable", () => {
+    const rows = buildLedger(
+      [SCREWFIX],
+      proposals,
+      new Map(),
+      new Set(["screwfix"]),
+    );
+    expect(rows.every((r) => r.notEditableReason === null)).toBe(true);
+  });
+
+  // ⚠️ THE DEFAULT DECLINES. A caller that cannot say which groups are
+  // line-editable must not offer a control on any of them.
+  it("declines everything when the caller supplies no set at all", () => {
+    const rows = buildLedger([SCREWFIX], proposals, new Map());
+    expect(rows.every((r) => r.notEditableReason !== null)).toBe(true);
+  });
+});

@@ -109,6 +109,9 @@ const applied: AppliedAnswers = {
   confirmed: [claim(500_000)],
   excluded: [],
   outstanding: [],
+  // No group is line-editable in these fixtures: none of them exercises the
+  // ledger, and an empty set declines every per-line control (fail-closed).
+  lineEditableMerchantKeys: new Set<string>(),
 };
 
 describe("AuthorizationSummary", () => {
@@ -516,6 +519,9 @@ describe("AuthorizationSummary", () => {
           confirmed: [apportionedClaim()],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -540,6 +546,9 @@ describe("AuthorizationSummary", () => {
           confirmed: [apportionedClaim()],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -584,6 +593,9 @@ describe("AuthorizationSummary", () => {
           ],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -618,6 +630,9 @@ describe("AuthorizationSummary", () => {
           ],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -642,6 +657,9 @@ describe("AuthorizationSummary", () => {
       confirmed: [],
       excluded: [],
       outstanding: [],
+      // No group is line-editable in these fixtures: none of them exercises the
+      // ledger, and an empty set declines every per-line control (fail-closed).
+      lineEditableMerchantKeys: new Set<string>(),
     };
 
     it("names the use-of-home allowance when it is the whole figure", () => {
@@ -707,6 +725,9 @@ describe("AuthorizationSummary", () => {
             confirmed: [claim(500_000)],
             excluded: [],
             outstanding: [],
+            // No group is line-editable in these fixtures: none of them exercises the
+            // ledger, and an empty set declines every per-line control (fail-closed).
+            lineEditableMerchantKeys: new Set<string>(),
           }}
           flags={[]}
         />,

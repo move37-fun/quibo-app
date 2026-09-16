@@ -57,6 +57,33 @@ export interface AppliedAnswers {
   confirmed: readonly ConfirmedClaim[];
   excluded: readonly ExcludedGroup[];
   outstanding: readonly Question[];
+  /**
+   * The merchant groups for which a PER-LINE decision would actually be read.
+   *
+   * ⛔ THE ONE SOURCE FOR BOTH ENDS OF THE LEDGER'S EDIT CONTROL, and the reason
+   * it is produced here rather than derived from a `Proposal`. Whether this
+   * function reaches its disposition path is a fact about CASE STATE, not about
+   * the proposal's outcome kind: an unattributed motor group, a mileage-lock
+   * refusal, a declined group and a use-of-home refusal all sit inside the
+   * `proposed` branch and all `continue` before the lines are ever consulted.
+   * A predicate over the proposal alone matches the BRANCH and not the STATE, so
+   * it offered a control on four kinds of group whose rows nothing reads. This
+   * set is built at the exact points the guards fall through, so it cannot
+   * disagree with them.
+   *
+   * ⚠️ REFUSED IS NOT THE SAME AS OUTSTANDING, and only the first is excluded
+   * here. A group that is merely still being asked about (unanswered, or motor
+   * spend whose vehicle has not been named) IS in this set: its row is read the
+   * moment that question is answered, and until then `caseFigureFrom` shows no
+   * figure at all, so nothing on screen can appear not to move. A group this
+   * function EXCLUDES is the opposite case — the case can be otherwise complete,
+   * a figure is on screen, and a per-line edit would change the row and not the
+   * total. That is the failure the ledger must decline rather than perform.
+   *
+   * ⚠️ A RESCUED OR UNPLACEABLE GROUP IS NEVER IN THIS SET. Those are claimed
+   * group-wide by `claimRescuedGroup`, which never looks at a line.
+   */
+  lineEditableMerchantKeys: ReadonlySet<string>;
 }
 
 /**
@@ -430,6 +457,20 @@ export function applyAnswers(
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const confirmed: ConfirmedClaim[] = [];
   const excluded: ExcludedGroup[] = [];
+  /**
+   * The groups a per-line decision would actually be READ for — see
+   * `AppliedAnswers.lineEditableMerchantKeys`.
+   *
+   * ⛔ FILLED FROM INSIDE THIS LOOP, at the points the guards below actually
+   * fall through, and nowhere else. That placement is the whole design: it
+   * cannot be a predicate over the proposal, because whether the disposition
+   * path is reached depends on case state (the vehicle roster, the method lock,
+   * the customer's own decline) that a proposal cannot see. Deriving it here
+   * makes it the SAME statement as the control flow rather than a second copy
+   * of it, which is what stops the ledger offering a control this function
+   * would ignore.
+   */
+  const lineEditableMerchantKeys = new Set<string>();
 
   // THIS YEAR'S per-vehicle methods, from this lead's own `motor_method`
   // answers — never from the locks. A van sold two years ago keeps its lock
@@ -667,19 +708,41 @@ export function applyAnswers(
         : "claim";
     // Unattributed motor spend stays outstanding — see the same guard in the
     // unplaceable branch above.
-    if (disposition === "unattributed") continue;
+    if (disposition === "unattributed") {
+      // ⚠️ STILL LINE-EDITABLE. This is a HOLD, not a refusal: the moment the
+      // customer names the vehicle this group either claims (and reads its
+      // lines) or is refused. Until then `buildQuestions` is asking
+      // `vehicle_attribution`, so `applied.outstanding` is non-empty and
+      // `caseFigureFrom` shows NO figure — there is nothing on screen that
+      // could appear not to move. Declining here would take the control away
+      // from a subbie who is simply mid-journey. See
+      // `lineEditableMerchantKeys`' doc for the refused-vs-outstanding line.
+      lineEditableMerchantKeys.add(group.merchantKey);
+      continue;
+    }
 
     if (category !== null) {
       const refusal = refusalBeforeAsking(category, disposition);
       if (refusal) {
+        // NOT line-editable: mileage already claims this spend, permanently,
+        // and no per-line decision can change that.
         excluded.push({ group, reason: refusal });
         continue;
       }
     }
 
-    if (!answer) continue; // outstanding
-    if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+    // Outstanding, not refused — the group's own question has not been answered
+    // (or the stored answer is not a confirmation). A per-line decision here is
+    // DEFERRED, not dead: `reconcileGroupLines` honours it the moment the
+    // confirmation lands. ⚠️ On a fresh case EVERY group is in this state, so
+    // declining here would make the whole ledger read-only at first contact.
+    if (
+      !answer ||
+      (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+    ) {
+      lineEditableMerchantKeys.add(group.merchantKey);
       continue;
+    }
     if (!answer.accepted) {
       excluded.push({
         group,
@@ -698,9 +761,17 @@ export function applyAnswers(
     // household-looking merchant to something claimable still claims normally.
     const answeredRefusal = refusalAfterAnswering(category);
     if (answeredRefusal) {
+      // NOT line-editable: the use-of-home flat rate already covers this spend,
+      // and no per-line decision changes that.
       excluded.push({ group, reason: answeredRefusal });
       continue;
     }
+
+    // ⛔ EVERY CASE-LEVEL REFUSAL ABOVE HAS NOW RUN, which is the definition of
+    // "a per-line decision here would be read". Recorded HERE, immediately
+    // above the disposition path, so the two can never come apart: this is the
+    // same statement as the control flow, not a description of it.
+    lineEditableMerchantKeys.add(group.merchantKey);
 
     // ── The per-line disposition path ────────────────────────────────────────
     // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
@@ -850,6 +921,7 @@ export function applyAnswers(
   return {
     confirmed,
     excluded,
+    lineEditableMerchantKeys,
     // ⚠️ THE SAME MAP THE CLAIM PATH ABOVE READ. `buildQuestions` needs it to
     // ask `vehicle_attribution` for a group whose LINES are motor spend even
     // though its own category is not — without it, that line is claimed by

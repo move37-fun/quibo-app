@@ -11,28 +11,48 @@ import type { Disposition } from "./store";
 export type LineSource = "suggested" | "bulk" | "line";
 
 /**
- * Whether a group's CLAIM would actually read a per-line decision.
+ * Why one payment cannot be corrected on its own, or `null` when it can.
  *
- * ⛔ THE ONE PREDICATE, SHARED BY THE LEDGER AND THE WRITE ROUTE, and that
- * sharing is the whole point. Only `applyAnswers`' `proposed` branch consults
- * dispositions: a rescued group (`personal` put back into a category) and an
- * unplaceable one (`place_unknown`, `cash_withdrawal`) are claimed group-wide
- * through `claimRescuedGroup`, which never looks at a line. A per-line edit
- * inside one of those would be stored and read by nothing, so the subbie would
- * click, the row would change, and no figure would move.
+ * ⛔ NOT DERIVED FROM THE PROPOSAL, AND THAT WAS THE FIRST VERSION'S DEFECT.
+ * This used to be `outcome.kind === "proposed"`, which matches the BRANCH of
+ * `applyAnswers` that reads dispositions but not the STATE. Four further cases
+ * sit inside that branch and `continue` before the lines are ever consulted: an
+ * unattributed motor group, a mileage-lock refusal, a group the customer
+ * DECLINED, and a use-of-home refusal. For each of those the ledger offered
+ * "Change this", the route accepted, and a row was written that nothing read.
  *
- * So the ledger DECLINES to offer the control on such a group and says why, and
- * `POST /api/dashboard/dispositions` refuses the same lines with a 409 — a
- * control that silently does nothing is worse than no control, and a UI-only
- * decline would still let a direct POST mint the unread row.
+ * So the real answer comes from `applyAnswers` itself, as
+ * `AppliedAnswers.lineEditableMerchantKeys` — built at the exact points its own
+ * guards fall through, which is why it cannot drift from them. This function
+ * only turns that set into the reason a customer is shown.
  *
- * ⚠️ WIDEN THIS ONLY BY WIDENING THE READ PATH FIRST. The day `applyAnswers`
- * honours lines inside a rescued group, this predicate is where that becomes
- * visible to the customer; loosening it beforehand reintroduces exactly the
- * dead control it exists to prevent.
+ * `"not_classified"` and `"decided_as_a_whole"` are deliberately separate: a
+ * merchant we have never classified is a different fact from one whose claim is
+ * decided group-wide, and telling a subbie the second when the first is true
+ * would send them looking for an answer they have not been asked for.
  */
-export function isLineEditable(outcome: ProposalOutcome): boolean {
-  return outcome.kind === "proposed";
+export type NotEditableReason = "not_classified" | "decided_as_a_whole";
+
+/**
+ * ⛔ THE ONE CALL SHARED BY BOTH ENDS. `buildLedger` uses it to decide whether
+ * to offer the control and what to say instead; `POST /api/dashboard/
+ * dispositions` uses it to 409 the same lines. A UI-only decline would still
+ * let a direct POST mint the unread row, and a route-only refusal would leave a
+ * dead button, so neither alone is sufficient.
+ */
+export function notEditableReasonFor(
+  outcome: ProposalOutcome | null,
+  lineEditableMerchantKeys: ReadonlySet<string>,
+  merchantKey: string,
+): NotEditableReason | null {
+  // No proposal at all: this merchant has never been classified, so
+  // `applyAnswers` never visits it and there is nothing for a per-line decision
+  // to attach to. `outcome` is taken (rather than a bare boolean) purely so
+  // this case can be told apart from the others and named honestly.
+  if (outcome === null) return "not_classified";
+  return lineEditableMerchantKeys.has(merchantKey)
+    ? null
+    : "decided_as_a_whole";
 }
 
 export interface ResolvedLine {

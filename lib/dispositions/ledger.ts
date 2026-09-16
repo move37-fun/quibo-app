@@ -18,8 +18,9 @@ import type {
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import type { Pence } from "@/lib/statement-parse/money";
 import {
-  isLineEditable,
   type LineSource,
+  type NotEditableReason,
+  notEditableReasonFor,
   type ResolvedLine,
   resolveGroupLines,
 } from "./resolve";
@@ -37,20 +38,18 @@ export interface LedgerRow {
   source: LineSource;
   sourceFileIndex: number | null;
   /**
-   * Whether correcting THIS payment on its own would actually change anything.
+   * Why correcting THIS payment on its own would change nothing, or `null` when
+   * it would.
    *
-   * ⛔ FALSE MEANS THE LEDGER DECLINES TO OFFER THE CONTROL, and says why. See
-   * `isLineEditable`: only `applyAnswers`' `proposed` branch reads per-line
-   * decisions, so a rescued or unplaceable group would store an edit and claim
-   * group-wide regardless. `POST /api/dashboard/dispositions` refuses the same
-   * lines from the same predicate, so this is not merely a presentational hint.
-   *
-   * ⚠️ FALSE FOR A GROUP WITH NO PROPOSAL AT ALL. Such a group is rendered
-   * (hiding real spend from the one screen that shows everything would be
-   * worse) but `applyAnswers` never visits it, so nothing it stored would be
-   * read either.
+   * ⛔ NON-NULL MEANS THE LEDGER DECLINES TO OFFER THE CONTROL, and says which
+   * of the two reasons applies. Derived by `notEditableReasonFor` from
+   * `applyAnswers`' own `lineEditableMerchantKeys`, so it reflects whether that
+   * function will ACTUALLY reach its disposition path for this group rather
+   * than merely which outcome kind the proposal carries.
+   * `POST /api/dashboard/dispositions` refuses the same lines from the same
+   * call, so this is not merely a presentational hint.
    */
-  lineEditable: boolean;
+  notEditableReason: NotEditableReason | null;
 }
 
 /** Every field is ANDed by `filterLedger` below: two chips narrow, never widen. */
@@ -104,14 +103,24 @@ export function buildLedger(
   groups: readonly MerchantGroup[],
   proposalsByMerchantKey: ReadonlyMap<string, Proposal>,
   dispositions: ReadonlyMap<string, Disposition>,
+  /**
+   * `applyAnswers(...).lineEditableMerchantKeys` — the groups whose claim would
+   * actually read a per-line decision. Defaulted EMPTY, which declines every
+   * control: a caller that cannot say is a caller that must not offer one.
+   */
+  lineEditableMerchantKeys: ReadonlySet<string> = new Set(),
 ): readonly LedgerRow[] {
   const rows: LedgerRow[] = [];
   for (const group of groups) {
     const proposal = proposalsByMerchantKey.get(group.merchantKey);
-    // No proposal at all means `applyAnswers` never visits this group, so a
-    // per-line edit here would be stored and read by nothing — the same reason
-    // `isLineEditable` refuses a rescued or unplaceable one.
-    const lineEditable = proposal ? isLineEditable(proposal.outcome) : false;
+    // Why a payment here cannot be corrected on its own, or null when it can —
+    // the SAME call `POST /api/dashboard/dispositions` makes to decide what to
+    // 409, so the screen and the route cannot disagree.
+    const notEditableReason = notEditableReasonFor(
+      proposal?.outcome ?? null,
+      lineEditableMerchantKeys,
+      group.merchantKey,
+    );
     // A group with no proposal has never been classified. Skipping it would
     // hide real spend from the one screen that claims to show everything, so
     // it is rendered with a null category and no decision instead.
@@ -132,7 +141,7 @@ export function buildLedger(
         // a `StatementLink` tests `=== null` rather than falsiness, because 0
         // is the FIRST file of a batch and therefore the commonest value.
         sourceFileIndex: r.line.sourceFileIndex ?? null,
-        lineEditable,
+        notEditableReason,
       });
     }
   }

@@ -36,15 +36,22 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { isLineEditable } from "@/lib/dispositions/resolve";
+import {
+  type NotEditableReason,
+  notEditableReasonFor,
+} from "@/lib/dispositions/resolve";
 import type { SaveDispositionInput } from "@/lib/dispositions/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { TRANSACTION_CATEGORIES } from "@/lib/expense-form/transaction-categories";
 import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import type { ArtefactOwner } from "@/lib/live-questions/owner";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -96,27 +103,43 @@ function isWorkUsePercent(v: unknown): v is number {
  * principle and copyable in practice (it is rendered into the ledger's markup).
  * Membership in THIS map is the only thing that makes it this subbie's line.
  *
- * ⛔ ONLY `proposed` GROUPS ARE INCLUDED — see `NOT_LINE_EDITABLE` below. The
- * merchant key comes from the group, never from the request: it is denormalised
- * onto the row and read back by the group view, so a body-supplied one that
- * disagreed would file a real correction under a merchant it did not happen at.
+ * ⛔ EVERY LINE IS PRESENT, WITH A REASON WHERE IT MAY NOT BE CORRECTED. The two
+ * questions are separate and must stay so: "is this line yours" is the ownership
+ * check above, and "would a decision about it be read" is
+ * `notEditableReasonFor`. Collapsing them would report a legitimate line of a
+ * group-decided merchant as though it belonged to someone else.
+ *
+ * The merchant key comes from the group, never from the request: it is
+ * denormalised onto the row and read back by the group view, so a body-supplied
+ * one that disagreed would file a real correction under a merchant it did not
+ * happen at.
  */
 function editableLines(
   proposals: readonly Proposal[],
-): ReadonlyMap<string, { merchantKey: string; lineEditable: boolean }> {
+  lineEditableMerchantKeys: ReadonlySet<string>,
+): ReadonlyMap<
+  string,
+  { merchantKey: string; notEditableReason: NotEditableReason | null }
+> {
   const lines = new Map<
     string,
-    { merchantKey: string; lineEditable: boolean }
+    { merchantKey: string; notEditableReason: NotEditableReason | null }
   >();
   for (const proposal of proposals) {
-    // ⛔ THE SAME PREDICATE THE LEDGER RENDERS FROM, imported rather than
-    // re-spelled, so the screen and this route cannot disagree about which
-    // payments may be corrected.
-    const lineEditable = isLineEditable(proposal.outcome);
+    // ⛔ THE SAME CALL THE LEDGER RENDERS FROM, imported rather than re-spelled,
+    // so the screen and this route cannot disagree about which payments may be
+    // corrected. `outcome` is never null here: a proposal exists, so the
+    // "never classified" reason belongs to groups this loop does not see, whose
+    // lines are simply absent from the map and refused as unknown.
+    const notEditableReason = notEditableReasonFor(
+      proposal.outcome,
+      lineEditableMerchantKeys,
+      proposal.group.merchantKey,
+    );
     for (const lineKey of dispositionKeys(proposal.group.lines)) {
       lines.set(lineKey, {
         merchantKey: proposal.group.merchantKey,
-        lineEditable,
+        notEditableReason,
       });
     }
   }
@@ -165,6 +188,14 @@ export async function POST(request: Request) {
   let leadId: string;
   /** NULL on the token path — nobody's identity has been proved. */
   let decidedByProfileId: string | null;
+  /**
+   * WHOSE method locks and vehicles. Per PERSON on a session, per LEAD on a
+   * token, because a token proves the CASE and never the PERSON — the same
+   * split `POST /api/dashboard/answers` and `loadCaseFigure` make. It matters
+   * here because `applyAnswers` reads both to decide whether a motor group is
+   * attributed, which is one of the states that governs the refusal below.
+   */
+  let artefactOwner: ArtefactOwner;
 
   switch (ownership.kind) {
     case "session": {
@@ -194,6 +225,7 @@ export async function POST(request: Request) {
 
       leadId = ownedCase.leadId;
       decidedByProfileId = profile.id;
+      artefactOwner = { kind: "profile", profileId: profile.id };
       break;
     }
     case "token": {
@@ -222,6 +254,7 @@ export async function POST(request: Request) {
       // as NULL rather than guessed at from the lead's (unverified) email, and
       // NEVER backfilled on a later sign-in — see `SaveDispositionInput`.
       decidedByProfileId = null;
+      artefactOwner = { kind: "lead", leadId: resolved };
       break;
     }
   }
@@ -251,7 +284,56 @@ export async function POST(request: Request) {
   // with no batch has no editable line either, so every edit below is refused
   // before this is read.
   const batchId = loaded.kind === "ready" ? loaded.batchId : null;
-  const lines = editableLines(proposals);
+
+  // ── Which groups a per-line decision would actually be READ for ──────────
+  // ⛔ RE-DERIVED BY RUNNING `applyAnswers`, NOT INFERRED FROM THE PROPOSAL.
+  // The first version of this route asked `outcome.kind === "proposed"`, which
+  // names the BRANCH that reads dispositions but not the STATE: an unattributed
+  // motor group, a mileage-lock refusal, a declined group and a use-of-home
+  // refusal all sit inside that branch and all `continue` before the lines are
+  // consulted. So the route accepted four kinds of edit that nothing would ever
+  // read. `applyAnswers` now reports the answer itself
+  // (`lineEditableMerchantKeys`), built at the exact points its own guards fall
+  // through, and the ledger renders from the identical call — which is what
+  // makes the refusal unbypassable rather than merely mirrored.
+  //
+  // These are the same five reads `POST /api/dashboard/answers` already makes
+  // for its own visibility rebuild, with the same artefact-owner split.
+  const questionStore = getLiveQuestionStore();
+  const [storedAnswers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      questionStore.listAnswers(leadId),
+      questionStore.listMethodLocks(artefactOwner),
+      questionStore.listVehicles(artefactOwner),
+      questionStore.listAnswerScopes(leadId),
+      getDispositionStore().listDispositions(leadId),
+    ]);
+  // ⚠️ REFUSED, NOT DEFAULTED, ON EITHER FAILED READ — and 503 rather than 400
+  // for the same reason as the proposals read above. An empty scopes map would
+  // apply every stored answer as still current, and an empty disposition map
+  // would hide this lead's own earlier corrections; both change which groups
+  // come back line-editable, so either would refuse a legitimate edit or accept
+  // one nothing reads.
+  if (answerScopes === null || dispositions === null) {
+    return NextResponse.json(
+      { error: "case_state_unavailable" },
+      { status: 503 },
+    );
+  }
+  const { inScope: scopedAnswers } = splitByScope(
+    storedAnswers,
+    proposals,
+    answerScopes,
+  );
+  const applied = applyAnswers(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
+
+  const lines = editableLines(proposals, applied.lineEditableMerchantKeys);
 
   // ── Validate EVERY edit before writing ANY of it ─────────────────────────
   const parsed: ParsedEdit[] = [];
@@ -286,7 +368,7 @@ export async function POST(request: Request) {
       // a stranger's case or to nothing at all.
       return NextResponse.json({ error: "unknown_line" }, { status: 400 });
     }
-    if (!known.lineEditable) {
+    if (known.notEditableReason !== null) {
       // ADDITION 3: a group `applyAnswers` claims group-wide would store this
       // row and never read it. Refused rather than accepted-and-ignored, and
       // the ledger declines to offer the control for the same groups using the

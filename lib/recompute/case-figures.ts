@@ -72,12 +72,19 @@ export interface CaseFigureInput {
    * nobody reads.
    *
    * ⚠️ Optional, defaulting to empty, for the same reason as everywhere else in
-   * this chain: a lead that has never been through the ledger computes exactly
-   * today's figure. ⚠️ `listDispositions` returns `null` on a failed read; the
-   * caller must refuse rather than pass an empty map, which would silently
-   * revert every per-line correction to the group's own answer.
+   * this chain: a lead that has never been through the ledger passes an empty
+   * map and computes exactly today's figure.
+   *
+   * ⛔ REQUIRED, NOT OPTIONAL, AND THAT IS THE POINT. An optional field lets a
+   * future caller silently get the group-level figure with only a docblock
+   * standing between it and a customer's per-line corrections vanishing from
+   * their return. Passing `new Map()` has to be a decision someone wrote down.
+   *
+   * ⚠️ `listDispositions` returns `null` on a failed read; the caller must
+   * REFUSE rather than pass an empty map, which would silently revert every
+   * per-line correction to the group's own answer.
    */
-  dispositions?: ReadonlyMap<string, Disposition>;
+  dispositions: ReadonlyMap<string, Disposition>;
 }
 
 /**
@@ -121,7 +128,7 @@ export function caseFigureFrom(input: CaseFigureInput): CaseFigureOutcome {
     input.scopedAnswers,
     input.locks,
     input.knownVehicles,
-    input.dispositions ?? new Map(),
+    input.dispositions,
   );
 
   if (applied.outstanding.length > 0) {

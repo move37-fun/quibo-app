@@ -29,7 +29,10 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   // Editable by default: the fixture's group is a `proposed` one, which is the
   // only kind whose claim actually reads a per-line decision. The decline path
   // gets its own tests below.
-  lineEditable: true,
+  // Correctable by default: the fixture's group is one `applyAnswers` would
+  // actually read a per-line decision for. The two decline paths get their
+  // own tests below.
+  notEditableReason: null,
   ...over,
 });
 
@@ -278,6 +281,61 @@ describe("TransactionLedger — correcting one payment", () => {
     expect(screen.getByText("We suggested this")).toBeTruthy();
   });
 
+  /**
+   * ⛔ IT MUST NOT CLAIM A SAVE. Nothing has been written while the bar is up:
+   * the write is what the undo window defers. Saying "Saved" and then losing
+   * the edit to a closed tab is a lie the subbie acts on, and for a "not for
+   * the business" correction it leaves spend claimed they believe they removed.
+   */
+  it("does not say the change has been SAVED while nothing has been written", () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn(async () => true);
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+      />,
+    );
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ledger-undo").textContent).not.toMatch(/saved/i);
+  });
+
+  /**
+   * ⚠️ THE EXITS REACT CANNOT SEE: a reload, a closed tab, a typed URL. The
+   * unmount flush does not run for those, so the deferred write would simply be
+   * lost after the UI had already shown the change. Follows the repo's existing
+   * `beforeunload` guard on the prepare-return form rather than a second shape.
+   */
+  it("warns on beforeunload while an edit is waiting, and stops once it is not", () => {
+    vi.useFakeTimers();
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    // Nothing pending: the page must not nag someone who has changed nothing.
+    const before = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(before);
+    expect(before.defaultPrevented).toBe(false);
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const during = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(during);
+    expect(during.defaultPrevented).toBe(true);
+
+    // Undone: there is nothing left to lose, so the warning goes with it.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const after = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it("offers an undo bar, never a confirm dialog", () => {
     vi.useFakeTimers();
     render(
@@ -374,7 +432,7 @@ describe("TransactionLedger — correcting one payment", () => {
   it("DECLINES to offer the control, with a reason, on a group claimed as a whole", () => {
     render(
       <TransactionLedger
-        rows={[row({ lineKey: "a", lineEditable: false })]}
+        rows={[row({ lineKey: "a", notEditableReason: "decided_as_a_whole" })]}
         ownership={TOKEN_OWNERSHIP}
         onSave={vi.fn(async () => true)}
       />,
@@ -383,6 +441,26 @@ describe("TransactionLedger — correcting one payment", () => {
     expect(screen.getByTestId("ledger-row-not-editable").textContent).toContain(
       "as a whole",
     );
+  });
+
+  /**
+   * ⚠️ A DIFFERENT SENTENCE, NOT THE SAME ONE. A merchant we have never
+   * classified is a different fact from one decided as a whole, and telling a
+   * subbie the second when the first is true sends them looking for an answer
+   * they have not been asked for.
+   */
+  it("gives a merchant we have never classified its OWN reason", () => {
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a", notEditableReason: "not_classified" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Change this" })).toBeNull();
+    const said = screen.getByTestId("ledger-row-not-editable").textContent;
+    expect(said).toContain("sorted this merchant out yet");
+    expect(said).not.toContain("as a whole");
   });
 
   it("sends an outstanding edit rather than dropping it when a second row is changed", async () => {

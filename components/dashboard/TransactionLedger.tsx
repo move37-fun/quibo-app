@@ -12,6 +12,7 @@ import {
   type LedgerFilter,
   type LedgerRow,
 } from "@/lib/dispositions/ledger";
+import type { NotEditableReason } from "@/lib/dispositions/resolve";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
@@ -182,6 +183,31 @@ export function TransactionLedger({
     };
   }, []);
 
+  // ⛔ THE OTHER HALF OF THE SAME GUARD, for the exits React cannot see: a
+  // reload, a closed tab, a typed URL. React's unmount cleanup above does NOT
+  // run for those, so without this the deferred write is simply lost and the
+  // subbie has been shown a change that never happened. If the dropped edit was
+  // "not for the business", the line stays claimed: an over-claim they believe
+  // they already corrected.
+  //
+  // A WARNING, NOT A FLUSH, following `components/file-help/PrepareReturnForm.
+  // tsx`'s guard rather than inventing a second shape. A `fetch` started in a
+  // `beforeunload` handler is not guaranteed to be delivered, so flushing here
+  // would look like a fix while still losing the write; warning hands the
+  // decision to the person who made the change. Choosing to stay simply lets
+  // the ordinary timer run and the write land.
+  useEffect(() => {
+    if (!pending) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Still required by some browsers to trigger the prompt; the string
+      // itself has been ignored for years, so no copy is worth writing here.
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
+
   const save = (edit: LedgerEdit) => {
     setFailed(null);
     setEditing(null);
@@ -243,7 +269,12 @@ export function TransactionLedger({
           aria-live="polite"
           className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm"
         >
-          <span>Saved your change to this payment.</span>
+          {/* ⚠️ IT MUST NOT SAY "SAVED". Nothing has been written yet: the
+              write is what the undo window defers. Claiming a save here and
+              then losing the edit to a closed tab would be a lie the subbie
+              acts on, and for a "not for the business" correction it would
+              leave spend claimed that they believe they removed. */}
+          <span>Changed this payment.</span>
           <Button type="button" variant="subtle-link" size="xs" onClick={undo}>
             Undo
           </Button>
@@ -329,15 +360,31 @@ export function TransactionLedger({
 }
 
 /**
+ * What a subbie is told instead of being offered the control.
+ *
+ * ⚠️ TWO SENTENCES, NOT ONE. A merchant we have never classified is a different
+ * fact from one whose claim is decided as a whole, and telling someone the
+ * second when the first is true sends them looking for an answer they have not
+ * been asked for.
+ */
+const NOT_EDITABLE_COPY: Record<NotEditableReason, string> = {
+  not_classified:
+    "We haven't sorted this merchant out yet, so there's nothing to change on one payment.",
+  decided_as_a_whole:
+    "We work this merchant out as a whole, so you can't change one payment here. Change your answer about the merchant instead.",
+};
+
+/**
  * One payment's "Change this" control: a category picker and a work share.
  *
  * ⛔ IT DECLINES RATHER THAN DOING NOTHING. A group whose claim ignores
- * per-line decisions (`LedgerRow.lineEditable` false, from `isLineEditable`)
- * gets a sentence saying so instead of a button, because a control that writes
- * a row nothing reads is worse than no control at all — the subbie would click,
- * watch the row change, and find their refund unmoved with nothing to explain
- * it. `POST /api/dashboard/dispositions` refuses the same lines from the same
- * predicate, so this is a disclosure of a real rule rather than the rule itself.
+ * per-line decisions (`LedgerRow.notEditableReason` non-null, ultimately from
+ * `applyAnswers`' own `lineEditableMerchantKeys`) gets a sentence saying so
+ * instead of a button, because a control that writes a row nothing reads is
+ * worse than no control at all: the subbie would click, watch the row change,
+ * and find their refund unmoved with nothing to explain it.
+ * `POST /api/dashboard/dispositions` refuses the same lines from the same call,
+ * so this is a disclosure of a real rule rather than the rule itself.
  */
 function EditCell({
   row,
@@ -364,11 +411,10 @@ function EditCell({
 
   if (!editable) return null;
 
-  if (!row.lineEditable) {
+  if (row.notEditableReason !== null) {
     return (
       <span data-testid="ledger-row-not-editable" className="shrink-0">
-        We answer this merchant as a whole, so this payment can&apos;t be
-        changed on its own.
+        {NOT_EDITABLE_COPY[row.notEditableReason]}
       </span>
     );
   }

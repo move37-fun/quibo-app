@@ -54,6 +54,9 @@ const APPLIED: AppliedAnswers = {
   confirmed: [],
   excluded: [],
   outstanding: [],
+  // No group is line-editable in these fixtures: none of them exercises the
+  // ledger, and an empty set declines every per-line control (fail-closed).
+  lineEditableMerchantKeys: new Set<string>(),
 };
 
 /**
@@ -77,6 +80,8 @@ const OUTSTANDING: LoadedCaseFigure = {
       outstanding: Array.from({ length: 11 }, (_, i) => ({
         id: `q-${i}`,
       })) as unknown as AppliedAnswers["outstanding"],
+      // Not exercised here: an empty set declines every per-line control.
+      lineEditableMerchantKeys: new Set<string>(),
     },
   },
 };
