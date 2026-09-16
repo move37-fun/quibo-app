@@ -59,6 +59,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
@@ -71,6 +72,7 @@ import {
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 
@@ -240,6 +242,34 @@ export default async function TokenQuestionsPage({
 
   const ownership: AnswerOwnership = { kind: "token", token };
 
+  // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
+  // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
+  // `POST /api/dashboard/dispositions` MAKES, over the SAME five reads with
+  // this page's own LEAD-scoped artefact owner (`locks`/`knownVehicles` above
+  // are already `{kind:"lead"}`, matching the token branch of that route) —
+  // so the ledger can never offer a per-line control the route would then
+  // 409, or withhold one it would accept. Reuses `surface.scopedAnswers`
+  // rather than re-deriving it, and only runs once `surface` exists: it is
+  // non-null here exactly when `!failed && taxYear`, the same guard the
+  // `dispositions` cast above already relies on.
+  const applied = surface
+    ? applyAnswers(
+        proposals,
+        surface.scopedAnswers,
+        locks,
+        knownVehicles,
+        dispositions as NonNullable<typeof dispositions>,
+      )
+    : null;
+  const ledgerRows = applied
+    ? buildLedger(
+        proposals.map((p) => p.group),
+        new Map(proposals.map((p) => [p.group.merchantKey, p])),
+        dispositions as NonNullable<typeof dispositions>,
+        applied.lineEditableMerchantKeys,
+      )
+    : [];
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       <div
@@ -347,6 +377,7 @@ export default async function TokenQuestionsPage({
               <ExpenseFormPage
                 ownership={ownership}
                 form={surface.expenseForm}
+                ledgerRows={ledgerRows}
               />
               {/* No empty card and no heading when the cards already cover
                   everything outstanding. */}

@@ -62,6 +62,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
@@ -77,6 +78,7 @@ import {
 } from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
@@ -355,6 +357,32 @@ export default async function QuestionsPage({
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+
+  // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
+  // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
+  // `POST /api/dashboard/dispositions` MAKES, over the SAME five reads
+  // (proposals, scopedAnswers, locks, knownVehicles, dispositions) with the
+  // SAME profile-scoped artefact owner this branch already uses — so the
+  // ledger can never offer a per-line control the route would then 409, or
+  // withhold one it would accept. Built once, here, and forwarded unchanged
+  // to `ExpenseFormPage` (which forwards it to every `ExpenseCardView`)
+  // rather than re-derived per card.
+  const applied = applyAnswers(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
+  const proposalsByMerchantKey = new Map(
+    proposals.map((p) => [p.group.merchantKey, p]),
+  );
+  const ledgerRows = buildLedger(
+    proposals.map((p) => p.group),
+    proposalsByMerchantKey,
+    dispositions,
+    applied.lineEditableMerchantKeys,
+  );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -436,7 +464,11 @@ export default async function QuestionsPage({
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
     const correctionForm = alreadyAuthorized ? null : (
-      <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+      <ExpenseFormPage
+        ownership={sessionOwnership}
+        form={expenseForm}
+        ledgerRows={ledgerRows}
+      />
     );
 
     // Everything asked has been answered — but with statements still unprocessed
@@ -678,7 +710,11 @@ export default async function QuestionsPage({
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}
       >
-        <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+        <ExpenseFormPage
+          ownership={sessionOwnership}
+          form={expenseForm}
+          ledgerRows={ledgerRows}
+        />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
