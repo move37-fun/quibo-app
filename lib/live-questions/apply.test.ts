@@ -1608,6 +1608,57 @@ describe("applyAnswers with dispositions", () => {
     expect(status.outstandingQuestionIds).toEqual([]);
   });
 
+  it("⛔ records a group whose lines are ALL excluded, with no phantom question", () => {
+    // THE SIBLING OF THE FULLY-REFUSED TEST ABOVE, REACHED BY A DIFFERENT ROUTE.
+    // There, every cluster is refused by a case-level rule (use of home), so the
+    // clusters exist and carry a reason. Here the subbie has marked every payment
+    // at this merchant "not for the business", so there are NO clusters at all:
+    // `claimsFromResolvedLines` drops a null-category line, and a group that
+    // pushes into neither bucket falls through `cardStatusFor`'s whole order to
+    // `needs_answer` with an EMPTY `outstandingQuestionIds` — a card demanding an
+    // answer to a question nothing will ever ask, since the group's own
+    // confirmation is already answered.
+    //
+    // ⚠️ UNREACHABLE UNDER THE OLD ALL-OR-NOTHING GATE, and ordinary under the
+    // per-line control: "none of these were for work" is a thing a subbie does.
+    const g = group(THREE);
+    const all = new Map(
+      dispositionKeys(g.lines).map((k) => [
+        k,
+        disposition({ lineKey: k, category: null, decidedBy: "line" }),
+      ]),
+    );
+
+    const applied = applyAnswers([proposalFor(g)], [ACCEPTED], [], [], all);
+
+    expect(applied.confirmed).toHaveLength(0);
+    // ONE entry, and an honest one: these lines were not disallowed and were not
+    // misread, the customer left them out.
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded[0]?.reason).toBe(
+      "You told us none of these payments were for the business.",
+    );
+
+    const status = cardStatusFor({
+      merchantKeys: ["screwfix"],
+      vehicleId: null,
+      outstanding: applied.outstanding,
+      confirmed: applied.confirmed,
+      excluded: applied.excluded,
+      reviewReasons: [],
+    });
+    expect(status.status).toBe("excluded");
+    expect(status.outstandingQuestionIds).toEqual([]);
+    // ⚠️ AND THE EMPTY LIST IS EMPTY FOR A REASON, NOT BY ACCIDENT. Nothing is
+    // asking about this merchant at all, which is what makes "excluded" the
+    // truthful status rather than a badge hiding an unanswered question.
+    expect(
+      applied.outstanding.some(
+        (q) => "group" in q && q.group.merchantKey === "screwfix",
+      ),
+    ).toBe(false);
+  });
+
   it("leaves an UNATTRIBUTED motor line outstanding, and ASKS which vehicle", () => {
     // Mixed methods (one van on mileage, one on actuals) and no
     // `vehicle_attribution` answer, so no bank line says which vehicle the
@@ -1904,6 +1955,11 @@ describe("applyAnswers with dispositions", () => {
         merchantKey: "vodafone",
         category: "materials",
         workUsePercent: 100,
+        // ⚠️ `"bulk"` DELIBERATELY, so this test asks ONE question: does the
+        // CATEGORY survive a share that cannot be trusted? A `"line"` row is
+        // exempt from the cap entirely (see the paired test below), which would
+        // make a passing figure here prove nothing about the category.
+        decidedBy: "bulk",
       }),
     );
 
@@ -1927,6 +1983,68 @@ describe("applyAnswers with dispositions", () => {
       confirmed.find((c) => c.category === "materials")?.claimablePence,
     ).toBe(21700); // 31000 × 70%
     expect(confirmed).toHaveLength(2);
+  });
+
+  it("⛔ caps a stale BULK row at the group's share but never a deliberate LINE one", () => {
+    // THE PAIR, IN ONE GROUP, BECAUSE THE CONTRAST IS THE BEHAVIOUR. The cap
+    // exists for a row the whole-group fan-out wrote and never rewrote, which is
+    // always `decidedBy: "bulk"`. A `"line"` row is the opposite: a subbie in the
+    // ledger saying "this ONE payment was 90% for work" when the group answer
+    // said 70. Capping that to 70 is a silent UNDER-claim of the customer's own
+    // deliberate statement — the same loss this task removed from the other
+    // direction, arriving from this one.
+    //
+    // ⚠️ THREE DISTINCT SHARES (70 group / 100 stale / 90 deliberate), none of
+    // them 50 and none of them each other's complement. An inverted read would
+    // produce 30 and 10, and a cap that ignored `source` would produce 21,700 for
+    // the third line — all three are excluded by the assertions below.
+    const keys = dispositionKeys(PHONE_LINES);
+    const all = new Map(
+      keys.slice(0, 2).map((k) => [
+        k,
+        disposition({
+          lineKey: k,
+          merchantKey: "vodafone",
+          category: "phone_and_internet",
+          workUsePercent: 100, // stale: the fan-out never carried the 70
+          decidedBy: "bulk",
+        }),
+      ]),
+    );
+    all.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        merchantKey: "vodafone",
+        category: "phone_and_internet",
+        workUsePercent: 90, // deliberate, and ABOVE the group's 70
+        decidedBy: "line",
+      }),
+    );
+
+    const { confirmed } = applyAnswers(
+      [phoneProposal],
+      [acceptPhone, apportionPhone],
+      [],
+      [],
+      all,
+    );
+
+    // Two clusters, same category, different share — which is exactly what
+    // `claimsFromResolvedLines` clusters on.
+    expect(confirmed).toHaveLength(2);
+    // The bulk rows ARE capped: (4820 + 1200) × 70%, not × 100%.
+    expect(confirmed.some((c) => c.claimablePence === 4214)).toBe(true);
+    expect(confirmed.some((c) => c.claimablePence === 6020)).toBe(false);
+    // The line row is NOT capped: 31000 × 90%.
+    expect(confirmed.some((c) => c.claimablePence === 27900)).toBe(true);
+    // 31000 × 70% — what an ungated cap would have silently claimed instead.
+    expect(confirmed.some((c) => c.claimablePence === 21700)).toBe(false);
+    // The private share the customer sees on the deliberate line is 10, not 30.
+    expect(
+      confirmed.find((c) => c.claimablePence === 27900)?.basis
+        ?.privateUsePercent,
+    ).toBe(10);
   });
 
   it("takes the disposition path when the rows DO carry the apportionment", () => {
@@ -2057,8 +2175,8 @@ describe("applyAnswers with dispositions", () => {
 
   it("claims the rows' own reduced share when NO group-level answer survives", () => {
     // `groupWorkSharePercent` returns null — there is no `apportionment` and no
-    // `group_work_amount` — so `dispositionsHonorGroupShare` has nothing to
-    // require and the rows' own 60% governs. INTENDED, and an under-claim
+    // `group_work_amount` — so `reconcileGroupLines` has no `expected` to cap
+    // against and the rows' own 60% governs. INTENDED, and an under-claim
     // relative to the group path (which would claim the full 37,020p): the rows
     // are a narrower statement than the group answer, and honouring the narrower
     // one is the direction that cannot put spend on a return the customer did

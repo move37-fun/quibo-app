@@ -327,7 +327,7 @@ function groupWorkSharePercent(
  *    would have claimed for it, which is what the customer's group-level answer
  *    actually said.
  *
- * 2. A DECIDED LINE'S WORK SHARE IS CAPPED AT THE GROUP'S OWN SHARE. The
+ * 2. A STALE `"bulk"` LINE'S WORK SHARE IS CAPPED AT THE GROUP'S OWN SHARE. The
  *    disposition path bypasses `claimFrom`, so a `group_work_amount` ("some of it
  *    was for work") or an `apportionment` (a private-use share) reaches the claim
  *    ONLY through the `work_use_percent` the write side stamped on each row. If
@@ -338,11 +338,29 @@ function groupWorkSharePercent(
  *    about. Capping refuses that without touching a line's CATEGORY, so a
  *    legitimate correction survives a stale share.
  *
+ * ⛔ THE CAP IS GATED ON `source`, AND WITHOUT THAT GATE IT DISCARDS DELIBERATE
+ * CORRECTIONS. The cap exists for ONE fact pattern: a row the whole-group fan-out
+ * wrote, or failed to rewrite, so that it no longer reflects the group answer the
+ * customer has since given. Every such row carries `decidedBy: "bulk"`, because
+ * the fan-out is a whole-group gesture and has no other value to write. A
+ * `"line"` row is the opposite thing entirely: a subbie standing in the ledger
+ * saying "this ONE payment was 90% for work" when the group answer said 70.
+ * Capping that to 70 is a silent UNDER-claim, and it is exactly the loss this
+ * function exists to prevent, arriving from the other side. Not producible while
+ * per-line writers only set categories and exclusions; a per-line SHARE control
+ * makes it ordinary, so the gate ships with the cap rather than after it.
+ *
+ * ⚠️ AND IT IS NOT A HOLE IN THE OVER-CLAIM GUARD. The guard is against a share
+ * NOBODY recorded. A `"line"` row is a share somebody recorded, deliberately,
+ * about that one payment, and later than the group answer it departs from — the
+ * same reasoning that already lets the rows' own reduced share govern when no
+ * group-level answer survives at all.
+ *
  * ⚠️ A CAP, NOT AN OVERWRITE, AND THE ASYMMETRY IS DELIBERATE. A row BELOW the
  * group's share is a narrower statement than the group answer, and honouring the
  * narrower one is the direction that cannot put spend on a return the customer
- * did not put there. A row ABOVE it is exactly the stale-fan-out case, and it is
- * the only one that moves.
+ * did not put there. A row ABOVE it is the stale-fan-out case, and it is the only
+ * one that moves.
  *
  * `expected` is null when no group-level answer would have reduced the claim at
  * all, in which case there is nothing to cap against and the rows govern alone.
@@ -371,7 +389,15 @@ function reconcileGroupLines(
         decided: true,
       };
     }
-    if (expected !== null && line.workUsePercent > expected) {
+    // `source !== "line"` rather than `=== "bulk"`: a decided line's source can
+    // only be one of those two (`"suggested"` means no row, which took the
+    // branch above), and spelling it this way keeps a future third stored
+    // authority capped by default rather than silently trusted.
+    if (
+      expected !== null &&
+      line.source !== "line" &&
+      line.workUsePercent > expected
+    ) {
       return { ...line, workUsePercent: expected };
     }
     return line;
@@ -713,17 +739,43 @@ export function applyAnswers(
         )
       : null;
     if (lines !== null) {
+      const claims = claimsFromResolvedLines(group, proposal, answer, lines);
+
+      // ⛔ EVERY LINE EXCLUDED BY THE CUSTOMER, WHICH MUST NOT LOOK LIKE A
+      // QUESTION. Zero clusters can mean only one thing on this path: every line
+      // carries `category: null`. An undecided line has already inherited the
+      // group's own category above (never null — `category === null` returned
+      // long before here), and `anyLineDecided` guarantees at least one line, so
+      // the empty-group reading is unreachable too.
+      //
+      // Dropping out silently pushes nothing into either bucket, and
+      // `cardStatusFor` then falls through its whole order to `needs_answer` with
+      // an EMPTY `outstandingQuestionIds`: a card demanding an answer to a
+      // question `buildQuestions` will never ask, because the group's own
+      // confirmation is already answered. That is the identical defect the
+      // fully-refused branch below exists to prevent, arriving by a different
+      // route — and it was unreachable only while a group's lines could not
+      // disagree with it. A per-line "not for the business" control makes
+      // "mark every payment at this merchant personal" an ordinary gesture.
+      //
+      // ⚠️ ATTRIBUTED TO THE CUSTOMER, because it IS theirs: every line here
+      // carries a row they wrote. The wording matches the group-level decline's
+      // register, since it lands on the same screen and in the same
+      // HMRC-enquiry backup pack.
+      if (claims.length === 0) {
+        excluded.push({
+          group,
+          reason: "You told us none of these payments were for the business.",
+        });
+        continue;
+      }
+
       // One entry per DISTINCT reason. Two refused clusters sharing a reason are
       // one fact about the group, and `AuthorizationSummary` renders this list
       // verbatim, so pushing twice would show the customer the same sentence
       // twice.
       const refusals = new Set<string>();
-      for (const claim of claimsFromResolvedLines(
-        group,
-        proposal,
-        answer,
-        lines,
-      )) {
+      for (const claim of claims) {
         // ⚠️ RE-RUN AGAINST THE CLUSTER'S OWN CATEGORY, not the group's. A line
         // corrected INTO motor spend (or into use of home) inside an otherwise
         // materials group passes every guard above — the group's effective
