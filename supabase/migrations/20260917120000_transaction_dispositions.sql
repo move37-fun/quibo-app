@@ -80,7 +80,18 @@ create table if not exists public.transaction_dispositions (
   -- `decided_at desc, seq desc`, matching live_question_answers.
   -- `not null` omitted deliberately: `bigserial` already expands to
   -- `bigint not null default nextval(...)`, so restating it is redundant.
-  seq bigserial
+  seq bigserial,
+
+  -- WHY: `category` and `exclusion_reason` are each meaningful alone — a line
+  -- is either filed under a category or excluded with a reason, never both —
+  -- but nothing above stops a writer setting both at once. A row that carries
+  -- a category AND an exclusion reason is ambiguous about which one a reader
+  -- should trust, and `lib/dispositions/claims.ts` currently reads `category`
+  -- alone (it has no `exclusionReason` column to check), so such a row would
+  -- put an excluded line straight onto a return with nothing failing loudly.
+  -- Caught here instead, at the one place both columns are ever written.
+  constraint transaction_dispositions_excluded_has_no_category
+    check (exclusion_reason is null or category is null)
 );
 
 -- The only read shape: this lead's current decision per line, newest first.

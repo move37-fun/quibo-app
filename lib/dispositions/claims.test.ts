@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import type { Answer } from "@/lib/live-questions/types";
 import { claimsFromResolvedLines } from "./claims";
@@ -154,6 +155,37 @@ describe("claimsFromResolvedLines", () => {
     expect(reduced?.basis?.privateUsePercent).toBe(50);
   });
 
+  // Fix round 2: EVERY apportionment assertion above uses 50% work use, and a
+  // 50/50 split is invariant under inversion — an implementation that claims
+  // the PRIVATE share instead of the work share would pass every test above
+  // unchanged. This test uses an asymmetric split so an inverted
+  // implementation cannot hide behind it: 31000 at 20% work use must claim
+  // 6200 (31000 * 0.2), never 24800 (31000 * 0.8, what an inverted read would
+  // produce and what would still look like a plausible figure on screen).
+  it("claims the WORK share, not the private share, on an asymmetric split", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const map = allMaterials(g);
+    map.set(
+      keys[2],
+      disposition({
+        lineKey: keys[2],
+        category: "materials",
+        workUsePercent: 20,
+      }),
+    );
+    const claims = claimsFromResolvedLines(
+      g,
+      proposalFor(g),
+      ACCEPTED,
+      resolved(g, map),
+    );
+    expect(claims).toHaveLength(2);
+    const reduced = claims.find((c) => c.claimablePence !== 6020);
+    expect(reduced?.claimablePence).toBe(6200);
+    expect(reduced?.basis?.privateUsePercent).toBe(80);
+  });
+
   // `evidence` traps: added in fix round 1 after a review caught the wrong
   // precedent (matching on "a bank line exists" rather than on "whose
   // judgement the classification rests on" — see lib/live-questions/apply.ts:318).
@@ -206,5 +238,31 @@ describe("claimsFromResolvedLines", () => {
     const reduced = claims.find((c) => c.claimablePence === 15500);
     // Same category as the proposal (materials), only the work share differs.
     expect(reduced?.evidence).toBe("document");
+  });
+
+  // Fix round 2: the `proposedCategory === null -> "customer_assertion"` path
+  // (a category the customer named for a merchant we never proposed a
+  // category for at all) had no test. Mirrors the "resolves an UNPLACEABLE
+  // proposal to null and undecided, not to excluded" fixture in
+  // resolve.test.ts.
+  it("gives a cluster built from a NEVER-PROPOSED outcome evidence 'customer_assertion'", () => {
+    const g = group(THREE);
+    const unplaceable = asProposal({
+      group: g,
+      outcome: { kind: "unplaceable", reason: "We can't tell what this is." },
+    });
+    // The customer named "materials" for every line via a place_unknown /
+    // cash_withdrawal answer upstream, represented here as ordinary
+    // dispositions — resolveGroupLines does not care which answer kind wrote
+    // them, only that a row exists.
+    const claims = claimsFromResolvedLines(
+      g,
+      unplaceable,
+      ACCEPTED,
+      resolveGroupLines(g, unplaceable, allMaterials(g)),
+    );
+    expect(claims).toHaveLength(1);
+    expect(claims[0].category).toBe("materials");
+    expect(claims[0].evidence).toBe("customer_assertion");
   });
 });

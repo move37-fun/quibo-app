@@ -32,11 +32,15 @@ import type { ResolvedLine } from "./resolve";
  * that decide what a claim looks like on a return — and EACH CLUSTER IS PRICED
  * FROM ITS OWN LINES, never from `group.totalPence`. Reaching for the group
  * total here would over-claim every split group while every individual figure
- * on screen stayed correct, which is exactly the bug a per-cluster sum cannot
- * produce: the clusters' totals always sum back to the group total, because
- * every decided-and-categorised line appears in exactly one cluster and every
- * other line contributed nothing to either the clusters or the group total's
- * own definition changing.
+ * on screen stayed correct.
+ *
+ * ⚠️ THE CLUSTERS DO NOT SUM TO `group.totalPence`, and that is correct, not a
+ * bug to reconcile away. They sum to the total of only the DECIDED lines with
+ * a non-null category — an undecided ("suggested") line or one the customer
+ * excluded contributes to `group.totalPence` (it is still a payment in the
+ * group) but to no cluster at all (it is dropped by the `continue` above).
+ * Building a check that expects the clusters to equal the group total will
+ * fail on the very first group with an outstanding or excluded line.
  */
 export function claimsFromResolvedLines(
   _group: MerchantGroup,
@@ -94,6 +98,20 @@ export function claimsFromResolvedLines(
       // entirely on the customer contradicting our reading of the merchant".
       // Apportionment (`workUsePercent`) never enters this decision on its
       // own — apply.ts:520 apportions and still says "document".
+      //
+      // ⚠️ KNOWN, DELIBERATE DIVERGENCE FROM apply.ts:520 — do not "align" the
+      // two without a ruling. In apply.ts, a `proposed` group whose customer
+      // overrode the category via `effectiveCategory` STILL emits "document"
+      // at line 520; that function never compares the answered category back
+      // to the proposed one. Here, the identical customer gesture — a line's
+      // stored category disagreeing with the proposal — emits
+      // "customer_assertion" instead, per apply.ts:318's reasoning above. The
+      // two paths now disagree about the same fact pattern. Ruled (fix round
+      // 2 of Task 5): apply.ts:520 is NOT changed here, because doing so would
+      // silently change the `evidence` value of every existing group-keyed
+      // claim, and both the backup pack and the second check key off this
+      // field. If this divergence is ever revisited, apply.ts:520 is the side
+      // to change, not this one.
       evidence:
         cluster.category === proposedCategory
           ? "document"
