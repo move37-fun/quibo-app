@@ -658,9 +658,7 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labeled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
       (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");
@@ -698,9 +696,7 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labeled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
       (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");
