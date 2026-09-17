@@ -26,12 +26,7 @@ export interface BlockedDocumentsNoticeProps {
  * days. Sending them back to the upload page with the same files is how a
  * product feels broken even when every sentence on the screen is true.
  */
-type Remedy =
-  | "resend"
-  | "find_missing_month"
-  | "held"
-  | "held_mixed"
-  | "both";
+type Remedy = "resend" | "find_missing_month" | "held" | "held_mixed" | "both";
 
 function remedyFor(families: readonly BlockedFamily[]): Remedy {
   if (families.every((family) => family.reason === "held")) return "held";
