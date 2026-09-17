@@ -59,6 +59,10 @@ export type LedgerFilter = {
   notClaimed?: boolean;
   category?: ExpenseCategoryId;
   merchantKey?: string;
+  /** Any of these merchants. Used by aggregate confirmation totals. */
+  merchantKeys?: readonly string[];
+  /** Exact payments behind a derived aggregate such as "Not claimed". */
+  lineKeys?: readonly string[];
   month?: string;
   search?: string;
 };
@@ -226,6 +230,9 @@ export function filterLedger(
     if (filter.category && r.category !== filter.category) return false;
     if (filter.merchantKey && r.merchantKey !== filter.merchantKey)
       return false;
+    if (filter.merchantKeys && !filter.merchantKeys.includes(r.merchantKey))
+      return false;
+    if (filter.lineKeys && !filter.lineKeys.includes(r.lineKey)) return false;
     // The STATEMENT date, which is what `date` holds. A decided-at filter would
     // answer a different question and is deliberately not offered.
     if (filter.month && !r.date.startsWith(filter.month)) return false;

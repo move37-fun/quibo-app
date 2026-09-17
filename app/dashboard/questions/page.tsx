@@ -470,11 +470,13 @@ export default async function QuestionsPage({
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
     const correctionForm = alreadyAuthorized ? null : (
-      <ExpenseFormPage
-        ownership={sessionOwnership}
-        form={expenseForm}
-        ledgerRows={ledgerRows}
-      />
+      <div id="expense-review">
+        <ExpenseFormPage
+          ownership={sessionOwnership}
+          form={expenseForm}
+          ledgerRows={ledgerRows}
+        />
+      </div>
     );
 
     // Everything asked has been answered — but with statements still unprocessed
@@ -606,6 +608,8 @@ export default async function QuestionsPage({
               // thresholds gets the "please double-check these" screen in place of
               // the authorise button, and answering it is what lets the charge fire.
               flags={figure.flags}
+              ledgerRows={ledgerRows}
+              reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
               needsCard={needsCard}
               // Resolved HERE, server-side, exactly like `needsCard` — the component
               // never works out who is chargeable or what they pay.

@@ -39,6 +39,11 @@
 
 import "server-only";
 import type { TaxRegion } from "@/config/tax-rates";
+import {
+  buildLedger,
+  type LedgerRow,
+  NO_LINE_EDITING,
+} from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
@@ -59,7 +64,13 @@ import { type CaseFigureOutcome, caseFigureFrom } from "./case-figures";
  * would tell them to wait for something that is never coming.
  */
 export type LoadedCaseFigure =
-  | { kind: "figure"; figure: CaseFigureOutcome; taxYear: string }
+  | {
+      kind: "figure";
+      figure: CaseFigureOutcome;
+      taxYear: string;
+      /** The same resolved lines the figure was derived from. */
+      ledgerRows: readonly LedgerRow[];
+    }
   /** No tax year on the lead, a failed scopes read, or a failed proposals read. */
   | { kind: "unreadable" }
   /** Statements are in but have not become claims yet. */
@@ -176,20 +187,32 @@ export async function loadCaseFigure(
     answerScopes,
   );
 
+  const figure = caseFigureFrom({
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+    taxYear: context.taxYear,
+    // The lead's OWN region, passed through unresolved: the null fallback
+    // lives inside `caseFigureFrom` so every caller resolves an absent region
+    // identically rather than computing a different return for one case.
+    region: context.taxRegion,
+  });
+  const editability =
+    "applied" in figure && figure.applied ? figure.applied : NO_LINE_EDITING;
+
   return {
     kind: "figure",
     taxYear: context.taxYear,
-    figure: caseFigureFrom({
-      proposals,
-      scopedAnswers,
-      locks,
-      knownVehicles,
+    figure,
+    ledgerRows: buildLedger(
+      proposals.map((proposal) => proposal.group),
+      new Map(
+        proposals.map((proposal) => [proposal.group.merchantKey, proposal]),
+      ),
       dispositions,
-      taxYear: context.taxYear,
-      // The lead's OWN region, passed through unresolved: the null fallback
-      // lives inside `caseFigureFrom` so every caller resolves an absent region
-      // identically rather than computing a different return for one case.
-      region: context.taxRegion,
-    }),
+      editability,
+    ),
   };
 }

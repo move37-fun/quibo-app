@@ -356,6 +356,7 @@ export default async function ReturnStepPage({
         // fire the SAME flags on the same case — which is what makes
         // `acknowledgedFlagCodes` comparable at all.
         flags={figure.flags}
+        ledgerRows={load.ledgerRows}
         needsCard={needsCard}
         feePence={feePence}
         alreadyAuthorized={alreadyAuthorized}

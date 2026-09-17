@@ -362,12 +362,17 @@ export async function POST(request: Request) {
   // Checked BEFORE recompute so a repeat cannot reach the card at all, and
   // returned as 409 like every other legitimate-state refusal on this route.
   //
-  // ⚠️ `latestForLead` returns null both for "no authorisation" and for a READ
-  // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
-  // why `chargeFilingFee` carries its own independent already-charged guard:
-  // the money must not depend on this read succeeding.
-  const existing = await getAuthorizationStore().latestForLead(leadId);
-  if (existing) {
+  // `authorizationStatus` keeps a read failure distinct from absence, so an
+  // outage cannot reopen an already-authorised case or reach the card.
+  const authorizationStatus =
+    await getAuthorizationStore().authorizationStatus(leadId);
+  if (authorizationStatus === "unavailable") {
+    return NextResponse.json(
+      { error: "authorization_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (authorizationStatus === "present") {
     return NextResponse.json({ error: "already_authorised" }, { status: 409 });
   }
 
@@ -401,7 +406,7 @@ export async function POST(request: Request) {
     // the figure and charges a card against it, so it must apply exactly the
     // corrections the customer made in the ledger. Per CASE, so lead-scoped
     // whichever proof got here.
-    getDispositionStore().listDispositions(leadId),
+    getDispositionStore().dispositionSnapshot(leadId),
   ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
@@ -454,6 +459,8 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
+  const dispositionRevision = dispositions.revision;
+  const currentDispositions = dispositions.dispositions;
 
   // Drop any answer a later upload has outgrown BEFORE anything is derived
   // from it. A re-asked group leaves its question outstanding, which
@@ -478,7 +485,7 @@ export async function POST(request: Request) {
     scopedAnswers,
     locks,
     knownVehicles,
-    dispositions,
+    dispositions: currentDispositions,
     taxYear,
     region: taxRegion,
   });
@@ -571,6 +578,7 @@ export async function POST(request: Request) {
     result: figure.result,
     claimCount: figure.applied.confirmed.length,
     acknowledgedFlagCodes: flags.map((f) => f.code),
+    dispositionRevision,
   });
 
   if (!saved) {

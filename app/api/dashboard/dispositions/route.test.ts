@@ -180,6 +180,8 @@ const state = vi.hoisted(() => ({
     string | null
   > | null,
   dispositions: new Map() as ReadonlyMap<string, unknown> | null,
+  alreadyAuthorized: false,
+  authorizationUnavailable: false,
 }));
 
 const mfaGateRefuses = vi.fn(() => false);
@@ -249,6 +251,19 @@ vi.mock("@/lib/dispositions/store", () => ({
   }),
 }));
 
+const latestAuthorization = vi.fn(async (_leadId: string) =>
+  state.alreadyAuthorized ? { id: "authorization-1" } : null,
+);
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    latestForLead: (leadId: string) => latestAuthorization(leadId),
+    authorizationStatus: async (leadId: string) => {
+      if (state.authorizationUnavailable) return "unavailable";
+      return (await latestAuthorization(leadId)) ? "present" : "absent";
+    },
+  }),
+}));
+
 /**
  * The case state `applyAnswers` reads. ⚠️ NOT A STUB OF THE PREDICATE — the
  * route runs the real `applyAnswers` and reads its own
@@ -309,10 +324,13 @@ beforeEach(() => {
   state.vehicles = [];
   state.answerScopes = new Map();
   state.dispositions = new Map();
+  state.alreadyAuthorized = false;
+  state.authorizationUnavailable = false;
   mfaGateRefuses.mockReturnValue(false);
   saveDispositions.mockClear();
   requireCustomerApiSession.mockClear();
   findLeadForUnexpiredToken.mockClear();
+  latestAuthorization.mockClear();
 });
 
 describe("POST /api/dashboard/dispositions", () => {
@@ -360,6 +378,37 @@ describe("POST /api/dashboard/dispositions", () => {
     expect(saveDispositions).toHaveBeenCalledWith([
       expect.objectContaining({ leadId: "lead-1", profileId: "profile-1" }),
     ]);
+  });
+
+  it("refuses every disposition write once the return has been authorised", async () => {
+    state.alreadyAuthorized = true;
+
+    const token = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    const session = await post({
+      ownership: { kind: "session", leadId: "lead-1" },
+      edits: [EDIT],
+    });
+
+    expect(token.status).toBe(409);
+    expect(session.status).toBe(409);
+    expect(await token.json()).toEqual({ error: "already_authorized" });
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when authorization state cannot be read", async () => {
+    state.authorizationUnavailable = true;
+
+    const res = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "authorization_unavailable" });
+    expect(saveDispositions).not.toHaveBeenCalled();
   });
 
   it("404s a session claiming a lead outside its OWN re-derived adoptable set", async () => {

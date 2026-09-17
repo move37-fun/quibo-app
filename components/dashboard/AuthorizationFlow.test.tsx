@@ -16,6 +16,7 @@
  * and do save a card — it is billing being off, or a cohort we have not priced.
  */
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -23,15 +24,20 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { AuthorizationFlow } from "./AuthorizationFlow";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 function claim(claimablePence: number): ConfirmedClaim {
@@ -92,6 +98,19 @@ const APPLIED: AppliedAnswers = {
   // ledger, and an empty set declines every per-line control (fail-closed).
   lineEditableMerchantKeys: new Set<string>(),
   groupWorkShareByMerchantKey: new Map(),
+};
+
+const LEDGER_ROW: LedgerRow = {
+  lineKey: "screwfix:2025-05-19:1200",
+  merchantKey: "screwfix",
+  date: "2025-05-19",
+  description: "SCREWFIX DIRECT",
+  amountPence: 1200,
+  category: "materials",
+  workUsePercent: 100,
+  source: "line",
+  sourceFileIndex: 0,
+  notEditableReason: null,
 };
 
 /** Stub the authorise route with the body it would return. */
@@ -728,6 +747,52 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     expect(
       container.querySelector('[data-slot="authorised-notice"]'),
     ).not.toBeNull();
+  });
+
+  it("withholds flagged authorisation until an inline edit lands and refreshes", async () => {
+    let authorizeCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/dispositions")) {
+          return new Response(null, { status: 200 });
+        }
+        authorizeCalls += 1;
+        return authorizeCalls === 1
+          ? new Response(
+              JSON.stringify({
+                error: "second_check_flags",
+                flags: FLAGS,
+              }),
+              { status: 409 },
+            )
+          : new Response(JSON.stringify({ charge: "none", feePence: null }), {
+              status: 201,
+            });
+      }),
+    );
+    renderFlow({ ledgerRows: [LEDGER_ROW] });
+    await attemptAuthorize();
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Change this" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      screen.queryByRole("button", { name: /I've checked these/i }),
+    ).toBeNull();
+    expect(screen.getAllByText(/saving your changes/i)).toHaveLength(2);
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("button", { name: /I've checked these/i }),
+    ).toBeTruthy();
   });
 
   it("still shows a plain failure for a real error, not the flag prompt", async () => {

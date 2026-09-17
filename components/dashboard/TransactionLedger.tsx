@@ -121,6 +121,8 @@ export function TransactionLedger({
   initialFilter,
   ownership,
   onSave,
+  onSaved,
+  onUnsettledChange,
 }: {
   rows: readonly LedgerRow[];
   initialFilter?: LedgerFilter;
@@ -136,6 +138,13 @@ export function TransactionLedger({
   ownership?: CaseOwnership;
   /** Test seam. Production callers leave this alone — see the module doc. */
   onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
+  /** Called after a deferred write lands, so figure summaries can recompute. */
+  onSaved?: () => void;
+  /**
+   * Adds or removes one unsettled edit batch. A parent that can authorise the
+   * figure uses this to withhold that irreversible action until the write lands.
+   */
+  onUnsettledChange?: (delta: 1 | -1) => void;
 }) {
   const filtered = useMemo(
     () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
@@ -198,17 +207,30 @@ export function TransactionLedger({
    */
   const flush = useCallback(
     async (edits: readonly LedgerEdit[]) => {
-      const ok = await post(edits);
-      if (ok) return;
-      const failedKeys = new Set(edits.map((e) => e.lineKey));
-      setApplied((prev) => {
-        const next = new Map(prev);
-        for (const key of failedKeys) next.delete(key);
-        return next;
-      });
-      setFailed("We couldn't save that change. Please try again.");
+      try {
+        let ok = false;
+        try {
+          ok = await post(edits);
+        } catch {
+          // A network rejection is the same customer outcome as a non-OK
+          // response: the optimistic change did not land and must be reverted.
+        }
+        if (ok) {
+          onSaved?.();
+          return;
+        }
+        const failedKeys = new Set(edits.map((e) => e.lineKey));
+        setApplied((prev) => {
+          const next = new Map(prev);
+          for (const key of failedKeys) next.delete(key);
+          return next;
+        });
+        setFailed("We couldn't save that change. Please try again.");
+      } finally {
+        onUnsettledChange?.(-1);
+      }
     },
-    [post],
+    [post, onSaved, onUnsettledChange],
   );
 
   /**
@@ -295,6 +317,7 @@ export function TransactionLedger({
     if (outstanding && !isSameRowStillPending) {
       void flush(outstanding);
     }
+    if (!outstanding || !isSameRowStillPending) onUnsettledChange?.(1);
     setApplied((prev) => new Map(prev).set(edit.lineKey, edit));
     setPending([edit]);
   };
@@ -303,6 +326,7 @@ export function TransactionLedger({
     const outstanding = pending;
     if (!outstanding) return;
     setPending(null);
+    onUnsettledChange?.(-1);
     setApplied((prev) => {
       const next = new Map(prev);
       for (const edit of outstanding) next.delete(edit.lineKey);
@@ -392,6 +416,7 @@ export function TransactionLedger({
       setPending(null);
       void flush(outstanding);
     }
+    onUnsettledChange?.(1);
 
     // Optimistic, exactly like the per-row path: the rows change and the
     // selection bar is replaced by the SAME undo bar a single edit uses,

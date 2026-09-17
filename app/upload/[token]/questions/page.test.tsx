@@ -520,6 +520,19 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.queryByTestId("next-steps")).toBeNull();
     });
 
+    it("keeps the full expense review available after every question is answered", async () => {
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.getByText("Review and change your expenses")).toBeTruthy();
+      expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
+        "cards",
+      );
+    });
+
     it("keeps the sign-in panel, and offers NO return link, while the stepped journey is off", async () => {
       // `/upload/<token>/return` 404s in this world (the page's own flag gate),
       // so a Next to it would be a control that goes nowhere.
