@@ -8,6 +8,12 @@ alter table public.return_authorizations
 -- Existing snapshots predate the revision marker. Record the newest
 -- disposition that existed when each was authorised so the evidence remains
 -- truthful if this migration lands over non-empty tables.
+-- The table's append-only trigger correctly rejects ordinary UPDATEs. This
+-- migration holds the table lock while it disables that trigger solely for the
+-- one-time backfill; a failure rolls the transaction back with the trigger on.
+alter table public.return_authorizations
+  disable trigger return_authorizations_append_only;
+
 update public.return_authorizations as ra
 set disposition_revision = coalesce((
   select max(disposition.seq)
@@ -16,6 +22,9 @@ set disposition_revision = coalesce((
     and disposition.decided_at <= ra.authorised_at
 ), 0)
 where ra.disposition_revision is null;
+
+alter table public.return_authorizations
+  enable trigger return_authorizations_append_only;
 
 alter table public.return_authorizations
   alter column disposition_revision set default 0,
