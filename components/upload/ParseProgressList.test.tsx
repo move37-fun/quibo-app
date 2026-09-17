@@ -468,6 +468,44 @@ describe("ParseProgressList", () => {
       );
     });
 
+    it("shows a spinner beside the sorting line while it runs, not a progress claim", async () => {
+      // A disabled Next control under a static line reads as a frozen page.
+      // The spinner says "something is running" and nothing about how much.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const status = await screen.findByText(/sorting the payments/i);
+      expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    });
+
+    it("shows no sorting line, and so no spinner, once categorising is done", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+      // Direct assertion on the spinner itself, not just the paragraph it lives
+      // in — this must still fail if a future refactor ever rendered the
+      // spinner unconditionally (e.g. moved out of the "running" paragraph).
+      expect(document.querySelector('[data-slot="spinner"]')).toBeNull();
+    });
+
     it("names the places ready to check once it is done", async () => {
       answer(
         progress({
@@ -618,6 +656,23 @@ describe("ParseProgressList", () => {
       expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
       expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders Check again through the shared Button, so it matches Next", async () => {
+      answer(
+        progress({
+          categorised: "running",
+          files: [{ name: "a.pdf", state: "waiting" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const button = await screen.findByRole("button", {
+        name: /check again/i,
+      });
+      // The shared Button stamps its own slot; a hand-rolled <button> does not.
+      expect(button.getAttribute("data-slot")).toBe("button");
     });
   });
 });
@@ -997,12 +1052,15 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
+    // `DocumentFamilyGroup` is now a thin wrapper over `CollapsibleSection`
+    // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
+    // root rather than `document-family-group`.
     const bankGroup = (
       await screen.findByRole("button", { name: /bank statements/i })
-    ).closest('[data-slot="document-family-group"]');
+    ).closest('[data-slot="collapsible-section"]');
     const cardGroup = screen
       .getByRole("button", { name: /credit card statements/i })
-      .closest('[data-slot="document-family-group"]');
+      .closest('[data-slot="collapsible-section"]');
 
     // Each file sits under ITS OWN group, never the other's — a plausible
     // wrong implementation renders both files under a single shared list
@@ -1011,6 +1069,67 @@ describe("grouped by family", () => {
     expect(bankGroup?.textContent).not.toContain("visa.pdf");
     expect(cardGroup?.textContent).toContain("visa.pdf");
     expect(cardGroup?.textContent).not.toContain("march.pdf");
+  });
+
+  /**
+   * ⛔ THE DEFAULT IS THE WHOLE POINT OF THESE TWO. This component has four
+   * mounts, and one of them is the bank step, which renders the full
+   * `StatementUploadForm` forty lines below it. A default-on "Add more" would
+   * put two ways to send a bank statement on that one screen, the smaller of
+   * which drops the account label and period the bigger one asks for — and it
+   * would arrive there by default rather than by anyone deciding it should.
+   *
+   * ⚠️ Note the query: "Add more bank statements" also matches a loose
+   * /bank statements/i, which is the disclosure trigger's own name, so the
+   * group queries elsewhere in this file only stay unambiguous while
+   * `showAddMore` is off. Ask for the full name when both are rendered.
+   */
+  it("offers no Add more control unless the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByRole("button", { name: /^bank statements/i });
+    expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
+  });
+
+  it("offers Add more under BOTH families when the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" showAddMore />);
+
+    // Each control sits inside ITS OWN family's panel. A single shared button,
+    // or two both scoped to the same family, would post a card statement as a
+    // bank statement — which reconciles perfectly while recording every
+    // purchase as income.
+    const bankGroup = (
+      await screen.findByRole("button", { name: /add more bank statements/i })
+    ).closest('[data-slot="collapsible-section"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /add more credit card statements/i })
+      .closest('[data-slot="collapsible-section"]');
+
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(bankGroup).not.toBe(cardGroup);
   });
 
   it("renders no credit-card group at all when nothing is one", async () => {

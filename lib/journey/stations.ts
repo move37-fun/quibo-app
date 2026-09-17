@@ -463,6 +463,22 @@ export function journeyStationsFrom(
     // Required, not optional with a default: a caller that forgets it is a
     // compile error, not a silently unstepped rail.
     stepped: boolean;
+    /**
+     * The station whose own page is being drawn, when one is.
+     *
+     * ⚠️ TWO QUESTIONS, NOT ONE, AND THEY HAVE DIFFERENT ANSWERS. `position`
+     * answers "how far has this case got", which drives done / upcoming and
+     * must stay monotone so the rail never walks backwards. `here` answers
+     * "which page is the reader looking at", which drives the current marker.
+     * Collapsing them is what lit "Bank documents" while a subbie stood on the
+     * CIS page, having sent their bank statements earlier (Gabriel, staging,
+     * 16 Sep 2026).
+     *
+     * Absent on the calculator's rail, which has no page of its own on the
+     * line; there the position IS the answer to both, and the behaviour is
+     * unchanged.
+     */
+    here?: JourneyStation;
     nav?: JourneyNavSource;
   },
 ): JourneyRailModel[] | null {
@@ -476,19 +492,39 @@ export function journeyStationsFrom(
   // A `form` position with the form closed would index to -1 and mark every
   // station upcoming. Clamp to the last station we are actually drawing.
   const raw = stations.indexOf(position);
-  const current = raw === -1 ? stations.length - 1 : raw;
+  const reached = raw === -1 ? stations.length - 1 : raw;
+
+  // Same clamp, same reason: a `here` we are not drawing (the form, with the
+  // form closed) falls back to the reached position rather than marking
+  // nothing current.
+  const rawHere = options.here ? stations.indexOf(options.here) : -1;
+  const current = rawHere === -1 ? reached : rawHere;
 
   return stations.map((station, i) => ({
     station,
     label: JOURNEY_STATION_COPY[station].label,
     state:
+      // ⛔ ARTEFACT FIRST, POSITION SECOND, AND THE ORDER IS THE WHOLE RULE.
+      // `passed_without_sending` means "the subbie SKIPPED this", drawn as a
+      // dashed hollow bar, so it may only ever be reached by a station the
+      // position is genuinely PAST. `positionFromArtifacts` returns the station
+      // AFTER the furthest one passed, so the station sitting exactly at
+      // `reached` normally holds nothing: an `i <= reached` test marked it
+      // skipped, which told a subbie standing on the CIS page that they had
+      // skipped Bank documents when they simply had not got there yet.
+      //
+      // Reading the artefact before the position also answers the clamped case
+      // (every artefact in, so `reached` lands ON a held station) without a
+      // second branch, and it cannot swallow a real skip: a recorded CIS skip
+      // moves the position without producing an artefact, so that station still
+      // falls through to `passed_without_sending`.
       i === current
         ? "current"
-        : i < current
-          ? hasArtifact(station, knowledge)
-            ? "done"
-            : "passed_without_sending"
-          : "upcoming",
+        : hasArtifact(station, knowledge)
+          ? "done"
+          : i < reached
+            ? "passed_without_sending"
+            : "upcoming",
     // Resolved for EVERY station, the current one included — `journeyCaption`
     // reads it off the current entry to decide whether the sentence it is about
     // to show is true.

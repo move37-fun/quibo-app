@@ -4,6 +4,8 @@ import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -36,8 +38,18 @@ const MAX_POLLS = 150;
  * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
  * A parse that failed fails identically on a second run — a password-protected PDF
  * is the clearest case — so a retry button would spend a model call to show the same
- * message. The bank-statement form below this list is the answer, and it already
- * exists.
+ * message.
+ *
+ * ⚠️ BOTH SAY "BELOW", SO SOMETHING MUST BE BELOW THEM — and what that is
+ * changed on 16 Sep 2026. It used to be a whole `StatementUploadForm` under
+ * this list; on the review step it is now the `showAddMore` popover inside the
+ * failed file's OWN family group, which is nearer and still opens a new batch
+ * rather than retrying anything. The bank step keeps the full form below.
+ * ⛔ Two mounts have neither, and the word is a promise there: the questions
+ * step renders no upload control at all, and the CIS step's form below takes
+ * CIS statements, not bank ones. Pre-dates this change and is recorded rather
+ * than fixed in passing, because the fix is a decision (give those mounts
+ * `showAddMore`, or narrow this copy) rather than a tidy-up.
  *
  * ⛔ `unreadable`'S ENTRY MAKES NO DIAGNOSIS — the action alone. It used to open
  * with "We couldn't read this one", which is FALSE for a `figures_missing` row:
@@ -248,9 +260,15 @@ export type ParseProgressCredential = { token: string };
  * control that is genuinely NEVER gated on an upload succeeding is a
  * different one entirely: the CIS step's own "Next: send your bank
  * statements" button, in `CisStepBody.tsx`, which this component does not
- * render. The bank step passes `nextHref` too (as of this change) precisely
- * so it can point past the review step once the stepped journey is on,
- * rather than at the questions page directly.
+ * render.
+ *
+ * ⚠️ THE BANK STEP PASSES BOTH OTHER STATES, ONE PER WORLD, and that is the
+ * clearest illustration of why there are three. While the stepped journey is
+ * OFF it passes a string (/questions), because the upload form's own sent
+ * panel has no route to offer there. While it is ON it passes `null`: the sent
+ * panel carries "Next: see what we found" to the review step, and this list
+ * appears at the same moment it does, so anything drawn here would be the
+ * second control.
  *
  * ⛔ THREE STATES, AND `null` IS NOT THE SAME AS OMITTING IT.
  *   · a string: render the Next button, and suppress the legacy anchor.
@@ -298,6 +316,31 @@ type ParseProgressNext = {
    * keep the default.
    */
   showBlocked?: boolean;
+  /**
+   * Whether each bank/card group offers an "Add more" popover. Defaults to
+   * `false`, which is the opposite default to its two neighbours above and
+   * deliberately so.
+   *
+   * *"Remove the send us your statements section at the bottom, and put a
+   * small button under each collapsible instead."* (Gabriel, staging, 16 Sep
+   * 2026.) That report is about the AI REVIEW step, which is the one place
+   * this list is the only thing on the screen holding the subbie's documents,
+   * and the step that loses its `StatementUploadForm` in the same commit.
+   *
+   * ⛔ IT MUST NOT DEFAULT ON, because this component has four mounts and one
+   * of them is the BANK STEP, whose entire purpose is the full
+   * `StatementUploadForm` rendered forty lines below it. A trailing "Add
+   * more" there would put two ways to send a bank statement on one screen,
+   * the smaller of which silently drops the account label and period the
+   * bigger one asks for. The CIS step and the questions step have no
+   * bank-upload control at all, and giving them one here would be a new door
+   * arriving by default rather than by decision.
+   *
+   * The CIS group never gets one on any mount: its files go to a different
+   * route with different semantics, and the CIS step is repeatable and
+   * reachable from the rail.
+   */
+  showAddMore?: boolean;
 };
 
 /**
@@ -349,7 +392,13 @@ export function ParseProgressList(
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token, nextHref, showCis = true, showBlocked = true } = props;
+  const {
+    token,
+    nextHref,
+    showCis = true,
+    showBlocked = true,
+    showAddMore = false,
+  } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -590,6 +639,20 @@ export function ParseProgressList(
               <DocumentFamilyGroup
                 title="Bank statements"
                 count={bankRows.length}
+                trailing={
+                  showAddMore ? (
+                    <AddMoreStatements
+                      token={token}
+                      family="bank"
+                      // The EXISTING restart handle, not a second progress
+                      // mechanism: it clears the pending timer, resets the
+                      // `polls` ceiling and ticks immediately, so the new files
+                      // appear as "waiting to be read" and animate like the
+                      // originals.
+                      onSent={() => restartRef.current?.()}
+                    />
+                  ) : undefined
+                }
               >
                 <ul className="space-y-2">
                   {bankRows.map((file) => (
@@ -602,6 +665,15 @@ export function ParseProgressList(
               <DocumentFamilyGroup
                 title="Credit card statements"
                 count={cardRows.length}
+                trailing={
+                  showAddMore ? (
+                    <AddMoreStatements
+                      token={token}
+                      family="credit_card"
+                      onSent={() => restartRef.current?.()}
+                    />
+                  ) : undefined
+                }
               >
                 <ul className="space-y-2">
                   {cardRows.map((file) => (
@@ -626,7 +698,23 @@ export function ParseProgressList(
           confirms one. Do not upgrade this copy to say anything is agreed, applied,
           or on the return. */}
           {progress.categorised === "running" && (
-            <p className="text-muted-foreground mt-4 text-sm" role="status">
+            <p
+              className="text-muted-foreground mt-4 flex items-center gap-2 text-sm"
+              role="status"
+            >
+              {/* ⚠️ NOT A PROGRESS INDICATOR, and the distinction is this
+                  file's own standing rule (⛔ NO PERCENTAGE, NO PROGRESS BAR,
+                  NO SPINNER-AS-PROGRESS). This says "something is running",
+                  which is true; it claims no fraction of the work is done. The
+                  per-file rows above still carry the real state. It is here
+                  because the Next control below is correctly disabled while
+                  this runs, and a disabled button under a static line reads as
+                  a frozen page.
+
+                  `role="presentation"` overrides the Spinner's own
+                  `role="status"`: the paragraph is already the live region,
+                  and nesting two would announce it twice. */}
+              <Spinner aria-hidden="true" role="presentation" />
               Sorting the payments we found into categories…
             </p>
           )}
@@ -720,14 +808,15 @@ export function ParseProgressList(
           it to find, and a button that cannot change anything is a lie about
           control. */}
           {outstanding(progress) && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              className="mt-4"
               onClick={() => restartRef.current?.()}
               disabled={checking}
-              className="border-border text-foreground hover:bg-muted mt-4 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-60"
             >
               {checking ? "Checking…" : "Check again"}
-            </button>
+            </Button>
           )}
 
           {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`

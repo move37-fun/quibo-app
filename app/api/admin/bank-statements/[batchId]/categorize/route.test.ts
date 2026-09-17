@@ -467,38 +467,27 @@ describe("POST /api/admin/bank-statements/[batchId]/categorize", () => {
     );
   });
 
-  it("409s batch_superseded when a newer batch exists, before transmitting anything", async () => {
-    // The customer-facing read takes the newest batch only, so categorising an
-    // older one is an irreversible, audited, chargeable disclosure of every
-    // merchant narrative for proposals no screen will ever read — and the spend
-    // is then never asked about. The refusal is HERE, not only in the UI, because
-    // curl works and a stale tab is a second caller.
+  it("categorises a batch a newer one supersedes, rather than 409ing it", async () => {
+    // This is the first account of every multi-account submit: one submit posts one
+    // batch per account, so account 1 always reaches this route with account 2
+    // already newest. It used to take a 409 every time, stranding that account's
+    // spend as groups nobody could be asked about. `loadCaseProposals` now reads
+    // every batch, so the transmission is necessary work rather than waste.
     listBatchIdsForLead.mockResolvedValue(["batch-newer", "batch-1"]);
 
     const res = await callPost();
 
-    expect(res.status).toBe(409);
-    await expect(res.json()).resolves.toEqual({ error: "batch_superseded" });
-    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
-    expect(logAdminAction).not.toHaveBeenCalled();
-    // Checked before the lead's tax year is even read — nothing about the lead
-    // can make categorising a superseded batch worth doing.
-    expect(fetchById).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    // It reached the transmission rather than merely returning a different refusal.
+    expect(sendGroupsForCategorize).toHaveBeenCalled();
   });
 
-  it("503s batches_read_failed rather than guessing when the batch list read fails", async () => {
-    // listBatchIdsForLead returns null (never []) on a read failure. Treating
-    // that as "no newer batch" would authorise a transmission on a guess;
-    // treating it as superseded would block a legitimate run.
-    listBatchIdsForLead.mockResolvedValue(null);
+  it("never reads the lead's batch list at all", async () => {
+    // The position check is gone at the source, not bypassed. Any re-added gate
+    // would have to read this list first, so this is what fails if one comes back.
+    await callPost();
 
-    const res = await callPost();
-
-    expect(res.status).toBe(503);
-    await expect(res.json()).resolves.toEqual({
-      error: "batches_read_failed",
-    });
-    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
+    expect(listBatchIdsForLead).not.toHaveBeenCalled();
   });
 
   it("503s read_failed when the parsed_statements read itself fails", async () => {

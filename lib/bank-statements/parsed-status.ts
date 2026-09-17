@@ -293,6 +293,39 @@ export interface BlockedFamily {
 export type BatchUnchainedReason = "broken" | "period_unreadable";
 
 /**
+ * Merge several batches' blocked-family lists into one, at most one entry per
+ * family.
+ *
+ * ⚠️ THE DEDUPE IS NOT COSMETIC, WHICH IS WHY IT LIVES HERE RATHER THAN IN EITHER
+ * CALLER. `BlockedDocumentsNotice` renders one label per entry and does no
+ * deduping of its own, so two batches that each block credit cards would tell
+ * the subbie we could not use "your credit card statements and credit card
+ * statements". That notice is the entire compensating control for a partial
+ * figure (see the `loadCaseProposals` trap in .claude/rules/expense-pipeline.md),
+ * so garbling it undermines the one sentence that makes an incomplete claim
+ * honest.
+ *
+ * Shared by `loadCaseProposals` (the questions surface) and `buildParseProgress`
+ * (the progress surface) so the two cannot drift about what a subbie is told
+ * about their own evidence, which is the same reason `assessBatchForGrouping`
+ * itself is shared.
+ *
+ * FIRST ENTRY WINS, and both callers pass their batches newest first, so the
+ * reason shown is the newest one we hold for that family.
+ */
+export function mergeBlockedFamilies(
+  lists: readonly (readonly BlockedFamily[])[],
+): readonly BlockedFamily[] {
+  const bySource = new Map<StatementSourceType, BlockedFamily>();
+  for (const list of lists) {
+    for (const family of list) {
+      if (!bySource.has(family.source)) bySource.set(family.source, family);
+    }
+  }
+  return [...bySource.values()];
+}
+
+/**
  * Classify why one family's chain failed to join, from its own recon outcome.
  *
  * `ReconIssue<BatchReconCode | CardBatchReconCode>`, not `ReconIssue<string>` —

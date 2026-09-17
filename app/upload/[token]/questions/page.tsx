@@ -181,6 +181,18 @@ export default async function TokenQuestionsPage({
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
+          // The page you are ON. The position above stays the furthest the case
+          // has reached, so the rail is still monotone; this is what stops it
+          // lighting a station you are not standing on.
+          //
+          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
+          // PASS IT UNCONDITIONALLY. This page has no `TOKEN_JOURNEY_STEPPED`
+          // gate: it rides `EXPENSE_TAXONOMY_SIGNED_OFF` alone (see the module
+          // doc), so it renders in the un-stepped production world too, where
+          // there is no one-page-per-station journey and the artefacts are the
+          // only honest answer to "where am I". `/upload/[token]/bank` is
+          // conditional for the same reason, and `/upload/[token]` omits it.
+          here: TOKEN_JOURNEY_STEPPED ? "questions" : undefined,
           nav: { kind: "token", token, here: "questions" },
         },
       )

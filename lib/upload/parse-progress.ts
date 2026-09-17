@@ -33,10 +33,13 @@ import {
   assessBatchForGrouping,
   type BlockedFamily,
   type FileParseStatus,
+  mergeBlockedFamilies,
 } from "@/lib/bank-statements/parsed-status";
 import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import type { CandidateLine } from "@/lib/expense-categorize/types";
 import {
   failureReasonFor,
   type ParseFailureReason,
@@ -242,28 +245,62 @@ export function buildParseProgress(
    */
   cis: CisArrivalInput | null = null,
 ): ParseProgress {
-  const views = files.map((file, i) => {
-    const status = statuses[i];
-    return {
-      name: file.name ?? `File ${i + 1}`,
-      // A missing status is `no_file`: an index the summariser had nothing for is an
-      // entry with nothing to read, which is exactly what that state means.
-      state: STATE_FOR[status?.kind ?? "no_file"],
-      // Mapped server-side from the closed set in parse-failure-reason.ts —
-      // never the raw reconCode/detail, which can quote transcribed content.
-      reason:
-        status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
-      // Defaulted to "bank", which is what every pre-card row is: `sourceType`
-      // did not exist before credit-card intake, so an older upload carries
-      // none.
-      family: file.sourceType ?? "bank",
-    };
-  });
+  return buildMergedParseProgress([{ files, statuses }], proposalsExist, cis);
+}
 
-  // ONLY over the statuses the batch's own file list accounts for. A mismatched pair
-  // would otherwise let the grouping see files that are not in the list rendered
-  // beside it.
-  const aligned = statuses.slice(0, files.length);
+/**
+ * One batch's own files and their parse states, index-aligned.
+ *
+ * ⛔ THE BATCH BOUNDARY IS LOAD-BEARING. DO NOT FLATTEN SEVERAL BATCHES INTO ONE
+ * ENTRY. `assessBatchForGrouping` chains every member of a document family as ONE
+ * run: a bank statement's closing balance must equal the next one's opening, and
+ * periods must not overlap. Statements from two different accounts are all
+ * `source: "bank"`, and two accounts covering the same tax year overlap by
+ * construction, so one flattened list yields a chain that can NEVER join. The
+ * screen then reports zero payments and zero merchants beside files marked "Read
+ * and checked", renders no blocked-documents disclosure to explain it (a
+ * non-`ready` verdict carries no `blocked` list), and stops polling early because
+ * `categorised` degrades to `pending`. Measured, not theorised, in review on
+ * 16 Sep 2026 against the real reconcilers.
+ */
+export interface ParseProgressBatch {
+  files: readonly { name?: string; sourceType?: StatementSourceType }[];
+  statuses: readonly FileParseStatus[];
+}
+
+/**
+ * The same projection over EVERY batch a lead has sent, newest first.
+ *
+ * One submit posts one batch per account, so this is the shape the tokenised
+ * progress screen actually needs. Each batch is assessed on its OWN chain and the
+ * results are merged, which is precisely what `loadCaseProposals` does, so the
+ * progress screen and the questions screen cannot disagree about a subbie's own
+ * documents. `buildParseProgress` above is the one-batch case of this.
+ */
+export function buildMergedParseProgress(
+  batches: readonly ParseProgressBatch[],
+  proposalsExist: boolean | null = null,
+  cis: CisArrivalInput | null = null,
+): ParseProgress {
+  const views = batches.flatMap((batch) =>
+    batch.files.map((file, i) => {
+      const status = batch.statuses[i];
+      return {
+        name: file.name ?? `File ${i + 1}`,
+        // A missing status is `no_file`: an index the summariser had nothing for is an
+        // entry with nothing to read, which is exactly what that state means.
+        state: STATE_FOR[status?.kind ?? "no_file"],
+        // Mapped server-side from the closed set in parse-failure-reason.ts —
+        // never the raw reconCode/detail, which can quote transcribed content.
+        reason:
+          status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+        // Defaulted to "bank", which is what every pre-card row is: `sourceType`
+        // did not exist before credit-card intake, so an older upload carries
+        // none.
+        family: file.sourceType ?? "bank",
+      };
+    }),
+  );
 
   // Costs no model call and no read — arithmetic over statements already in memory
   // (see assessBatchForGrouping's own note). `ready` now requires only at least
@@ -273,14 +310,33 @@ export function buildParseProgress(
   // and grows again once the card family also clears. Both counts still stay 0
   // while NO family is usable yet, which reads as a total being reached rather
   // than a partial figure being revised.
-  const verdict = assessBatchForGrouping(aligned);
-  let spendLines = 0;
-  let merchants = 0;
-  if (verdict.kind === "ready") {
-    const lines = candidateLinesForVerdict(verdict);
-    spendLines = lines.length;
-    merchants = groupCandidates(lines).length;
+  //
+  // ⛔ PER BATCH, NEVER OVER THE CONCATENATION. See `ParseProgressBatch`: two
+  // accounts' bank statements in one chain can never join, and the counts would
+  // collapse to zero for exactly the subbie this function now serves.
+  const lines: CandidateLine[] = [];
+  const blockedLists: (readonly BlockedFamily[])[] = [];
+  let anyReady = false;
+  for (const batch of batches) {
+    // ONLY over the statuses this batch's own file list accounts for. A mismatched
+    // pair would otherwise let the grouping see files that are not in the list
+    // rendered beside it.
+    const verdict = assessBatchForGrouping(
+      batch.statuses.slice(0, batch.files.length),
+    );
+    if (verdict.kind !== "ready") continue;
+    anyReady = true;
+    lines.push(...candidateLinesForVerdict(verdict));
+    blockedLists.push(verdict.blocked);
   }
+
+  // The SAME dedupe `loadCaseProposals` applies before grouping, so the count this
+  // screen shows is the count of payments the questions screen will actually ask
+  // about. Without it a re-sent statement would be advertised here and then
+  // silently collapse one screen later.
+  const deduped = dedupeCandidateLines(lines);
+  const spendLines = deduped.length;
+  const merchants = groupCandidates(deduped).length;
 
   return {
     files: views,
@@ -292,7 +348,7 @@ export function buildParseProgress(
     // `unchained` mean no family is usable yet, so there is nothing PARTIAL to
     // disclose (the counts above are already 0 in both). Straight off the
     // verdict, never re-derived, for the same reason `spendLines`/`merchants` are.
-    blockedFamilies: verdict.kind === "ready" ? verdict.blocked : [],
+    blockedFamilies: mergeBlockedFamilies(blockedLists),
     // ORDERED SO THE EVIDENCE WINS, and so the absence of evidence is not mistaken
     // for evidence of absence. An unreadable table answers `unknown` BEFORE
     // anything else is consulted. Then a stored proposal row is a fact about work
@@ -305,7 +361,7 @@ export function buildParseProgress(
         ? "unknown"
         : proposalsExist
           ? "done"
-          : verdict.kind === "ready"
+          : anyReady
             ? "running"
             : "pending",
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
