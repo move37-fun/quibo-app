@@ -28,6 +28,6 @@ describe("authorization/disposition database interlock", () => {
     expect(sql).toMatch(
       /before insert on public\.transaction_dispositions[\s\S]*tg_transaction_dispositions_before_authorization/,
     );
-    expect(sql).toContain("where authorization.lead_id = new.lead_id");
+    expect(sql).toContain("where ra.lead_id = new.lead_id");
   });
 });

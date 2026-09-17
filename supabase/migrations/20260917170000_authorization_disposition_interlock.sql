@@ -8,14 +8,14 @@ alter table public.return_authorizations
 -- Existing snapshots predate the revision marker. Record the newest
 -- disposition that existed when each was authorised so the evidence remains
 -- truthful if this migration lands over non-empty tables.
-update public.return_authorizations as authorization
+update public.return_authorizations as ra
 set disposition_revision = coalesce((
   select max(disposition.seq)
   from public.transaction_dispositions as disposition
-  where disposition.lead_id = authorization.lead_id
-    and disposition.decided_at <= authorization.authorised_at
+  where disposition.lead_id = ra.lead_id
+    and disposition.decided_at <= ra.authorised_at
 ), 0)
-where authorization.disposition_revision is null;
+where ra.disposition_revision is null;
 
 alter table public.return_authorizations
   alter column disposition_revision set default 0,
@@ -68,8 +68,8 @@ begin
 
   if exists (
     select 1
-    from public.return_authorizations as authorization
-    where authorization.lead_id = new.lead_id
+    from public.return_authorizations as ra
+    where ra.lead_id = new.lead_id
   ) then
     raise exception 'transaction dispositions are closed after authorization'
       using errcode = '55000';
