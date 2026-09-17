@@ -1226,8 +1226,12 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
       attemptsRemaining: 3,
     });
     expect(chargeFilingFee).not.toHaveBeenCalled();
-    // The increment must fire, and against the PRE-guess count: it is what
-    // bounds a concurrent guesser, not a side effect of the comparison.
+    // This asserts the VALUE the increment is called with (the PRE-guess
+    // count, 1) — the number that must be compared to bound a concurrent
+    // guesser. It does NOT prove the increment fires BEFORE the hash
+    // comparison; that ordering is what "refuses a guess that loses the
+    // concurrent attempt slot" below proves, using a CORRECT code that must
+    // never reach the comparison at all.
     expect(countAuthorizeCodeAttempt).toHaveBeenCalledWith(
       "lead-from-token",
       1,
@@ -1253,6 +1257,26 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
+  it("refuses a code already at the attempt limit before this guess, without charging", async () => {
+    // Attempts already AT the cap (5), hash still present, expiry still in
+    // the future: nothing here is missing or expired, only the attempt count
+    // disqualifies it. This is the exact boundary the pre-CAS `codeUsability`
+    // check exists to catch BEFORE any attempt is counted or hash compared —
+    // a regression here would let an already-burned code authorise a charge.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 5,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
   it("refuses a guess that loses the concurrent attempt slot, without comparing the hash", async () => {
     // Two requests race on the same stored `attempts`. The one that loses the
     // optimistic-concurrency increment must never reach a hash comparison at
@@ -1267,6 +1291,32 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     countAuthorizeCodeAttempt.mockResolvedValueOnce(false);
 
     const res = await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 0,
+    });
+    expect(burnAuthorizeCode).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a guess that loses the concurrent attempt slot even when the code is CORRECT", async () => {
+    // Sharper than the wrong-code version above: presenting the code that
+    // actually matches the stored hash and still losing the CAS race must
+    // still refuse. A wrong-code CAS-loss test alone cannot distinguish "CAS
+    // is checked before the hash" from "CAS is checked after, but this guess
+    // would have failed anyway" — only a CORRECT guess losing the race proves
+    // the short-circuit happens before any comparison, since a hash
+    // comparison reached here would otherwise authorise the request.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 2,
+    });
+    countAuthorizeCodeAttempt.mockResolvedValueOnce(false);
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
 
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({

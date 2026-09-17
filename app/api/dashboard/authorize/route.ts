@@ -287,10 +287,10 @@ export async function POST(request: Request) {
         }
 
         // We hold the one attempt slot this guess consumes.
-        // `checkAuthorizeCode` re-derives none/expired/burned from `stored`
-        // as a defensive re-check, but `codeUsability` above already ruled
-        // those out against the same `stored`, so this can only answer "ok"
-        // or "wrong".
+        // `checkAuthorizeCode` re-derives none/expired/burned by delegating
+        // to `codeUsability` internally (so the two cannot drift apart), as
+        // a defensive re-check even though `codeUsability` above already
+        // ruled those out against the same `stored`.
         const check = checkAuthorizeCode(
           stored,
           await hashAuthorizeCode(resolved, presentedCode),
@@ -307,6 +307,15 @@ export async function POST(request: Request) {
             },
             { status: 409 },
           );
+        }
+        // ⛔ FAIL-CLOSED BACKSTOP: the usability pre-check above should make
+        // "none"/"expired"/"burned" unreachable here, but this refuses on
+        // any outcome other than "ok" rather than assume the pre-check and
+        // `checkAuthorizeCode` can never disagree. Without this, an outcome
+        // neither branch above anticipates falls straight through to
+        // `leadId = resolved` below and authorises the request.
+        if (check.outcome !== "ok") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
         }
         // outcome is "ok". A correct guess also consumes the attempt slot
         // won above — harmless, since a code is single-use and this is the

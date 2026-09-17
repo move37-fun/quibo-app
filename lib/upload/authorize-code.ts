@@ -70,13 +70,13 @@ export type CodeUsability = "none" | "expired" | "burned" | "usable";
  *
  * ⛔ THE CALLER MUST CHECK THIS BEFORE COUNTING AN ATTEMPT. A none/expired/
  * burned code was never usable regardless of what the customer typed, so
- * refusing on it must not cost them a try — same reasoning `checkAuthorizeCode`
- * already encodes, pulled out separately so the route can decide refusal
- * BEFORE the optimistic-concurrency increment rather than after. The checks
- * are the same three, in the same order, deliberately duplicated rather than
- * shared: `checkAuthorizeCode` stays the untouched single source of the full
- * verdict (including the hash comparison) and also now serves as a defensive
- * re-check once the caller holds an attempt slot.
+ * refusing on it must not cost them a try. Pulled out separately so the route
+ * can decide refusal BEFORE the optimistic-concurrency increment rather than
+ * after. `checkAuthorizeCode` DELEGATES its own none/expired/burned predicates
+ * to this function (see its doc comment), so there is one definition of
+ * "usable", not two that could drift apart — and the route still keeps its
+ * own `check.outcome !== "ok"` backstop after the CAS attempt, as a defensive
+ * re-check against any outcome this pre-check did not anticipate.
  */
 export function codeUsability(
   stored: StoredAuthorizeCode,
@@ -100,22 +100,28 @@ export function codeUsability(
  * "expired" and not as "wrong". Telling someone their digits were wrong when
  * they were right sends them hunting a typo that is not there. It also means a
  * late guess never burns an attempt on a code that is already dead.
+ *
+ * The none/expired/burned predicates are DELEGATED to `codeUsability` rather
+ * than re-derived here, so the two functions cannot silently drift apart on
+ * what counts as usable — a route can hold only one definition of "usable"
+ * and still get the full `CodeCheck` verdict (including the hash comparison)
+ * from this function.
  */
 export function checkAuthorizeCode(
   stored: StoredAuthorizeCode,
   presentedHash: string,
   now: number,
 ): CodeCheck {
-  if (!stored.hash) return { outcome: "none" };
-  if (!stored.expiresAt || Date.parse(stored.expiresAt) <= now) {
-    return { outcome: "expired" };
-  }
+  const usability = codeUsability(stored, now);
+  if (usability !== "usable") return { outcome: usability };
 
   const used = stored.attempts ?? 0;
-  if (used >= AUTHORIZE_CODE_MAX_ATTEMPTS) return { outcome: "burned" };
-
+  // usability === "usable" guarantees stored.hash is non-null (codeUsability
+  // returns "none" otherwise); timingSafeEqual takes non-nullable strings.
   // Constant-time: the hashes are fixed length, so length is not the secret.
-  if (timingSafeEqual(stored.hash, presentedHash)) return { outcome: "ok" };
+  if (timingSafeEqual(stored.hash as string, presentedHash)) {
+    return { outcome: "ok" };
+  }
 
   return {
     outcome: "wrong",

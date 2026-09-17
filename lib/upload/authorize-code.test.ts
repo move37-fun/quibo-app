@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkAuthorizeCode,
+  codeUsability,
   generateAuthorizeCode,
   hashAuthorizeCode,
 } from "./authorize-code";
@@ -117,5 +118,41 @@ describe("checkAuthorizeCode", () => {
         NOW,
       ),
     ).toEqual({ outcome: "wrong", attemptsRemaining: 4 });
+  });
+});
+
+// Direct coverage for `codeUsability`, the pre-check the route runs BEFORE
+// counting an attempt. `checkAuthorizeCode` now delegates its own
+// none/expired/burned predicates to this function, but that delegation is
+// only safe if `codeUsability` itself is proven correct in isolation —
+// otherwise a wrong answer here would silently become a wrong answer there
+// too, with no test noticing either.
+describe("codeUsability", () => {
+  it("returns none when no code is outstanding", () => {
+    expect(
+      codeUsability({ hash: null, expiresAt: LATER, attempts: 0 }, NOW),
+    ).toBe("none");
+  });
+
+  it("returns expired past its expiry", () => {
+    expect(
+      codeUsability({ hash: "abc", expiresAt: EARLIER, attempts: 0 }, NOW),
+    ).toBe("expired");
+  });
+
+  it("returns burned once the attempt limit is reached, even with a live hash and future expiry", () => {
+    // The exact boundary a mutation to codeUsability's burned branch would
+    // otherwise cross undetected: attempts AT the cap, hash still present,
+    // expiry still in the future — nothing here is expired or missing, only
+    // the attempt count disqualifies it.
+    expect(
+      codeUsability({ hash: "abc", expiresAt: LATER, attempts: 5 }, NOW),
+    ).toBe("burned");
+  });
+
+  it("returns usable for a live code with attempts remaining", () => {
+    expect(
+      codeUsability({ hash: "abc", expiresAt: LATER, attempts: 4 }, NOW),
+    ).toBe("usable");
   });
 });
