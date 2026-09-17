@@ -331,15 +331,15 @@ describe("checkAuthorizeCode", () => {
   });
 
   it("counts down remaining attempts on a wrong code", () => {
-    // Asymmetric numbers: attempts 2 of a max of 5 leaves 3, a figure that
-    // differs from both inputs, so a test cannot pass on a mixed-up constant.
+    // MAX(5) - used(2) - this one = 2. Asymmetric on purpose: 2 differs from
+    // the max and from the used count, so a mixed-up constant cannot pass.
     expect(
       checkAuthorizeCode(
         { hash: "abc", expiresAt: LATER, attempts: 2 },
         "zzz",
         NOW,
       ),
-    ).toEqual({ outcome: "wrong", attemptsRemaining: 3 });
+    ).toEqual({ outcome: "wrong", attemptsRemaining: 2 });
   });
 
   it("treats a null attempt count as zero used", () => {
@@ -599,7 +599,15 @@ Expected: FAIL, `mobileFor is not a function`.
 
 - [ ] **Step 3: Extend the interface**
 
-Add to `export interface LeadStore`, each with a doc comment in house style:
+Add the type import at the top of `lib/leads/store.ts`:
+
+```ts
+import type { StoredAuthorizeCode } from "@/lib/upload/authorize-code";
+```
+
+⚠️ **Type-only, and that is what keeps it acyclic.** `lib/upload/authorize-code.ts` imports the config and `timing-safe`, never the lead store, so there is no cycle either way; a `import type` is erased at compile and cannot create one even if that changes.
+
+Then add to `export interface LeadStore`, each with a doc comment in house style:
 
 ```ts
   /**
@@ -886,10 +894,14 @@ describe("POST /api/upload/authorize-code", () => {
     expect(res.status).toBe(400);
   });
 
-  it("answers an unknown token exactly as it answers a real one with no mobile", async () => {
+  it("answers an unknown token with the same 404 every other token route gives", async () => {
     h.findLeadForUnexpiredToken.mockResolvedValue(null);
     const res = await POST(post({ token: "nope" }));
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+    // Nothing was minted or sent for a token we could not resolve.
+    expect(h.saveAuthorizeCode).not.toHaveBeenCalled();
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
   });
 
   it("texts a six-digit code to the mobile on the lead", async () => {
@@ -1064,13 +1076,37 @@ git commit -m "feat(upload): text a one-time code for the authorise tap"
 
 Extend the existing suite. Asymmetric numbers throughout: max attempts is 5, the fixture has used 1, so the expected remainder is 3 after this attempt is counted.
 
+⛔ **HOW THE FLAG IS MOCKED, AND WHY IT MATTERS.** `AUTHORIZE_CODE_REQUIRED` is a module-scope const (`readEnv` at import time), matching `TOKEN_JOURNEY_STEPPED` and `CUSTOMER_MFA_ENABLED`. A file-level `vi.mock` setting it `true` would arm the gate for **every pre-existing token test in this suite**, and they all authorise without a code, so they would all start failing. That is not "the gate works", it is the suite lying.
+
+So: mock the module at file level with the production default **false**, and arm the gate in the ONE test that needs it via `vi.resetModules()` + `vi.doMock` + a dynamic re-import.
+
+```ts
+// File level, alongside the existing mocks. FALSE is the production default.
+vi.mock("@/config/authorize-code", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+  AUTHORIZE_CODE_REQUIRED: false,
+}));
+```
+
 ```ts
   it("refuses a token authorise with no code when the gate is armed", async () => {
-    // AUTHORIZE_CODE_REQUIRED mocked true for this block.
-    const res = await POST(post({ ownership: { kind: "token", token: "t" } }));
+    // The ONE test that arms the gate, and it re-imports the route so the
+    // const is re-evaluated. Everything else in this suite runs with the
+    // production default, so no pre-existing test changes behaviour.
+    vi.resetModules();
+    vi.doMock("@/config/authorize-code", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+      AUTHORIZE_CODE_REQUIRED: true,
+    }));
+    const { POST: armed } = await import("./route");
+
+    const res = await armed(post({ ownership: { kind: "token", token: "t" } }));
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: "code_required" });
-    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(h.chargeFilingFee).not.toHaveBeenCalled();
+
+    vi.doUnmock("@/config/authorize-code");
+    vi.resetModules();
   });
 
   it("refuses a wrong code and names the attempts left", async () => {
@@ -1087,7 +1123,7 @@ Extend the existing suite. Asymmetric numbers throughout: max attempts is 5, the
       error: "code_invalid",
       attemptsRemaining: 3,
     });
-    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(h.chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("burns the code on the last allowed attempt", async () => {
@@ -1119,10 +1155,12 @@ Extend the existing suite. Asymmetric numbers throughout: max attempts is 5, the
   });
 ```
 
+⚠️ **Mocks this suite must gain**, added to whatever `vi.hoisted` controller the file already uses: `h.authorizeCodeFor`, `h.countAuthorizeCodeAttempt`, `h.burnAuthorizeCode` (on the existing `@/lib/leads/store` mock) and a handle on `chargeFilingFee` (`h.chargeFilingFee`) if the suite does not already expose one. The test file also imports `hashAuthorizeCode` from `@/lib/upload/authorize-code` to build fixture hashes. **Read the existing file and extend its controllers; do not add a second parallel set.**
+
 - [ ] **Step 2: Run it and watch it fail**
 
 Run: `npx vitest run app/api/dashboard/authorize/route.test.ts`
-Expected: FAIL, the no-code case returns 201.
+Expected: FAIL, the wrong-code case returns 201 (the armed-gate case may pass vacuously until the gate exists, which is why the wrong-code case is the one to watch).
 
 - [ ] **Step 3: Read the body's `code`**
 
