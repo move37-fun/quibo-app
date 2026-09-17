@@ -80,17 +80,28 @@ async function postTwilioMessage(
     "/api/twilio/status",
   );
   if (statusCallback) form.set("StatusCallback", statusCallback);
-  const res = await fetch(
-    `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${btoa(`${accountSid}:${authToken}`)}`,
-        "Content-Type": "application/x-www-form-urlencoded",
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${btoa(`${accountSid}:${authToken}`)}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: form,
       },
-      body: form,
-    },
-  );
+    );
+  } catch {
+    // DNS failure, timeout or any other Worker-runtime fetch rejection. This
+    // function's contract is "returns SendResult, never throws" — the same
+    // non-2xx branch below already turns a Twilio-side failure into
+    // `{ ok: false }`, so a network-side failure must too. Never put the `To`
+    // number or any response detail in the message: Twilio's own error text
+    // quotes the destination number (see lib/leads/return-link.ts).
+    return { ok: false, error: "Twilio request failed." };
+  }
 
   const json = (await res.json().catch(() => null)) as {
     sid?: string;

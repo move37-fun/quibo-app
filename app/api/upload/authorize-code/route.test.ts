@@ -112,6 +112,9 @@ describe("POST /api/upload/authorize-code", () => {
       maskedMobile: "•••678",
     });
     expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    // The throttle branch does nothing, not just "sends no SMS": no fresh
+    // code is minted or stored either.
+    expect(h.saveAuthorizeCode).not.toHaveBeenCalled();
   });
 
   it("falls back to sign-in when the lead has no usable mobile", async () => {
