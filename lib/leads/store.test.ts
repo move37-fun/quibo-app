@@ -833,19 +833,40 @@ describe("SupabaseLeadStore authorise code", () => {
    */
   function countAttemptClient(
     updateResult: { data: unknown; error: PgError | null },
-    spy?: { setValue?: number; matchValue?: number },
+    spy?: {
+      setValue?: number;
+      idColumn?: string;
+      idValue?: string;
+      attemptsColumn?: string;
+      matchValue?: number;
+    },
   ) {
     return {
       from: () => ({
         update: (arg: { authorize_code_attempts: number }) => {
           if (spy) spy.setValue = arg.authorize_code_attempts;
           return {
-            eq: () => ({
-              eq: (_column: string, matchValue: number) => {
-                if (spy) spy.matchValue = matchValue;
-                return { select: async () => updateResult };
-              },
-            }),
+            // Both chained `.eq` calls are captured by column AND value — a
+            // fake that only reads the second `.eq`'s value (as this one
+            // used to) would stay green if the first `.eq` filtered on the
+            // wrong column, e.g. `.eq("id", leadId)` silently becoming
+            // `.eq("lead_id", leadId)`. That passes here and in memory but
+            // fails against the real `leads` table.
+            eq: (idColumn: string, idValue: string) => {
+              if (spy) {
+                spy.idColumn = idColumn;
+                spy.idValue = idValue;
+              }
+              return {
+                eq: (attemptsColumn: string, matchValue: number) => {
+                  if (spy) {
+                    spy.attemptsColumn = attemptsColumn;
+                    spy.matchValue = matchValue;
+                  }
+                  return { select: async () => updateResult };
+                },
+              };
+            },
           };
         },
       }),
@@ -877,7 +898,13 @@ describe("SupabaseLeadStore authorise code", () => {
   });
 
   it("sets the counter to from + 1 and matches the row on from", async () => {
-    const spy: { setValue?: number; matchValue?: number } = {};
+    const spy: {
+      setValue?: number;
+      idColumn?: string;
+      idValue?: string;
+      attemptsColumn?: string;
+      matchValue?: number;
+    } = {};
     const store = new SupabaseLeadStore(
       countAttemptClient({ data: [{ id: "lead-1" }], error: null }, spy),
     );
@@ -885,6 +912,11 @@ describe("SupabaseLeadStore authorise code", () => {
     await store.countAuthorizeCodeAttempt("lead-1", 3);
 
     expect(spy.setValue).toBe(4);
+    // Column-name exactness: a filter on the wrong column compiles, passes
+    // against the memory store, and only fails against the real database.
+    expect(spy.idColumn).toBe("id");
+    expect(spy.idValue).toBe("lead-1");
+    expect(spy.attemptsColumn).toBe("authorize_code_attempts");
     expect(spy.matchValue).toBe(3);
   });
 
