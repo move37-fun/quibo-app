@@ -13,6 +13,7 @@ import type {
   CustomerFileView,
   ParseProgress,
 } from "@/lib/upload/parse-progress";
+import { statementCoverage } from "@/lib/upload/statement-coverage";
 import { cn } from "@/lib/utils";
 
 /** What the route returns: the projection plus what this request's resume did. */
@@ -374,6 +375,10 @@ export type ParseProgressCredential = { token: string };
  */
 type ParseProgressNext = {
   nextHref?: string | null;
+  /** Enables the fiscal-year coverage bar on the consolidated upload page. */
+  taxYear?: string | null;
+  /** Where a customer can replace a blocked bank or card document. */
+  documentUploadHref?: string;
   /** The review route gets the full three-band destination; other mounts stay compact. */
   presentation?: "compact" | "destination";
   /**
@@ -471,6 +476,7 @@ function ReviewDestination({
   cardRows,
   showBlocked,
   showAddMore,
+  documentUploadHref,
   checking,
   onRestart,
 }: {
@@ -481,6 +487,7 @@ function ReviewDestination({
   cardRows: readonly KeyedFile[];
   showBlocked: boolean;
   showAddMore: boolean;
+  documentUploadHref: string;
   checking: boolean;
   onRestart: () => void;
 }) {
@@ -590,7 +597,7 @@ function ReviewDestination({
           <div className="mt-3">
             <BlockedDocumentsNotice
               blockedFamilies={progress.blockedFamilies ?? []}
-              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+              reviewHref={documentUploadHref}
             />
           </div>
         )}
@@ -694,6 +701,8 @@ export function ParseProgressList(
     showCis = true,
     showBlocked = true,
     showAddMore = false,
+    taxYear = null,
+    documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
   } = props;
 
   useEffect(() => {
@@ -804,6 +813,7 @@ export function ParseProgressList(
   // of every group.
   const bankRows = rows.filter((f) => (f.family ?? "bank") === "bank");
   const cardRows = rows.filter((f) => f.family === "credit_card");
+  const coverage = taxYear ? statementCoverage(progress.files, taxYear) : null;
 
   const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
   // Keyed outside the JSX, for the reason the bank rows are: position is the
@@ -864,6 +874,39 @@ export function ParseProgressList(
         </section>
       )}
 
+      {coverage && (
+        <section
+          aria-label={`Statement coverage for ${taxYear}`}
+          className="border-border bg-card rounded-xl border p-5"
+        >
+          <h2 className="text-lg font-semibold">Your statement coverage</h2>
+          <ol className="mt-4 grid grid-cols-6 gap-1 sm:grid-cols-12">
+            {coverage.months.map((month) => (
+              <li key={month.label} className="text-center">
+                <span className="text-muted-foreground block text-[10px] font-medium uppercase">
+                  {month.shortLabel}
+                </span>
+                <span
+                  className={cn(
+                    "mt-1 block h-3 rounded-sm border",
+                    month.covered
+                      ? "border-primary bg-primary"
+                      : "border-border bg-muted",
+                  )}
+                />
+                <span className="sr-only">
+                  {month.label}: {month.covered ? "covered" : "missing"}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-sm font-medium">{coverage.coveredCopy}</p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {coverage.missingCopy}
+          </p>
+        </section>
+      )}
+
       {hasBank &&
         (presentation === "destination" ? (
           <ReviewDestination
@@ -874,6 +917,7 @@ export function ParseProgressList(
             cardRows={cardRows}
             showBlocked={showBlocked}
             showAddMore={showAddMore}
+            documentUploadHref={documentUploadHref}
             checking={checking}
             onRestart={() => restartRef.current?.()}
           />
@@ -918,7 +962,7 @@ export function ParseProgressList(
               below tolerate an older response rather than throwing on one. */}
                 <BlockedDocumentsNotice
                   blockedFamilies={progress.blockedFamilies ?? []}
-                  reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+                  reviewHref={documentUploadHref}
                 />
               </div>
             )}

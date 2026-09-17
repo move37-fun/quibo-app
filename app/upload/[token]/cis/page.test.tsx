@@ -73,6 +73,10 @@ vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
 
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ taxYearFor: async () => "2025/26" }),
+}));
+
 vi.mock("@/lib/events/station-visit", () => ({
   recordStationVisit: vi.fn(),
 }));
@@ -86,6 +90,11 @@ vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
 vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
   CisStatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
     <div data-testid="cis-form" data-kind={ownership.kind} />
+  ),
+}));
+vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
+  StatementUploadForm: ({ nextHref }: { nextHref?: string }) => (
+    <div data-testid="bank-form" data-next={nextHref ?? ""} />
   ),
 }));
 
@@ -124,9 +133,7 @@ describe("/upload/[token]/cis", () => {
   it("renders the CIS form for a valid token while the stepped journey is on", async () => {
     state.stepped = true;
     const { container } = await renderPage("tok");
-    expect(
-      within(container).getByText(/Send us your CIS documents/i),
-    ).toBeTruthy();
+    expect(within(container).getByText(/Send us your paperwork/i)).toBeTruthy();
     expect(within(container).getByTestId("cis-form")).toBeTruthy();
   });
 
@@ -138,14 +145,14 @@ describe("/upload/[token]/cis", () => {
     ).toBeTruthy();
   });
 
-  it("points the skip and the onward button at the bank step", async () => {
+  it("keeps both upload families on the consolidated page", async () => {
     state.stepped = true;
     const { container } = await renderPage("tok");
+    expect(within(container).getByTestId("cis-form")).toBeTruthy();
+    expect(within(container).getByTestId("bank-form")).toBeTruthy();
     expect(
-      within(container)
-        .getByRole("link", { name: /bank statements/i })
-        .getAttribute("href"),
-    ).toBe("/upload/tok/bank");
+      within(container).getByTestId("bank-form").getAttribute("data-next"),
+    ).toBe("/upload/tok/review");
   });
 
   /**

@@ -183,6 +183,44 @@ describe("ParseProgressList", () => {
     expect(screen.getByText(/didn’t reach us/i)).toBeTruthy();
   });
 
+  it("shows fiscal-month coverage from read statement dates", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "spring.pdf",
+            state: "read",
+            family: "bank",
+            periodStart: "2025-04-06",
+            periodEnd: "2025-07-05",
+          },
+        ],
+        read: 1,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    expect(
+      await screen.findByRole("region", {
+        name: "Statement coverage for 2025/26",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("April: covered")).toBeTruthy();
+    expect(screen.getByText("July: missing")).toBeTruthy();
+    expect(screen.getByText("April to June covered.")).toBeTruthy();
+    expect(screen.getByText("July to March missing.")).toBeTruthy();
+  });
+
+  it("hides coverage until a parsed date range exists", async () => {
+    answer(progress());
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(screen.queryByText("Your statement coverage")).toBeNull();
+  });
+
   it("offers a re-upload for a terminal file, never a retry", async () => {
     answer(progress({ files: [{ name: "may.pdf", state: "unreadable" }] }));
 

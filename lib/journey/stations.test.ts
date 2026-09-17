@@ -699,7 +699,7 @@ describe("stepPathFor", () => {
     // mid-journey, which is a worse failure than the one it fixes.
     const shut = { stepped: true, formReachable: false } as const;
     expect(stepPathFor("cis_documents", "tok", shut)).toBe("/upload/tok/cis");
-    expect(stepPathFor("bank_documents", "tok", shut)).toBe("/upload/tok/bank");
+    expect(stepPathFor("bank_documents", "tok", shut)).toBe("/upload/tok/cis");
     expect(stepPathFor("ai_review", "tok", shut)).toBe("/upload/tok/review");
     expect(stepPathFor("questions", "tok", shut)).toBe("/upload/tok/questions");
   });
@@ -710,7 +710,7 @@ describe("stepPathFor", () => {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/a%2Fb/bank");
+    ).toBe("/upload/a%2Fb/cis");
     // The close too: it is the one path a subbie reaches holding a card, so a
     // token that survived encoding everywhere else must survive here as well.
     expect(
@@ -825,7 +825,7 @@ describe("journeyStationsFrom with `here`", () => {
     expect(byId.ai_review.state).toBe("current");
   });
 
-  it("still links the stations you are not standing on", () => {
+  it("does not self-link either document marker on the consolidated page", () => {
     const stations = journeyStationsFrom(knowledge, "ai_review", {
       formReachable: false,
       stepped: true,
@@ -835,9 +835,9 @@ describe("journeyStationsFrom with `here`", () => {
     const byId = Object.fromEntries(
       (stations ?? []).map((s) => [s.station, s]),
     );
-    expect(byId.bank_documents.nav).toBeDefined();
-    // No self-link for the page being drawn.
+    expect(byId.bank_documents.nav).toBeUndefined();
     expect(byId.cis_documents.nav).toBeUndefined();
+    expect(byId.ai_review.nav).toBeDefined();
   });
 
   it("is unchanged when no `here` is given", () => {

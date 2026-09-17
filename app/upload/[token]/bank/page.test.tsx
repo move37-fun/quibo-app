@@ -280,13 +280,18 @@ describe("/upload/[token]/bank", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
-  it("shows the rail, and marks this page's own station current", async () => {
+  it("validates an unknown token before the stepped compatibility redirect", async () => {
+    state.status = "not_found";
     state.stepped = true;
-    const { container } = await renderPage();
-    const rail = container.querySelector('[data-slot="journey-rail"]');
-    expect(rail).toBeTruthy();
-    expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
-      "Bank documents",
+
+    await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("redirects the old bank URL to the consolidated paperwork page", async () => {
+    state.stepped = true;
+    await expect(renderPage()).rejects.toThrow(
+      "NEXT_REDIRECT:/upload/tok-1/cis",
     );
   });
 
@@ -383,16 +388,16 @@ describe("/upload/[token]/bank", () => {
      * position: its input is the subbie's own files, exactly like
      * `cis_documents`'s.
      */
-    it("serves the bank step even when the position has not reached it yet", async () => {
+    it("redirects to the consolidated page when the position has not reached it yet", async () => {
       state.stepped = true;
       // Default fixture: nothing sent, so `positionFromArtifacts` resolves to
       // `cis_documents` — one station behind this page's own `bank_documents`.
-      await renderPage();
-      expect(redirectMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId("bank-form")).toBeTruthy();
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-1/cis",
+      );
     });
 
-    it("serves the bank step when the position has already moved past it", async () => {
+    it("redirects to the consolidated page when the position has moved past it", async () => {
       state.stepped = true;
       // `answerCount > 0` puts the position at `questions`, well past
       // `bank_documents` — going back to resend a statement is legitimate.
@@ -404,9 +409,9 @@ describe("/upload/[token]/bank", () => {
         declarationCount: 0,
         cisSkipped: false,
       };
-      await renderPage();
-      expect(redirectMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId("bank-form")).toBeTruthy();
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-1/cis",
+      );
     });
 
     it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
@@ -449,7 +454,7 @@ describe("/upload/[token]/bank", () => {
       );
     });
 
-    it("points at /review, from the form, once the stepped journey is on", async () => {
+    it("uses the compatibility redirect once the stepped journey is on", async () => {
       state.stepped = true;
       // Task 8's navigation guard now redirects a request for `bank_documents`
       // away when the position has not reached it yet (the default fixture's
@@ -463,27 +468,9 @@ describe("/upload/[token]/bank", () => {
         declarationCount: 0,
         cisSkipped: false,
       };
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: async () => parsedAndCategorized,
-      } as Response);
-
-      const { container } = await renderPage();
-
-      await waitFor(() =>
-        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-1/cis",
       );
-      expect(screen.getByTestId("bank-form").getAttribute("data-next")).toBe(
-        "/upload/tok-1/review",
-      );
-      // ⛔ AND THE LIST DRAWS NEITHER OF ITS OWN CONTROLS. `null` rather than an
-      // omitted prop, so the legacy "Check what we found" anchor is suppressed
-      // too: it points at /questions and would jump straight past the review
-      // step this page is meant to lead to.
-      expect(
-        within(container).queryByRole("link", { name: /next/i }),
-      ).toBeNull();
-      expect(screen.queryByText(/check what we found/i)).toBeNull();
     });
   });
 });

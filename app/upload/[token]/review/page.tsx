@@ -227,6 +227,7 @@ export default async function ReviewStepPage({
                 token={token}
                 presentation="destination"
                 showAddMore
+                documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
                 nextHref={
                   stepPathFor("questions", token, {
                     stepped: true,

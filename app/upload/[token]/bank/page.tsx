@@ -79,6 +79,14 @@ export default async function BankUploadPage({
   // A guessed token should look like a page that does not exist.
   if (result.status === "not_found") notFound();
 
+  // Stage 4 consolidates all paperwork on the CIS route. Keep this URL as a
+  // compatibility door for old texts, bookmarks and open tabs, but serve only
+  // the one current upload page in the stepped journey. Token validation stays
+  // before the redirect so a guessed credential still reveals nothing.
+  if (TOKEN_JOURNEY_STEPPED) {
+    redirect(`/upload/${encodeURIComponent(token)}/cis`);
+  }
+
   // Resolved through `findLeadForUnexpiredToken`, which deliberately ignores
   // `submitted_at`: the subbie most in need of the rail is the one whose CIS
   // half resolveToken already reports as `used`.

@@ -615,7 +615,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
-    expect(link.getAttribute("href")).toBe("/upload/tok-good/bank");
+    expect(link.getAttribute("href")).toBe(
+      "/upload/tok-good/cis#bank-statements",
+    );
   });
 
   /**

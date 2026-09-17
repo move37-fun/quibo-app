@@ -47,11 +47,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderForm(options: { nextHref?: string } = {}) {
+function renderForm(options: { nextHref?: string; nextLabel?: string } = {}) {
   const { container } = render(
     <StatementUploadForm
       ownership={{ kind: "case", leadId: "lead-1" }}
       nextHref={options.nextHref}
+      nextLabel={options.nextLabel}
     />,
   );
   // Queried by type rather than by label: "Bank statements" and "Credit card
@@ -282,6 +283,19 @@ describe("StatementUploadForm — onward control from the sent panel", () => {
     await sendOneAccount(input);
 
     expect(screen.queryByRole("link", { name: /what we found/i })).toBeNull();
+  });
+
+  it("uses the host's explicit completion wording", async () => {
+    stubSuccessfulSubmit();
+    const input = renderForm({
+      nextHref: "/upload/tok/review",
+      nextLabel: "That's everything I've got",
+    });
+    await sendOneAccount(input);
+
+    expect(
+      await screen.findByRole("link", { name: "That's everything I've got" }),
+    ).toBeTruthy();
   });
 });
 
