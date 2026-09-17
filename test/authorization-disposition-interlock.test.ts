@@ -13,6 +13,19 @@ const sql = readFileSync(
 );
 
 describe("authorization/disposition database interlock", () => {
+  it("temporarily suspends the append-only trigger only around its backfill", () => {
+    const disabled = sql.indexOf(
+      "disable trigger return_authorizations_append_only",
+    );
+    const backfill = sql.indexOf("update public.return_authorizations as ra");
+    const enabled = sql.indexOf(
+      "enable trigger return_authorizations_append_only",
+    );
+    expect(disabled).toBeGreaterThan(-1);
+    expect(backfill).toBeGreaterThan(disabled);
+    expect(enabled).toBeGreaterThan(backfill);
+  });
+
   it("serializes both competing inserts on the same per-lead lock", () => {
     const locks = sql.match(/pg_advisory_xact_lock/g) ?? [];
     expect(locks).toHaveLength(2);
