@@ -26,6 +26,14 @@ const lead: Lead = {
   taxYear: TAX_YEAR,
 };
 
+/**
+ * A distinct, dialable fixture for the mobileFor test below — deliberately NOT
+ * an `07700 900xxx` number (Ofcom's range reserved for drama), which
+ * `normalizeE164` rejects, and deliberately spaced/unnormalised, because
+ * `mobileFor` hands back exactly what was captured raw.
+ */
+const MOBILE = "07412 345678";
+
 type PgError = { code: string; message: string; details: string | null };
 
 /**
@@ -630,5 +638,149 @@ describe("memoryLeadStore.taxContextFor", () => {
     await expect(
       memoryLeadStore.taxContextFor("nonexistent-lead"),
     ).resolves.toBeNull();
+  });
+});
+
+/**
+ * The one-time authorise code (Stage 5a): `mobileFor` (narrow reader, like
+ * `emailFor`), `authorizeCodeFor`/`saveAuthorizeCode`/`countAuthorizeCodeAttempt`/
+ * `burnAuthorizeCode` (the credential lifecycle), and its own send throttle
+ * (`lastAuthorizeCodeSentAt`/`recordAuthorizeCodeSent`), independent of the two
+ * pre-existing throttles for the same reason those two are independent of each
+ * other.
+ */
+describe("memoryLeadStore authorise code", () => {
+  it("reads the mobile raw and reports no outstanding code by default", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-mobile@example.com",
+      mobile: MOBILE,
+      consentEvidenceRef: "l:authorize-mobile",
+    });
+    const leadId = saved.id as string;
+
+    expect(await memoryLeadStore.mobileFor(leadId)).toBe(MOBILE);
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: null,
+      expiresAt: null,
+      attempts: null,
+    });
+  });
+
+  it("stores a freshly minted code with attempts reset to zero", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-save@example.com",
+      consentEvidenceRef: "l:authorize-save",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: "hash-1",
+      expiresAt: "2026-09-17T12:10:00.000Z",
+      attempts: 0,
+    });
+  });
+
+  it("minting a second code replaces the first and clears its attempts", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-remint@example.com",
+      consentEvidenceRef: "l:authorize-remint",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+    await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0);
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-2",
+      "2026-09-17T12:20:00.000Z",
+    );
+
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: "hash-2",
+      expiresAt: "2026-09-17T12:20:00.000Z",
+      attempts: 0,
+    });
+  });
+
+  // Optimistic concurrency: the update only applies if the stored counter still
+  // equals what the caller read. A racing request that read the same value must
+  // lose, never double-count — a plain read-then-write is exactly how the
+  // five-attempt limit gets brute-forced past.
+  it("counts an attempt only if the counter still matches the caller's read", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-race@example.com",
+      consentEvidenceRef: "l:authorize-race",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+
+    expect(await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0)).toBe(
+      true,
+    );
+    // A racing request that also read 0 must lose, not double-count.
+    expect(await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0)).toBe(
+      false,
+    );
+    expect((await memoryLeadStore.authorizeCodeFor(leadId))?.attempts).toBe(1);
+  });
+
+  it("burns the code by nulling its hash but keeps the expiry readable", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-burn@example.com",
+      consentEvidenceRef: "l:authorize-burn",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+    await memoryLeadStore.burnAuthorizeCode(leadId);
+
+    const held = await memoryLeadStore.authorizeCodeFor(leadId);
+    expect(held?.hash).toBeNull();
+    expect(held?.expiresAt).toBe("2026-09-17T12:10:00.000Z");
+  });
+
+  it("stamps and reads its own send throttle, independent of the other two", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-throttle@example.com",
+      consentEvidenceRef: "l:authorize-throttle",
+    });
+    const leadId = saved.id as string;
+
+    expect(await memoryLeadStore.lastAuthorizeCodeSentAt(leadId)).toBeNull();
+
+    await memoryLeadStore.recordAuthorizeCodeSent(leadId);
+
+    expect(
+      await memoryLeadStore.lastAuthorizeCodeSentAt(leadId),
+    ).not.toBeNull();
+    // Independent columns: sending an authorise code must not touch either of
+    // the two pre-existing throttle stamps.
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+    expect(await memoryLeadStore.lastSignInLinkSentAt(leadId)).toBeNull();
   });
 });
