@@ -445,7 +445,7 @@ not an account. It costs one screen at the single irreversible billable moment, 
 SMS rail already built, and means a forwarded link cannot take money.
 
 1. Confirm screen offers **[Send me a code]**.
-2. `POST /api/upload/authorise-code` mints a 6-digit code, stores a **hash** and an expiry
+2. `POST /api/upload/authorize-code` mints a 6-digit code, stores a **hash** and an expiry
    on the lead, and texts it to the mobile **already on the lead**.
 3. Code screen: 6 digits, **10 minute expiry**, **5 attempts** then the code is burned and a
    new one must be requested.
@@ -460,10 +460,14 @@ SMS rail already built, and means a forwarded link cannot take money.
 - **The mobile comes from the found lead, never from the request body.** This is the same
   rule that governs `lib/leads/return-link.ts`, and for the same reason: a body-supplied
   number would let anyone have a stranger's code texted to them.
-- **Its own throttle column**, `last_authorise_code_sent_at`. Not shared with
+- **Its own throttle column**, `last_authorize_code_sent_at`. Not shared with
   `last_return_link_sent_at` or `last_sign_in_link_sent_at`. Sharing one would let either
   message silently suppress the other, which is the documented reason the existing two are
   separate.
+
+The route and column use American identifier spelling (`authorize`), following the codebase's
+identifier rule. The British forms in the original agreed prose were corrected when Stage 5a
+was implemented; customer-facing prose remains British English.
 - **It is SMS, and a WhatsApp refusal must never block it.** The `whatsapp_opt_in` guard is
   WhatsApp-only. This is a transactional security message, not marketing.
 - **No mobile on the lead means fall back to sign-in**, not to skipping the check. Mint a
