@@ -24,4 +24,4 @@
 
 - [x] Cover ordering, progress, separation, empty states and vehicle context.
 - [x] Run the full quality gate and browser smoke suite.
-- [ ] Push a stacked PR against `feature/parsing-destination` so Stage 3 can be reviewed before #577 merges.
+- [x] Push a stacked PR against `feature/parsing-destination` so Stage 3 can be reviewed before #577 merges.
