@@ -84,6 +84,8 @@ export function nextStep(
     return { kind: "stop", reason: "batch_unchained" };
   }
 
+  if (verdict.chains.length === 0) return { kind: "done" };
+
   return proposals.attempted
     ? { kind: "done" }
     : { kind: "run", step: { kind: "categorise" } };

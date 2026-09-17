@@ -168,6 +168,18 @@ describe("positionFromArtifacts", () => {
       ),
     ).toBe("questions");
   });
+
+  it("advances to questions when review completed without proposals", () => {
+    expect(
+      positionFromArtifacts(
+        artifacts({
+          cisDocumentsReceived: true,
+          statementBatchCount: 1,
+          statementReviewCompleted: true,
+        }),
+      ),
+    ).toBe("questions");
+  });
 });
 
 // Stage 1 narrowed `Step` to the five pre-capture steps: "input", "result",

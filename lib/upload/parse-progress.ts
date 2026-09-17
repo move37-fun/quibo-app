@@ -57,12 +57,19 @@ import {
  * read. Both are answered by sending that file again — never by retrying the parse,
  * which would fail identically.
  */
-export type CustomerFileState = "waiting" | "read" | "unreadable" | "missing";
+export type CustomerFileState =
+  | "waiting"
+  | "read"
+  | "unreadable"
+  | "missing"
+  | "held";
 
 export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   state: CustomerFileState;
+  /** Opaque action handle; contains neither a storage path nor a batch id. */
+  holdRef?: string;
   /**
    * Why a `failed` file could not be used, from the closed set
    * `failureReasonFor` maps a recon code onto — or null for every other
@@ -228,6 +235,7 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
   reconciled: "read",
   failed: "unreadable",
   no_file: "missing",
+  held: "held",
 };
 
 /**
@@ -283,7 +291,11 @@ export function buildParseProgress(
  * 16 Sep 2026 against the real reconcilers.
  */
 export interface ParseProgressBatch {
-  files: readonly { name?: string; sourceType?: StatementSourceType }[];
+  files: readonly {
+    name?: string;
+    sourceType?: StatementSourceType;
+    holdRef?: string;
+  }[];
   statuses: readonly FileParseStatus[];
   /** Stored proposal rows for this batch, when their table read succeeded. */
   proposals?: readonly ProposalRecord[];
@@ -387,6 +399,7 @@ export function buildMergedParseProgress(
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
         state: STATE_FOR[status?.kind ?? "no_file"],
+        ...(file.holdRef ? { holdRef: file.holdRef } : {}),
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
@@ -462,9 +475,11 @@ export function buildMergedParseProgress(
         ? "unknown"
         : proposalsExist
           ? "done"
-          : anyReady
-            ? "running"
-            : "pending",
+          : anyReady && groups.length === 0
+            ? "done"
+            : anyReady
+              ? "running"
+              : "pending",
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
     // field later cannot carry it across this boundary by default — the same
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.

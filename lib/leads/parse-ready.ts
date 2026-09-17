@@ -11,7 +11,7 @@ import { sendSmsMessage } from "@/lib/whatsapp/send";
 const PARSE_READY_THROTTLE_MS = 10 * 60 * 1000;
 
 function body(link: string): string {
-  return `Quibo here. We've finished reading and sorting your statements. Check what we found here: ${link}`;
+  return `Quibo here. Your statement review is ready. Check what we found here: ${link}`;
 }
 
 /**
@@ -20,7 +20,7 @@ function body(link: string): string {
  */
 export async function sendParseReadyText(leadId: string): Promise<boolean> {
   const proposals = await loadCaseProposals(leadId);
-  if (proposals.kind !== "ready") return false;
+  if (proposals.kind !== "ready" && proposals.kind !== "none") return false;
 
   const leads = getLeadStore();
   const mobile = normalizeE164(await leads.mobileFor(leadId));

@@ -64,6 +64,13 @@ describe("sendParseReadyText", () => {
     expect(recordParseReadySent).toHaveBeenCalledWith("lead-1");
   });
 
+  it("sends when review is complete with no payments to propose", async () => {
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+
+    await expect(sendParseReadyText("lead-1")).resolves.toBe(true);
+    expect(sendSmsMessage).toHaveBeenCalledOnce();
+  });
+
   it("does not mint a credential when the lead has no active token", async () => {
     findActiveTokenForLead.mockResolvedValue(null);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, TriangleAlert } from "lucide-react";
+import { Check, CircleMinus, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,7 @@ const STATE_COPY: Record<CustomerFileState, string> = {
   read: "Read and checked",
   unreadable: "Send it again below and we’ll try the new copy",
   missing: "This one didn’t reach us. Send it again below",
+  held: "Held out of this review at your request",
 };
 
 /**
@@ -163,6 +164,13 @@ function FileStateMark({
           className="text-primary size-4 shrink-0"
         />
       );
+    case "held":
+      return (
+        <CircleMinus
+          aria-label={`${name} is held out of this review`}
+          className="text-muted-foreground size-4 shrink-0"
+        />
+      );
     case "unreadable":
     case "missing":
       return (
@@ -197,8 +205,48 @@ function fileEvidenceCopy(file: CustomerFileView): string | null {
   return `${payments} · ${monthYear(file.periodStart)} to ${monthYear(file.periodEnd)}`;
 }
 
-function FileRow({ file }: { file: KeyedFile }) {
+function FileRow({
+  file,
+  token,
+  onRestart,
+}: {
+  file: KeyedFile;
+  token?: string;
+  onRestart?: () => void;
+}) {
   const evidence = fileEvidenceCopy(file);
+  const [holding, setHolding] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
+
+  const hold = async () => {
+    if (!token || !file.holdRef) return;
+    setHolding(true);
+    setHoldError(null);
+    try {
+      const response = await fetch("/api/upload/statement-files/hold", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          token,
+          fileRef: file.holdRef,
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!response.ok || !body?.ok) {
+        setHoldError(body?.error ?? "We could not save that choice.");
+        return;
+      }
+      onRestart?.();
+    } catch {
+      setHoldError("We could not save that choice. Please try again.");
+    } finally {
+      setHolding(false);
+    }
+  };
+
   return (
     <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
       <span className="flex items-center gap-2">
@@ -225,6 +273,24 @@ function FileRow({ file }: { file: KeyedFile }) {
         <span className="text-muted-foreground text-xs">
           {REASON_COPY[file.reason]}
         </span>
+      )}
+      {file.state === "unreadable" && token && file.holdRef && (
+        <div className="mt-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={hold}
+            disabled={holding}
+          >
+            {holding ? "Saving…" : "Carry on without it"}
+          </Button>
+          {holdError && (
+            <p className="text-destructive mt-2 text-xs" role="alert">
+              {holdError}
+            </p>
+          )}
+        </div>
       )}
     </li>
   );
@@ -444,13 +510,23 @@ function ReviewDestination({
                     token={token}
                     family="bank"
                     onSent={onRestart}
+                    triggerText={
+                      bankRows.some((file) => file.state === "unreadable")
+                        ? "Send the missing page"
+                        : "Add more"
+                    }
                   />
                 ) : undefined
               }
             >
               <ul className="space-y-2">
                 {bankRows.map((file) => (
-                  <FileRow key={file.key} file={file} />
+                  <FileRow
+                    key={file.key}
+                    file={file}
+                    token={token}
+                    onRestart={onRestart}
+                  />
                 ))}
               </ul>
             </DocumentFamilyGroup>
@@ -465,13 +541,23 @@ function ReviewDestination({
                     token={token}
                     family="credit_card"
                     onSent={onRestart}
+                    triggerText={
+                      cardRows.some((file) => file.state === "unreadable")
+                        ? "Send the missing page"
+                        : "Add more"
+                    }
                   />
                 ) : undefined
               }
             >
               <ul className="space-y-2">
                 {cardRows.map((file) => (
-                  <FileRow key={file.key} file={file} />
+                  <FileRow
+                    key={file.key}
+                    file={file}
+                    token={token}
+                    onRestart={onRestart}
+                  />
                 ))}
               </ul>
             </DocumentFamilyGroup>

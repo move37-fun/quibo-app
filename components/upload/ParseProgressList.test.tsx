@@ -122,6 +122,41 @@ describe("ParseProgressList", () => {
     ).toBe("/upload/tok/questions");
   });
 
+  it("lets the customer hold a failed file from the review destination", async () => {
+    const failed = progress({
+      files: [
+        {
+          name: "may.pdf",
+          state: "unreadable",
+          reason: "does_not_add_up",
+          family: "bank",
+          holdRef: "opaque-file-ref",
+        },
+      ],
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => failed } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ok: true }),
+      } as Response)
+      .mockResolvedValue({ ok: true, json: async () => failed } as Response);
+
+    render(<ParseProgressList token="tok" presentation="destination" />);
+    const button = await screen.findByRole("button", {
+      name: "Carry on without it",
+    });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/upload/statement-files/hold");
+    expect(JSON.parse(String(init.body))).toEqual({
+      token: "tok",
+      fileRef: "opaque-file-ref",
+    });
+  });
+
   it("renders one row per file, with its own state", async () => {
     answer(
       progress({

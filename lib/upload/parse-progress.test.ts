@@ -125,6 +125,31 @@ describe("buildParseProgress", () => {
     expect(progress.files[0]?.reason).toBe("figures_missing");
   });
 
+  it("keeps held files visible and completes an all-held review", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: [
+            {
+              name: "march.pdf",
+              sourceType: "bank",
+              holdRef: "opaque-file-ref",
+            },
+          ],
+          statuses: [{ kind: "held", source: "bank" }],
+        },
+      ],
+      false,
+    );
+
+    expect(progress.files[0]).toMatchObject({
+      name: "march.pdf",
+      state: "held",
+      holdRef: "opaque-file-ref",
+    });
+    expect(progress.categorised).toBe("done");
+  });
+
   it("never carries the operator detail, the recon code or a storage path", () => {
     // THE PRIVACY BOUNDARY. lib/admin/parse-view.ts documents `detail` as
     // operator-facing and says it "MAY name a transcribed figure"; this surface is

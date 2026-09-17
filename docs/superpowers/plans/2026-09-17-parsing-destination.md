@@ -28,12 +28,12 @@ The completion text is sent by the server-side pipeline, not by the polling brow
 
 ## Slice B: hold a failed document explicitly
 
-- [ ] Add an append-only, server-only file-decision table keyed by lead, batch and file index. A `hold` row records the token-holder’s decision; it does not rewrite parsed evidence.
-- [ ] Add a token-authorised route that resolves the lead server-side, proves the batch belongs to it, accepts only a terminal failed file, and appends the hold.
-- [ ] Apply held decisions before every customer/categorisation assessment that can influence proposals or a return. A held status contributes no lines and remains reportable.
-- [ ] Add `Carry on without it` to failed rows, with pending, success and retryable-error states. Keep `Send the missing page` as the preferred action.
-- [ ] Keep held files and their reason visible on review, questions and confirmation surfaces.
-- [ ] Add erasure-map coverage and migration tests.
+- [x] Add an append-only, server-only file-decision table keyed by lead, batch and file index. A `hold` row records the token-holder’s decision; it does not rewrite parsed evidence.
+- [x] Add a token-authorised route that resolves the lead server-side, proves the batch belongs to it, accepts only a terminal failed file, and appends the hold.
+- [x] Apply held decisions before every customer/categorisation assessment that can influence proposals or a return. A held status contributes no lines and remains reportable.
+- [x] Add `Carry on without it` to failed rows, with pending, success and retryable-error states. Keep `Send the missing page` as the preferred action.
+- [x] Keep held files and their reason visible on review, questions and confirmation surfaces.
+- [x] Add erasure-map coverage and migration tests.
 
 ## Slice C: text when ready
 
@@ -45,7 +45,7 @@ The completion text is sent by the server-side pipeline, not by the polling brow
 
 ## Verification and delivery
 
-- [ ] Run focused tests after each task, then the full unit suite, typecheck, lint, identifier and prose checks, Next build and Playwright smoke suite.
-- [ ] Run the OpenNext Cloudflare preview and exercise the review route without exposing a real token in logs or screenshots.
-- [ ] Review the diff across correctness, security/privacy, accessibility, mobile layout and rollback behavior.
-- [ ] Push the branch and open a PR with the feature default behavior and migration order stated explicitly.
+- [x] Run focused tests after each task, then the full unit suite, typecheck, lint, identifier and prose checks, Next build and Playwright smoke suite.
+- [x] Run the OpenNext Cloudflare preview and exercise the review route without exposing a real token in logs or screenshots.
+- [x] Review the diff across correctness, security/privacy, accessibility, mobile layout and rollback behavior.
+- [x] Push the branch and open a PR with the feature default behavior and migration order stated explicitly.

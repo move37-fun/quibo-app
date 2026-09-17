@@ -91,6 +91,8 @@ export interface JourneyArtifacts {
    * being processed and there was nothing to ask them.
    */
   proposalCount: number;
+  /** Terminal review with no proposals, for example when every failed file was held. */
+  statementReviewCompleted?: boolean;
   answerCount: number;
   declarationCount: number;
   /**
@@ -298,7 +300,7 @@ export function hasArtifact(
     case "bank_documents":
       return a.statementBatchCount > 0;
     case "ai_review":
-      return a.proposalCount > 0;
+      return a.proposalCount > 0 || a.statementReviewCompleted === true;
     case "questions":
       return a.answerCount > 0;
     case "form":

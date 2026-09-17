@@ -73,10 +73,12 @@
  * would tell a caller "that id parses as a lead id" even while refusing it.
  *
  * NO PII AND NO MONEY leave this route — see lib/upload/parse-progress.ts, which is
- * the boundary. Not even a batch id: it is a storage-path prefix.
+ * the boundary. The hold endpoint gets only a one-way, token-scoped file reference;
+ * it resolves the batch, index and path server-side.
  */
 
 import { NextResponse } from "next/server";
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
@@ -227,7 +229,12 @@ export async function POST(request: Request) {
     // unreadable for one batch.
     const proposalRows = await getProposalsForBatch(batchId);
     batches.push({
-      files: batch.files,
+      files: batch.files.map((file, fileIndex) => ({
+        ...file,
+        ...(statuses[fileIndex]?.kind === "failed"
+          ? { holdRef: holdReference(token, batchId, fileIndex) }
+          : {}),
+      })),
       statuses,
       // An unreadable proposal table must not produce sorting counts. The
       // `proposalsUnreadable` flag below also makes the stage itself unknown.
