@@ -37,11 +37,11 @@ The completion text is sent by the server-side pipeline, not by the polling brow
 
 ## Slice C: text when ready
 
-- [ ] Add `last_parse_ready_sent_at` as its own lead throttle column and store methods. Do not share the return-link, sign-in-link or authorise-code throttles.
-- [ ] Add an idempotent server helper that sends the existing token journey URL to the lead’s stored mobile only after every usable batch is categorised or explicitly held.
-- [ ] Trigger the helper after a successful categorisation persist. Sending is best-effort and must not change pipeline success.
-- [ ] Render the leaveable promise only when a usable mobile exists; otherwise retain the existing truthful “close and come back” copy without promising a text.
-- [ ] Test no-mobile, throttled, send-failure, multi-batch-not-ready and successful-send cases without logging the token or mobile.
+- [x] Add `last_parse_ready_sent_at` as its own lead throttle column and store methods. Do not share the return-link, sign-in-link or authorise-code throttles.
+- [x] Add an idempotent server helper that sends the existing token journey URL to the lead’s stored mobile only after every usable batch is categorised or explicitly held.
+- [x] Trigger the helper after a successful categorisation persist. Sending is best-effort and must not change pipeline success.
+- [x] Render the leaveable promise only when a usable mobile exists; otherwise retain the existing truthful “close and come back” copy without promising a text.
+- [x] Test no-mobile, throttled, send-failure, multi-batch-not-ready and successful-send cases without logging the token or mobile.
 
 ## Verification and delivery
 

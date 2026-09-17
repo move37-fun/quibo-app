@@ -389,6 +389,10 @@ export interface LeadStore {
    * better than turning a delivered link into a failure response.
    */
   recordReturnLinkSent(leadId: string): Promise<void>;
+  /** When the statement-ready text was last delivered, or null if never. */
+  lastParseReadySentAt(leadId: string): Promise<string | null>;
+  /** Stamp a successful statement-ready text. Never called before delivery. */
+  recordParseReadySent(leadId: string): Promise<void>;
   /**
    * Find the most recent lead captured under `email`, case-insensitively — the lookup
    * `POST /api/leads` uses (Stage 2, "one lead per email") to recognise a returning
@@ -547,6 +551,7 @@ class MemoryLeadStore implements LeadStore {
    * independent facts, and sharing one map would let one silently suppress the other.
    */
   private readonly returnLinkSentAt = new Map<string, string>();
+  private readonly parseReadySentAt = new Map<string, string>();
 
   async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
     return this.returnLinkSentAt.get(leadId) ?? null;
@@ -554,6 +559,14 @@ class MemoryLeadStore implements LeadStore {
 
   async recordReturnLinkSent(leadId: string): Promise<void> {
     this.returnLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    return this.parseReadySentAt.get(leadId) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    this.parseReadySentAt.set(leadId, new Date().toISOString());
   }
 
   async findLeadByEmail(email: string): Promise<{
@@ -930,6 +943,29 @@ export class SupabaseLeadStore implements LeadStore {
     if (error) {
       console.error("[leads] return link stamp failed", error.message);
     }
+  }
+
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_parse_ready_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] parse-ready stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_parse_ready_sent_at as string | null) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_parse_ready_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) console.error("[leads] parse-ready stamp failed", error.message);
   }
 
   /**

@@ -47,6 +47,7 @@ const h = vi.hoisted(() => ({
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
+  sendParseReadyText: vi.fn(),
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
   calls: [] as string[],
 }));
@@ -114,6 +115,10 @@ vi.mock("@/lib/ops/notify", () => ({
     h.notifyOpsPipelineStalled(input),
 }));
 
+vi.mock("@/lib/leads/parse-ready", () => ({
+  sendParseReadyText: (leadId: string) => h.sendParseReadyText(leadId),
+}));
+
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
 import { advancePipeline, dispatchNextHop } from "./pipeline-runner";
 
@@ -144,6 +149,7 @@ beforeEach(() => {
     h.runParseFile,
     h.runCategorize,
     h.notifyOpsPipelineStalled,
+    h.sendParseReadyText,
   ])
     fn.mockReset();
 
@@ -219,6 +225,7 @@ beforeEach(() => {
     },
   });
   h.notifyOpsPipelineStalled.mockResolvedValue(undefined);
+  h.sendParseReadyText.mockResolvedValue(true);
 
   vi.stubGlobal("fetch", h.fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -667,6 +674,13 @@ describe("advancePipeline — the lease and the hop", () => {
       systemActor: true,
     });
     expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.sendParseReadyText).toHaveBeenCalledWith(LEAD);
+  });
+
+  it("never checks readiness after a parse step", async () => {
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+
+    expect(h.sendParseReadyText).not.toHaveBeenCalled();
   });
 
   it("alerts ops on a partial verdict but still categorises, rather than treating a blocked family as a stop", async () => {
