@@ -67,7 +67,7 @@ import {
   describeAnswer,
   replaceability,
 } from "@/lib/live-questions/describe-answer";
-import type { VehicleKind } from "@/lib/live-questions/method-lock";
+import type { Vehicle, VehicleKind } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
@@ -103,6 +103,11 @@ const nativeSelectClass = cn(
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
   | { kind: "personal_sweep"; questions: readonly Question[] }
+  | {
+      kind: "vehicle";
+      vehicle: Vehicle;
+      questions: readonly Question[];
+    }
   | { kind: "single"; question: Question };
 
 /**
@@ -185,10 +190,25 @@ function buildSteps(questions: readonly Question[]): Step[] {
   const singles = questions.filter(
     (q) => q.kind !== "confirm_batch" && q.kind !== "personal_spend",
   );
-  const steps: Step[] = singles.map((question) => ({
-    kind: "single",
-    question,
-  }));
+  const vehicleQuestions = new Map<
+    string,
+    { vehicle: Vehicle; questions: Question[] }
+  >();
+  const steps: Step[] = [];
+  for (const question of singles) {
+    if ("vehicle" in question) {
+      const current = vehicleQuestions.get(question.vehicle.id);
+      if (current) {
+        current.questions.push(question);
+      } else {
+        const group = { vehicle: question.vehicle, questions: [question] };
+        vehicleQuestions.set(question.vehicle.id, group);
+        steps.push({ kind: "vehicle", ...group });
+      }
+    } else {
+      steps.push({ kind: "single", question });
+    }
+  }
   if (personal.length > 0)
     steps.unshift({ kind: "personal_sweep", questions: personal });
   if (sweep.length > 0) steps.unshift({ kind: "sweep", questions: sweep });
@@ -252,6 +272,12 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     if (!(await onAnswer(answer))) return;
     setHistory((prev) => [...prev, { kind: "single", question, answer }]);
     advance();
+  }
+
+  /** A vehicle remains one beat while its saved questions disappear on refresh. */
+  async function submitVehicle(question: Question, answer: AnswerDraft) {
+    if (!(await onAnswer(answer))) return;
+    setHistory((prev) => [...prev, { kind: "single", question, answer }]);
   }
 
   /** Record a re-answer over the entry being edited, then rejoin the queue. */
@@ -348,6 +374,26 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
         }}
       />
     );
+  } else if (step.kind === "vehicle") {
+    body = (
+      <section
+        className="space-y-3"
+        aria-label={`${step.vehicle.label} questions`}
+      >
+        <p className="text-muted-foreground text-sm">
+          Tell us everything about this vehicle in one place.
+        </p>
+        {step.questions.map((question) => (
+          <SingleQuestion
+            key={question.id}
+            question={question}
+            onAnswer={(answer) => {
+              void submitVehicle(question, answer);
+            }}
+          />
+        ))}
+      </section>
+    );
   } else {
     body = (
       <SingleQuestion
@@ -361,8 +407,76 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     );
   }
 
+  // A vehicle's questions share one screen, so answers saved within that screen
+  // do not each increase the screen count while the same vehicle remains active.
+  const completedNonVehicleSteps = history.filter(
+    (answered) =>
+      answered.kind !== "single" || !("vehicle" in answered.question),
+  ).length;
+  const currentVehicleIds = new Set(
+    questions.flatMap((question) =>
+      "vehicle" in question ? [question.vehicle.id] : [],
+    ),
+  );
+  // A vehicle is complete only after the refreshed question set contains no
+  // further fact for it. Marking it complete when the current screen happened
+  // to contain one question is too early: answering that question can reveal
+  // the next dependency for the same vehicle.
+  const completedVehicleIds = new Set(
+    history.flatMap((answered) =>
+      answered.kind === "single" &&
+      "vehicle" in answered.question &&
+      !currentVehicleIds.has(answered.question.vehicle.id)
+        ? [answered.question.vehicle.id]
+        : [],
+    ),
+  );
+  const completedSteps = completedNonVehicleSteps + completedVehicleIds.size;
+  const totalSteps = completedSteps + steps.length;
+  const currentPosition =
+    editingIndex === null
+      ? Math.min(totalSteps, completedSteps + index + 1)
+      : Math.min(totalSteps, editingIndex + 1);
+  const activeQuestion =
+    editing?.kind === "single"
+      ? editing.question
+      : step?.kind === "single"
+        ? step.question
+        : null;
+  const activeVehicle =
+    step?.kind === "vehicle"
+      ? step.vehicle
+      : activeQuestion && "vehicle" in activeQuestion
+        ? activeQuestion.vehicle
+        : null;
+  const vehicleIds = [
+    ...new Set([
+      ...history.flatMap((answered) =>
+        answered.kind === "single" && "vehicle" in answered.question
+          ? [answered.question.vehicle.id]
+          : [],
+      ),
+      ...currentVehicleIds,
+    ]),
+  ];
+  const vehiclePosition = activeVehicle
+    ? vehicleIds.indexOf(activeVehicle.id) + 1
+    : 0;
+
   return (
     <div className="flex flex-col gap-3">
+      {totalSteps > 0 ? (
+        <div className="flex items-center justify-between gap-3 text-sm font-medium">
+          <span>
+            {currentPosition} of {totalSteps}
+          </span>
+          {activeVehicle ? (
+            <span className="text-muted-foreground">
+              Vehicle {vehiclePosition} of {vehicleIds.length}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {/* ABOVE the question, because it changes what the screen means: this is a
           second pass over something already recorded, not a new question. */}
       {editing ? (
