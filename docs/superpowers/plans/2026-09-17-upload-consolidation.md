@@ -23,4 +23,4 @@
 ## Verification and delivery
 
 - [x] Run the full quality gate and browser smoke suite.
-- [ ] Push a stacked PR against `feature/review-beats`.
+- [x] Push a stacked PR against `feature/review-beats`.
