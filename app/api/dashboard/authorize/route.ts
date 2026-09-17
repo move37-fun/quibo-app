@@ -22,6 +22,7 @@
  * region is a legitimate state for a case to be in, not a fault.
  */
 import { NextResponse } from "next/server";
+import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
@@ -41,6 +42,10 @@ import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import {
+  checkAuthorizeCode,
+  hashAuthorizeCode,
+} from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -91,6 +96,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    code?: unknown;
   };
   try {
     body = await request.json();
@@ -102,6 +108,9 @@ export async function POST(request: Request) {
   // dashboard shape and is read as a session claim, exactly as the answers route
   // reads it, so no already-loaded tab breaks on the deploy.
   const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  // The one-time code presented for the token-branch authorise gate. Read
+  // beside the other body fields; only the token case ever consults it.
+  const presentedCode = typeof body.code === "string" ? body.code.trim() : "";
   const ownership =
     parseCaseOwnership(body.ownership) ??
     (claimedLeadId
@@ -226,6 +235,50 @@ export async function POST(request: Request) {
       // attacker probing tokens would learn a 400 means the lead exists.
       if (!context.taxYear) {
         return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // ⛔ THE CODE IS CHECKED HERE, INSIDE THE TOKEN CASE, because nothing
+      // below the switch may consult `ownership` again and this gate exists
+      // for one door only. Being here also puts it ahead of the outstanding
+      // check, the snapshot and `chargeFilingFee`, which is the required
+      // order: a failed code must never reach the charge.
+      if (AUTHORIZE_CODE_REQUIRED && !presentedCode) {
+        return NextResponse.json({ error: "code_required" }, { status: 409 });
+      }
+      if (presentedCode) {
+        const stored = await getLeadStore().authorizeCodeFor(resolved);
+        // A read failure refuses. Waving an authorise through because we could
+        // not read the credential is the one direction that must not happen.
+        if (!stored) {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+        const check = checkAuthorizeCode(
+          stored,
+          await hashAuthorizeCode(resolved, presentedCode),
+          Date.now(),
+        );
+        if (check.outcome === "wrong") {
+          // Count first, then decide: the counter is the brute-force defence.
+          await getLeadStore().countAuthorizeCodeAttempt(
+            resolved,
+            stored.attempts ?? 0,
+          );
+          if (check.attemptsRemaining <= 0) {
+            await getLeadStore().burnAuthorizeCode(resolved);
+          }
+          return NextResponse.json(
+            {
+              error: "code_invalid",
+              attemptsRemaining: check.attemptsRemaining,
+            },
+            { status: 409 },
+          );
+        }
+        if (check.outcome !== "ok") {
+          // none, expired and burned collapse into one message: in all three
+          // the remedy is the same, ask for a new code.
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
       }
 
       leadId = resolved;

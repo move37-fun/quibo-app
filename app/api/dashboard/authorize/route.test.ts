@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
+import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
 
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
@@ -64,6 +65,14 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
     },
   };
 });
+// FALSE is the production default. Every pre-existing token test in this
+// suite authorises without a code, so arming this file-wide would make them
+// all fail for the wrong reason; the ONE test that needs the gate armed
+// re-imports the route via vi.doMock + vi.resetModules instead.
+vi.mock("@/config/authorize-code", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+  AUTHORIZE_CODE_REQUIRED: false,
+}));
 
 // Hoisted separately (rather than inlined in `state` below) so `beforeEach`
 // can reset `state.answers` back to this exact reference — see the comment
@@ -186,8 +195,28 @@ vi.mock("@/lib/cis-documents/store", () => ({
 }));
 
 const taxContextFor = vi.fn(async (_leadId: string) => tokenState.taxContext);
+/** Null (no outstanding code) is the default for every pre-existing test. */
+const authorizeCodeFor = vi.fn(
+  async (
+    _leadId: string,
+  ): Promise<{
+    hash: string | null;
+    expiresAt: string | null;
+    attempts: number | null;
+  } | null> => null,
+);
+const countAuthorizeCodeAttempt = vi.fn(
+  async (_leadId: string, _from: number) => true,
+);
+const burnAuthorizeCode = vi.fn(async (_leadId: string) => {});
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxContextFor: (id: string) => taxContextFor(id) }),
+  getLeadStore: () => ({
+    taxContextFor: (id: string) => taxContextFor(id),
+    authorizeCodeFor: (id: string) => authorizeCodeFor(id),
+    countAuthorizeCodeAttempt: (id: string, from: number) =>
+      countAuthorizeCodeAttempt(id, from),
+    burnAuthorizeCode: (id: string) => burnAuthorizeCode(id),
+  }),
 }));
 
 /**
@@ -344,6 +373,10 @@ beforeEach(() => {
   tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
   findLeadForUnexpiredToken.mockClear();
   taxContextFor.mockClear();
+  authorizeCodeFor.mockClear();
+  authorizeCodeFor.mockResolvedValue(null);
+  countAuthorizeCodeAttempt.mockClear();
+  burnAuthorizeCode.mockClear();
   listMethodLocks.mockClear();
   listVehicles.mockClear();
   listAnswers.mockClear();
@@ -1145,6 +1178,96 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: "bad_request" });
     expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token authorise with no code when the gate is armed", async () => {
+    // The ONE test that arms the gate, and it re-imports the route so the
+    // module-scope const is re-evaluated. Everything else in this suite runs
+    // with the production-default false mock above, so no pre-existing test
+    // changes behaviour.
+    vi.resetModules();
+    vi.doMock("@/config/authorize-code", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+      AUTHORIZE_CODE_REQUIRED: true,
+    }));
+    const { POST: armed } = await import("./route");
+
+    const res = await armed(post({ ownership: { kind: "token", token: "t" } }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_required",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+
+    vi.doUnmock("@/config/authorize-code");
+    vi.resetModules();
+  });
+
+  it("refuses a wrong code and names the attempts left", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 1,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 3,
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("burns the code on the last allowed attempt", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 4,
+    });
+
+    await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(burnAuthorizeCode).toHaveBeenCalledWith("lead-from-token");
+  });
+
+  it("lets a correct code through to the existing flow", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 0,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("leaves the SESSION branch untouched by the code gate", async () => {
+    // Arm the gate here too: with AUTHORIZE_CODE_REQUIRED false (this
+    // suite's default) a session request with no code would pass whether
+    // or not the gate leaked onto this branch, so that alone proves
+    // nothing. Arming it means the ONLY thing standing between this
+    // request and a 409 is the gate living inside `case "token":` and
+    // nowhere else — a gate moved below the switch would 409 this too.
+    vi.resetModules();
+    vi.doMock("@/config/authorize-code", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+      AUTHORIZE_CODE_REQUIRED: true,
+    }));
+    const { POST: armed } = await import("./route");
+
+    const res = await armed(
+      post({ ownership: { kind: "session", leadId: "lead-1" } }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(authorizeCodeFor).not.toHaveBeenCalled();
+
+    vi.doUnmock("@/config/authorize-code");
+    vi.resetModules();
   });
 });
 
