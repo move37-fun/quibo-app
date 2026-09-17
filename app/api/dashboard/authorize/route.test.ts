@@ -312,6 +312,16 @@ vi.mock("@/lib/billing/charge", () => ({
   chargeFilingFee: (i: unknown) => chargeFilingFee(i),
 }));
 
+const sendAuthorizeReceipt = vi.fn(
+  async (_input: { leadId: string; amountPence: number | null }) => {},
+);
+vi.mock("@/lib/billing/receipt", () => ({
+  sendAuthorizeReceipt: (input: {
+    leadId: string;
+    amountPence: number | null;
+  }) => sendAuthorizeReceipt(input),
+}));
+
 const latestMandateForLead = vi.fn(
   async (
     _leadId: string,
@@ -366,6 +376,7 @@ beforeEach(() => {
   state.mandate = null;
   saveAuthorization.mockClear();
   chargeFilingFee.mockClear();
+  sendAuthorizeReceipt.mockClear();
   latestMandateForLead.mockClear();
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
@@ -446,6 +457,10 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     await expect(res.json()).resolves.toMatchObject({ charge: "none" });
     expect(saveAuthorization).toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      amountPence: null,
+    });
   });
 
   it("charges the mandate found from the lead, never an id from the body", async () => {
@@ -504,6 +519,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).not.toHaveBeenCalled();
   });
 });
 
@@ -1068,6 +1084,10 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
 
     expect(res.status).toBe(201);
     expect(saveAuthorization).toHaveBeenCalledTimes(1);
+    expect(sendAuthorizeReceipt).toHaveBeenCalledWith({
+      leadId: "lead-from-token",
+      amountPence: null,
+    });
   });
 
   it("404s the token branch while the taxonomy is unsigned", async () => {
@@ -1101,6 +1121,7 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect((await res.json()).error).toBe("questions_outstanding");
     expect(saveAuthorization).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).not.toHaveBeenCalled();
   });
 
   it("refuses a second token authorisation and takes NO second fee", async () => {

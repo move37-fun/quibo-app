@@ -31,6 +31,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { sendAuthorizeReceipt } from "@/lib/billing/receipt";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -603,6 +604,16 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+
+  // BOTH DOORS. This is below the ownership switch so token and session
+  // authorisations cannot drift about whether the customer is told. The helper
+  // never throws: the authorisation is already committed, and an SMS outage
+  // must not invite a second authorisation or charge.
+  await sendAuthorizeReceipt({
+    leadId,
+    amountPence:
+      charge?.status === "succeeded" ? (payment?.amountPence ?? null) : null,
+  });
 
   // `feePence` is read off the PAYMENT ROW, never re-derived from config here:
   // the fee was resolved and persisted when the mandate was created, and
