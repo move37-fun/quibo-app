@@ -1,3 +1,4 @@
+import type { Disposition } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { replaceability } from "./describe-answer";
@@ -97,8 +98,23 @@ export function editableAnswers(input: {
   answers: readonly Answer[];
   locks?: readonly MethodLock[];
   knownVehicles?: readonly Vehicle[];
+  /**
+   * This lead's per-line decisions. Threaded because the probe below asks
+   * `buildQuestions` what it WOULD ask, and `buildQuestions` asks
+   * `vehicle_attribution` for a group only some of whose LINES are motor spend.
+   * Without the map this function would silently omit exactly those answers
+   * from the change panel — a question the subbie was asked and then cannot
+   * correct.
+   */
+  dispositions?: ReadonlyMap<string, Disposition>;
 }): readonly EditableAnswer[] {
-  const { proposals, answers, locks = [], knownVehicles = [] } = input;
+  const {
+    proposals,
+    answers,
+    locks = [],
+    knownVehicles = [],
+    dispositions = new Map(),
+  } = input;
 
   const editable: EditableAnswer[] = [];
 
@@ -115,6 +131,7 @@ export function editableAnswers(input: {
       without,
       locks,
       knownVehicles,
+      dispositions,
     ).find((q) => q.id === answer.questionId);
 
     // Not asked any more — see property 2 in the doc above. Skipped silently

@@ -105,6 +105,10 @@ function figureFrom(
     scopedAnswers: splitByScope(scopedAnswers, [materials], undefined).inScope,
     locks: [],
     knownVehicles: [],
+    // No per-line decisions in these fixtures: an empty map is "this lead has
+    // never been through the ledger", which computes exactly the group-level
+    // figure every assertion below was written against.
+    dispositions: new Map(),
     taxYear: overrides.taxYear ?? TAX_YEAR,
     region: overrides.region === undefined ? "rest_of_uk" : overrides.region,
   });

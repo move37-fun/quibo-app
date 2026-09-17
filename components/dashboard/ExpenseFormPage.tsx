@@ -37,6 +37,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import type {
   CardAnswerValue,
@@ -60,6 +61,20 @@ export interface ExpenseFormPageProps {
    */
   ownership: AnswerOwnership;
   form: ExpenseForm;
+  /**
+   * Every payment in this case, across every merchant group — Task 13's
+   * mount of the editable ledger behind a card's payment disclosure. Built
+   * ONCE by the server page (the same `lineEditableMerchantKeys` computation
+   * `POST /api/dashboard/dispositions` makes) and forwarded, unchanged, to
+   * every `ExpenseCardView` this page renders, so it is derived once per page
+   * rather than once per card.
+   *
+   * Defaulted to an empty array so every existing caller — including this
+   * component's own test suite, none of which builds a ledger — keeps
+   * rendering exactly as before: a group with no matching rows discloses
+   * nothing behind its trigger.
+   */
+  ledgerRows?: readonly LedgerRow[];
 }
 
 /**
@@ -179,7 +194,11 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === "additional_expenses";
 }
 
-export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
+export function ExpenseFormPage({
+  ownership,
+  form,
+  ledgerRows = [],
+}: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   /**
@@ -418,6 +437,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
           onSavePair={(confirm, amount) => {
             void handleSavePair(confirm, amount);
           }}
+          ledgerRows={ledgerRows}
+          ownership={ownership}
         />
       ))}
 
@@ -476,6 +497,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
               onSavePair={(confirm, amount) => {
                 void handleSavePair(confirm, amount);
               }}
+              ledgerRows={ledgerRows}
+              ownership={ownership}
             />
           ))}
         </section>
@@ -540,6 +563,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
                   onSavePair={(confirm, amount) => {
                     void handleSavePair(confirm, amount);
                   }}
+                  ledgerRows={ledgerRows}
+                  ownership={ownership}
                 />
               </CollapsibleContent>
             </Collapsible>
@@ -569,6 +594,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
             onSavePair={(confirm, amount) => {
               void handleSavePair(confirm, amount);
             }}
+            ledgerRows={ledgerRows}
+            ownership={ownership}
           />
         </>
       ) : null}
@@ -601,6 +628,8 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
                 onSavePair={(confirm, amount) => {
                   void handleSavePair(confirm, amount);
                 }}
+                ledgerRows={ledgerRows}
+                ownership={ownership}
               />
             ))}
           </CollapsibleContent>

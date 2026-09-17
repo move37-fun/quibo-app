@@ -301,8 +301,9 @@ at their figure, and — because `editableAnswers` deliberately no longer offers
 (`confirm_batch` OR `confirm_group` — **both** prefixes, and the first was missing until the
 whole-branch review, which made staleness unreachable for the majority high-confidence path),
 `group_work_amount`, `apportionment` and `deny_list_correction` answers by merchant key — the
-five prefixes in `GROUP_SCOPED_QUESTION_ID_PREFIXES`, which is the ONE list, exported so the
-write side that stamps a scope cannot disagree with the read side that compares it — and marks
+five prefixes in `GROUP_SCOPED_QUESTION_ID_PREFIXES`, which is the ONE list (module-private;
+the exported door onto it is `groupScopedMerchantKey`, so the write side that stamps a scope
+cannot disagree with the read side that compares it) — and marks
 the WHOLE bucket stale
 if any one member's recorded scope no longer covers the group's current transaction set. Judged
 per-question instead, a mixed state over-claims: the confirmation still in scope with

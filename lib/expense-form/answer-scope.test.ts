@@ -352,6 +352,9 @@ describe("the ScopedAnswerList brand", () => {
     knownVehicles: [],
     taxYear: TAX_YEAR,
     region: "rest_of_uk",
+    // This suite is about the scoped-answers brand, not per-line decisions:
+    // an empty map is exactly today's group-level figure.
+    dispositions: new Map(),
   } satisfies Omit<CaseFigureInput, "scopedAnswers">;
 
   it("accepts splitByScope's output where the figure is computed", () => {

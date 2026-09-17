@@ -8,6 +8,7 @@
  * `buildQuestions` instead of reconstructing question shapes, and a parameter
  * would let a caller hand in an outstanding set inconsistent with the answers.
  */
+import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { isCashWithdrawal } from "@/lib/live-questions/cash";
@@ -71,6 +72,31 @@ export interface BuildExpenseFormInput {
    * also the right reading for a caller that has no scope information.
    */
   staleAnswers?: ReadonlyMap<string, Answer>;
+  /**
+   * This lead's PER-LINE decisions, keyed by `dispositionKeys` — straight from
+   * `DispositionStore.listDispositions`.
+   *
+   * ⛔ TAKEN ONCE, HERE, AND HANDED TO BOTH `buildQuestions` AND `applyAnswers`
+   * INTERNALLY. That is the whole reason it is a field on this input rather
+   * than something each caller threads twice. Both of those functions take the
+   * map as their own trailing parameter, and giving it to one and not the other
+   * leaves the card layer's `outstanding` set disagreeing with the claim
+   * layer's about whether a question is still open — a card reading
+   * `ready_for_draft` over spend still being asked about, or the reverse. Task
+   * 10A could only leave a warning comment at the two call sites; this makes
+   * the two impossible to diverge by construction.
+   *
+   * ⚠️ Optional, defaulting to empty, exactly as on `buildQuestions` and
+   * `applyAnswers` themselves — which is what keeps this form byte-identical
+   * for every lead that has never been through the ledger. A caller that has a
+   * map and does not pass it is the bug this field exists to make visible.
+   *
+   * ⚠️ `listDispositions` returns `null` on a FAILED READ, and that is not an
+   * empty map. The refusal belongs to the caller (this type is non-nullable so
+   * it cannot be forgotten here), for the same reason `ReviewSurfaceInput`
+   * takes a non-nullable `answerScopes`.
+   */
+  dispositions?: ReadonlyMap<string, Disposition>;
 }
 /**
  * Resolution 1's table: which FIELD id a card's choice control writes to, and
@@ -686,8 +712,26 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const staleAnswers: ReadonlyMap<string, Answer> =
     input.staleAnswers ?? new Map();
 
-  const outstanding = buildQuestions(proposals, answers, locks, knownVehicles);
-  const applied = applyAnswers(proposals, answers, locks, knownVehicles);
+  // ⛔ ONE MAP, READ ONCE, HANDED TO BOTH — see `BuildExpenseFormInput.
+  // dispositions`. This local exists so the two calls below cannot be given
+  // different maps even by accident; they must never be passed anything else.
+  // `applyAnswers` derives its own third bucket from `buildQuestions`
+  // internally and passes the map on, so all three readings agree.
+  const dispositions = input.dispositions ?? new Map();
+  const outstanding = buildQuestions(
+    proposals,
+    answers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
+  const applied = applyAnswers(
+    proposals,
+    answers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
   const byId = new Map(answers.map((a) => [a.questionId, a]));
 
   const cards: ExpenseCard[] = [];
@@ -723,6 +767,17 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     const excludedByApply = applied.excluded.some(
       (e) => e.group.merchantKey === p.group.merchantKey,
     );
+    // ⚠️ BOTH BUCKETS CAN HOLD THE SAME GROUP once per-line dispositions reach
+    // `applyAnswers`: one cluster refused (a line re-categorised into motor
+    // spend under a mileage lock, say) while another is claimed. That group is
+    // `ready_for_draft` with the surviving figure, so it must keep its controls
+    // — `exclusionReasonFor` needs this second fact to tell "the whole group is
+    // claimed elsewhere" from "one line of it is". Structurally impossible on
+    // the group path, where each proposal pushes into exactly one bucket, which
+    // is why this is always false for a lead with no dispositions.
+    const claimedByApply = applied.confirmed.some(
+      (c) => c.proposal.group.merchantKey === p.group.merchantKey,
+    );
     // ⚠️ BOTH HALVES LOAD-BEARING, evaluated in this order. `effective ===
     // null` catches an unanswered `personal`, a `personal` call the customer
     // confirmed as personal, and an uncorrected deny-list hit — none of these
@@ -734,7 +789,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // only `effective` would render a declined card as claimable.
     const reason =
       effective === null || excludedByApply
-        ? exclusionReasonFor(p.outcome, deciding, isCash, excludedByApply)
+        ? exclusionReasonFor(
+            p.outcome,
+            deciding,
+            isCash,
+            excludedByApply,
+            claimedByApply,
+          )
         : null;
 
     // ⚠️ THE AUTHORITATIVE DERIVATION of which `exclusionReason` values reach

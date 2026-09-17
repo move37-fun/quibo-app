@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { dispositionKeys } from "@/lib/expense-form/scope";
 import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
@@ -302,6 +303,28 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ taxYearFor: (leadId: string) => taxYearFor(leadId) }),
 }));
 
+/**
+ * The Task 6 dual-write spy. Resolves `true` by default (a successful fan-out)
+ * so every PRE-EXISTING test — none of which asserts on this — keeps its
+ * unchanged behaviour; the disposition-fan-out describe below overrides it per
+ * test to exercise the failure-swallowing path.
+ */
+const saveDispositions = vi.fn(async (_inputs: readonly unknown[]) => true);
+/**
+ * The READ side, which the route now also calls: the per-line decisions are
+ * threaded into the visibility rebuild (`buildExpenseForm` and the
+ * `askableQuestion` probe) so the route's notion of "still outstanding" matches
+ * the screen's. Empty by default, which is the state every test here is in —
+ * none of them writes a disposition first.
+ */
+const listDispositions = vi.fn(async (_leadId: string) => new Map());
+vi.mock("@/lib/dispositions/store", () => ({
+  getDispositionStore: () => ({
+    saveDispositions: (inputs: readonly unknown[]) => saveDispositions(inputs),
+    listDispositions: (leadId: string) => listDispositions(leadId),
+  }),
+}));
+
 /** The vehicle this session's profile owns, for the ownership checks below. */
 const OWNED_VEHICLE = {
   id: "veh-van",
@@ -442,6 +465,33 @@ const VODAFONE_PROPOSAL: Proposal = asProposal({
   },
 });
 
+/**
+ * A builders' merchant with THREE lines — the disposition dual-write describe
+ * below (Task 6) fans a single group answer out to one row per line, so it
+ * needs a group with more than one line to prove the fan-out actually
+ * multiplies rather than coincidentally matching a single-line group. High
+ * confidence, matching every other `confirm_batch:`-keyed fixture above.
+ */
+const SCREWFIX_GROUP = {
+  merchantKey: "screwfix",
+  exampleDescription: "SCREWFIX 402",
+  totalPence: 37_000,
+  lines: [
+    { date: "2025-04-12", description: "SCREWFIX 402", moneyOutPence: 20_000 },
+    { date: "2025-05-19", description: "SCREWFIX 402", moneyOutPence: 12_000 },
+    { date: "2025-06-02", description: "SCREWFIX 402", moneyOutPence: 5_000 },
+  ],
+};
+const SCREWFIX_PROPOSAL: Proposal = asProposal({
+  group: SCREWFIX_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "materials",
+    confidence: "high",
+    reason: "Builders' merchant.",
+  },
+});
+
 import { POST } from "./route";
 
 function post(body: unknown): NextRequest {
@@ -500,6 +550,13 @@ beforeEach(() => {
   listAnswers.mockClear();
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
+  saveDispositions.mockClear();
+  // ⚠️ RESET, not merely cleared. The re-answer tests below install a
+  // persistent `mockResolvedValue` (including a `null` failed read), and
+  // `mockClear` does NOT undo one — so without this line the LAST of them
+  // silently disabled the fan-out for every test that ran after it.
+  listDispositions.mockClear();
+  listDispositions.mockResolvedValue(new Map());
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -2543,5 +2600,466 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "answer_scopes_unavailable" });
     expect(savedRows).toHaveLength(0);
+  });
+});
+
+/**
+ * THE DUAL WRITE (Task 6) — the group answer keeps being saved exactly as
+ * today, and additionally fans out to one `transaction_dispositions` row per
+ * line in that group. Nothing reads dispositions for a claim yet (Task 7 is
+ * that reader), so these tests only prove the fan-out itself: which answers
+ * trigger it, what each row carries, the private/work inversion, and — the
+ * one that matters most — that a disposition write failure never costs the
+ * customer their already-saved answer.
+ */
+describe("POST /api/dashboard/answers — disposition fan-out", () => {
+  /** Matches `state.profile.id` in the shared `beforeEach` above. */
+  const SESSION_PROFILE_ID = "profile-1";
+
+  const CONFIRM_SCREWFIX = {
+    questionId: "confirm_batch:screwfix",
+    kind: "confirm_batch",
+    accepted: true,
+    category: "materials",
+  } as const;
+
+  beforeEach(() => {
+    state.proposals = [SCREWFIX_PROPOSAL];
+  });
+
+  it("writes one disposition per line when a whole group is confirmed", async () => {
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveDispositions).toHaveBeenCalledTimes(1);
+    // SCREWFIX_GROUP carries three lines.
+    expect(saveDispositions.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it("stamps decidedBy 'bulk' and the confirmed category for a group answer", async () => {
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      decidedBy: string;
+      category: string | null;
+    }[];
+    for (const input of inputs) {
+      expect(input.decidedBy).toBe("bulk");
+      expect(input.category).toBe("materials");
+    }
+  });
+
+  it("stamps profileId NULL on the token branch and the profile on the session branch", async () => {
+    const tokenRes = await POST(
+      post({
+        ownership: { kind: "token", token: "tok-good" },
+        answer: CONFIRM_SCREWFIX,
+      }),
+    );
+    expect(tokenRes.status).toBe(201);
+    const tokenInputs = saveDispositions.mock.calls[0][0] as {
+      profileId: string | null;
+    }[];
+    expect(tokenInputs[0].profileId).toBeNull();
+
+    saveDispositions.mockClear();
+
+    const sessionRes = await POST(
+      post({
+        ownership: { kind: "session", leadId: "lead-1" },
+        answer: CONFIRM_SCREWFIX,
+      }),
+    );
+    expect(sessionRes.status).toBe(201);
+    const sessionInputs = saveDispositions.mock.calls[0][0] as {
+      profileId: string | null;
+    }[];
+    expect(sessionInputs[0].profileId).toBe(SESSION_PROFILE_ID);
+  });
+
+  it("writes NOTHING to dispositions for a CASE-LEVEL answer", async () => {
+    // turnover_declared is not in GROUP_SCOPED_QUESTION_ID_PREFIXES and has no
+    // group to fan out over. Same reasoning covers disposal, use-of-home and
+    // every vehicle question.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 4_200_000,
+          cisDeductedPence: 0,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("still saves the answer and returns success when the disposition write reports failure", async () => {
+    // ⚠️ THE DIRECTION THAT MATTERS. Nothing reads dispositions for a claim
+    // yet, so a miss here is a repairable gap Task 8's backfill closes,
+    // whereas refusing the answer would lose work the customer has already
+    // done. This tolerance is removed once dispositions are the only source.
+    saveDispositions.mockResolvedValueOnce(false);
+
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  it("still saves the answer and returns success when the disposition write THROWS", async () => {
+    saveDispositions.mockRejectedValueOnce(new Error("network blip"));
+
+    const res = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  /**
+   * ⛔ THE SEAM BETWEEN THE GROUP FAN-OUT AND THE PER-LINE LEDGER, and the
+   * failure it produced was silent in both directions.
+   *
+   * Re-answering a merchant's confirmation is a supported gesture
+   * (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out writes one
+   * `"bulk"` row per line of the group. Reads are latest-wins, so the second
+   * answer used to BURY the first: a £310 payment the subbie had marked "not
+   * for the business" came back as `materials, 100%`, went back onto the
+   * return, and the ledger then credited the change to them.
+   */
+  describe("a group re-answer never overwrites a per-line correction", () => {
+    /**
+     * SCREWFIX_GROUP's SECOND line — deliberately not the first, so an
+     * implementation that happened to skip index 0 would still fail, and
+     * deliberately the £120 one rather than the £200 one, so the two figures
+     * involved cannot be confused for one another.
+     */
+    const EXCLUDED_LINE_KEY = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
+
+    beforeEach(() => {
+      // The state after the subbie opened the ledger and said "this one wasn't
+      // for the business": a `"line"` row, category null, claiming nothing.
+      listDispositions.mockResolvedValue(
+        new Map([
+          [
+            EXCLUDED_LINE_KEY,
+            {
+              lineKey: EXCLUDED_LINE_KEY,
+              merchantKey: "screwfix",
+              category: null,
+              workUsePercent: 0,
+              exclusionReason: "declined",
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]),
+      );
+    });
+
+    it("skips the line the customer decided and fans out over the rest", async () => {
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      expect(res.status).toBe(201);
+      const inputs = saveDispositions.mock.calls[0][0] as {
+        lineKey: string;
+        category: string | null;
+        workUsePercent: number;
+      }[];
+      // Two of the three lines, and the excluded one is not among them — so
+      // the newest row for it stays the customer's own `category: null`, the
+      // spend stays off the claim, and the ledger keeps saying "You changed
+      // this" rather than attributing our overwrite to them.
+      expect(inputs).toHaveLength(2);
+      expect(inputs.map((i) => i.lineKey)).not.toContain(EXCLUDED_LINE_KEY);
+      // The siblings are still fanned out normally: this refuses one line, not
+      // the re-answer.
+      for (const input of inputs) {
+        expect(input.category).toBe("materials");
+        expect(input.workUsePercent).toBe(100);
+      }
+    });
+
+    it("writes NOTHING when every line of the group is already line-decided", async () => {
+      listDispositions.mockResolvedValue(
+        new Map(
+          dispositionKeys(SCREWFIX_GROUP.lines as never).map((lineKey) => [
+            lineKey,
+            {
+              lineKey,
+              merchantKey: "screwfix",
+              category: null,
+              workUsePercent: 0,
+              exclusionReason: "declined",
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ]),
+        ),
+      );
+
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      // An empty insert would be rejected by PostgREST, and there is nothing
+      // for the group answer to say about a group whose every payment the
+      // customer has already ruled on individually.
+      expect(res.status).toBe(201);
+      expect(saveDispositions).not.toHaveBeenCalled();
+    });
+
+    it("overwrites a `bulk` row, which is the whole point of re-answering", async () => {
+      listDispositions.mockResolvedValue(
+        new Map([
+          [
+            EXCLUDED_LINE_KEY,
+            {
+              lineKey: EXCLUDED_LINE_KEY,
+              merchantKey: "screwfix",
+              category: "tools_and_equipment",
+              workUsePercent: 100,
+              exclusionReason: null,
+              decidedBy: "bulk",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]),
+      );
+
+      await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+
+      const inputs = saveDispositions.mock.calls[0][0] as {
+        lineKey: string;
+      }[];
+      expect(inputs).toHaveLength(3);
+      expect(inputs.map((i) => i.lineKey)).toContain(EXCLUDED_LINE_KEY);
+    });
+
+    /**
+     * ⛔ THE FRESH-CASE ORDERING, WHICH IS THE COMMONEST STATE A CASE IS IN.
+     *
+     * `reconcileGroupLines` exempts a `"line"` row from the group-share cap
+     * because such a row is "later and more specifically than the group answer
+     * it departs from". On a fresh case that is EXACTLY BACKWARDS: no group
+     * answer exists yet, every group is line-editable by design, so the ledger
+     * shows a payment at 100%, a Save that changes nothing mints a cap-exempt
+     * `"line"` row at 100, and the apportionment answered minutes later can no
+     * longer reduce it. Six £100 payments at 40% private then claim £400 against
+     * the group path's £360.
+     *
+     * The ordering cannot be recovered at read time, so the fan-out enforces it
+     * here, where this answer IS the later event by construction.
+     *
+     * ⚠️ 40% PRIVATE / 60% WORK. A 50/50 share is invariant under the inversion
+     * and would pass against an implementation holding the two backwards.
+     */
+    describe("a group answer CAPS a per-line share it arrives after", () => {
+      /** Six £100 phone payments — the reviewer's own worked example. */
+      const EE_GROUP = {
+        merchantKey: "ee",
+        exampleDescription: "EE MOBILE",
+        totalPence: 60_000,
+        lines: Array.from({ length: 6 }, (_, i) => ({
+          date: `2025-0${i + 1}-01`,
+          description: "EE MOBILE",
+          moneyOutPence: 10_000,
+        })),
+      };
+      const EE_PROPOSAL: Proposal = asProposal({
+        group: EE_GROUP,
+        outcome: {
+          kind: "proposed",
+          category: "phone_and_internet",
+          confidence: "high",
+          reason: "Mobile network.",
+        },
+      });
+      const EE_KEYS = dispositionKeys(EE_GROUP.lines as never);
+      const APPORTION_40_PRIVATE = {
+        questionId: "apportionment:ee",
+        kind: "apportionment",
+        privateUsePercent: 40,
+      } as const;
+
+      /** One line carrying a `"line"` row at `share`, the rest undecided. */
+      const withFirstLineAt = (share: number) =>
+        new Map([
+          [
+            EE_KEYS[0],
+            {
+              lineKey: EE_KEYS[0],
+              merchantKey: "ee",
+              category: "phone_and_internet",
+              workUsePercent: share,
+              exclusionReason: null,
+              decidedBy: "line",
+              decidedAt: "2026-09-15T10:00:00.000Z",
+            },
+          ],
+        ]);
+
+      beforeEach(() => {
+        state.proposals = [EE_PROPOSAL];
+      });
+
+      it("reduces a stranded 100 to the group's 60, keeping the category and the 'line' provenance", async () => {
+        listDispositions.mockResolvedValue(withFirstLineAt(100));
+
+        const res = await POST(
+          post({ leadId: "lead-1", answer: APPORTION_40_PRIVATE }),
+        );
+
+        expect(res.status).toBe(201);
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+          category: string | null;
+          workUsePercent: number;
+          decidedBy: string;
+        }[];
+        // All six lines are written: five fresh `"bulk"` rows plus the capping
+        // row for the one the customer had already touched.
+        expect(inputs).toHaveLength(6);
+
+        const capped = inputs.find((i) => i.lineKey === EE_KEYS[0]);
+        expect(capped?.workUsePercent).toBe(60);
+        // ⚠️ STILL THEIRS. Only the share moves — the category and the
+        // provenance are the customer's and survive, which is the C1 rule.
+        expect(capped?.category).toBe("phone_and_internet");
+        expect(capped?.decidedBy).toBe("line");
+
+        for (const input of inputs.filter((i) => i.lineKey !== EE_KEYS[0])) {
+          expect(input.workUsePercent).toBe(60);
+          expect(input.decidedBy).toBe("bulk");
+        }
+      });
+
+      it("does NOT raise a line the customer put BELOW the group share", async () => {
+        // A CAP, not an overwrite. 40 is narrower than the group's 60 and is
+        // the customer's own statement about that payment; raising it to 60
+        // would claim spend they deliberately left out.
+        listDispositions.mockResolvedValue(withFirstLineAt(40));
+
+        const res = await POST(
+          post({ leadId: "lead-1", answer: APPORTION_40_PRIVATE }),
+        );
+
+        expect(res.status).toBe(201);
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+        }[];
+        // Five rows: nothing is written for the untouched line at all, so its
+        // 40 stays the newest row for that key.
+        expect(inputs).toHaveLength(5);
+        expect(inputs.map((i) => i.lineKey)).not.toContain(EE_KEYS[0]);
+      });
+
+      it("writes no capping row when the group answer implies no reduction", async () => {
+        // A plain re-confirmation implies 100% work, so `Math.min` moves
+        // nothing and a re-answer over an untouched group stays a genuine
+        // no-op rather than appending a row per line to an append-only table.
+        listDispositions.mockResolvedValue(withFirstLineAt(100));
+
+        await POST(
+          post({
+            leadId: "lead-1",
+            answer: {
+              questionId: "confirm_batch:ee",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "phone_and_internet",
+            },
+          }),
+        );
+
+        const inputs = saveDispositions.mock.calls[0][0] as {
+          lineKey: string;
+        }[];
+        expect(inputs).toHaveLength(5);
+        expect(inputs.map((i) => i.lineKey)).not.toContain(EE_KEYS[0]);
+      });
+    });
+
+    it("SKIPS the fan-out entirely when the disposition read fails", async () => {
+      // ⚠️ FAIL-CLOSED, unlike every other branch of this block. A blind
+      // fan-out would destroy a decision the customer cannot get back, while a
+      // missing fan-out costs nothing: `reconcileGroupLines` makes an undecided
+      // line inherit the group's own answer, so the claim is exactly what the
+      // group path would have produced. The ANSWER is still saved.
+      listDispositions.mockResolvedValue(null as never);
+
+      const res = await POST(
+        post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(saveAnswer).toHaveBeenCalled();
+      expect(saveDispositions).not.toHaveBeenCalled();
+    });
+  });
+
+  it("inverts an apportionment answer, since it stores PRIVATE use", async () => {
+    // A phone group's apportionment field is always visible with no prior
+    // confirm needed — the same fixture "work-use drafts" above uses.
+    state.proposals = [VODAFONE_PROPOSAL];
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 30,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      workUsePercent: number;
+    }[];
+    expect(inputs).toHaveLength(1);
+    // 30% private => 70% work — never 30, which an inverted implementation
+    // would (wrongly) write here.
+    expect(inputs[0].workUsePercent).toBe(70);
+  });
+
+  it("does NOT invert a group_work_amount, which is already a work figure", async () => {
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+
+    // £111.00 of SCREWFIX_GROUP's £370.00 total is an ASYMMETRIC 30% — a
+    // 50/50 split would pass whether or not the inversion bug were present
+    // (Task 5 shipped ten such tests that could not tell the two apart).
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:screwfix",
+          kind: "group_work_amount",
+          merchantKey: "screwfix",
+          workPence: 11_100,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      workUsePercent: number;
+    }[];
+    for (const input of inputs) {
+      expect(input.workUsePercent).toBe(30);
+    }
   });
 });

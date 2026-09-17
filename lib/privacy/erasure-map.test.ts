@@ -35,6 +35,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "parsed_cis_statements",
   "categorize_proposals",
   "live_question_answers",
+  "transaction_dispositions",
   "return_authorizations",
   "tr2_refusals",
   "cis-statements",

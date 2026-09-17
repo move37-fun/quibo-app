@@ -39,6 +39,7 @@
 
 import "server-only";
 import type { TaxRegion } from "@/config/tax-rates";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -125,14 +126,23 @@ export async function loadCaseFigure(
       : { kind: "profile", profileId: subject.profileId };
 
   const store = getLiveQuestionStore();
-  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
-    await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks(owner),
-      store.listVehicles(owner),
-      loadCaseProposals(leadId),
-      store.listAnswerScopes(leadId),
-    ]);
+  const [
+    storedAnswers,
+    locks,
+    knownVehicles,
+    loaded,
+    answerScopes,
+    dispositions,
+  ] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks(owner),
+    store.listVehicles(owner),
+    loadCaseProposals(leadId),
+    store.listAnswerScopes(leadId),
+    // Per CASE, so lead-scoped like the answers — a token and a session must
+    // see the identical set of per-line decisions.
+    getDispositionStore().listDispositions(leadId),
+  ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund, with nothing on screen to say
@@ -148,6 +158,14 @@ export async function loadCaseFigure(
   // "they have no scope": reading it as the latter applies every stored answer
   // as still current and re-asks nothing a later upload widened.
   if (answerScopes === null) return { kind: "unreadable" };
+
+  // ⚠️ AND THE SAME REFUSAL FOR THE DISPOSITIONS READ. `null` is "we could not
+  // read what this customer decided per line", which is NOT "they decided
+  // nothing per line": carrying on with an empty map would silently revert
+  // every ledger correction to the merchant group's own answer and compute a
+  // figure the customer has never seen — the same shape of defect as the scopes
+  // read above, arriving by the newer door. Our outage, so `unreadable`.
+  if (dispositions === null) return { kind: "unreadable" };
 
   // Drop any answer a later upload has outgrown BEFORE anything is derived from
   // it. A re-asked group leaves its question outstanding, which `caseFigureFrom`
@@ -166,6 +184,7 @@ export async function loadCaseFigure(
       scopedAnswers,
       locks,
       knownVehicles,
+      dispositions,
       taxYear: context.taxYear,
       // The lead's OWN region, passed through unresolved: the null fallback
       // lives inside `caseFigureFrom` so every caller resolves an absent region

@@ -15,6 +15,7 @@
  * decides what to do with a failed read; this function only derives.
  */
 
+import type { Disposition } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -38,6 +39,20 @@ export interface ReviewSurfaceInput {
   locks: readonly MethodLock[];
   knownVehicles: readonly Vehicle[];
   taxYear: string;
+  /**
+   * This lead's PER-LINE decisions, from `DispositionStore.listDispositions`.
+   *
+   * ⚠️ The caller must have already refused on `null`, exactly as for
+   * `answerScopes`: "we could not read what this customer decided per line" is
+   * not "they decided nothing", and reading it as the latter silently reverts
+   * every ledger correction to the merchant group's own answer while the screen
+   * carries on rendering. The type here is non-nullable so that refusal cannot
+   * be forgotten inside this function.
+   *
+   * Handed to `buildQuestions` AND to `buildExpenseForm` (which passes it on to
+   * `applyAnswers` internally), so both screens ask and claim from one map.
+   */
+  dispositions?: ReadonlyMap<string, Disposition>;
 }
 
 export interface ReviewSurface {
@@ -106,15 +121,20 @@ export function deriveReviewSurface(input: ReviewSurfaceInput): ReviewSurface {
     input.answerScopes,
   );
 
+  // ONE map for both derivations below — see `ReviewSurfaceInput.dispositions`.
+  const dispositions = input.dispositions ?? new Map();
+
   const questions = buildQuestions(
     input.proposals,
     scopedAnswers,
     input.locks,
     input.knownVehicles,
+    dispositions,
   );
 
   const expenseForm = buildExpenseForm({
     proposals: input.proposals,
+    dispositions,
     // Already filtered above, with the stale half passed through so a re-asked
     // field can offer the old value as a suggestion.
     answers: scopedAnswers,

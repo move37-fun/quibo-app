@@ -1,0 +1,837 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  type ExpenseCategoryId,
+  expenseCategoryById,
+} from "@/config/expense-categories";
+import {
+  filterLedger,
+  type LedgerFilter,
+  type LedgerRow,
+} from "@/lib/dispositions/ledger";
+import type { NotEditableReason } from "@/lib/dispositions/resolve";
+import {
+  NOT_BUSINESS,
+  TRANSACTION_CATEGORIES,
+} from "@/lib/expense-form/transaction-categories";
+import { formatPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { cn } from "@/lib/utils";
+import { CATEGORY_SELECT_CLASS, CategoryOptions } from "./CategoryOptions";
+import { useStatementOpener } from "./StatementOpener";
+
+/** The correction a row's control posts. */
+interface LedgerEdit {
+  lineKey: string;
+  merchantKey: string;
+  category: ExpenseCategoryId | null;
+  workUsePercent: number;
+}
+
+/**
+ * How long a correction sits on screen before it is actually sent.
+ *
+ * ⛔ THE WRITE IS DEFERRED, AND THAT IS WHAT MAKES "UNDO" HONEST.
+ * `transaction_dispositions` is append-only by database trigger, so a row
+ * cannot be un-written: an undo that posted the PREVIOUS values back would have
+ * to stamp them `decidedBy: "line"`, and that tag means "an explicit, later,
+ * narrower statement by the customer about this one payment". It is what
+ * EXEMPTS a row from `reconcileGroupLines`' group-share cap
+ * (lib/live-questions/apply.ts). Restoring a `"suggested"` predecessor would
+ * file the AI's own guess as the customer's decision; restoring a `"bulk"` one
+ * would freeze the group answer's current share into a row the cap can never
+ * touch again, which is precisely the over-claim route that exemption warns
+ * about. So undo cancels the send rather than reversing it, and nothing the
+ * subbie retracted is ever written.
+ */
+const UNDO_WINDOW_MS = 6000;
+
+/**
+ * Every payment in a case, one row each, correctable one at a time.
+ *
+ * WHY THIS EXISTS. `GroupLines` discloses the payments behind ONE merchant
+ * group, nested inside the question that group is answering; this is the flat
+ * view across every group at once (`buildLedger`, Task 9), which is what lets
+ * a subbie find a specific payment or check the whole case rather than one
+ * group at a time.
+ *
+ * ⚠️ THIS IS THE ONLY SURFACE THAT WRITES A PER-LINE DECISION. `onSave`
+ * defaults to posting `POST /api/dashboard/dispositions`, which is the one
+ * route that may stamp `decidedBy: "line"`; the prop exists so a test can
+ * observe the payload without a network, not so another caller can supply a
+ * different write path.
+ *
+ * PROVENANCE IS THE POINT OF THIS SCREEN. Every row says who decided it: "We
+ * suggested this" (the AI's own fall-back reading, no disposition row yet),
+ * "From your group answer" (the merchant-group question), or "You changed
+ * this" (an explicit per-line override). That labelling is what makes the
+ * case total trustworthy, so the wording here is pinned by test and must not
+ * drift.
+ *
+ * `initialFilter` narrows the rows once, at mount, through the SAME
+ * `filterLedger` a sweep card and the interactive chips (Task 12) will later
+ * call — it is how a sweep card's "See the 7 payments" link opens this
+ * component straight onto one merchant group's rows.
+ *
+ * MULTI-SELECT (Task 12) IS A SEPARATE ENTRY POINT INTO THE SAME PENDING/UNDO
+ * MACHINERY, NOT A SECOND ONE BESIDE IT. `pending` holds an array of
+ * `LedgerEdit` (one element for a single-row correction, several for a bulk
+ * one), and `flush`/the undo timer/the unmount flush/the `beforeunload` guard
+ * all operate on that array uniformly — two parallel pending-edit mechanisms
+ * would be free to drift, and this component already carries enough state.
+ * ⛔ **A bulk change gets the SAME undo window a single-row one does — this
+ * was reconsidered and reversed after the first pass shipped an immediate
+ * send.** The immediate version inverted the risk it should have reduced: a
+ * bulk action is the more consequential mistake (a stray tap on the wrong
+ * category after "select all" commits N rows at once), so it is the LAST
+ * place to remove the six-second window that a single-row edit still gets.
+ * Two things stay true across both shapes:
+ *  - Still ONE request for the whole selection (`post([...])` once, when the
+ *    window closes), never one per row — the route pays for five reads plus a
+ *    full `applyAnswers` on every call, so a per-row loop would multiply that
+ *    cost by the batch size.
+ *  - Every batched edit reuses `LedgerEdit` and lands in the SAME `applied`
+ *    overlay the per-row path writes to, so it renders `source: "line"` and
+ *    "You changed this" — never a `"bulk"` reading. That is not a convention
+ *    to remember: `POST /api/dashboard/dispositions` stamps every row it
+ *    writes `decidedBy: "line"` regardless of caller, and this overlay mirrors
+ *    what the server actually persists. A hand-ticked selection is genuinely a
+ *    set of individual line decisions, which is what "You changed this" says.
+ *
+ * A row offers its selection checkbox only when it is BOTH `editable` (a
+ * proof of ownership was given) and correctable on its own
+ * (`notEditableReason === null`) — the identical eligibility the per-row
+ * control already declines on, so "select all" can never gather a line the
+ * route would 409 back, and there is never a checkbox with nothing behind it.
+ *
+ * Starting a bulk change FLUSHES any edit still waiting out ITS OWN undo
+ * window first — a single row, or an earlier bulk batch — exactly as a second
+ * single-row correction already does (see `save`), so a correction already on
+ * screen is never silently dropped by a bulk action that runs before its
+ * window closes. `flush` reverts only the KEYS in the batch that failed (a
+ * functional `Map` update over that batch's own `lineKey`s), never a snapshot
+ * of the whole overlay — a snapshot restore would be able to resurrect an
+ * edit a DIFFERENT, concurrently-failing flush had just correctly removed.
+ */
+export function TransactionLedger({
+  rows,
+  initialFilter,
+  ownership,
+  onSave,
+}: {
+  rows: readonly LedgerRow[];
+  initialFilter?: LedgerFilter;
+  /**
+   * How this caller proves it may act on the case — the SAME discriminant
+   * `POST /api/dashboard/answers` takes, so the dashboard and the token
+   * journey mount one component rather than two spellings of it.
+   *
+   * Absent means READ-ONLY: no control is offered at all. That is the honest
+   * rendering for a surface with no proof to send, and it keeps every existing
+   * mount of this component unchanged.
+   */
+  ownership?: CaseOwnership;
+  /** Test seam. Production callers leave this alone — see the module doc. */
+  onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
+}) {
+  const filtered = useMemo(
+    () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
+    [rows, initialFilter],
+  );
+
+  /**
+   * Corrections already applied on screen, keyed by `lineKey` — both the one
+   * awaiting its send and every one already sent. Overlaid onto `rows` below
+   * rather than mutating them: `rows` is server-derived and re-renders on the
+   * next navigation, at which point the overlay is simply redundant.
+   */
+  const [applied, setApplied] = useState<ReadonlyMap<string, LedgerEdit>>(
+    new Map(),
+  );
+  /**
+   * The batch still inside its undo window, if any — ONE element for a
+   * single-row correction, several for a bulk one. Always the whole array
+   * that will be sent together in one request when the window closes.
+   */
+  const [pending, setPending] = useState<readonly LedgerEdit[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  /** Which row has its controls open. One at a time: this is a correction, not a form. */
+  const [editing, setEditing] = useState<string | null>(null);
+
+  /** Line keys the subbie has ticked for a bulk "Set all" action. */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  /** Whether the "Set all" category menu is open. */
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+
+  const post = useCallback(
+    async (edits: readonly LedgerEdit[]): Promise<boolean> => {
+      if (onSave) return onSave(edits);
+      if (!ownership) return false;
+      const res = await fetch("/api/dashboard/dispositions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ownership, edits }),
+      });
+      return res.ok;
+    },
+    [onSave, ownership],
+  );
+
+  /**
+   * Send one deferred batch (one edit for a single-row correction, several
+   * for a bulk one), reverting only ITS OWN rows if the write did not land.
+   *
+   * ⚠️ REVERTING ON FAILURE IS NOT OPTIONAL. Leaving the optimistic rows in
+   * place after a failed write is the invisible disagreement this whole plan
+   * exists to avoid: the screen would show a correction the return does not
+   * carry, and nothing would say so.
+   *
+   * ⛔ A FUNCTIONAL DELETE OF THIS BATCH'S OWN KEYS, NEVER A SNAPSHOT RESTORE.
+   * Two batches can be in flight and fail independently (a flushed single-row
+   * edit and a bulk write started after it, say); a snapshot taken before
+   * EITHER started would restore whatever the other one had already correctly
+   * reverted, resurrecting a write that failed. Deleting only this batch's own
+   * `lineKey`s cannot clobber a concurrent caller's own revert.
+   */
+  const flush = useCallback(
+    async (edits: readonly LedgerEdit[]) => {
+      const ok = await post(edits);
+      if (ok) return;
+      const failedKeys = new Set(edits.map((e) => e.lineKey));
+      setApplied((prev) => {
+        const next = new Map(prev);
+        for (const key of failedKeys) next.delete(key);
+        return next;
+      });
+      setFailed("We couldn't save that change. Please try again.");
+    },
+    [post],
+  );
+
+  /**
+   * ⚠️ HELD IN A REF AS WELL AS STATE so the unmount cleanup below can read the
+   * CURRENT pending batch without re-subscribing (and therefore re-arming) the
+   * timer on every render.
+   */
+  const pendingRef = useRef<readonly LedgerEdit[] | null>(null);
+  pendingRef.current = pending;
+
+  // The undo window itself. When it expires the edit is sent; `undo` clears
+  // `pending` first, which cancels this effect's timer before it ever fires.
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => {
+      setPending(null);
+      void flush(pending);
+    }, UNDO_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [pending, flush]);
+
+  // ⚠️ FLUSH ON UNMOUNT, never discard. The subbie has already seen the row
+  // change, so navigating away inside the undo window must COMMIT it: silently
+  // dropping the write would leave the case disagreeing with what they were
+  // shown, which is the failure mode the undo window itself is designed around.
+  // Deliberately empty deps — this runs once, at unmount, over whatever the ref
+  // holds then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only flush
+  useEffect(() => {
+    return () => {
+      const outstanding = pendingRef.current;
+      if (outstanding) void flush(outstanding);
+    };
+  }, []);
+
+  // ⛔ THE OTHER HALF OF THE SAME GUARD, for the exits React cannot see: a
+  // reload, a closed tab, a typed URL. React's unmount cleanup above does NOT
+  // run for those, so without this the deferred write is simply lost and the
+  // subbie has been shown a change that never happened. If the dropped edit was
+  // "not for the business", the line stays claimed: an over-claim they believe
+  // they already corrected.
+  //
+  // A WARNING, NOT A FLUSH, and NOT because a flush is impossible —
+  // `navigator.sendBeacon` and `fetch(..., {keepalive: true})` exist precisely
+  // to make an unload-time write deliverable, and one edit is a few hundred
+  // bytes against sendBeacon's 64KB cap. Three reasons it is still a warning:
+  //
+  //  1. IT PRESERVES UNDO. The window's whole purpose is that nothing is
+  //     written until it closes. A beacon fired on unload writes an edit the
+  //     subbie may have been about to retract, and the table is append-only, so
+  //     that write cannot be taken back.
+  //  2. It matches the repo's only existing guard of this kind
+  //     (components/file-help/PrepareReturnForm.tsx), so there is one spelling
+  //     of "you have unsaved work" rather than two.
+  //  3. It never silently loses anything: the decision goes to the person who
+  //     made the change, and choosing to stay lets the ordinary timer run and
+  //     the write land.
+  useEffect(() => {
+    if (!pending) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Still required by some browsers to trigger the prompt; the string
+      // itself has been ignored for years, so no copy is worth writing here.
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
+
+  const save = (edit: LedgerEdit) => {
+    setFailed(null);
+    setEditing(null);
+    // A second correction while one is still waiting: send the first
+    // immediately rather than dropping it, so two edits in quick succession
+    // both land and land in order. Re-editing the SAME row while its own
+    // window is still open is the one exception — that outstanding entry is
+    // about to be overwritten below anyway, so flushing its stale value first
+    // would be a wasted, superseded request rather than a saved one.
+    const outstanding = pendingRef.current;
+    const isSameRowStillPending =
+      outstanding !== null &&
+      outstanding.length === 1 &&
+      outstanding[0].lineKey === edit.lineKey;
+    if (outstanding && !isSameRowStillPending) {
+      void flush(outstanding);
+    }
+    setApplied((prev) => new Map(prev).set(edit.lineKey, edit));
+    setPending([edit]);
+  };
+
+  const undo = () => {
+    const outstanding = pending;
+    if (!outstanding) return;
+    setPending(null);
+    setApplied((prev) => {
+      const next = new Map(prev);
+      for (const edit of outstanding) next.delete(edit.lineKey);
+      return next;
+    });
+  };
+
+  // The rows as the customer currently sees them: server truth with this
+  // session's own corrections laid over it. `source: "line"` on an overlaid row
+  // is the truth about it — the customer did change it — and matches what the
+  // next server render will say.
+  const visibleRows = useMemo(
+    () =>
+      filtered.map((row) => {
+        const edit = applied.get(row.lineKey);
+        return edit
+          ? {
+              ...row,
+              category: edit.category,
+              workUsePercent: edit.workUsePercent,
+              source: "line" as const,
+            }
+          : row;
+      }),
+    [filtered, applied],
+  );
+
+  const editable = ownership !== undefined || onSave !== undefined;
+
+  // ⚠️ C2: THE ONE PLACE "SELECTABLE" IS DECIDED. A row with a
+  // `notEditableReason` is filtered out HERE, at the source, rather than
+  // filtered again when a batch is built — so "select all" cannot gather a
+  // line the route would refuse, and there is never a checkbox for a control
+  // that would 409 the whole batch it sits in.
+  const selectableLineKeys = editable
+    ? visibleRows
+        .filter((r) => r.notEditableReason === null)
+        .map((r) => r.lineKey)
+    : [];
+  const allSelected =
+    selectableLineKeys.length > 0 &&
+    selectableLineKeys.every((k) => selected.has(k));
+
+  const toggleSelected = (lineKey: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(lineKey)) next.delete(lineKey);
+      else next.add(lineKey);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? new Set() : new Set(selectableLineKeys));
+  };
+
+  /**
+   * Set one category (or "not for the business") on every selected row.
+   * Goes through the SAME pending/undo machinery a single-row `save` does —
+   * see the module doc's "MULTI-SELECT" section for why this is one request
+   * for the whole batch, sent when ITS OWN undo window closes, rather than a
+   * loop over the per-row path or a second, immediate write path beside it.
+   */
+  const applyBulkCategory = (category: ExpenseCategoryId | null) => {
+    setBulkMenuOpen(false);
+    setFailed(null);
+    const targets = visibleRows.filter((r) => selected.has(r.lineKey));
+    if (targets.length === 0) return;
+    const edits: LedgerEdit[] = targets.map((row) => ({
+      lineKey: row.lineKey,
+      merchantKey: row.merchantKey,
+      category,
+      // "Not for the business" claims nothing, so its share is 0 — same rule
+      // as the per-row control. Any real category keeps the row's OWN
+      // existing share rather than resetting it: setting a category in bulk
+      // says nothing about how much of any one payment was for work.
+      workUsePercent: category === null ? 0 : row.workUsePercent,
+    }));
+
+    // Nothing is silently lost: any batch still waiting out ITS OWN undo
+    // window — a single row, or an earlier bulk one — is cancelled and sent
+    // NOW, in its own request, before this batch starts its own window. Same
+    // rule `save` applies to a second single-row correction, generalised to
+    // whatever `pending` currently holds.
+    const outstanding = pendingRef.current;
+    if (outstanding) {
+      setPending(null);
+      void flush(outstanding);
+    }
+
+    // Optimistic, exactly like the per-row path: the rows change and the
+    // selection bar is replaced by the SAME undo bar a single edit uses,
+    // before anything is sent. `flush` (fired when this batch's own window
+    // closes) reverts only THESE rows on failure — see its own doc comment
+    // for why that must be a functional delete, not a snapshot restore.
+    setApplied((prev) => {
+      const next = new Map(prev);
+      for (const edit of edits) next.set(edit.lineKey, edit);
+      return next;
+    });
+    setSelected(new Set());
+    setPending(edits);
+  };
+
+  return (
+    <div>
+      {/* ⚠️ AN UNDO BAR, NEVER A CONFIRM DIALOG. A dialog asks a subbie to
+          commit before they can see what the change did; the bar lets the row
+          change at once and offers a way back. It sits ABOVE the list so it is
+          on screen wherever in a four-hundred-row ledger the corrected payment
+          happens to be. `aria-live` so it is announced rather than merely
+          drawn. */}
+      {pending ? (
+        <div
+          data-testid="ledger-undo"
+          aria-live="polite"
+          className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm"
+        >
+          {/* ⚠️ IT MUST NOT SAY "SAVED". Nothing has been written yet: the
+              write is what the undo window defers. Claiming a save here and
+              then losing the edit to a closed tab would be a lie the subbie
+              acts on, and for a "not for the business" correction it would
+              leave spend claimed that they believe they removed. Singular vs
+              plural is the only difference between a single-row and a bulk
+              change — both wait out the identical window. */}
+          <span>
+            {pending.length === 1
+              ? "Changed this payment."
+              : `Changed ${pending.length} payments.`}
+          </span>
+          <Button type="button" variant="subtle-link" size="xs" onClick={undo}>
+            Undo
+          </Button>
+        </div>
+      ) : null}
+      {failed ? (
+        <p
+          data-testid="ledger-save-error"
+          aria-live="polite"
+          className="mb-2 text-destructive text-sm"
+        >
+          {failed}
+        </p>
+      ) : null}
+      {/* ⚠️ ONLY RENDERED WHEN THERE IS AT LEAST ONE SELECTABLE ROW — an empty
+          "Select all" is a dead control. Native checkbox + a plain button-and-
+          list menu, deliberately NOT Base UI's Select: that component needs a
+          pointerDown/pointerUp/click sequence to open and choose in jsdom (see
+          `.claude/rules/design-system.md`), where a plain click must work. */}
+      {editable && selectableLineKeys.length > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              data-testid="ledger-select-all"
+              aria-label="Select every correctable payment"
+              checked={allSelected}
+              onChange={toggleSelectAll}
+              className="size-4"
+            />
+            Select all
+          </label>
+          {selected.size > 0 ? (
+            <div
+              data-testid="ledger-bulk-bar"
+              className="relative flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-1.5"
+            >
+              <span>{selected.size} selected</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => setBulkMenuOpen((open) => !open)}
+              >
+                Set all
+              </Button>
+              {bulkMenuOpen ? (
+                // `div`/`div`, not `ul`/`li`: a list semantics is wrong here
+                // (Biome's own `noNoninteractiveElementToInteractiveRole`
+                // flags a `ul`/`li` carrying an interactive `option` role),
+                // and this is a small custom menu, not a native select — see
+                // the comment above on why Base UI's Select is not used here.
+                <div
+                  role="listbox"
+                  aria-label="Set a category for every selected payment"
+                  className="absolute top-full left-0 z-10 mt-1 flex max-w-64 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1 text-foreground shadow-md"
+                >
+                  {TRANSACTION_CATEGORIES.map((c) => (
+                    <div
+                      key={c.id}
+                      role="option"
+                      aria-selected={false}
+                      tabIndex={0}
+                      className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                      onClick={() => applyBulkCategory(c.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          applyBulkCategory(c.id);
+                        }
+                      }}
+                    >
+                      {c.label}
+                    </div>
+                  ))}
+                  <div
+                    role="option"
+                    aria-selected={false}
+                    tabIndex={0}
+                    className="cursor-pointer rounded-md px-2 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                    onClick={() => applyBulkCategory(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        applyBulkCategory(null);
+                      }
+                    }}
+                  >
+                    Not for the business
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <ul data-slot="transaction-ledger" className="text-sm">
+        {visibleRows.map((row) => (
+          <li
+            key={row.lineKey}
+            data-testid="ledger-row"
+            className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
+          >
+            {/* One checkbox per correctable row, feeding the "Set all" bar
+                above — never rendered for a row `notEditableReason` has
+                already declined, so a batch can never gather a line the route
+                would refuse (see the module doc's C2 note). */}
+            {editable && row.notEditableReason === null ? (
+              <input
+                type="checkbox"
+                data-testid={`ledger-select-${row.lineKey}`}
+                aria-label={`Select ${row.description}`}
+                checked={selected.has(row.lineKey)}
+                onChange={() => toggleSelected(row.lineKey)}
+                className="mt-1.5 size-4 shrink-0"
+              />
+            ) : null}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
+              `GroupLines`: five-plus columns do not fit a phone, and without
+              both the description is the only flexible column, so it absorbs
+              every pixel the others do not want and wraps character by
+              character into a ribbon (Gabriel, 10 Sep 2026). */}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="text-muted-foreground">{row.date}</span>
+                {/* Raw bank narrative, rendered as text, never as markup.
+                `break-words` lets a long narrative wrap onto a second line
+                rather than being truncated with no way to read the tail;
+                `title` covers the pointer-device hover case. */}
+                <span
+                  data-testid="ledger-row-description"
+                  className="min-w-[12rem] flex-1 break-words"
+                  title={row.description}
+                >
+                  {row.description}
+                </span>
+                <span className="tabular-nums">
+                  {formatPence(row.amountPence)}
+                </span>
+                <span className="shrink-0 text-muted-foreground">
+                  {row.category === null
+                    ? "Not yet classified"
+                    : (expenseCategoryById(row.category)?.label ??
+                      "Not yet classified")}
+                </span>
+                <StatementCell fileIndex={row.sourceFileIndex} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                <span>{provenanceLabel(row.source)}</span>
+                {/* Only shown away from 100%: "100% for work" explains nothing and
+                is noise on every single row, since 100 is the default. */}
+                {row.workUsePercent !== 100 ? (
+                  <span>{row.workUsePercent}% for work</span>
+                ) : null}
+                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key.
+                  `EditCell` seeds its draft from the row once, and closing the
+                  control does not unmount it, so without this a subbie who
+                  corrects a payment and reopens it would be shown the values
+                  from BEFORE their own change, and an Undo would leave the
+                  stale draft in place too. Remounting on a value change reseeds
+                  the draft from what is actually on screen. */}
+                <EditCell
+                  key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                  row={row}
+                  editable={editable}
+                  open={editing === row.lineKey}
+                  onOpen={() => {
+                    setFailed(null);
+                    setEditing(row.lineKey);
+                  }}
+                  onCancel={() => setEditing(null)}
+                  onSave={save}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * What a subbie is told instead of being offered the control.
+ *
+ * ⚠️ TWO SENTENCES, NOT ONE. A merchant we have never classified is a different
+ * fact from one whose claim is decided as a whole, and telling someone the
+ * second when the first is true sends them looking for an answer they have not
+ * been asked for.
+ */
+const NOT_EDITABLE_COPY: Record<NotEditableReason, string> = {
+  not_classified:
+    "We haven't sorted this merchant out yet, so there's nothing to change on one payment.",
+  decided_as_a_whole:
+    "We work this merchant out as a whole, so you can't change one payment here. Change your answer about the merchant instead.",
+};
+
+/**
+ * One payment's "Change this" control: a category picker and a work share.
+ *
+ * ⛔ IT DECLINES RATHER THAN DOING NOTHING. A group whose claim ignores
+ * per-line decisions (`LedgerRow.notEditableReason` non-null, ultimately from
+ * `applyAnswers`' own `lineEditableMerchantKeys`) gets a sentence saying so
+ * instead of a button, because a control that writes a row nothing reads is
+ * worse than no control at all: the subbie would click, watch the row change,
+ * and find their refund unmoved with nothing to explain it.
+ * `POST /api/dashboard/dispositions` refuses the same lines from the same call,
+ * so this is a disclosure of a real rule rather than the rule itself.
+ */
+function EditCell({
+  row,
+  editable,
+  open,
+  onOpen,
+  onCancel,
+  onSave,
+}: {
+  row: LedgerRow;
+  editable: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onCancel: () => void;
+  onSave: (edit: LedgerEdit) => void;
+}) {
+  // `NOT_BUSINESS` is the sentinel for "not for the business"; a real category
+  // shows as itself. Seeded from what the row currently says, so opening the
+  // control and saving with no change is a no-op the customer can see is one.
+  //
+  // ⛔ THAT SENTENCE WAS FALSE FOR THE SHARE UNTIL `buildLedger` RECONCILED IT,
+  // and the gap was an over-claim rather than a cosmetic one. `row.workUsePercent`
+  // used to be the raw stored value — an invented 100 for a line with no
+  // disposition row — while the claim path gave that same line the group's own
+  // share. Saving without touching anything therefore posted the 100 back as a
+  // `"line"` row, which `reconcileGroupLines` deliberately EXEMPTS from the
+  // group-share cap: six £100 payments under a 40%-private apportionment became
+  // £400 against the group path's £360. `buildLedger` now passes both fields
+  // through `reconciledWorkUsePercent`, the same function the claim uses, so
+  // seeding from the row is safe BECAUSE the row and the claim now agree. Do not
+  // reintroduce a raw share here.
+  const [choice, setChoice] = useState<string>(row.category ?? NOT_BUSINESS);
+  const [shareText, setShareText] = useState<string>(
+    String(row.workUsePercent),
+  );
+
+  if (!editable) return null;
+
+  if (row.notEditableReason !== null) {
+    return (
+      <span data-testid="ledger-row-not-editable" className="shrink-0">
+        {NOT_EDITABLE_COPY[row.notEditableReason]}
+      </span>
+    );
+  }
+
+  if (!open) {
+    return (
+      <span className="shrink-0">
+        <Button type="button" variant="subtle-link" size="xs" onClick={onOpen}>
+          Change this
+        </Button>
+      </span>
+    );
+  }
+
+  const notBusiness = choice === NOT_BUSINESS;
+  const share = Number.parseInt(shareText, 10);
+  // Refused rather than coerced: a blank or out-of-range share is a question
+  // about what the customer meant, and guessing at it puts a figure they never
+  // gave onto their return. The route refuses the same values.
+  const shareValid = Number.isInteger(share) && share >= 0 && share <= 100;
+
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`cat-${row.lineKey}`}>
+        What was this payment for?
+      </label>
+      <select
+        id={`cat-${row.lineKey}`}
+        className={cn(CATEGORY_SELECT_CLASS, "max-w-56")}
+        value={choice}
+        onChange={(e) => setChoice(e.target.value)}
+      >
+        <CategoryOptions notBusinessLabel="Not for the business" />
+      </select>
+      {/* Hidden for "not for the business": such a line claims nothing, so a
+          work share for it is a figure with no meaning. The saved value is 0,
+          set below, never whatever was last typed here. */}
+      {notBusiness ? null : (
+        <>
+          <label className="sr-only" htmlFor={`share-${row.lineKey}`}>
+            How much of it was for work?
+          </label>
+          <Input
+            id={`share-${row.lineKey}`}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            className="h-8 w-20"
+            value={shareText}
+            aria-invalid={shareValid ? undefined : true}
+            onChange={(e) => setShareText(e.target.value)}
+          />
+          <span>% for work</span>
+        </>
+      )}
+      <Button
+        type="button"
+        variant="secondary"
+        size="xs"
+        disabled={!notBusiness && !shareValid}
+        onClick={() =>
+          onSave({
+            lineKey: row.lineKey,
+            merchantKey: row.merchantKey,
+            category: notBusiness ? null : (choice as ExpenseCategoryId),
+            // ⚠️ 0, NOT the typed share, for a line the customer has just said
+            // was not for the business. Carrying a stale 100 across would
+            // record "not for the business, fully work-use", which reads as a
+            // contradiction in the evidence pack even though it claims nothing.
+            workUsePercent: notBusiness ? 0 : share,
+          })
+        }
+      >
+        Save
+      </Button>
+      <Button type="button" variant="subtle-link" size="xs" onClick={onCancel}>
+        Cancel
+      </Button>
+    </span>
+  );
+}
+
+/** Who decided this row's category, in the customer's own words. */
+function provenanceLabel(source: LedgerRow["source"]): string {
+  switch (source) {
+    case "suggested":
+      return "We suggested this";
+    case "bulk":
+      return "From your group answer";
+    case "line":
+      return "You changed this";
+  }
+}
+
+/**
+ * "Statement" button on one payment, opening the document it was transcribed
+ * from.
+ *
+ * Gated on BOTH `sourceFileIndex !== null` AND an opener being present in the
+ * tree, exactly like `GroupLines`' `StatementLink` — the same shared rule,
+ * applied identically on both surfaces so a subbie never sees them disagree
+ * about when a Statement control appears. With no opener there is genuinely
+ * nothing to address (no reconciled batch, or mounted outside a
+ * `StatementOpenerProvider`), and a button that does nothing when clicked is
+ * a dead control, worse than no control at all (Gabriel, ruling on this
+ * task's fix round 1).
+ *
+ * A BUTTON, not an `<a href>`: there is no URL until one is minted, the
+ * bucket is private, the signed URL lives 60 seconds, and minting it is an
+ * audited disclosure — a link would mean minting one per row on every page
+ * load.
+ */
+function StatementCell({ fileIndex }: { fileIndex: number | null }) {
+  const openStatement = useStatementOpener();
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // `=== null`, never a falsy test: 0 is the FIRST file of a batch and
+  // therefore the commonest value, so `!fileIndex` would hide the button on
+  // most single-file uploads.
+  if (fileIndex === null || !openStatement) return null;
+
+  return (
+    <span className="shrink-0">
+      <Button
+        type="button"
+        variant="subtle-link"
+        size="xs"
+        disabled={opening}
+        onClick={() => {
+          setError(null);
+          setOpening(true);
+          openStatement(fileIndex)
+            .catch((cause: unknown) => {
+              setError(
+                cause instanceof Error && cause.message
+                  ? cause.message
+                  : "We couldn't open that statement. Please try again.",
+              );
+            })
+            .finally(() => setOpening(false));
+        }}
+      >
+        {opening ? "Opening…" : "Statement"}
+      </Button>
+      {error ? (
+        <span className="mt-0.5 block text-destructive text-xs">{error}</span>
+      ) : null}
+    </span>
+  );
+}

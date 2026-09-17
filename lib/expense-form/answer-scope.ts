@@ -71,6 +71,13 @@ import { lineKeys, scopeStillCovers } from "./scope";
  * merchant-keyed category answers, so both COULD age out when a later upload
  * widens the group; adding `personal_spend:` would change what already-stored
  * answers mean and needs its own decision. See the spec's §4.2.
+ *
+ * ⛔ MODULE-PRIVATE, AND DELIBERATELY SO. It was exported for the disposition
+ * dual-write, which then reached the same fact through the
+ * `groupScopedMerchantKey` accessor below instead — a better door, because it
+ * hands a caller the merchant key rather than a list to re-derive it from, so
+ * no caller can implement `startsWith` a second, subtly different way. Nothing
+ * imports the array today. Export the ACCESSOR, never the list.
  */
 const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
   "confirm_batch:",
@@ -99,7 +106,8 @@ function merchantKeyFromQuestionId(id: string): string {
  * The merchant group this question id is ABOUT, or null when it is not
  * group-scoped at all (case-level or per-vehicle).
  *
- * ⚠️ EXPORTED SO THE WRITE SIDE CANNOT DISAGREE WITH THE READ SIDE. Whatever
+ * ⚠️ THE ONE EXPORTED DOOR ONTO THE PREFIX LIST, SO THE WRITE SIDE CANNOT
+ * DISAGREE WITH THE READ SIDE. Whatever
  * `splitByScope` below will later compare a stored digest against is decided
  * by `GROUP_SCOPED_QUESTION_ID_PREFIXES`, and `POST /api/dashboard/answers`
  * has to stamp a scope for exactly that set — no wider (a digest nothing

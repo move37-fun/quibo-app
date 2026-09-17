@@ -62,6 +62,8 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { buildLedger } from "@/lib/dispositions/ledger";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type {
@@ -76,6 +78,7 @@ import {
 } from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
@@ -272,12 +275,17 @@ export default async function QuestionsPage({
   };
 
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
-    store.listAnswers(selectedCase.leadId),
-    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
-    store.listVehicles({ kind: "profile", profileId: profile.id }),
-    store.listAnswerScopes(selectedCase.leadId),
-  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      store.listAnswers(selectedCase.leadId),
+      store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+      store.listVehicles({ kind: "profile", profileId: profile.id }),
+      store.listAnswerScopes(selectedCase.leadId),
+      // The per-line decisions from the ledger. Per CASE, so lead-scoped even
+      // here where the artefacts above are profile-scoped: a payment belongs to
+      // the case, not to the person who happened to decide it.
+      getDispositionStore().listDispositions(selectedCase.leadId),
+    ]);
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE WHOLE PAGE. `null` is "we could not
   // read what these answers were about", which is NOT the same as "they have
@@ -285,7 +293,13 @@ export default async function QuestionsPage({
   // still current and hand the customer a figure that may cover spend they
   // have never seen. The retry card is the same one a failed proposals read
   // shows, for the same reason.
-  if (answerScopes === null) return <LoadFailureNotice stations={stations} />;
+  // ⚠️ AND A FAILED DISPOSITIONS READ REFUSES IT TOO, for the same reason:
+  // `null` is "we could not read what this customer decided per line", not
+  // "they decided nothing per line". Rendering with an empty map would show
+  // every ledger correction silently reverted to the merchant group's own
+  // answer, and the figure below it would move with them.
+  if (answerScopes === null || dispositions === null)
+    return <LoadFailureNotice stations={stations} />;
 
   // Categorise is now WIRED: proposals from EVERY batch this case has, merged
   // (16 Sep 2026), become the per-merchant questions. It read the newest batch
@@ -341,9 +355,40 @@ export default async function QuestionsPage({
     answerScopes,
     locks,
     knownVehicles,
+    dispositions,
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+
+  // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
+  // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
+  // `POST /api/dashboard/dispositions` MAKES, over the SAME five reads
+  // (proposals, scopedAnswers, locks, knownVehicles, dispositions) with the
+  // SAME profile-scoped artefact owner this branch already uses — so the
+  // ledger can never offer a per-line control the route would then 409, or
+  // withhold one it would accept. Built once, here, and forwarded unchanged
+  // to `ExpenseFormPage` (which forwards it to every `ExpenseCardView`)
+  // rather than re-derived per card.
+  const applied = applyAnswers(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
+  const proposalsByMerchantKey = new Map(
+    proposals.map((p) => [p.group.merchantKey, p]),
+  );
+  const ledgerRows = buildLedger(
+    proposals.map((p) => p.group),
+    proposalsByMerchantKey,
+    dispositions,
+    // Both facts together: which groups may be corrected line by line, and the
+    // share each group's own answers imply — so a suggested line is shown (and
+    // its "Change this" control seeded) with the figure the claim will actually
+    // use rather than a bare 100.
+    applied,
+  );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -400,6 +445,7 @@ export default async function QuestionsPage({
           answers: scopedAnswers,
           locks,
           knownVehicles,
+          dispositions,
         });
 
     const changePanel =
@@ -424,7 +470,11 @@ export default async function QuestionsPage({
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
     const correctionForm = alreadyAuthorized ? null : (
-      <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+      <ExpenseFormPage
+        ownership={sessionOwnership}
+        form={expenseForm}
+        ledgerRows={ledgerRows}
+      />
     );
 
     // Everything asked has been answered — but with statements still unprocessed
@@ -474,6 +524,7 @@ export default async function QuestionsPage({
       scopedAnswers,
       locks,
       knownVehicles,
+      dispositions,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told
@@ -665,7 +716,11 @@ export default async function QuestionsPage({
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}
       >
-        <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+        <ExpenseFormPage
+          ownership={sessionOwnership}
+          form={expenseForm}
+          ledgerRows={ledgerRows}
+        />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
