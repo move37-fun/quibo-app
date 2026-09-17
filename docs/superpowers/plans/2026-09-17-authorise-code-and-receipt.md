@@ -468,11 +468,13 @@ export function authorizeCodeExpiryFrom(now: number): string {
 - [ ] **Step 4: Run it and watch it pass**
 
 Run: `npx vitest run lib/upload/authorize-code.test.ts`
-Expected: PASS, 10 tests.
+Expected: PASS, 12 tests (2 `generateAuthorizeCode` + 3 `hashAuthorizeCode` + 7 `checkAuthorizeCode`).
 
 - [ ] **Step 5: Mutation-check the expiry-before-correctness rule**
 
-Swap the expiry check below the correctness check, re-run, and confirm **"reports expired for a WRONG hash past its expiry"** goes red. Restore. Report which test failed. A rule nothing pins is a rule that will be reordered by the next reader.
+Swap the expiry check below the correctness check, re-run, and confirm **"reports expired for the RIGHT hash past its expiry"** goes red with `expected { outcome: 'ok' } to deeply equal { outcome: 'expired' }`. Restore. Report which test failed.
+
+⚠️ **Only the RIGHT-hash case distinguishes the two orderings, and this was corrected after a real mutation run.** The WRONG-hash case stays green under the mutation: a wrong hash fails `timingSafeEqual` and falls through to the relocated expiry check, reaching the same answer by a different route. The right-hash case is the one that matters, because under the mutated order a correct-but-dead code short-circuits to `ok` and would be accepted. A rule nothing pins is a rule the next reader reorders.
 
 - [ ] **Step 6: Commit**
 
