@@ -22,6 +22,7 @@
  * region is a legitimate state for a case to be in, not a fault.
  */
 import { NextResponse } from "next/server";
+import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
@@ -30,6 +31,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { sendAuthorizeReceipt } from "@/lib/billing/receipt";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -41,6 +43,11 @@ import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import {
+  checkAuthorizeCode,
+  codeUsability,
+  hashAuthorizeCode,
+} from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -91,6 +98,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    code?: unknown;
   };
   try {
     body = await request.json();
@@ -102,6 +110,9 @@ export async function POST(request: Request) {
   // dashboard shape and is read as a session claim, exactly as the answers route
   // reads it, so no already-loaded tab breaks on the deploy.
   const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  // The one-time code presented for the token-branch authorise gate. Read
+  // beside the other body fields; only the token case ever consults it.
+  const presentedCode = typeof body.code === "string" ? body.code.trim() : "";
   const ownership =
     parseCaseOwnership(body.ownership) ??
     (claimedLeadId
@@ -226,6 +237,90 @@ export async function POST(request: Request) {
       // attacker probing tokens would learn a 400 means the lead exists.
       if (!context.taxYear) {
         return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // ⛔ THE CODE IS CHECKED HERE, INSIDE THE TOKEN CASE, because nothing
+      // below the switch may consult `ownership` again and this gate exists
+      // for one door only. Being here also puts it ahead of the outstanding
+      // check, the snapshot and `chargeFilingFee`, which is the required
+      // order: a failed code must never reach the charge.
+      if (AUTHORIZE_CODE_REQUIRED && !presentedCode) {
+        return NextResponse.json({ error: "code_required" }, { status: 409 });
+      }
+      if (presentedCode) {
+        const stored = await getLeadStore().authorizeCodeFor(resolved);
+        // A read failure refuses. Waving an authorise through because we could
+        // not read the credential is the one direction that must not happen.
+        if (!stored) {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+
+        // Usability comes from STORED STATE ALONE, before any hash
+        // comparison and before any attempt is counted: none/expired/burned
+        // collapse into one message (the remedy is the same for all three,
+        // ask for a new code), and none of them may cost the customer a try
+        // — they depend on nothing the customer typed.
+        if (codeUsability(stored, Date.now()) !== "usable") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+
+        // ⛔ THE INCREMENT GATES THE EVALUATION, deliberately in that order.
+        // Evaluating a guess and counting it afterwards lets N concurrent
+        // requests all read the same stale `attempts`, all get compared
+        // against the hash, and still cost only ONE counted attempt — the
+        // limit would bound sequential guessing only, not concurrent. Optimistic
+        // concurrency here (`countAuthorizeCodeAttempt` only wins if the
+        // stored count still equals `stored.attempts`) means a losing
+        // concurrent request never reaches a hash comparison at all.
+        const won = await getLeadStore().countAuthorizeCodeAttempt(
+          resolved,
+          stored.attempts ?? 0,
+        );
+        if (!won) {
+          // Another request guessing concurrently already claimed this
+          // attempt slot. `attemptsRemaining` computed from our own stale
+          // read would be a lie — the real count has already moved past it
+          // — so we report 0 rather than a number we know is wrong.
+          return NextResponse.json(
+            { error: "code_invalid", attemptsRemaining: 0 },
+            { status: 409 },
+          );
+        }
+
+        // We hold the one attempt slot this guess consumes.
+        // `checkAuthorizeCode` re-derives none/expired/burned by delegating
+        // to `codeUsability` internally (so the two cannot drift apart), as
+        // a defensive re-check even though `codeUsability` above already
+        // ruled those out against the same `stored`.
+        const check = checkAuthorizeCode(
+          stored,
+          await hashAuthorizeCode(resolved, presentedCode),
+          Date.now(),
+        );
+        if (check.outcome === "wrong") {
+          if (check.attemptsRemaining <= 0) {
+            await getLeadStore().burnAuthorizeCode(resolved);
+          }
+          return NextResponse.json(
+            {
+              error: "code_invalid",
+              attemptsRemaining: check.attemptsRemaining,
+            },
+            { status: 409 },
+          );
+        }
+        // ⛔ FAIL-CLOSED BACKSTOP: the usability pre-check above should make
+        // "none"/"expired"/"burned" unreachable here, but this refuses on
+        // any outcome other than "ok" rather than assume the pre-check and
+        // `checkAuthorizeCode` can never disagree. Without this, an outcome
+        // neither branch above anticipates falls straight through to
+        // `leadId = resolved` below and authorises the request.
+        if (check.outcome !== "ok") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+        // outcome is "ok". A correct guess also consumes the attempt slot
+        // won above — harmless, since a code is single-use and this is the
+        // one authorise it will ever grant.
       }
 
       leadId = resolved;
@@ -509,6 +604,16 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+
+  // BOTH DOORS. This is below the ownership switch so token and session
+  // authorisations cannot drift about whether the customer is told. The helper
+  // never throws: the authorisation is already committed, and an SMS outage
+  // must not invite a second authorisation or charge.
+  await sendAuthorizeReceipt({
+    leadId,
+    amountPence:
+      charge?.status === "succeeded" ? (payment?.amountPence ?? null) : null,
+  });
 
   // `feePence` is read off the PAYMENT ROW, never re-derived from config here:
   // the fee was resolved and persisted when the mandate was created, and

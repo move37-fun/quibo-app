@@ -430,6 +430,181 @@ describe("AuthorizationFlow", () => {
   });
 });
 
+describe("AuthorizationFlow — token authorise code", () => {
+  const TOKEN_OWNERSHIP = { kind: "token", token: "tok_live" } as const;
+
+  function response(status: number, body: unknown) {
+    return new Response(JSON.stringify(body), { status });
+  }
+
+  it("reveals the code pane when the token branch requires one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(409, { error: "code_required" })),
+    );
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+
+    expect(await screen.findByLabelText(/6-digit code/i)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /send me a code/i }),
+    ).toBeTruthy();
+  });
+
+  it("requests a code with the token and names the masked mobile", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(409, { error: "code_required" }))
+      .mockResolvedValueOnce(
+        response(200, { ok: true, maskedMobile: "•••••••5678" }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /send me a code/i }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(/sent a code to .*5678/i)).toBeTruthy(),
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/upload/authorize-code");
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      token: "tok_live",
+    });
+  });
+
+  it("does not claim a code was sent when delivery fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(response(409, { error: "code_required" }))
+        .mockResolvedValueOnce(response(502, { error: "send_failed" })),
+    );
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /send me a code/i }),
+    );
+
+    expect(
+      await screen.findByText(/couldn't send a code.*try again/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/we sent (you )?a code/i)).toBeNull();
+  });
+
+  it("falls back to the existing sign-in route when the lead has no mobile", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(409, { error: "code_required" }))
+      .mockResolvedValueOnce(
+        response(200, { ok: true, maskedMobile: null, fallback: "sign_in" }),
+      )
+      .mockResolvedValueOnce(
+        response(200, { ok: true, maskedEmail: "d••••@example.com" }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /send me a code/i }),
+    );
+
+    expect(await screen.findByText(/emailed you a sign-in link/i)).toBeTruthy();
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/upload/sign-in-link");
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
+      token: "tok_live",
+    });
+  });
+
+  it("requires exactly six digits before enabling confirmation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(409, { error: "code_required" })),
+    );
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+
+    const input = await screen.findByLabelText(/6-digit code/i);
+    const confirm = screen.getByRole("button", {
+      name: /confirm and authorise/i,
+    });
+    expect(confirm).toHaveProperty("disabled", true);
+
+    fireEvent.change(input, { target: { value: "12a456" } });
+    expect(input).toHaveProperty("value", "12456");
+    expect(confirm).toHaveProperty("disabled", true);
+
+    fireEvent.change(input, { target: { value: "123456" } });
+    expect(confirm).toHaveProperty("disabled", false);
+  });
+
+  it("shows the remaining attempts and clears a rejected code", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(409, { error: "code_required" }))
+      .mockResolvedValueOnce(
+        response(409, { error: "code_invalid", attemptsRemaining: 3 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+
+    const input = await screen.findByLabelText(/6-digit code/i);
+    fireEvent.change(input, { target: { value: "123456" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm and authorise/i }),
+    );
+
+    expect(await screen.findByText(/3 tries left/i)).toBeTruthy();
+    expect(screen.getByLabelText(/6-digit code/i)).toHaveProperty("value", "");
+  });
+
+  it("carries the valid code through a second-check confirmation", async () => {
+    const flags = [
+      {
+        code: "expense_ratio_high",
+        message: "Your expenses are high compared with what you were paid.",
+        merchantKey: null,
+      },
+    ];
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(409, { error: "code_required" }))
+      .mockResolvedValueOnce(
+        response(409, { error: "second_check_flags", flags }),
+      )
+      .mockResolvedValueOnce(
+        response(201, { ok: true, charge: "none", feePence: null }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderFlow({ ownership: TOKEN_OWNERSHIP });
+
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+    fireEvent.change(await screen.findByLabelText(/6-digit code/i), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm and authorise/i }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /I've checked these/i }),
+    );
+
+    await screen.findByText(/we've recorded that you're happy/i);
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
+      ownership: TOKEN_OWNERSHIP,
+      acknowledgedFlagCodes: ["expense_ratio_high"],
+      code: "123456",
+    });
+  });
+});
+
 describe("AuthorizationFlow — a second check that ASKS rather than refuses", () => {
   // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
   // it." His option (a), not (b) halt-for-a-human. PR #265 had implemented the

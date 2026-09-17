@@ -159,7 +159,7 @@ export function AuthorizationFlow({
   onAuthorized?: () => void;
 }) {
   const [state, setState] = useState<
-    "idle" | "saving" | "flagged" | "done" | "failed"
+    "idle" | "saving" | "flagged" | "code" | "done" | "failed"
   >(alreadyAuthorized ? "done" : "idle");
   /**
    * The flags the SERVER said fired, when it refused a first attempt.
@@ -179,6 +179,10 @@ export function AuthorizationFlow({
   // means the response body could not be read — the authorisation still stands
   // (the route had already committed it), so this must never downgrade `done`.
   const [outcome, setOutcome] = useState<AuthorizeOutcome | null>(null);
+  const [code, setCode] = useState("");
+  const [codeNotice, setCodeNotice] = useState<string | null>(null);
+  const [codeFallback, setCodeFallback] = useState(false);
+  const [requestingCode, setRequestingCode] = useState(false);
 
   /**
    * Authorise, optionally confirming the second-check warnings just shown.
@@ -188,7 +192,10 @@ export function AuthorizationFlow({
    * `acknowledgesExactly`. Passing the codes the customer actually saw is what makes
    * their confirmation about THESE figures.
    */
-  async function authorize(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
+  async function authorize(
+    acknowledgedFlagCodes?: readonly SecondCheckCode[],
+    presentedCode?: string,
+  ) {
     setState("saving");
     try {
       const res = await fetch("/api/dashboard/authorize", {
@@ -196,7 +203,11 @@ export function AuthorizationFlow({
         headers: { "content-type": "application/json" },
         // The proof, and the acknowledged codes. No figure and no lead id of
         // its own: the route resolves the case from whichever proof arrives.
-        body: JSON.stringify({ ownership, acknowledgedFlagCodes }),
+        body: JSON.stringify({
+          ownership,
+          acknowledgedFlagCodes,
+          code: presentedCode,
+        }),
       });
       if (!res.ok) {
         // A second check fired. Aaron's ruling is that this ASKS rather than
@@ -205,6 +216,7 @@ export function AuthorizationFlow({
         const refusal = (await res.json().catch(() => null)) as {
           error?: string;
           flags?: readonly SecondCheckFlag[];
+          attemptsRemaining?: number;
         } | null;
         if (
           res.status === 409 &&
@@ -214,6 +226,23 @@ export function AuthorizationFlow({
         ) {
           setServerFlags(refusal.flags);
           setState("flagged");
+          return;
+        }
+        if (
+          res.status === 409 &&
+          (refusal?.error === "code_required" ||
+            refusal?.error === "code_invalid" ||
+            refusal?.error === "code_expired")
+        ) {
+          setCodeNotice(
+            refusal.error === "code_required"
+              ? null
+              : refusal.error === "code_expired"
+                ? "That code has expired. Ask for a new one."
+                : `That code was not right. ${refusal.attemptsRemaining ?? 0} tries left.`,
+          );
+          if (refusal.error !== "code_required") setCode("");
+          setState("code");
           return;
         }
         setState("failed");
@@ -232,6 +261,57 @@ export function AuthorizationFlow({
       onAuthorized?.();
     } catch {
       setState("failed");
+    }
+  }
+
+  async function requestCode() {
+    if (ownership.kind !== "token" || requestingCode) return;
+
+    setRequestingCode(true);
+    setCodeNotice(null);
+    setCodeFallback(false);
+    setCode("");
+    try {
+      const res = await fetch("/api/upload/authorize-code", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: ownership.token }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        maskedMobile?: string | null;
+        fallback?: string;
+      } | null;
+
+      if (!res.ok) {
+        setCodeNotice("We couldn't send a code just now. Please try again.");
+        return;
+      }
+
+      if (body?.fallback === "sign_in") {
+        const signInResponse = await fetch("/api/upload/sign-in-link", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: ownership.token }),
+        });
+        if (!signInResponse.ok) {
+          setCodeNotice(
+            "We couldn't send a sign-in link just now. Please try again.",
+          );
+          return;
+        }
+        setCodeFallback(true);
+        return;
+      }
+
+      setCodeNotice(
+        body?.maskedMobile
+          ? `We sent a code to ${body.maskedMobile}.`
+          : "We sent you a code.",
+      );
+    } catch {
+      setCodeNotice("We couldn't send a code just now. Please try again.");
+    } finally {
+      setRequestingCode(false);
     }
   }
 
@@ -324,6 +404,64 @@ export function AuthorizationFlow({
     );
   }
 
+  if (state === "code") {
+    const codeIsValid = /^\d{6}$/.test(code);
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="text-sm">
+          For your security we need a code from your phone before we authorise
+          your return and take payment.
+        </p>
+        {codeFallback ? (
+          <p data-slot="code-fallback" className="text-sm" aria-live="polite">
+            We do not have a mobile number for you, so we have emailed you a
+            sign-in link instead. Open it on this device to continue.
+          </p>
+        ) : (
+          <>
+            {codeNotice && (
+              <p data-slot="code-notice" className="text-sm" aria-live="polite">
+                {codeNotice}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={requestingCode}
+              onClick={requestCode}
+            >
+              {requestingCode ? "Sending code…" : "Send me a code"}
+            </Button>
+            <label
+              className="flex flex-col gap-1 text-sm"
+              htmlFor="authorise-code"
+            >
+              6-digit code
+              <input
+                id="authorise-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(event) =>
+                  setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                className="rounded-md border px-3 py-2"
+              />
+            </label>
+            <Button
+              type="button"
+              disabled={!codeIsValid}
+              onClick={() => authorize(undefined, code)}
+            >
+              Confirm and authorise
+            </Button>
+          </>
+        )}
+      </div>
+    );
+  }
+
   // A second check fired and the customer has not confirmed it yet. Aaron,
   // 2026-08-18: "If one fires — yes, ask them to double-check and confirm it."
   //
@@ -356,7 +494,12 @@ export function AuthorizationFlow({
         <Button
           // No in-flight guard needed here, unlike the idle button below: clicking
           // moves state to "saving", which unmounts this whole branch.
-          onClick={() => authorize(serverFlags.map((f) => f.code))}
+          onClick={() =>
+            authorize(
+              serverFlags.map((f) => f.code),
+              code || undefined,
+            )
+          }
           // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
           // to the height of its own text. See the size's comment in button.tsx.
           className="w-full"

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
+import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
 
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
@@ -64,6 +65,14 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
     },
   };
 });
+// FALSE is the production default. Every pre-existing token test in this
+// suite authorises without a code, so arming this file-wide would make them
+// all fail for the wrong reason; the ONE test that needs the gate armed
+// re-imports the route via vi.doMock + vi.resetModules instead.
+vi.mock("@/config/authorize-code", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+  AUTHORIZE_CODE_REQUIRED: false,
+}));
 
 // Hoisted separately (rather than inlined in `state` below) so `beforeEach`
 // can reset `state.answers` back to this exact reference — see the comment
@@ -186,8 +195,28 @@ vi.mock("@/lib/cis-documents/store", () => ({
 }));
 
 const taxContextFor = vi.fn(async (_leadId: string) => tokenState.taxContext);
+/** Null (no outstanding code) is the default for every pre-existing test. */
+const authorizeCodeFor = vi.fn(
+  async (
+    _leadId: string,
+  ): Promise<{
+    hash: string | null;
+    expiresAt: string | null;
+    attempts: number | null;
+  } | null> => null,
+);
+const countAuthorizeCodeAttempt = vi.fn(
+  async (_leadId: string, _from: number) => true,
+);
+const burnAuthorizeCode = vi.fn(async (_leadId: string) => {});
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxContextFor: (id: string) => taxContextFor(id) }),
+  getLeadStore: () => ({
+    taxContextFor: (id: string) => taxContextFor(id),
+    authorizeCodeFor: (id: string) => authorizeCodeFor(id),
+    countAuthorizeCodeAttempt: (id: string, from: number) =>
+      countAuthorizeCodeAttempt(id, from),
+    burnAuthorizeCode: (id: string) => burnAuthorizeCode(id),
+  }),
 }));
 
 /**
@@ -283,6 +312,16 @@ vi.mock("@/lib/billing/charge", () => ({
   chargeFilingFee: (i: unknown) => chargeFilingFee(i),
 }));
 
+const sendAuthorizeReceipt = vi.fn(
+  async (_input: { leadId: string; amountPence: number | null }) => {},
+);
+vi.mock("@/lib/billing/receipt", () => ({
+  sendAuthorizeReceipt: (input: {
+    leadId: string;
+    amountPence: number | null;
+  }) => sendAuthorizeReceipt(input),
+}));
+
 const latestMandateForLead = vi.fn(
   async (
     _leadId: string,
@@ -337,6 +376,7 @@ beforeEach(() => {
   state.mandate = null;
   saveAuthorization.mockClear();
   chargeFilingFee.mockClear();
+  sendAuthorizeReceipt.mockClear();
   latestMandateForLead.mockClear();
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
@@ -344,6 +384,10 @@ beforeEach(() => {
   tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
   findLeadForUnexpiredToken.mockClear();
   taxContextFor.mockClear();
+  authorizeCodeFor.mockClear();
+  authorizeCodeFor.mockResolvedValue(null);
+  countAuthorizeCodeAttempt.mockClear();
+  burnAuthorizeCode.mockClear();
   listMethodLocks.mockClear();
   listVehicles.mockClear();
   listAnswers.mockClear();
@@ -413,6 +457,10 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     await expect(res.json()).resolves.toMatchObject({ charge: "none" });
     expect(saveAuthorization).toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      amountPence: null,
+    });
   });
 
   it("charges the mandate found from the lead, never an id from the body", async () => {
@@ -471,6 +519,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).not.toHaveBeenCalled();
   });
 });
 
@@ -871,6 +920,16 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
+  // The two "armed" tests below re-import the route under a `vi.doMock`
+  // override of `AUTHORIZE_CODE_REQUIRED`. Cleaning up in `afterEach` rather
+  // than at the tail of each test body means the unmock still runs if an
+  // assertion above it throws — leaving the mock live would silently arm the
+  // gate for every later test in this file, not just the ones that meant to.
+  afterEach(() => {
+    vi.doUnmock("@/config/authorize-code");
+    vi.resetModules();
+  });
+
   it("resolves the lead from the TOKEN, never from a lead id in the body", async () => {
     // The attack in one line: a caller who holds their own link naming somebody
     // else's case alongside it. `parseCaseOwnership` carries no lead id on the
@@ -1025,6 +1084,10 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
 
     expect(res.status).toBe(201);
     expect(saveAuthorization).toHaveBeenCalledTimes(1);
+    expect(sendAuthorizeReceipt).toHaveBeenCalledWith({
+      leadId: "lead-from-token",
+      amountPence: null,
+    });
   });
 
   it("404s the token branch while the taxonomy is unsigned", async () => {
@@ -1058,6 +1121,7 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect((await res.json()).error).toBe("questions_outstanding");
     expect(saveAuthorization).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(sendAuthorizeReceipt).not.toHaveBeenCalled();
   });
 
   it("refuses a second token authorisation and takes NO second fee", async () => {
@@ -1145,6 +1209,204 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: "bad_request" });
     expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token authorise with no code when the gate is armed", async () => {
+    // The ONE test that arms the gate, and it re-imports the route so the
+    // module-scope const is re-evaluated. Everything else in this suite runs
+    // with the production-default false mock above, so no pre-existing test
+    // changes behaviour.
+    vi.resetModules();
+    vi.doMock("@/config/authorize-code", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+      AUTHORIZE_CODE_REQUIRED: true,
+    }));
+    const { POST: armed } = await import("./route");
+
+    const res = await armed(post({ ownership: { kind: "token", token: "t" } }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_required",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a wrong code and names the attempts left", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 1,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 3,
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    // This asserts the VALUE the increment is called with (the PRE-guess
+    // count, 1) — the number that must be compared to bound a concurrent
+    // guesser. It does NOT prove the increment fires BEFORE the hash
+    // comparison; that ordering is what "refuses a guess that loses the
+    // concurrent attempt slot" below proves, using a CORRECT code that must
+    // never reach the comparison at all.
+    expect(countAuthorizeCodeAttempt).toHaveBeenCalledWith(
+      "lead-from-token",
+      1,
+    );
+  });
+
+  it("does not count an attempt against an already-expired code", async () => {
+    // A none/expired/burned code was never guessable, so refusing on it must
+    // not cost the customer a try. `codeUsability` is checked BEFORE the CAS
+    // increment for exactly this: proving it means proving the increment
+    // never fires here, not just that the response is a 409.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      attempts: 0,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a code already at the attempt limit before this guess, without charging", async () => {
+    // Attempts already AT the cap (5), hash still present, expiry still in
+    // the future: nothing here is missing or expired, only the attempt count
+    // disqualifies it. This is the exact boundary the pre-CAS `codeUsability`
+    // check exists to catch BEFORE any attempt is counted or hash compared —
+    // a regression here would let an already-burned code authorise a charge.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 5,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a guess that loses the concurrent attempt slot, without comparing the hash", async () => {
+    // Two requests race on the same stored `attempts`. The one that loses the
+    // optimistic-concurrency increment must never reach a hash comparison at
+    // all — a stale `attemptsRemaining` computed from a count that has
+    // already moved past it would be a lie, so the route reports 0 instead of
+    // trusting `stored.attempts`.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 2,
+    });
+    countAuthorizeCodeAttempt.mockResolvedValueOnce(false);
+
+    const res = await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 0,
+    });
+    expect(burnAuthorizeCode).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a guess that loses the concurrent attempt slot even when the code is CORRECT", async () => {
+    // Sharper than the wrong-code version above: presenting the code that
+    // actually matches the stored hash and still losing the CAS race must
+    // still refuse. A wrong-code CAS-loss test alone cannot distinguish "CAS
+    // is checked before the hash" from "CAS is checked after, but this guess
+    // would have failed anyway" — only a CORRECT guess losing the race proves
+    // the short-circuit happens before any comparison, since a hash
+    // comparison reached here would otherwise authorise the request.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 2,
+    });
+    countAuthorizeCodeAttempt.mockResolvedValueOnce(false);
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 0,
+    });
+    expect(burnAuthorizeCode).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a code check the store cannot read, without charging", async () => {
+    // `authorizeCodeFor` resolving null is a read failure, not "no code
+    // outstanding" (that reads as an empty object elsewhere) — waving an
+    // authorise through because the credential could not be read is the one
+    // direction that must never happen.
+    authorizeCodeFor.mockResolvedValue(null);
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("burns the code on the last allowed attempt", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 4,
+    });
+
+    await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(burnAuthorizeCode).toHaveBeenCalledWith("lead-from-token");
+  });
+
+  it("lets a correct code through to the existing flow", async () => {
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 0,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("leaves the SESSION branch untouched by the code gate", async () => {
+    // Arm the gate here too: with AUTHORIZE_CODE_REQUIRED false (this
+    // suite's default) a session request with no code would pass whether
+    // or not the gate leaked onto this branch, so that alone proves
+    // nothing. Arming it means the ONLY thing standing between this
+    // request and a 409 is the gate living inside `case "token":` and
+    // nowhere else — a gate moved below the switch would 409 this too.
+    vi.resetModules();
+    vi.doMock("@/config/authorize-code", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/authorize-code")>()),
+      AUTHORIZE_CODE_REQUIRED: true,
+    }));
+    const { POST: armed } = await import("./route");
+
+    const res = await armed(
+      post({ ownership: { kind: "session", leadId: "lead-1" } }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(authorizeCodeFor).not.toHaveBeenCalled();
   });
 });
 

@@ -285,6 +285,14 @@ export interface AppEnv {
    * `/upload/[token]/review` exist. Anything else keeps the single CIS page.
    */
   TOKEN_JOURNEY_STEPPED?: string;
+  /**
+   * Whether a missing authorise code refuses the authorise on the tokenised
+   * journey's paid step. Unset/absent ⇒ off, deliberately: UK SMS
+   * geo-permission is an outstanding Twilio account step, so the rail is
+   * built but does not yet deliver in the UK. NON-secret. See
+   * config/authorize-code.ts.
+   */
+  AUTHORIZE_CODE_REQUIRED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
