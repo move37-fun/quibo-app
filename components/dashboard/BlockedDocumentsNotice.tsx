@@ -26,10 +26,18 @@ export interface BlockedDocumentsNoticeProps {
  * days. Sending them back to the upload page with the same files is how a
  * product feels broken even when every sentence on the screen is true.
  */
-type Remedy = "resend" | "find_missing_month" | "held" | "both";
+type Remedy =
+  | "resend"
+  | "find_missing_month"
+  | "held"
+  | "held_mixed"
+  | "both";
 
 function remedyFor(families: readonly BlockedFamily[]): Remedy {
   if (families.every((family) => family.reason === "held")) return "held";
+  if (families.some((family) => family.reason === "held")) {
+    return "held_mixed";
+  }
   const isChainGap = (family: BlockedFamily) =>
     family.reason === "broken" || family.reason === "period_unreadable";
   if (families.every(isChainGap)) return "find_missing_month";
@@ -55,8 +63,12 @@ const REMEDY_COPY: Record<Remedy, { lead: string; link: string }> = {
     lead: "You chose to carry on without them. You can leave them out, or",
     link: "send them later",
   },
+  held_mixed: {
+    lead: "Some were held at your request and others need another document. You can carry on as you are, or",
+    link: "send us what is missing",
+  },
   both: {
-    lead: "They were left out for different reasons. You can carry on as you are, or",
+    lead: "Some could not be read, and some look like a month is missing. You can carry on as you are, or",
     link: "send us what is missing",
   },
 };
