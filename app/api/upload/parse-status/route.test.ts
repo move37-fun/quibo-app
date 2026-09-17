@@ -130,6 +130,7 @@ describe("POST /api/upload/parse-status", () => {
         total: 1,
         spendLines: 0,
         merchants: 0,
+        sorting: [],
         // One file still unparsed, so grouping cannot be ready and categorising
         // cannot have started.
         categorised: "pending",

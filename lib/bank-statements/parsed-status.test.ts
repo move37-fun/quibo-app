@@ -459,6 +459,36 @@ describe("assessBatchForGrouping", () => {
     });
   });
 
+  it("is terminal and ready with no chains when every file was held", () => {
+    expect(
+      assessBatchForGrouping([
+        { kind: "held", source: "bank" },
+        { kind: "held", source: "credit_card" },
+      ]),
+    ).toEqual({
+      kind: "ready",
+      chains: [],
+      blocked: [
+        { source: "bank", reason: "held" },
+        { source: "credit_card", reason: "held" },
+      ],
+    });
+  });
+
+  it("keeps a healthy family usable when a sibling family was held", () => {
+    const verdict = assessBatchForGrouping([
+      bankStatus(APRIL),
+      { kind: "held", source: "credit_card" },
+    ]);
+    expect(verdict.kind).toBe("ready");
+    if (verdict.kind !== "ready") return;
+    expect(verdict.chains).toHaveLength(1);
+    expect(verdict.blocked).toContainEqual({
+      source: "credit_card",
+      reason: "held",
+    });
+  });
+
   /* ─────────────────── chain-awareness: the credit-card family ─────────────────── */
 
   describe("assessBatchForGrouping — chains", () => {

@@ -109,4 +109,16 @@ describe("summarizeFiles", () => {
     );
     expect(out[0]?.kind).toBe("reconciled");
   });
+
+  it("lets a later customer hold override an earlier good parse", () => {
+    const out = summarizeFiles(
+      ["a.pdf"],
+      [
+        row({ parsedAt: "2026-09-01T00:00:00Z", parsed: { good: true } }),
+        row({ parsedAt: "2026-09-02T00:00:00Z", held: true }),
+      ],
+      reconcile,
+    );
+    expect(out).toEqual([{ kind: "held" }]);
+  });
 });

@@ -48,6 +48,7 @@ import type {
 export type FileParseStatus =
   | { kind: "no_file" }
   | { kind: "unparsed" }
+  | { kind: "held"; source: StatementSourceType }
   | {
       kind: "reconciled";
       source: "bank";
@@ -106,6 +107,7 @@ function toBankRecord(
     detail: row.detail,
     parsed: row.parsed as ParsedBankStatement | null,
     parsedAt: row.parsedAt,
+    held: row.outcome === "held",
   };
 }
 
@@ -118,6 +120,7 @@ function toCardRecord(
     detail: row.detail,
     parsed: row.parsed as ParsedCardStatement | null,
     parsedAt: row.parsedAt,
+    held: row.outcome === "held",
   };
 }
 
@@ -175,6 +178,10 @@ export function summarizeParsedFiles(
         source: "credit_card",
         statement: card.statement,
       };
+    }
+    if (bank.kind === "held") return { kind: "held", source: "bank" };
+    if (card.kind === "held") {
+      return { kind: "held", source: "credit_card" };
     }
     // Neither pass found a matching row for this path. Prefer whichever pass
     // actually attempted the file (a `failed` row is more informative than a
@@ -267,7 +274,7 @@ export type BatchGroupingVerdict =
  */
 export interface BlockedFamily {
   source: StatementSourceType;
-  reason: "unreadable" | BatchUnchainedReason;
+  reason: "unreadable" | "held" | BatchUnchainedReason;
 }
 
 /**
@@ -379,7 +386,7 @@ export function assessBatchForGrouping(
     };
   }
 
-  // Rule 2 onward: every remaining status is `reconciled` or `failed`, each
+  // Rule 2 onward: every remaining status is `reconciled`, `failed` or `held`, each
   // carrying a `source` — partition each family separately, so one family's
   // failure can no longer discard another family's chain.
   //
@@ -394,6 +401,9 @@ export function assessBatchForGrouping(
 
   const bankFailed = statuses.some(
     (status) => status.kind === "failed" && status.source === "bank",
+  );
+  const bankHeld = statuses.some(
+    (status) => status.kind === "held" && status.source === "bank",
   );
   const bankMembers = reconciled.flatMap((status) =>
     status.source === "bank" ? [status.statement] : [],
@@ -413,10 +423,16 @@ export function assessBatchForGrouping(
         reason: chainFailureReason(bankMembers.length, outcome.issues),
       });
     }
+    if (bankHeld) blocked.push({ source: "bank", reason: "held" });
+  } else if (bankHeld) {
+    blocked.push({ source: "bank", reason: "held" });
   }
 
   const cardFailed = statuses.some(
     (status) => status.kind === "failed" && status.source === "credit_card",
+  );
+  const cardHeld = statuses.some(
+    (status) => status.kind === "held" && status.source === "credit_card",
   );
   const cardMembers = reconciled.flatMap((status) =>
     status.source === "credit_card" ? [status.statement] : [],
@@ -434,11 +450,14 @@ export function assessBatchForGrouping(
         reason: chainFailureReason(cardMembers.length, outcome.issues),
       });
     }
+    if (cardHeld) blocked.push({ source: "credit_card", reason: "held" });
+  } else if (cardHeld) {
+    blocked.push({ source: "credit_card", reason: "held" });
   }
 
   // Rule 4: at least one usable chain gives `ready`, carrying the usable
   // chains and every blocked family alongside them.
-  if (chains.length > 0) {
+  if (chains.length > 0 || statuses.every((status) => status.kind === "held")) {
     return { kind: "ready", chains, blocked };
   }
 
@@ -461,7 +480,8 @@ export function assessBatchForGrouping(
   const reasons = blocked
     .map((family) => family.reason)
     .filter(
-      (reason): reason is BatchUnchainedReason => reason !== "unreadable",
+      (reason): reason is BatchUnchainedReason =>
+        reason !== "unreadable" && reason !== "held",
     );
   return {
     kind: "unchained",

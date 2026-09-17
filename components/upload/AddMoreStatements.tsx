@@ -98,6 +98,7 @@ export function AddMoreStatements({
   token,
   family,
   onSent,
+  triggerText = "Add more",
 }: {
   /** The ownership proof. Goes in the body; never a header, never a lead id. */
   token: string;
@@ -108,6 +109,8 @@ export function AddMoreStatements({
    * originals: no second progress mechanism.
    */
   onSent: () => void;
+  /** Review failures use the concrete preferred action from the parsing spec. */
+  triggerText?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -178,7 +181,7 @@ export function AddMoreStatements({
           />
         }
       >
-        Add more
+        {triggerText}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-4">
         <FileDropzone

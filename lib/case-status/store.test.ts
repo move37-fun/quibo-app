@@ -35,8 +35,8 @@ beforeEach(() => {
 });
 
 /**
- * Queue the six counts in the order loadCaseArtefacts reads them: cis, batches,
- * proposals, answers, declarations, skipped. The last three default to 0 so the
+ * Queue the seven counts in the order loadCaseArtefacts reads them: cis, batches,
+ * proposals, answers, declarations, skipped, review completion. The last four default to 0 so the
  * pre-existing tests, which only ever cared about the first three, need no
  * changes here.
  */
@@ -47,6 +47,7 @@ function queueCounts(
   answerCount = 0,
   declarationCount = 0,
   skippedCount = 0,
+  reviewCompleteCount = 0,
 ) {
   queue.push({ data: null, error: null, count: cisCount });
   queue.push({ data: null, error: null, count: batchCount });
@@ -54,6 +55,7 @@ function queueCounts(
   queue.push({ data: null, error: null, count: answerCount });
   queue.push({ data: null, error: null, count: declarationCount });
   queue.push({ data: null, error: null, count: skippedCount });
+  queue.push({ data: null, error: null, count: reviewCompleteCount });
 }
 
 const READ_ORDER = [
@@ -63,6 +65,7 @@ const READ_ORDER = [
   "answers",
   "declarations",
   "skipped",
+  "review_complete",
 ] as const;
 
 /**
@@ -94,6 +97,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       cisSkipped: false,
+      statementReviewCompleted: false,
     });
   });
 
@@ -118,6 +122,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       cisSkipped: false,
+      statementReviewCompleted: false,
     });
   });
 
@@ -200,6 +205,15 @@ describe("loadCaseArtefacts", () => {
     const result = await loadCaseArtefacts("lead-1");
 
     expect(result?.cisSkipped).toBe(false);
+  });
+
+  it("reports a completed statement review with no proposal rows", async () => {
+    queueCounts(0, 1, 0, 0, 0, 0, 1);
+
+    const result = await loadCaseArtefacts("lead-1");
+
+    expect(result?.statementReviewCompleted).toBe(true);
+    expect(calls[6].table).toBe("statement_review_completions");
   });
 
   // NULL RATHER THAN ZEROS on this read too: a defaulted-true skip would

@@ -342,6 +342,18 @@ async function loadNewestBatchGroups(supabase, leadId) {
     return { kind: "unavailable" };
   }
 
+  const { data: heldRows, error: heldErr } = await supabase
+    .from("statement_file_decisions")
+    .select("file_path, source_type, decided_at")
+    .eq("batch_id", batch.id)
+    .eq("action", "hold");
+  if (heldErr) {
+    console.error(
+      `[read-failed] ${leadId}: statement_file_decisions — ${heldErr.message}`,
+    );
+    return { kind: "unavailable" };
+  }
+
   const filePaths = (batch.files ?? []).map((file) => file.path ?? null);
   const records = (parsedRows ?? []).map((row) => ({
     filePath: row.file_path,
@@ -351,6 +363,17 @@ async function loadNewestBatchGroups(supabase, leadId) {
     sourceType: row.source_type,
     parsedAt: row.parsed_at,
   }));
+  records.push(
+    ...(heldRows ?? []).map((row) => ({
+      filePath: row.file_path,
+      reconCode: null,
+      detail: null,
+      parsed: null,
+      sourceType: row.source_type,
+      parsedAt: row.decided_at,
+      outcome: "held",
+    })),
+  );
   const statuses = summarizeParsedFiles(filePaths, records);
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind !== "ready") return { kind: "not_ready" };

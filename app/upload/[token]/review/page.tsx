@@ -8,6 +8,7 @@ import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import { normalizeE164 } from "@/lib/admin/phone";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -18,6 +19,7 @@ import {
   stepPathFor,
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
+import { getLeadStore } from "@/lib/leads/store";
 
 // Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -71,6 +73,9 @@ export default async function ReviewStepPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+  const canTextWhenReady = progressLeadId
+    ? Boolean(normalizeE164(await getLeadStore().mobileFor(progressLeadId)))
+    : false;
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
   // position redirects to where they really are; one BEHIND it is served,
@@ -220,6 +225,7 @@ export default async function ReviewStepPage({
             <div className="mb-10">
               <ParseProgressList
                 token={token}
+                presentation="destination"
                 showAddMore
                 nextHref={
                   stepPathFor("questions", token, {
@@ -248,8 +254,9 @@ export default async function ReviewStepPage({
           link always resolves to wherever the case has actually got to.
         */}
         <p className="text-muted-foreground mt-5 text-center text-sm leading-relaxed">
-          You can close this page and come back whenever you like: your link
-          always takes you to wherever your case has got to.
+          {canTextWhenReady
+            ? "We’ll text you when it’s ready. You can close this page and come back whenever you like."
+            : "You can close this page and come back whenever you like: your link always takes you to wherever your case has got to."}
         </p>
       </section>
 

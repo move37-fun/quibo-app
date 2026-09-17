@@ -29,6 +29,7 @@
  * PURE, so the boundary is testable with no database and no render.
  */
 
+import { expenseCategoryById } from "@/config/expense-categories";
 import {
   assessBatchForGrouping,
   type BlockedFamily,
@@ -36,6 +37,8 @@ import {
   mergeBlockedFamilies,
 } from "@/lib/bank-statements/parsed-status";
 import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
+import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
@@ -54,12 +57,19 @@ import {
  * read. Both are answered by sending that file again — never by retrying the parse,
  * which would fail identically.
  */
-export type CustomerFileState = "waiting" | "read" | "unreadable" | "missing";
+export type CustomerFileState =
+  | "waiting"
+  | "read"
+  | "unreadable"
+  | "missing"
+  | "held";
 
 export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   state: CustomerFileState;
+  /** Opaque action handle; contains neither a storage path nor a batch id. */
+  holdRef?: string;
   /**
    * Why a `failed` file could not be used, from the closed set
    * `failureReasonFor` maps a recon code onto — or null for every other
@@ -76,6 +86,20 @@ export interface CustomerFileView {
    * statement "card-jan.pdf".
    */
   family: "bank" | "credit_card";
+  /** Spend payments found in a reconciled statement, never their narratives or values. */
+  paymentCount?: number;
+  /** Printed statement period, present only after the file reconciles. */
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  /** Which arithmetic identity earned the reconciliation brand. */
+  reconciliationKind?: "bank_balance" | "card_balance";
+}
+
+export interface SortingCount {
+  key: string;
+  label: string;
+  /** Number of spend payments in the groups under this label. */
+  payments: number;
 }
 
 /**
@@ -153,6 +177,8 @@ export interface ParseProgress {
   spendLines: number;
   /** Merchants those lines grouped into. A COUNT. */
   merchants: number;
+  /** Customer-safe payment counts rebuilt from current groups and stored proposals. */
+  sorting: readonly SortingCount[];
   /**
    * How far the categorising has got. See `CategorizeState`.
    *
@@ -209,6 +235,7 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
   reconciled: "read",
   failed: "unreadable",
   no_file: "missing",
+  held: "held",
 };
 
 /**
@@ -264,8 +291,90 @@ export function buildParseProgress(
  * 16 Sep 2026 against the real reconcilers.
  */
 export interface ParseProgressBatch {
-  files: readonly { name?: string; sourceType?: StatementSourceType }[];
+  files: readonly {
+    name?: string;
+    sourceType?: StatementSourceType;
+    holdRef?: string;
+  }[];
   statuses: readonly FileParseStatus[];
+  /** Stored proposal rows for this batch, when their table read succeeded. */
+  proposals?: readonly ProposalRecord[];
+}
+
+function fileEvidence(
+  status: FileParseStatus | undefined,
+): Pick<
+  CustomerFileView,
+  "paymentCount" | "periodStart" | "periodEnd" | "reconciliationKind"
+> {
+  if (status?.kind !== "reconciled") return {};
+  if (status.source === "bank") {
+    return {
+      paymentCount: status.statement.transactions.filter(
+        (line) => line.moneyOutPence !== null,
+      ).length,
+      periodStart: status.statement.periodStart,
+      periodEnd: status.statement.periodEnd,
+      reconciliationKind: "bank_balance",
+    };
+  }
+  return {
+    paymentCount: status.statement.transactions.filter(
+      (line) => line.purchasePence !== null,
+    ).length,
+    periodStart: status.statement.periodStart,
+    periodEnd: status.statement.periodEnd,
+    reconciliationKind: "card_balance",
+  };
+}
+
+function sortingCounts(
+  groups: ReturnType<typeof groupCandidates>,
+  rows: readonly ProposalRecord[],
+): readonly SortingCount[] {
+  const usableRows = rows.filter(
+    (row) =>
+      typeof row.merchantKey === "string" && typeof row.proposedAt === "string",
+  );
+  if (usableRows.length === 0) return [];
+
+  const summary = summarizeProposals(groups, usableRows);
+  const counts = new Map<string, SortingCount>();
+  const add = (key: string, label: string, payments: number) => {
+    const existing = counts.get(key);
+    counts.set(key, {
+      key,
+      label,
+      payments: (existing?.payments ?? 0) + payments,
+    });
+  };
+
+  for (const proposal of summary.proposals) {
+    const payments = proposal.group.lines.length;
+    if (proposal.outcome.kind === "proposed") {
+      const category = expenseCategoryById(proposal.outcome.category);
+      add(
+        proposal.outcome.category,
+        category?.label ?? "Need your help",
+        payments,
+      );
+    } else if (proposal.outcome.kind === "unplaceable") {
+      add("needs_help", "Need your help", payments);
+    } else {
+      add("not_claimed", "Not claimed", payments);
+    }
+  }
+
+  const groupByKey = new Map(groups.map((group) => [group.merchantKey, group]));
+  for (const merchantKey of summary.missingMerchantKeys) {
+    add(
+      "needs_help",
+      "Need your help",
+      groupByKey.get(merchantKey)?.lines.length ?? 0,
+    );
+  }
+
+  return [...counts.values()];
 }
 
 /**
@@ -290,6 +399,7 @@ export function buildMergedParseProgress(
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
         state: STATE_FOR[status?.kind ?? "no_file"],
+        ...(file.holdRef ? { holdRef: file.holdRef } : {}),
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
@@ -298,6 +408,7 @@ export function buildMergedParseProgress(
         // did not exist before credit-card intake, so an older upload carries
         // none.
         family: file.sourceType ?? "bank",
+        ...fileEvidence(status),
       };
     }),
   );
@@ -336,7 +447,9 @@ export function buildMergedParseProgress(
   // silently collapse one screen later.
   const deduped = dedupeCandidateLines(lines);
   const spendLines = deduped.length;
-  const merchants = groupCandidates(deduped).length;
+  const groups = groupCandidates(deduped);
+  const merchants = groups.length;
+  const proposalRows = batches.flatMap((batch) => batch.proposals ?? []);
 
   return {
     files: views,
@@ -344,6 +457,7 @@ export function buildMergedParseProgress(
     total: views.length,
     spendLines,
     merchants,
+    sorting: sortingCounts(groups, proposalRows),
     // Only a `ready` verdict carries a `blocked` list at all — `incomplete` and
     // `unchained` mean no family is usable yet, so there is nothing PARTIAL to
     // disclose (the counts above are already 0 in both). Straight off the
@@ -361,9 +475,11 @@ export function buildMergedParseProgress(
         ? "unknown"
         : proposalsExist
           ? "done"
-          : anyReady
-            ? "running"
-            : "pending",
+          : anyReady && groups.length === 0
+            ? "done"
+            : anyReady
+              ? "running"
+              : "pending",
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
     // field later cannot carry it across this boundary by default — the same
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.
