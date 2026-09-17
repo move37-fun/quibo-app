@@ -74,4 +74,24 @@ describe("InMemoryDispositionStore", () => {
     const got = await store.listDispositions(LEAD);
     expect([...(got?.keys() ?? [])].sort()).toEqual(["k1", "k2", "k3"]);
   });
+
+  it("returns the append-only revision with the exact decisions it read", async () => {
+    const store = new InMemoryDispositionStore();
+    expect(await store.dispositionSnapshot(LEAD)).toEqual({
+      dispositions: new Map(),
+      revision: 0,
+    });
+
+    await store.saveDispositions([
+      input({ lineKey: "k1" }),
+      input({ lineKey: "k2" }),
+    ]);
+
+    const snapshot = await store.dispositionSnapshot(LEAD);
+    expect(snapshot?.revision).toBe(2);
+    expect([...(snapshot?.dispositions.keys() ?? [])].sort()).toEqual([
+      "k1",
+      "k2",
+    ]);
+  });
 });

@@ -255,6 +255,19 @@ describe("filterLedger", () => {
     expect(filterLedger(rows, { search: "SHELL" })).toHaveLength(1);
   });
 
+  it("filters to any merchant behind an aggregate confirmation total", () => {
+    const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
+    const got = filterLedger(rows, { merchantKeys: ["shell"] });
+    expect(got).toHaveLength(1);
+    expect(got[0].merchantKey).toBe("shell");
+  });
+
+  it("filters to the exact lines behind an aggregate confirmation total", () => {
+    const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
+    const got = filterLedger(rows, { lineKeys: [rows[1].lineKey] });
+    expect(got).toEqual([rows[1]]);
+  });
+
   it("treats the search term as LITERAL text, never as a pattern", () => {
     const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
     // "%" must match the literal % in "SHELL FULHAM 50%", and match nothing else.

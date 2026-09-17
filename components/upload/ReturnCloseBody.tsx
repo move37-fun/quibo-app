@@ -43,6 +43,7 @@ import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Card } from "@/components/ui/card";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { PreparePane } from "@/lib/calculator/steps";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
@@ -224,6 +225,7 @@ export function ReturnCloseBody({
   taxYear,
   region,
   businessDescription,
+  ledgerRows = [],
 }: {
   token: string;
   result: RecomputeResult;
@@ -266,6 +268,7 @@ export function ReturnCloseBody({
    */
   region: TaxRegion;
   businessDescription: string;
+  ledgerRows?: readonly LedgerRow[];
 }) {
   const preview = useReturnPreview(token);
   /**
@@ -322,6 +325,8 @@ export function ReturnCloseBody({
             result={result}
             applied={applied}
             flags={flags}
+            ledgerRows={ledgerRows}
+            reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
             needsCard={needsCard}
             alreadyAuthorized={alreadyAuthorized}
             // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.

@@ -431,7 +431,31 @@ export default async function TokenQuestionsPage({
                 </p>
               </div>
 
-              {statementSweepCount > 0 ? (
+              {surface.questions.length === 0 ? (
+                <section
+                  id="expense-review"
+                  className="mt-4 space-y-3"
+                  aria-labelledby="expense-review-heading"
+                >
+                  <div>
+                    <h2
+                      id="expense-review-heading"
+                      className="text-2xl font-semibold"
+                    >
+                      Review and change your expenses
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      Open any payment or answer that you want to correct before
+                      you authorise your return.
+                    </p>
+                  </div>
+                  <ExpenseFormPage
+                    ownership={ownership}
+                    form={surface.expenseForm}
+                    ledgerRows={ledgerRows}
+                  />
+                </section>
+              ) : statementSweepCount > 0 ? (
                 <section
                   className="mt-4 space-y-3"
                   aria-labelledby="sweep-heading"

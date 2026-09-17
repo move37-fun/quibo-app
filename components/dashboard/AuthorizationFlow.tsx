@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { ComponentProps } from "react";
 import { useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { Button } from "@/components/ui/button";
@@ -8,6 +10,7 @@ import {
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type {
   SecondCheckCode,
@@ -32,6 +35,24 @@ type AuthorizeOutcome = {
   /** The amount charged, in pence, as stored on the payment row. */
   feePence: number | null;
 };
+
+function RefreshingAuthorizationSummary(
+  props: ComponentProps<typeof AuthorizationSummary>,
+) {
+  const router = useRouter();
+  return (
+    <AuthorizationSummary {...props} onLedgerSaved={() => router.refresh()} />
+  );
+}
+
+/** Avoid requiring a router when there is no editable ledger to refresh. */
+function FlowSummary(props: ComponentProps<typeof AuthorizationSummary>) {
+  return props.ledgerRows && props.ledgerRows.length > 0 ? (
+    <RefreshingAuthorizationSummary {...props} />
+  ) : (
+    <AuthorizationSummary {...props} />
+  );
+}
 
 /**
  * The thin client bridge around `AuthorizationSummary` — it owns POSTing the
@@ -60,6 +81,8 @@ export function AuthorizationFlow({
   onwardStepFollows = false,
   alreadyAuthorized = false,
   savedFeePence = null,
+  ledgerRows = [],
+  reviewHref,
   onAuthorized,
 }: {
   /**
@@ -143,6 +166,10 @@ export function AuthorizationFlow({
    * inert until a caller supplies it.
    */
   savedFeePence?: number | null;
+  /** Resolved payments behind the category-first confirmation totals. */
+  ledgerRows?: readonly LedgerRow[];
+  /** Review surface for group-wide corrections. */
+  reviewHref?: string;
   /**
    * Fired once THIS render has successfully authorised, so a parent can reveal
    * the step that follows without a round trip to the server.
@@ -183,6 +210,9 @@ export function AuthorizationFlow({
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [codeFallback, setCodeFallback] = useState(false);
   const [requestingCode, setRequestingCode] = useState(false);
+  const [unsettledLedgerBatches, setUnsettledLedgerBatches] = useState(0);
+  const handleLedgerUnsettledChange = (delta: 1 | -1) =>
+    setUnsettledLedgerBatches((current) => Math.max(0, current + delta));
 
   /**
    * Authorise, optionally confirming the second-check warnings just shown.
@@ -382,7 +412,12 @@ export function AuthorizationFlow({
         {/* Still shown afterwards: the customer has just authorised a number
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
-        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+        <FlowSummary
+          result={result}
+          applied={applied}
+          flags={flags}
+          ledgerRows={ledgerRows}
+        />
       </div>
     );
   }
@@ -392,7 +427,15 @@ export function AuthorizationFlow({
   if (needsCard && !cardSaved) {
     return (
       <div className="flex flex-col gap-4">
-        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+        <FlowSummary
+          result={result}
+          applied={applied}
+          flags={flags}
+          ledgerRows={ledgerRows}
+          ledgerOwnership={ownership}
+          reviewHref={reviewHref}
+          onLedgerUnsettledChange={handleLedgerUnsettledChange}
+        />
         <CardMandateForm
           ownership={ownership}
           // The claim is the figure the server just recomputed, so the fee band
@@ -491,22 +534,36 @@ export function AuthorizationFlow({
             highlighted here.
           </p>
         </div>
-        <Button
-          // No in-flight guard needed here, unlike the idle button below: clicking
-          // moves state to "saving", which unmounts this whole branch.
-          onClick={() =>
-            authorize(
-              serverFlags.map((f) => f.code),
-              code || undefined,
-            )
-          }
-          // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
-          // to the height of its own text. See the size's comment in button.tsx.
-          className="w-full"
-        >
-          I&apos;ve checked these, authorise my return
-        </Button>
-        <AuthorizationSummary result={result} applied={applied} flags={flags} />
+        {unsettledLedgerBatches > 0 ? (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Saving your changes…
+          </p>
+        ) : (
+          <Button
+            // No in-flight guard needed here, unlike the idle button below: clicking
+            // moves state to "saving", which unmounts this whole branch.
+            onClick={() =>
+              authorize(
+                serverFlags.map((f) => f.code),
+                code || undefined,
+              )
+            }
+            // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
+            // to the height of its own text. See the size's comment in button.tsx.
+            className="w-full"
+          >
+            I&apos;ve checked these, authorise my return
+          </Button>
+        )}
+        <FlowSummary
+          result={result}
+          applied={applied}
+          flags={flags}
+          ledgerRows={ledgerRows}
+          ledgerOwnership={ownership}
+          reviewHref={reviewHref}
+          onLedgerUnsettledChange={handleLedgerUnsettledChange}
+        />
       </div>
     );
   }
@@ -519,10 +576,14 @@ export function AuthorizationFlow({
           you&apos;ve answered has been lost.
         </p>
       )}
-      <AuthorizationSummary
+      <FlowSummary
         result={result}
         applied={applied}
         flags={flags}
+        ledgerRows={ledgerRows}
+        ledgerOwnership={ownership}
+        reviewHref={reviewHref}
+        onLedgerUnsettledChange={handleLedgerUnsettledChange}
         // Straight through: the summary owns the priced action, this owns the POST.
         savedFeePence={savedFeePence}
         // Disabled while in flight by omitting the handler would hide the

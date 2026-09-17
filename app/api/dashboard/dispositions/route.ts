@@ -52,6 +52,7 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -257,6 +258,22 @@ export async function POST(request: Request) {
       artefactOwner = { kind: "lead", leadId: resolved };
       break;
     }
+  }
+
+  // ⛔ AN AUTHORISATION IS A SNAPSHOT. Letting either a signed-in customer or
+  // a token holder change dispositions afterwards would leave the live case
+  // disagreeing with the return they approved. The UI removes its controls too,
+  // but this route is the boundary and must refuse a direct POST independently.
+  const authorizationStatus =
+    await getAuthorizationStore().authorizationStatus(leadId);
+  if (authorizationStatus === "unavailable") {
+    return NextResponse.json(
+      { error: "authorization_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (authorizationStatus === "present") {
+    return NextResponse.json({ error: "already_authorized" }, { status: 409 });
   }
 
   // ── The lines this lead actually owns ────────────────────────────────────

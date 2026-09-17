@@ -370,6 +370,30 @@ describe("TransactionLedger — correcting one payment", () => {
     expect(screen.getByTestId("ledger-undo").textContent).not.toMatch(/saved/i);
   });
 
+  it("asks the confirmation surface to recompute after the write lands", async () => {
+    vi.useFakeTimers();
+    const onSaved = vi.fn();
+    const onUnsettledChange = vi.fn();
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+        onSaved={onSaved}
+        onUnsettledChange={onUnsettledChange}
+      />,
+    );
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onUnsettledChange).toHaveBeenCalledWith(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(onSaved).toHaveBeenCalledOnce();
+    expect(onUnsettledChange).toHaveBeenLastCalledWith(-1);
+  });
+
   /**
    * ⚠️ THE EXITS REACT CANNOT SEE: a reload, a closed tab, a typed URL. The
    * unmount flush does not run for those, so the deferred write would simply be

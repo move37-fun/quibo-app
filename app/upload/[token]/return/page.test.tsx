@@ -73,6 +73,7 @@ const APPLIED: AppliedAnswers = {
 const OUTSTANDING: LoadedCaseFigure = {
   kind: "figure",
   taxYear: "2025/26",
+  ledgerRows: [],
   figure: {
     kind: "outstanding",
     applied: {
@@ -91,6 +92,7 @@ const OUTSTANDING: LoadedCaseFigure = {
 const READY: LoadedCaseFigure = {
   kind: "figure",
   taxYear: "2025/26",
+  ledgerRows: [],
   figure: {
     kind: "ready",
     applied: APPLIED,

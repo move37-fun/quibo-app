@@ -293,10 +293,15 @@ vi.mock("@/lib/live-questions/store", () => ({
 const saveAuthorization = vi.fn(async (_i: unknown) => state.saveResult);
 /** Null = this lead has never authorised, which is every pre-existing test. */
 const latestForLead = vi.fn(async (_leadId: string): Promise<unknown> => null);
+const authorizationStatus = vi.fn(
+  async (_leadId: string): Promise<"present" | "absent" | "unavailable"> =>
+    latestForLead(_leadId).then((row) => (row ? "present" : "absent")),
+);
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
     saveAuthorization: (i: unknown) => saveAuthorization(i),
     latestForLead: (id: string) => latestForLead(id),
+    authorizationStatus: (id: string) => authorizationStatus(id),
   }),
 }));
 
@@ -380,6 +385,7 @@ beforeEach(() => {
   latestMandateForLead.mockClear();
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
+  authorizationStatus.mockClear();
   tokenState.leadFromToken = "lead-from-token";
   tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
   findLeadForUnexpiredToken.mockClear();
@@ -438,6 +444,19 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
     await POST(post({ leadId: "lead-1" }));
 
     expect(latestMandateForLead).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when authorization state cannot be read", async () => {
+    authorizationStatus.mockResolvedValueOnce("unavailable");
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({
+      error: "authorization_unavailable",
+    });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("still authorises a lead that has never authorised", async () => {

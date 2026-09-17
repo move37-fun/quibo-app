@@ -85,6 +85,11 @@ export interface DispositionStore {
   listDispositions(
     leadId: string,
   ): Promise<ReadonlyMap<string, Disposition> | null>;
+  /** The same current decisions plus the append-only revision they came from. */
+  dispositionSnapshot(leadId: string): Promise<{
+    dispositions: ReadonlyMap<string, Disposition>;
+    revision: number;
+  } | null>;
   /**
    * Append several dispositions as ONE insert.
    *
@@ -102,7 +107,9 @@ export interface DispositionStore {
  * configured. A factory (not a singleton) so tests get an isolated store.
  */
 export class InMemoryDispositionStore implements DispositionStore {
-  private rows: (SaveDispositionInput & { decidedAt: string })[] = [];
+  private rows: (SaveDispositionInput & { decidedAt: string; seq: number })[] =
+    [];
+  private nextSeq = 1;
 
   async saveDispositions(
     inputs: readonly SaveDispositionInput[],
@@ -113,7 +120,11 @@ export class InMemoryDispositionStore implements DispositionStore {
     // Every row in one call shares a timestamp, mirroring a bulk write on the
     // Supabase path landing in one Postgres statement with one `now()`.
     const decidedAt = new Date().toISOString();
-    const rows = inputs.map((input) => ({ ...input, decidedAt }));
+    const rows = inputs.map((input) => ({
+      ...input,
+      decidedAt,
+      seq: this.nextSeq++,
+    }));
     this.rows.push(...rows);
     return true;
   }
@@ -123,6 +134,10 @@ export class InMemoryDispositionStore implements DispositionStore {
   async listDispositions(
     leadId: string,
   ): Promise<ReadonlyMap<string, Disposition>> {
+    return (await this.dispositionSnapshot(leadId)).dispositions;
+  }
+
+  async dispositionSnapshot(leadId: string) {
     // Latest-per-line: walk the array newest-first (reverse insertion order)
     // and keep only the first sighting of each lineKey. Insertion order is
     // used rather than comparing `decidedAt` strings because two saves in the
@@ -146,7 +161,12 @@ export class InMemoryDispositionStore implements DispositionStore {
         decidedAt: row.decidedAt,
       });
     }
-    return dispositions;
+    const revision = this.rows.reduce(
+      (latest, row) =>
+        row.leadId === leadId ? Math.max(latest, row.seq) : latest,
+      0,
+    );
+    return { dispositions, revision };
   }
 }
 
@@ -197,6 +217,13 @@ export class SupabaseDispositionStore implements DispositionStore {
   async listDispositions(
     leadId: string,
   ): Promise<ReadonlyMap<string, Disposition> | null> {
+    return (await this.dispositionSnapshot(leadId))?.dispositions ?? null;
+  }
+
+  async dispositionSnapshot(leadId: string): Promise<{
+    dispositions: ReadonlyMap<string, Disposition>;
+    revision: number;
+  } | null> {
     // ⛔ PAGINATED, BECAUSE "ALL ROWS" IS THE ONLY CORRECT ANSWER AND PostgREST
     // WILL NOT GIVE IT UNASKED. An unbounded select is capped by the project's
     // `db-max-rows` and returns the first page with NO error and NO signal that
@@ -215,12 +242,13 @@ export class SupabaseDispositionStore implements DispositionStore {
     // unchanged — `(decided_at, seq)`, just walked the other way — so which row
     // is "current" for a line is decided exactly as before.
     const dispositions = new Map<string, Disposition>();
+    let revision = 0;
     for (let page = 0; page < MAX_DISPOSITION_PAGES; page++) {
       const from = page * DISPOSITION_PAGE_SIZE;
       const { data, error } = await this.client
         .from("transaction_dispositions")
         .select(
-          "line_key, merchant_key, category, work_use_percent, exclusion_reason, decided_by, decided_at",
+          "line_key, merchant_key, category, work_use_percent, exclusion_reason, decided_by, decided_at, seq",
         )
         .eq("lead_id", leadId)
         // `seq` (bigserial, see the migration) breaks ties on `decided_at` — a
@@ -245,6 +273,7 @@ export class SupabaseDispositionStore implements DispositionStore {
       // Oldest-first, so a later row for the same line OVERWRITES an earlier
       // one and the last sighting is the current decision.
       for (const row of rows) {
+        revision = Math.max(revision, Number(row.seq));
         dispositions.set(row.line_key, {
           lineKey: row.line_key,
           merchantKey: row.merchant_key,
@@ -263,7 +292,8 @@ export class SupabaseDispositionStore implements DispositionStore {
       // under it), and it is the reason the page size must never be raised
       // without checking the project's `db-max-rows` first. The ceiling below
       // guards the opposite case: a lead whose row count is implausibly large.
-      if (rows.length < DISPOSITION_PAGE_SIZE) return dispositions;
+      if (rows.length < DISPOSITION_PAGE_SIZE)
+        return { dispositions, revision };
     }
 
     // ⛔ REFUSED, NOT TRUNCATED. Past the ceiling we cannot say we have every

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -9,6 +10,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  EXPENSE_CATEGORIES,
+  type ExpenseCategoryId,
+} from "@/config/expense-categories";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
@@ -18,7 +29,9 @@ import type {
   WithheldReason,
 } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { GroupLines } from "./GroupLines";
+import { TransactionLedger } from "./TransactionLedger";
 
 /**
  * Customer-readable text for a component we deliberately did not include.
@@ -60,19 +73,19 @@ const CAPITAL_ALLOWANCE_WITHHELD_TEXT: Record<
   string
 > = {
   capital_allowance_rates_not_signed_off:
-    "We can't work out your car's capital allowance for this tax year yet, so it isn't included in this total.",
+    "We can't work out your car's capital allowance for this tax year yet, so it isn't shown here.",
   // "A human needs to check this", never "you're not eligible" — the pool
   // balance for a car bought in an earlier year is cost minus every prior
   // allowance, a figure this total does not hold and will not guess.
   capital_allowance_not_first_year:
-    "Your car wasn't bought this tax year, so working out its capital allowance needs someone to check your records by hand. It isn't included in this total yet.",
+    "Your car wasn't bought this tax year, so working out its capital allowance needs someone to check your records by hand. It isn't shown here yet.",
   capital_allowance_inputs_outstanding:
-    "Tell us your car's CO2 figure and how much you use it privately, and we'll work out its capital allowance and add it to this total.",
+    "Tell us your car's CO2 figure and how much you use it privately, and we'll work out its capital allowance and show it separately here.",
   // PCP or "not sure". Says a person will look, and does NOT say no — Aaron
   // declined to decide these from the customer's own label for the agreement, so
   // this copy must not imply the answer in either direction.
   capital_allowance_finance_type_for_review:
-    "We need to check your car finance agreement before we can work out its capital allowance. One of us will look at it. It isn't included in this total yet.",
+    "We need to check your car finance agreement before we can work out its capital allowance. One of us will look at it. It isn't shown here yet.",
 };
 
 /**
@@ -119,6 +132,91 @@ function basisNote(claim: ConfirmedClaim): string | null {
   return `${gross}${declared}${share}, so ${formatPence(claimablePence)} is claimed.`;
 }
 
+function claimRenderKey(claim: ConfirmedClaim): string {
+  return [
+    claim.proposal.group.merchantKey,
+    claim.category,
+    claim.claimablePence,
+    claim.basis?.grossPence ?? "gross",
+    claim.basis?.declaredSpentPence ?? "declared",
+    claim.basis?.privateUsePercent ?? "full",
+  ].join(":");
+}
+
+type CategoryConfirmationRow = {
+  category: ExpenseCategoryId;
+  label: string;
+  totalPence: number;
+  paymentCount: number;
+  lineKeys: readonly string[];
+  claims: readonly ConfirmedClaim[];
+};
+
+type ExcludedConfirmationRow = {
+  group: AppliedAnswers["excluded"][number]["group"];
+  reasons: readonly string[];
+};
+
+function categoryConfirmationRows(
+  applied: AppliedAnswers,
+  ledgerRows: readonly LedgerRow[],
+): readonly CategoryConfirmationRow[] {
+  const byCategory = new Map<ExpenseCategoryId, ConfirmedClaim[]>();
+  for (const claim of applied.confirmed) {
+    const claims = byCategory.get(claim.category) ?? [];
+    claims.push(claim);
+    byCategory.set(claim.category, claims);
+  }
+
+  return EXPENSE_CATEGORIES.flatMap((category) => {
+    const claims = byCategory.get(category.id);
+    if (!claims) return [];
+    const claimedMerchantKeys = new Set(
+      claims.map((claim) => claim.proposal.group.merchantKey),
+    );
+    const categoryLedgerRows = ledgerRows.filter(
+      (row) =>
+        row.category === category.id &&
+        claimedMerchantKeys.has(row.merchantKey),
+    );
+    return [
+      {
+        category: category.id,
+        label: category.label,
+        totalPence: claims.reduce(
+          (sum, claim) => sum + claim.claimablePence,
+          0,
+        ),
+        paymentCount:
+          ledgerRows.length > 0
+            ? categoryLedgerRows.length
+            : claims.reduce(
+                (sum, claim) => sum + claim.proposal.group.lines.length,
+                0,
+              ),
+        lineKeys: categoryLedgerRows.map((row) => row.lineKey),
+        claims,
+      },
+    ];
+  }).sort((a, b) => b.totalPence - a.totalPence);
+}
+
+function excludedConfirmationRows(
+  applied: AppliedAnswers,
+): readonly ExcludedConfirmationRow[] {
+  const byMerchant = new Map<string, ExcludedConfirmationRow>();
+  for (const excluded of applied.excluded) {
+    const existing = byMerchant.get(excluded.group.merchantKey);
+    byMerchant.set(excluded.group.merchantKey, {
+      group: excluded.group,
+      reasons: existing
+        ? Array.from(new Set([...existing.reasons, excluded.reason]))
+        : [excluded.reason],
+    });
+  }
+  return Array.from(byMerchant.values());
+}
+
 /**
  * The screen that makes the authorisation real rather than decorative.
  *
@@ -143,6 +241,11 @@ export function AuthorizationSummary({
   flags,
   onAuthorize,
   savedFeePence,
+  ledgerRows = [],
+  ledgerOwnership,
+  reviewHref,
+  onLedgerSaved,
+  onLedgerUnsettledChange,
 }: {
   result: RecomputeResult;
   applied: AppliedAnswers;
@@ -172,7 +275,25 @@ export function AuthorizationSummary({
    * with no mandate yet — `CardMandateForm` shows the figure on that path instead.
    */
   savedFeePence?: number | null;
+  /** The case-wide ledger behind the category totals. */
+  ledgerRows?: readonly LedgerRow[];
+  /** Present only while corrections are still allowed. */
+  ledgerOwnership?: CaseOwnership;
+  /** The review surface used to change group-wide answers. */
+  reviewHref?: string;
+  /** Recompute the totals after an in-place ledger correction lands. */
+  onLedgerSaved?: () => void;
+  /** Reports pending ledger batches to an outer authorisation control. */
+  onLedgerUnsettledChange?: (delta: 1 | -1) => void;
 }) {
+  const [unsettledLedgerBatches, setUnsettledLedgerBatches] = useState(0);
+  const handleUnsettledChange = useCallback(
+    (delta: 1 | -1) => {
+      setUnsettledLedgerBatches((current) => Math.max(0, current + delta));
+      onLedgerUnsettledChange?.(delta);
+    },
+    [onLedgerUnsettledChange],
+  );
   /**
    * The parts of box 20 that are NOT merchant claims.
    *
@@ -227,6 +348,69 @@ export function AuthorizationSummary({
    * and the reason they were in the £49 band rather than the £99 one, stayed invisible.
    */
   const reclaimPence = result.overpaidPence;
+  const categoryRows = categoryConfirmationRows(applied, ledgerRows);
+  const excluded = excludedConfirmationRows(applied);
+  const confirmedCategoriesByMerchant = new Map<
+    string,
+    Set<ExpenseCategoryId>
+  >();
+  for (const claim of applied.confirmed) {
+    const merchantKey = claim.proposal.group.merchantKey;
+    const categories =
+      confirmedCategoriesByMerchant.get(merchantKey) ?? new Set();
+    categories.add(claim.category);
+    confirmedCategoriesByMerchant.set(merchantKey, categories);
+  }
+  const excludedMerchantKeys = new Set(
+    excluded.map((item) => item.group.merchantKey),
+  );
+  const excludedLedgerRows = ledgerRows.filter((row) => {
+    // A decided null category is an explicit per-line exclusion, including the
+    // mixed group that still has other claimed lines and therefore never enters
+    // `applied.excluded`.
+    if (row.category === null && row.source !== "suggested") return true;
+    if (!excludedMerchantKeys.has(row.merchantKey)) return false;
+    // Policy exclusions (mileage already claimed, use of home handled by the
+    // allowance) retain a category. In a split merchant, categories that also
+    // produced claims are not part of the excluded amount.
+    return !confirmedCategoriesByMerchant
+      .get(row.merchantKey)
+      ?.has(row.category as ExpenseCategoryId);
+  });
+  const explicitlyExcludedMerchants = new Map<string, string>();
+  for (const row of excludedLedgerRows) {
+    if (row.category === null) {
+      explicitlyExcludedMerchants.set(row.merchantKey, row.description);
+    }
+  }
+  const excludedReasons = excluded.map((item) => ({
+    merchantKey: item.group.merchantKey,
+    label: item.group.exampleDescription,
+    reasons: [...item.reasons],
+  }));
+  for (const [merchantKey, label] of explicitlyExcludedMerchants) {
+    const existing = excludedReasons.find(
+      (item) => item.merchantKey === merchantKey,
+    );
+    const reason = "You marked these payments as not for the business.";
+    if (existing) {
+      if (!existing.reasons.includes(reason)) existing.reasons.push(reason);
+    } else {
+      excludedReasons.push({ merchantKey, label, reasons: [reason] });
+    }
+  }
+  const excludedTotalPence =
+    ledgerRows.length > 0
+      ? excludedLedgerRows.reduce((sum, row) => sum + row.amountPence, 0)
+      : excluded.reduce((sum, item) => sum + item.group.totalPence, 0);
+  const excludedPaymentCount =
+    ledgerRows.length > 0
+      ? excludedLedgerRows.length
+      : excluded.reduce((sum, item) => sum + item.group.lines.length, 0);
+  const allowedCapitalAllowances = result.capitalAllowances.filter(
+    (allowance): allowance is Extract<typeof allowance, { kind: "allowed" }> =>
+      allowance.kind === "allowed",
+  );
 
   return (
     <Card data-slot="authorisation-summary">
@@ -290,6 +474,32 @@ export function AuthorizationSummary({
             {formatPence(result.boxes.box20 * 100)}
           </span>
         </div>
+
+        {allowedCapitalAllowances.length > 0 && (
+          <section
+            data-slot="capital-allowance"
+            className="flex flex-col gap-2 border-border border-y py-4"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <div>
+                <h3 className="font-medium">Car capital allowance</h3>
+                <p className="text-muted-foreground text-xs">
+                  Separate from your total expenses
+                </p>
+              </div>
+              <span
+                data-slot="capital-allowance-total"
+                className="text-lg font-semibold tabular-nums"
+              >
+                {formatPence(result.capitalAllowancePence)}
+              </span>
+            </div>
+            <p className="text-muted-foreground text-sm">
+              {allowedCapitalAllowances.length} vehicle
+              {allowedCapitalAllowances.length === 1 ? "" : "s"}
+            </p>
+          </section>
+        )}
         {/* Named, never silently dropped: a total missing a component the
             customer expects invites "why is my figure lower than my receipts". */}
         {result.expenses.withheld.length > 0 && (
@@ -388,43 +598,89 @@ export function AuthorizationSummary({
             and no allowances previously got "What makes up this figure" over
             nothing at all — which reads as a broken control rather than an
             empty list. */}
-        {(applied.confirmed.length > 0 || allowances.length > 0) && (
+        {(categoryRows.length > 0 || allowances.length > 0) && (
           <div className="flex flex-col gap-4">
-            <h3 className="font-medium">What makes up this figure</h3>
-            {applied.confirmed.map((c) => {
-              const note = basisNote(c);
-              return (
-                <div
-                  key={c.proposal.group.merchantKey}
-                  data-slot="claim"
-                  className="min-w-0"
+            <h3 className="font-medium">Your expenses by category</h3>
+            {categoryRows.map((row) => (
+              <div key={row.category} data-slot="claim">
+                <Collapsible
+                  data-slot="category-summary"
+                  className="border-border border-b pb-3 last:border-b-0"
                 >
-                  <div className="flex justify-between gap-4 text-sm">
-                    <span className="min-w-0 flex-1 break-words">
-                      {c.proposal.group.exampleDescription}
+                  <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 text-left">
+                    <span className="font-medium">{row.label}</span>
+                    <span className="flex shrink-0 items-baseline gap-3">
+                      <span className="font-semibold tabular-nums">
+                        {formatPence(row.totalPence)}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {row.paymentCount} payment
+                        {row.paymentCount === 1 ? "" : "s"} ›
+                      </span>
                     </span>
-                    <span className="tabular-nums">
-                      {formatPence(c.claimablePence)}
-                    </span>
-                  </div>
-                  {/* Rendered ABOVE the disclosure, not inside it: the header is
-                    where the mismatch is visible, so a customer must not have to
-                    expand the lines to find out why the two disagree. */}
-                  {note !== null && (
-                    <p
-                      data-slot="claim-basis"
-                      className="text-sm text-muted-foreground"
-                    >
-                      {note}
-                    </p>
-                  )}
-                  {/* The category comes from the CLAIM, never from the proposal: the
-                    customer may have overridden it, and one field — not two —
-                    decides what a claim is filed under. */}
-                  <GroupLines group={c.proposal.group} category={c.category} />
-                </div>
-              );
-            })}
+                  </CollapsibleTrigger>
+                  {row.claims.map((claim) => {
+                    const note = basisNote(claim);
+                    return note ? (
+                      <p
+                        // Several work-share clusters can share one merchant.
+                        key={claimRenderKey(claim)}
+                        data-slot="claim-basis"
+                        className="mt-1 text-muted-foreground text-sm"
+                      >
+                        {claim.proposal.group.exampleDescription}: {note}
+                      </p>
+                    ) : null;
+                  })}
+                  <CollapsibleContent className="pt-3">
+                    {ledgerRows.length > 0 ? (
+                      <TransactionLedger
+                        rows={ledgerRows}
+                        initialFilter={{ lineKeys: row.lineKeys }}
+                        ownership={ledgerOwnership}
+                        onSaved={onLedgerSaved}
+                        onUnsettledChange={handleUnsettledChange}
+                      />
+                    ) : (
+                      <div className="flex flex-col gap-3">
+                        {row.claims.map((claim) => {
+                          const note = basisNote(claim);
+                          return (
+                            <div
+                              // A line-corrected group can produce several claim
+                              // clusters with the same merchant key.
+                              key={claimRenderKey(claim)}
+                              data-slot="claim"
+                            >
+                              <div className="flex justify-between gap-4 text-sm">
+                                <span>
+                                  {claim.proposal.group.exampleDescription}
+                                </span>
+                                <span className="tabular-nums">
+                                  {formatPence(claim.claimablePence)}
+                                </span>
+                              </div>
+                              {note ? (
+                                <p
+                                  data-slot="claim-basis"
+                                  className="text-muted-foreground text-sm"
+                                >
+                                  {note}
+                                </p>
+                              ) : null}
+                              <GroupLines
+                                group={claim.proposal.group}
+                                category={claim.category}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
+              </div>
+            ))}
             {/* Flat rows, no disclosure: these have no payment lines to expand.
                 Listed AFTER the merchant claims so the order reads the way the
                 total is built. */}
@@ -446,23 +702,75 @@ export function AuthorizationSummary({
           </div>
         )}
 
-        {applied.excluded.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h3 className="font-medium">What we left out</h3>
-            <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
-              {applied.excluded.map((e) => (
-                <li key={e.group.merchantKey} className="min-w-0 break-words">
-                  <span>{e.group.exampleDescription}</span>{" "}
-                  <span className="text-muted-foreground">{e.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        {excludedReasons.length > 0 && (
+          <Collapsible
+            data-slot="not-claimed"
+            className="border-border border-y py-4"
+          >
+            <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 text-left">
+              <span className="font-medium">Not claimed</span>
+              <span className="flex shrink-0 items-baseline gap-3">
+                <span className="font-semibold tabular-nums">
+                  {formatPence(excludedTotalPence)}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {excludedPaymentCount} payment
+                  {excludedPaymentCount === 1 ? "" : "s"} ›
+                </span>
+              </span>
+            </CollapsibleTrigger>
+            <p className="mt-1 text-muted-foreground text-sm">
+              We left these out, and why. You can change any that are wrong.
+            </p>
+            <CollapsibleContent className="flex flex-col gap-3 pt-3">
+              <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
+                {excludedReasons.map((item) => (
+                  <li key={item.merchantKey} className="min-w-0 break-words">
+                    <span className="font-medium">{item.label}</span>{" "}
+                    <span className="text-muted-foreground">
+                      {item.reasons.join(" ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {ledgerRows.length > 0 ? (
+                <TransactionLedger
+                  rows={ledgerRows}
+                  initialFilter={{
+                    lineKeys: excludedLedgerRows.map((row) => row.lineKey),
+                  }}
+                  ownership={ledgerOwnership}
+                  onSaved={onLedgerSaved}
+                  onUnsettledChange={handleUnsettledChange}
+                />
+              ) : (
+                excluded.map((item) => (
+                  <GroupLines
+                    key={item.group.merchantKey}
+                    group={item.group}
+                    category={null}
+                  />
+                ))
+              )}
+              {reviewHref ? (
+                <a
+                  href={reviewHref}
+                  className="text-sm underline underline-offset-4"
+                >
+                  Change any of these
+                </a>
+              ) : null}
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </CardContent>
 
       <CardFooter className="justify-end">
-        {result.status === "provisional" ? (
+        {unsettledLedgerBatches > 0 ? (
+          <p data-slot="ledger-saving-notice" className="text-sm">
+            Saving your changes before you authorise this figure…
+          </p>
+        ) : result.status === "provisional" ? (
           <p data-slot="provisional-notice" className="text-sm">
             You still have {result.outstandingCount} question
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
