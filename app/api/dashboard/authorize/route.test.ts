@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
@@ -904,6 +904,16 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
+  // The two "armed" tests below re-import the route under a `vi.doMock`
+  // override of `AUTHORIZE_CODE_REQUIRED`. Cleaning up in `afterEach` rather
+  // than at the tail of each test body means the unmock still runs if an
+  // assertion above it throws — leaving the mock live would silently arm the
+  // gate for every later test in this file, not just the ones that meant to.
+  afterEach(() => {
+    vi.doUnmock("@/config/authorize-code");
+    vi.resetModules();
+  });
+
   it("resolves the lead from the TOKEN, never from a lead id in the body", async () => {
     // The attack in one line: a caller who holds their own link naming somebody
     // else's case alongside it. `parseCaseOwnership` carries no lead id on the
@@ -1199,9 +1209,6 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
       error: "code_required",
     });
     expect(chargeFilingFee).not.toHaveBeenCalled();
-
-    vi.doUnmock("@/config/authorize-code");
-    vi.resetModules();
   });
 
   it("refuses a wrong code and names the attempts left", async () => {
@@ -1218,6 +1225,70 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
       error: "code_invalid",
       attemptsRemaining: 3,
     });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    // The increment must fire, and against the PRE-guess count: it is what
+    // bounds a concurrent guesser, not a side effect of the comparison.
+    expect(countAuthorizeCodeAttempt).toHaveBeenCalledWith(
+      "lead-from-token",
+      1,
+    );
+  });
+
+  it("does not count an attempt against an already-expired code", async () => {
+    // A none/expired/burned code was never guessable, so refusing on it must
+    // not cost the customer a try. `codeUsability` is checked BEFORE the CAS
+    // increment for exactly this: proving it means proving the increment
+    // never fires here, not just that the response is a 409.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      attempts: 0,
+    });
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a guess that loses the concurrent attempt slot, without comparing the hash", async () => {
+    // Two requests race on the same stored `attempts`. The one that loses the
+    // optimistic-concurrency increment must never reach a hash comparison at
+    // all — a stale `attemptsRemaining` computed from a count that has
+    // already moved past it would be a lie, so the route reports 0 instead of
+    // trusting `stored.attempts`.
+    authorizeCodeFor.mockResolvedValue({
+      hash: await hashAuthorizeCode("lead-from-token", "111111"),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: 2,
+    });
+    countAuthorizeCodeAttempt.mockResolvedValueOnce(false);
+
+    const res = await POST(post({ ownership: TOKEN, code: "222222" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "code_invalid",
+      attemptsRemaining: 0,
+    });
+    expect(burnAuthorizeCode).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a code check the store cannot read, without charging", async () => {
+    // `authorizeCodeFor` resolving null is a read failure, not "no code
+    // outstanding" (that reads as an empty object elsewhere) — waving an
+    // authorise through because the credential could not be read is the one
+    // direction that must never happen.
+    authorizeCodeFor.mockResolvedValue(null);
+
+    const res = await POST(post({ ownership: TOKEN, code: "111111" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "code_expired" });
+    expect(countAuthorizeCodeAttempt).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
@@ -1265,9 +1336,6 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
 
     expect(res.status).toBe(201);
     expect(authorizeCodeFor).not.toHaveBeenCalled();
-
-    vi.doUnmock("@/config/authorize-code");
-    vi.resetModules();
   });
 });
 

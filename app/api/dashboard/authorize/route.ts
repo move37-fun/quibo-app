@@ -44,6 +44,7 @@ import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import {
   checkAuthorizeCode,
+  codeUsability,
   hashAuthorizeCode,
 } from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
@@ -252,17 +253,50 @@ export async function POST(request: Request) {
         if (!stored) {
           return NextResponse.json({ error: "code_expired" }, { status: 409 });
         }
+
+        // Usability comes from STORED STATE ALONE, before any hash
+        // comparison and before any attempt is counted: none/expired/burned
+        // collapse into one message (the remedy is the same for all three,
+        // ask for a new code), and none of them may cost the customer a try
+        // — they depend on nothing the customer typed.
+        if (codeUsability(stored, Date.now()) !== "usable") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+
+        // ⛔ THE INCREMENT GATES THE EVALUATION, deliberately in that order.
+        // Evaluating a guess and counting it afterwards lets N concurrent
+        // requests all read the same stale `attempts`, all get compared
+        // against the hash, and still cost only ONE counted attempt — the
+        // limit would bound sequential guessing only, not concurrent. Optimistic
+        // concurrency here (`countAuthorizeCodeAttempt` only wins if the
+        // stored count still equals `stored.attempts`) means a losing
+        // concurrent request never reaches a hash comparison at all.
+        const won = await getLeadStore().countAuthorizeCodeAttempt(
+          resolved,
+          stored.attempts ?? 0,
+        );
+        if (!won) {
+          // Another request guessing concurrently already claimed this
+          // attempt slot. `attemptsRemaining` computed from our own stale
+          // read would be a lie — the real count has already moved past it
+          // — so we report 0 rather than a number we know is wrong.
+          return NextResponse.json(
+            { error: "code_invalid", attemptsRemaining: 0 },
+            { status: 409 },
+          );
+        }
+
+        // We hold the one attempt slot this guess consumes.
+        // `checkAuthorizeCode` re-derives none/expired/burned from `stored`
+        // as a defensive re-check, but `codeUsability` above already ruled
+        // those out against the same `stored`, so this can only answer "ok"
+        // or "wrong".
         const check = checkAuthorizeCode(
           stored,
           await hashAuthorizeCode(resolved, presentedCode),
           Date.now(),
         );
         if (check.outcome === "wrong") {
-          // Count first, then decide: the counter is the brute-force defence.
-          await getLeadStore().countAuthorizeCodeAttempt(
-            resolved,
-            stored.attempts ?? 0,
-          );
           if (check.attemptsRemaining <= 0) {
             await getLeadStore().burnAuthorizeCode(resolved);
           }
@@ -274,11 +308,9 @@ export async function POST(request: Request) {
             { status: 409 },
           );
         }
-        if (check.outcome !== "ok") {
-          // none, expired and burned collapse into one message: in all three
-          // the remedy is the same, ask for a new code.
-          return NextResponse.json({ error: "code_expired" }, { status: 409 });
-        }
+        // outcome is "ok". A correct guess also consumes the attempt slot
+        // won above — harmless, since a code is single-use and this is the
+        // one authorise it will ever grant.
       }
 
       leadId = resolved;
