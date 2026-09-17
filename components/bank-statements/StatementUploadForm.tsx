@@ -210,6 +210,7 @@ export function StatementUploadForm({
   onDone,
   onSkip,
   nextHref,
+  nextLabel = "Next: see what we found",
 }: {
   ownership: StatementUploadOwnership;
   /** Continue to the next step. Omitted where the upload IS the last step. */
@@ -238,6 +239,8 @@ export function StatementUploadForm({
    * that only exists after a successful send.
    */
   nextHref?: string;
+  /** Copy for the explicit completion action on the consolidated upload page. */
+  nextLabel?: string;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -369,7 +372,7 @@ export function StatementUploadForm({
               className="w-auto"
               render={<a href={nextHref} />}
             >
-              Next: see what we found
+              {nextLabel}
             </Button>
           )}
           {/* Only where the host HAS a next step as a callback: on the tokenised

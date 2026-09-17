@@ -370,6 +370,7 @@ export default async function TokenQuestionsPage({
             token={token}
             nextHref={null}
             showBlocked={false}
+            documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
           />
         </div>
 
@@ -395,7 +396,7 @@ export default async function TokenQuestionsPage({
               blockedFamilies={
                 loaded.kind === "ready" ? loaded.blockedFamilies : []
               }
-              reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
+              reviewHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
             />
 
             {/*

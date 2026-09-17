@@ -9,6 +9,12 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisStepBody } from "./CisStepBody";
 
+vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
+  StatementUploadForm: ({ nextHref }: { nextHref?: string }) => (
+    <div data-testid="statement-form" data-next={nextHref ?? ""} />
+  ),
+}));
+
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -38,6 +44,7 @@ const base = {
   status: "valid" as const,
   stations: null,
   stepped: true,
+  reviewHref: "/upload/tok/review",
 };
 
 describe("CisStepBody", () => {
@@ -58,10 +65,16 @@ describe("CisStepBody", () => {
     ).toBeNull();
   });
 
-  it("still offers the way onward once statements have arrived", () => {
-    render(<CisStepBody {...base} cisDocumentsReceived={true} />);
+  it("offers the explicit completion action once statements have arrived", () => {
+    render(
+      <CisStepBody
+        {...base}
+        cisDocumentsReceived={true}
+        statementBatchReceived
+      />,
+    );
     expect(
-      screen.getByRole("link", { name: /send your bank statements/i }),
+      screen.getByRole("link", { name: /everything i've got/i }),
     ).toBeTruthy();
   });
 });

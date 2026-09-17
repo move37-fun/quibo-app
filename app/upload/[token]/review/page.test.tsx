@@ -243,7 +243,7 @@ describe("/upload/[token]/review", () => {
         cisSkipped: false,
       };
       await expect(renderPage("tok")).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok/bank",
+        "NEXT_REDIRECT:/upload/tok/cis",
       );
     });
 
