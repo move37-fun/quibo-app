@@ -215,8 +215,6 @@ export async function POST(request: Request) {
       parsedRows,
     );
 
-    batches.push({ files: batch.files, statuses });
-
     // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through
     // rather than flattened to false: `buildParseProgress` answers `unknown` and
     // the screen draws no categorise line. Flattening would tell a subbie whose
@@ -228,6 +226,13 @@ export async function POST(request: Request) {
     // and is still entirely trustworthy when only the proposal table is
     // unreadable for one batch.
     const proposalRows = await getProposalsForBatch(batchId);
+    batches.push({
+      files: batch.files,
+      statuses,
+      // An unreadable proposal table must not produce sorting counts. The
+      // `proposalsUnreadable` flag below also makes the stage itself unknown.
+      proposals: proposalRows ?? undefined,
+    });
     if (proposalRows === null) {
       proposalsUnreadable = true;
     } else {

@@ -170,14 +170,16 @@ describe("/upload/[token]/review", () => {
     const ui = await renderPage("tok");
 
     expect(
-      await within(ui).findByText(/reading your statements/i),
+      await within(ui).findByRole("heading", { name: "Reading" }),
     ).toBeTruthy();
     // ⛔ THE ASSERTION THIS TEST'S OWN NAME PROMISES AND A BARE HEADING CHECK
     // WOULD NOT PROVE: a plausible wrong implementation renders the heading
     // with no working Next at all (or a Next pointing somewhere else,
     // e.g. back at itself), and would still pass a check on the heading
     // alone.
-    const next = await within(ui).findByRole("link", { name: /next/i });
+    const next = await within(ui).findByRole("link", {
+      name: /start reviewing/i,
+    });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
@@ -265,7 +267,7 @@ describe("/upload/[token]/review", () => {
       const ui = await renderPage("tok");
       expect(redirectMock).not.toHaveBeenCalled();
       expect(
-        await within(ui).findByText(/reading your statements/i),
+        await within(ui).findByRole("heading", { name: "Reading" }),
       ).toBeTruthy();
     });
   });

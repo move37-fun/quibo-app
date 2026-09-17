@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
+import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
+import { normalizeNarrative } from "@/lib/expense-categorize/merchant";
 import type {
   ParsedBankStatement,
   Reconciled,
@@ -196,6 +198,23 @@ describe("buildParseProgress", () => {
     expect(progress.merchants).toBe(1);
   });
 
+  it("projects useful per-file evidence without exposing balances or narratives", () => {
+    const progress = buildParseProgress(named("april.pdf"), [APRIL_WITH_SPEND]);
+
+    expect(progress.files[0]).toEqual({
+      name: "april.pdf",
+      state: "read",
+      reason: null,
+      family: "bank",
+      paymentCount: 1,
+      periodStart: "2025-04-06",
+      periodEnd: "2025-05-05",
+      reconciliationKind: "bank_balance",
+    });
+    expect(JSON.stringify(progress.files[0])).not.toContain("95000");
+    expect(JSON.stringify(progress.files[0])).not.toContain("SCREWFIX");
+  });
+
   it("reports counts, never amounts", () => {
     const progress = buildParseProgress(named("april.pdf", "may.pdf"), [
       APRIL_WITH_SPEND,
@@ -218,6 +237,7 @@ describe("buildParseProgress", () => {
       "files",
       "merchants",
       "read",
+      "sorting",
       "spendLines",
       "total",
     ]);
@@ -380,6 +400,7 @@ describe("buildParseProgress", () => {
       cis: null,
       // Nothing was blocked because nothing was uploaded at all.
       blockedFamilies: [],
+      sorting: [],
     });
   });
 
@@ -533,6 +554,63 @@ const APRIL_SECOND_ACCOUNT = reconciled({
 } as Partial<ParsedBankStatement>);
 
 describe("buildMergedParseProgress across several batches", () => {
+  const proposal = (over: Partial<ProposalRecord> = {}): ProposalRecord => ({
+    batchId: "batch-1",
+    leadId: "lead-1",
+    taxYear: "2025/26",
+    merchantKey: normalizeNarrative("SCREWFIX DIRECT LTD"),
+    outcome: "proposed",
+    category: "materials",
+    confidence: "high",
+    reason: "Builders' merchant.",
+    matched: null,
+    model: "test",
+    usage: null,
+    proposedAt: "2026-09-17T10:00:00.000Z",
+    proposedBy: null,
+    ...over,
+  });
+
+  it("counts sorted payments by customer-facing category", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: named("april.pdf", "may.pdf"),
+          statuses: [APRIL_WITH_SPEND, MAY_WITH_SPEND],
+          proposals: [proposal()],
+        },
+      ],
+      true,
+    );
+
+    expect(progress.sorting).toEqual([
+      { key: "materials", label: "Materials", payments: 2 },
+    ]);
+  });
+
+  it("puts missing or unplaceable merchants in Need your help", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: named("april.pdf"),
+          statuses: [APRIL_WITH_SPEND],
+          proposals: [
+            proposal({
+              outcome: "unplaceable",
+              category: null,
+              confidence: null,
+              reason: "Could not tell.",
+            }),
+          ],
+        },
+      ],
+      true,
+    );
+
+    expect(progress.sorting).toEqual([
+      { key: "needs_help", label: "Need your help", payments: 1 },
+    ]);
+  });
   it("counts the spend from BOTH accounts", () => {
     // One submit posts one batch per account, so this is the ordinary
     // multi-account case, not an edge one.

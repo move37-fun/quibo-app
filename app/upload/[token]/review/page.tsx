@@ -220,6 +220,7 @@ export default async function ReviewStepPage({
             <div className="mb-10">
               <ParseProgressList
                 token={token}
+                presentation="destination"
                 showAddMore
                 nextHref={
                   stepPathFor("questions", token, {

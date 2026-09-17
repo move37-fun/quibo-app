@@ -51,6 +51,77 @@ describe("ParseProgressList", () => {
     ).toBeTruthy();
   });
 
+  it("renders the review destination as reading, checking and sorting bands", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "current-account.pdf",
+            state: "read",
+            reason: null,
+            family: "bank",
+            paymentCount: 12,
+            periodStart: "2025-04-06",
+            periodEnd: "2025-05-05",
+            reconciliationKind: "bank_balance",
+          },
+          {
+            name: "visa.pdf",
+            state: "read",
+            reason: null,
+            family: "credit_card",
+            paymentCount: 4,
+            periodStart: "2025-04-01",
+            periodEnd: "2025-04-30",
+            reconciliationKind: "card_balance",
+          },
+        ],
+        read: 2,
+        total: 2,
+        spendLines: 16,
+        merchants: 3,
+        sorting: [
+          { key: "materials", label: "Materials", payments: 11 },
+          { key: "needs_help", label: "Need your help", payments: 5 },
+        ],
+        categorised: "done",
+      }),
+    );
+
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Checking it adds up" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
+    expect(
+      screen.getByText(/12 payments · Apr 2025 to May 2025/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/opening balance \+ money in/i)).toBeTruthy();
+    expect(screen.getByText(/previous balance \+ purchases/i)).toBeTruthy();
+    expect(screen.getByText("Materials 11")).toBeTruthy();
+    expect(screen.getByText("Need your help 5")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "We read 16 payments across 2 statements. 3 things need a decision from you.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Start reviewing" })
+        .getAttribute("href"),
+    ).toBe("/upload/tok/questions");
+  });
+
   it("renders one row per file, with its own state", async () => {
     answer(
       progress({
