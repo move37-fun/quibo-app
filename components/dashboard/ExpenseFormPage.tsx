@@ -75,6 +75,27 @@ export interface ExpenseFormPageProps {
    * nothing behind its trigger.
    */
   ledgerRows?: readonly LedgerRow[];
+  /** The token journey uses distinct sweep/interview beats; existing callers keep cards. */
+  presentation?: "cards" | "sweep" | "interview";
+}
+
+/** Actionable statement cards in the order that protects the most value first. */
+export function statementSweepCards(form: ExpenseForm): readonly ExpenseCard[] {
+  return form.cards
+    .filter(
+      (card) =>
+        card.id !== "additional_expenses" &&
+        card.status === "needs_answer" &&
+        !card.askedBelow &&
+        // High-confidence proposal groups keep their existing batched
+        // confirmation screen. Rendering them here as individual cards would
+        // turn the quickest decisions back into one tap per merchant and make
+        // the batch appear later as part of the interview.
+        !card.fields.some((field) =>
+          field.questionId?.startsWith("confirm_batch:"),
+        ),
+    )
+    .sort((a, b) => b.statementTotalPence - a.statementTotalPence);
 }
 
 /**
@@ -198,6 +219,7 @@ export function ExpenseFormPage({
   ownership,
   form,
   ledgerRows = [],
+  presentation = "cards",
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -207,6 +229,8 @@ export function ExpenseFormPage({
    * (`showOutstanding`), not this flag directly — see Task 16.
    */
   const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
+  const [lastSweepCardId, setLastSweepCardId] = useState<string | null>(null);
+  const [revisitingLast, setRevisitingLast] = useState(false);
   /** The "your questions" section, so the button can move focus into it. */
   const yourQuestionsRef = useRef<HTMLElement | null>(null);
 
@@ -402,6 +426,116 @@ export function ExpenseFormPage({
   // `yourCards` on the next `form` prop) clears it with no second piece of
   // state to keep in step.
   const showOutstanding = pressedWithOutstanding && yourCards.length > 0;
+
+  const sweepCards = statementSweepCards(form);
+  const [initialSweepTotal] = useState(sweepCards.length);
+  const sweepTotal = Math.max(initialSweepTotal, sweepCards.length);
+  const normalSweepCard = sweepCards[0] ?? null;
+  const previousSweepCard = lastSweepCardId
+    ? (form.cards.find((card) => card.id === lastSweepCardId) ?? null)
+    : null;
+  const sweepCard = revisitingLast ? previousSweepCard : normalSweepCard;
+
+  if (presentation === "sweep") {
+    if (!sweepCard) return null;
+    const position = Math.max(1, sweepTotal - sweepCards.length + 1);
+    const save = (draft: AnswerDraft) => {
+      setLastSweepCardId(sweepCard.id);
+      setRevisitingLast(false);
+      void handleSave(draft);
+    };
+    const savePair = (confirm: AnswerDraft, amount: AnswerDraft) => {
+      setLastSweepCardId(sweepCard.id);
+      setRevisitingLast(false);
+      void handleSavePair(confirm, amount);
+    };
+
+    return (
+      <section
+        className="flex flex-col gap-4"
+        aria-label="Statement spending review"
+      >
+        <div className="flex items-center justify-between gap-4 text-sm font-medium">
+          <span>
+            {position} of {sweepTotal}
+          </span>
+          <span>{sweepCards.length} left</span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Statement decisions"
+          aria-valuemin={0}
+          aria-valuemax={sweepTotal}
+          aria-valuenow={Math.max(0, position - 1)}
+          className="bg-muted h-2 overflow-hidden rounded-full"
+        >
+          <div
+            className="bg-primary h-full rounded-full transition-[width] motion-reduce:transition-none"
+            style={{ width: `${((position - 1) / sweepTotal) * 100}%` }}
+          />
+        </div>
+        {error ? (
+          <p role="alert" className="font-medium text-destructive text-sm">
+            {error}
+          </p>
+        ) : null}
+        {lastSweepCardId && !revisitingLast ? (
+          <div
+            className="bg-muted flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm"
+            role="status"
+          >
+            <span>Answer saved.</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setRevisitingLast(true)}
+            >
+              Undo
+            </Button>
+          </div>
+        ) : null}
+        {revisitingLast ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="self-start"
+            onClick={() => setRevisitingLast(false)}
+          >
+            Back to review
+          </Button>
+        ) : null}
+        <ExpenseCardView
+          card={sweepCard}
+          values={valuesFor(sweepCard)}
+          onChange={(fieldId, value) => handleChange(sweepCard, fieldId, value)}
+          onSave={save}
+          onSavePair={savePair}
+          ledgerRows={ledgerRows}
+          ownership={ownership}
+        />
+      </section>
+    );
+  }
+
+  if (presentation === "interview") {
+    if (!anythingElseCard) return null;
+    return (
+      <section className="flex flex-col gap-4" aria-label="Other costs">
+        <ExpenseCardView
+          card={anythingElseCard}
+          values={valuesFor(anythingElseCard)}
+          onChange={(fieldId, value) =>
+            handleChange(anythingElseCard, fieldId, value)
+          }
+          onSave={(draft) => void handleSave(draft)}
+          onSavePair={(confirm, amount) => void handleSavePair(confirm, amount)}
+          ledgerRows={ledgerRows}
+          ownership={ownership}
+        />
+      </section>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">

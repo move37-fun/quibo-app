@@ -19,7 +19,7 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { Answer } from "@/lib/live-questions/types";
-import { ExpenseFormPage } from "./ExpenseFormPage";
+import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
 // stands in for the App Router's re-derivation.
@@ -65,6 +65,109 @@ function form() {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
+    const built = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "batch-me",
+            exampleDescription: "BATCH ME",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "BATCH ME",
+                moneyOutPence: 1_000,
+              },
+            ],
+            totalPence: 1_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Shop.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+
+    expect(statementSweepCards(built)).toEqual([]);
+  });
+
+  it("orders individual statement decisions by value and offers an undo path", async () => {
+    const built = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "small",
+            exampleDescription: "SMALL SHOP",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SMALL SHOP",
+                moneyOutPence: 1_000,
+              },
+            ],
+            totalPence: 1_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "medium",
+            reason: "Shop.",
+          },
+        }),
+        asProposal({
+          group: {
+            merchantKey: "large",
+            exampleDescription: "LARGE SHOP",
+            lines: [
+              {
+                date: "2026-01-02",
+                description: "LARGE SHOP",
+                moneyOutPence: 9_000,
+              },
+            ],
+            totalPence: 9_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "medium",
+            reason: "Shop.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+
+    expect(
+      statementSweepCards(built).map((card) => card.groups[0]?.merchantKey),
+    ).toEqual(["large", "small"]);
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={built}
+        presentation="sweep"
+      />,
+    );
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByText(/LARGE SHOP/)).toBeTruthy();
+    expect(screen.queryByText(/SMALL SHOP/)).toBeNull();
+
+    await userEvent.click(
+      within(screen.getByLabelText("Were these purchases for work?")).getByRole(
+        "radio",
+        { name: "All for work" },
+      ),
+    );
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
   it("shows Rich's title and the amount found on every card", () => {
     render(
       <ExpenseFormPage

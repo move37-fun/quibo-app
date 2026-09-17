@@ -13,6 +13,7 @@
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorize/types";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
@@ -168,15 +169,35 @@ vi.mock("@/components/dashboard/MissingMerchantsNotice", () => ({
 vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     ownership,
+    presentation,
   }: {
     ownership: { kind: string; token?: string };
+    presentation?: string;
   }) => (
     <div
       data-testid="expense-form"
       data-kind={ownership.kind}
       data-token={ownership.token ?? ""}
+      data-presentation={presentation ?? "cards"}
     />
   ),
+  statementSweepCards: (form: {
+    cards: readonly {
+      id: string;
+      status: string;
+      askedBelow: boolean;
+      fields: readonly { questionId: string | null }[];
+    }[];
+  }) =>
+    form.cards.filter(
+      (card) =>
+        card.id !== "additional_expenses" &&
+        card.status === "needs_answer" &&
+        !card.askedBelow &&
+        !card.fields.some((field) =>
+          field.questionId?.startsWith("confirm_batch:"),
+        ),
+    ),
 }));
 vi.mock("@/components/dashboard/QuestionRunner", () => ({
   LiveQuestionsFlow: ({
@@ -244,22 +265,98 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
-  it("renders the question cards for the token holder", async () => {
+  it("renders the interview without mounting the statement sweep beside it", async () => {
     await renderPage();
-    expect(screen.getByTestId("expense-form")).toBeTruthy();
+    expect(screen.getByTestId("runner")).toBeTruthy();
+    expect(screen.queryByTestId("expense-form")).toBeNull();
   });
 
-  it("hands both surfaces the TOKEN ownership proof, never a session one", async () => {
+  it("shows high-confidence merchants as one batch before individual statement cards", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "screwfix",
+            exampleDescription: "SCREWFIX",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SCREWFIX",
+                moneyOutPence: 12_500,
+              },
+            ],
+            totalPence: 12_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("Check your statement spending")).toBeTruthy();
+    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
+      "confirm_batch",
+    );
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+  });
+
+  it("shows lower-confidence merchants as individual sweep cards", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "local-shop",
+            exampleDescription: "LOCAL SHOP",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "LOCAL SHOP",
+                moneyOutPence: 12_500,
+              },
+            ],
+            totalPence: 12_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "medium",
+            reason: "Likely work materials.",
+          },
+        }),
+      ],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.getByTestId("expense-form").getAttribute("data-presentation"),
+    ).toBe("sweep");
+    expect(screen.queryByTestId("runner")).toBeNull();
+  });
+
+  it("hands the active interview the TOKEN ownership proof, never a session one", async () => {
     // ⛔ The whole point. A session proof here would be unusable (there is no
     // session) and a lead id would be a caller-assertable claim.
     await renderPage();
 
-    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
-      "token",
-    );
-    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
-      "tok-good",
-    );
     expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
       "token",
     );
@@ -677,7 +774,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       };
       await renderPage();
       expect(redirectMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId("expense-form")).toBeTruthy();
+      expect(screen.getByTestId("runner")).toBeTruthy();
     });
 
     it("does nothing while the stepped journey is off, even when the position is ahead", async () => {

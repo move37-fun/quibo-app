@@ -42,7 +42,10 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
-import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import {
+  ExpenseFormPage,
+  statementSweepCards,
+} from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -62,6 +65,7 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { formatPence } from "@/lib/expense-form/copy";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -75,6 +79,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import type { Question } from "@/lib/live-questions/types";
 
 // Per-token live state — must never be cached, and never prerendered.
 export const dynamic = "force-dynamic";
@@ -283,6 +288,22 @@ export default async function TokenQuestionsPage({
         applied,
       )
     : [];
+  const batchedSweepQuestions = surface
+    ? surface.questions
+        .filter(
+          (question): question is Question & { kind: "confirm_batch" } =>
+            question.kind === "confirm_batch",
+        )
+        .sort((a, b) => b.group.totalPence - a.group.totalPence)
+    : [];
+  const statementSweepCardsRemaining = surface
+    ? statementSweepCards(surface.expenseForm)
+    : [];
+  // A high-confidence batch is one decision screen, regardless of how many
+  // merchant rows it contains. Individual cards follow it in value order.
+  const statementSweepCount =
+    statementSweepCardsRemaining.length +
+    (batchedSweepQuestions.length > 0 ? 1 : 0);
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -388,19 +409,86 @@ export default async function TokenQuestionsPage({
               affordance simply absent.
             */}
             <StatementOpenerProvider leadId={leadId} batchId={null}>
-              <ExpenseFormPage
-                ownership={ownership}
-                form={surface.expenseForm}
-                ledgerRows={ledgerRows}
-              />
-              {/* No empty card and no heading when the cards already cover
-                  everything outstanding. */}
-              {surface.runnerQuestions.length > 0 ? (
-                <LiveQuestionsFlow
-                  ownership={ownership}
-                  initialQuestions={surface.runnerQuestions}
-                />
-              ) : null}
+              <div className="border-border bg-card sticky top-2 z-10 grid grid-cols-3 gap-2 rounded-xl border p-3 text-center shadow-sm">
+                <p className="text-xs text-muted-foreground">
+                  Ready to claim
+                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
+                    {formatPence(surface.expenseForm.draftTotalPence)}
+                  </strong>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Waiting on you
+                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
+                    {formatPence(surface.expenseForm.heldTotalPence)}
+                  </strong>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Left
+                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
+                    {surface.questions.length}
+                  </strong>
+                </p>
+              </div>
+
+              {statementSweepCount > 0 ? (
+                <section
+                  className="mt-4 space-y-3"
+                  aria-labelledby="sweep-heading"
+                >
+                  <div>
+                    <h2 id="sweep-heading" className="text-2xl font-semibold">
+                      Check your statement spending
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      We start with the biggest amounts, so the decisions that
+                      matter most come first.
+                    </p>
+                  </div>
+                  {batchedSweepQuestions.length > 0 ? (
+                    <LiveQuestionsFlow
+                      ownership={ownership}
+                      initialQuestions={batchedSweepQuestions}
+                    />
+                  ) : (
+                    <ExpenseFormPage
+                      ownership={ownership}
+                      form={surface.expenseForm}
+                      ledgerRows={ledgerRows}
+                      presentation="sweep"
+                    />
+                  )}
+                </section>
+              ) : (
+                <section
+                  className="mt-4 space-y-3"
+                  aria-labelledby="interview-heading"
+                >
+                  <div>
+                    <h2
+                      id="interview-heading"
+                      className="text-2xl font-semibold"
+                    >
+                      A few things only you can tell us
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      One question at a time about your work, home and vehicles.
+                    </p>
+                  </div>
+                  {surface.runnerQuestions.length > 0 ? (
+                    <LiveQuestionsFlow
+                      ownership={ownership}
+                      initialQuestions={surface.runnerQuestions}
+                    />
+                  ) : (
+                    <ExpenseFormPage
+                      ownership={ownership}
+                      form={surface.expenseForm}
+                      ledgerRows={ledgerRows}
+                      presentation="interview"
+                    />
+                  )}
+                </section>
+              )}
             </StatementOpenerProvider>
 
             {/*
