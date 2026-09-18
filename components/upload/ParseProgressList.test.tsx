@@ -1242,7 +1242,7 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
-    await screen.findByRole("button", { name: /^bank statements/i });
+    await screen.findByRole("button", { name: "Toggle Bank statements" });
     expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
   });
 
