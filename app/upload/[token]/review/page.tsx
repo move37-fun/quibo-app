@@ -73,9 +73,19 @@ export default async function ReviewStepPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
-  const canTextWhenReady = progressLeadId
-    ? Boolean(normalizeE164(await getLeadStore().mobileFor(progressLeadId)))
-    : false;
+  let canTextWhenReady = false;
+  if (progressLeadId) {
+    try {
+      canTextWhenReady = Boolean(
+        normalizeE164(await getLeadStore().mobileFor(progressLeadId)),
+      );
+    } catch (error) {
+      console.error(
+        "[review] mobile lookup threw",
+        error instanceof Error ? error.message : "unknown error",
+      );
+    }
+  }
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
   // position redirects to where they really are; one BEHIND it is served,

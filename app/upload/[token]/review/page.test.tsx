@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
   mobile: null as string | null,
+  mobileThrows: false,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
   // inline structural cast listing the fields cannot drift loudly: when
@@ -81,7 +82,12 @@ vi.mock("@/lib/case-status/store", () => ({
 }));
 
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ mobileFor: async () => state.mobile }),
+  getLeadStore: () => ({
+    mobileFor: async () => {
+      if (state.mobileThrows) throw new Error("mobile lookup unavailable");
+      return state.mobile;
+    },
+  }),
 }));
 
 vi.mock("@/lib/events/station-visit", () => ({
@@ -149,6 +155,7 @@ beforeEach(() => {
   state.status = "valid";
   state.leadId = "lead-1";
   state.mobile = null;
+  state.mobileThrows = false;
   state.artefacts = {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
@@ -220,6 +227,18 @@ describe("/upload/[token]/review", () => {
     expect(
       within(ui).getByText(/we’ll text you when it’s ready/i),
     ).toBeTruthy();
+  });
+
+  it("still renders when the optional mobile lookup throws", async () => {
+    setFlag(true);
+    state.mobileThrows = true;
+
+    const ui = await renderPage("tok");
+
+    expect(within(ui).getByText(/close this page/i)).toBeTruthy();
+    expect(
+      within(ui).queryByText(/we’ll text you when it’s ready/i),
+    ).toBeNull();
   });
 
   /**

@@ -148,6 +148,13 @@ describe("loadCaseArtefacts", () => {
     expect(result).toBe(null);
   });
 
+  it("returns null when Supabase rejects a count request", async () => {
+    queue.push({ data: null, error: null, throws: true });
+    queueCounts(0, 0, 0, 0, 0, 0);
+
+    await expect(loadCaseArtefacts("lead-1")).resolves.toBe(null);
+  });
+
   it("counts answers and declarations alongside the documents", async () => {
     queueCounts(0, 0, 0, 4, 1);
 
