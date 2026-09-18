@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   stepped: false,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  bankReceived: false,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
   // inline structural cast listing the fields cannot drift loudly: when
@@ -73,6 +74,14 @@ vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
 
+vi.mock("@/lib/bank-statements/store", () => ({
+  getBankStatementStore: () => ({}),
+}));
+
+vi.mock("@/lib/upload/statement-presence", () => ({
+  hasPersistedBankStatements: async () => state.bankReceived,
+}));
+
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ taxYearFor: async () => "2025/26" }),
 }));
@@ -85,16 +94,22 @@ vi.mock("@/lib/events/station-visit", () => ({
 // the CIS step's own content.
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
-// The files-only form: rendered directly (as the index page's own test does),
-// not mocked, so the test is stubbed at the same seam that page already uses.
-vi.mock("@/components/cis-documents/CisStatementUploadForm", () => ({
-  CisStatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
-    <div data-testid="cis-form" data-kind={ownership.kind} />
-  ),
-}));
-vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
-  StatementUploadForm: ({ nextHref }: { nextHref?: string }) => (
-    <div data-testid="bank-form" data-next={nextHref ?? ""} />
+vi.mock("@/components/upload/DocumentUploadCard", () => ({
+  DocumentUploadCard: ({
+    reviewHref,
+    cisSkipped,
+    bankStatementsReceived,
+  }: {
+    reviewHref?: string;
+    cisSkipped: boolean;
+    bankStatementsReceived: boolean;
+  }) => (
+    <div
+      data-testid="document-upload-card"
+      data-review-href={reviewHref ?? ""}
+      data-cis-skipped={String(cisSkipped)}
+      data-bank-received={String(bankStatementsReceived)}
+    />
   ),
 }));
 
@@ -109,6 +124,7 @@ beforeEach(() => {
   state.stepped = false;
   state.status = "valid";
   state.leadId = "lead-1";
+  state.bankReceived = false;
   state.artefacts = {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
@@ -130,29 +146,45 @@ describe("/upload/[token]/cis", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
-  it("renders the CIS form for a valid token while the stepped journey is on", async () => {
+  it("renders the consolidated upload card while the stepped journey is on", async () => {
     state.stepped = true;
     const { container } = await renderPage("tok");
     expect(within(container).getByText(/Send us your paperwork/i)).toBeTruthy();
-    expect(within(container).getByTestId("cis-form")).toBeTruthy();
+    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
-  it("offers the skip control, which the index page never did", async () => {
+  it("passes the persisted CIS skip into the consolidated card", async () => {
     state.stepped = true;
+    if (state.artefacts) state.artefacts.cisSkipped = true;
     const { container } = await renderPage("tok");
     expect(
-      within(container).getByRole("button", { name: /no CIS statements/i }),
-    ).toBeTruthy();
+      within(container)
+        .getByTestId("document-upload-card")
+        .getAttribute("data-cis-skipped"),
+    ).toBe("true");
   });
 
-  it("keeps both upload families on the consolidated page", async () => {
+  it("points the one card at review and reports persisted bank statements", async () => {
     state.stepped = true;
+    if (state.artefacts) state.artefacts.statementBatchCount = 1;
+    state.bankReceived = true;
     const { container } = await renderPage("tok");
-    expect(within(container).getByTestId("cis-form")).toBeTruthy();
-    expect(within(container).getByTestId("bank-form")).toBeTruthy();
+    const card = within(container).getByTestId("document-upload-card");
+    expect(card.getAttribute("data-review-href")).toBe("/upload/tok/review");
+    expect(card.getAttribute("data-bank-received")).toBe("true");
+  });
+
+  it("does not satisfy the bank gate from a card-only batch", async () => {
+    state.stepped = true;
+    if (state.artefacts) state.artefacts.statementBatchCount = 1;
+    state.bankReceived = false;
+
+    const { container } = await renderPage("tok");
     expect(
-      within(container).getByTestId("bank-form").getAttribute("data-next"),
-    ).toBe("/upload/tok/review");
+      within(container)
+        .getByTestId("document-upload-card")
+        .getAttribute("data-bank-received"),
+    ).toBe("false");
   });
 
   /**
@@ -176,6 +208,6 @@ describe("/upload/[token]/cis", () => {
     };
     const { container } = await renderPage("tok");
     expect(redirectMock).not.toHaveBeenCalled();
-    expect(within(container).getByTestId("cis-form")).toBeTruthy();
+    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 });
