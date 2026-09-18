@@ -18,7 +18,6 @@ import {
   positionFromArtifacts,
   stepPathFor,
 } from "@/lib/journey/stations";
-import { redirectTargetForStep } from "@/lib/journey/step-guard";
 
 // Per-token live state (validity / expiry) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -99,42 +98,13 @@ export default async function BankUploadPage({
     ? await loadCaseArtefacts(progressLeadId)
     : null;
 
-  // ⚠️ CURRENTLY UNREACHABLE, ON PURPOSE, AND KEPT ANYWAY.
-  //
-  // `redirectTargetForStep` always SERVES `bank_documents`, at every position,
-  // because this station's input is the subbie's own files: they may come here
-  // whenever they like, exactly as they may go back to the CIS step. So this
-  // branch cannot fire today and there is no test for it, because there is
-  // nothing to provoke.
-  //
-  // It stays because `redirectTargetForStep` is the ONE definition of where a
-  // request belongs. Calling it means this page follows that rule wherever it
-  // goes next; deleting the call would bake today's exemption into a second
-  // place, which is the drift the single definition exists to prevent.
-  //
-  // (An earlier version of this comment described the ahead-redirect as live
-  // behaviour here. It never was, after the exemption landed, and a comment
-  // asserting a guard that cannot run is worse than no comment.)
-  //
-  // `redirect()` throws `NEXT_REDIRECT` and must stay outside any try/catch;
-  // there is none here.
-  if (TOKEN_JOURNEY_STEPPED && artifacts) {
-    const target = redirectTargetForStep(
-      "bank_documents",
-      positionFromArtifacts(artifacts),
-      token,
-    );
-    if (target) redirect(target);
-  }
-
   // Records that the step was opened, which no artefact can show. BELOW the
   // redirect check on purpose (FIX 2, 15 Sep 2026): `redirect()` throws, so
-  // recording here first would still have written a `bank_documents` visit
+  // recording here first would still have written a Documents visit
   // for a request the guard immediately bounced away — inflating the
   // drop-off metric this call exists to produce, in the direction that looks
   // like success. Reached only for a request this page actually serves.
-  if (progressLeadId)
-    await recordStationVisit(progressLeadId, "bank_documents");
+  if (progressLeadId) await recordStationVisit(progressLeadId, "documents");
 
   const knowledge = progressLeadId
     ? artifacts
@@ -142,14 +112,14 @@ export default async function BankUploadPage({
       : ({ kind: "unreadable" } as const)
     : ({ kind: "no_lead" } as const);
   // THE PAGE PARTICIPATES, exactly as the calculator's rail already does.
-  // Artefacts alone would leave the rail on `cis_documents` while the subbie
-  // stands on the bank step; `furthestPosition` takes the later of the two, so
+  // Artefacts alone can leave the rail on Documents while the subbie stands on
+  // this legacy page; `furthestPosition` takes the later of the two, so
   // being here is enough to light this station and the rail still never walks
   // backwards.
   const stations = artifacts
     ? journeyStationsFrom(
         knowledge,
-        furthestPosition("bank_documents", positionFromArtifacts(artifacts)),
+        furthestPosition("documents", positionFromArtifacts(artifacts)),
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
@@ -166,8 +136,8 @@ export default async function BankUploadPage({
           // everything that they were back at the bank step. `/upload/[token]`
           // omits `here` entirely for the same reason, and `/questions` is
           // conditional exactly like this one.
-          here: TOKEN_JOURNEY_STEPPED ? "bank_documents" : undefined,
-          nav: { kind: "token", token, here: "bank_documents" },
+          here: TOKEN_JOURNEY_STEPPED ? "documents" : undefined,
+          nav: { kind: "token", token, here: "documents" },
         },
       )
     : null;

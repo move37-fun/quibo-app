@@ -265,23 +265,26 @@ describe("/upload/[token] — both halves of one link", () => {
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
     expect(rail?.querySelector('[aria-current="step"]')?.textContent).toContain(
-      "CIS documents",
+      "Documents",
     );
     expect(rail?.querySelector('a[href="/upload/tok-1"]')).toBeNull();
   });
 
-  it("links the bank station from the rail", async () => {
+  it("renders one Documents station without a split bank link", async () => {
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
-    expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeTruthy();
+    expect(rail?.querySelectorAll('[data-station="documents"]')).toHaveLength(
+      1,
+    );
+    expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeNull();
   });
 
-  it("records a cis_documents station visit for the resolved lead", async () => {
+  it("records a Documents station visit for the resolved lead", async () => {
     // The page resolves the lead server-side from the token; the visit must
     // carry that id, never one supplied by the browser.
     await renderPage();
 
-    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "cis_documents");
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "documents");
   });
 
   it("records nothing when the token resolves no lead", async () => {
@@ -309,7 +312,9 @@ describe("/upload/[token] — the journey rail", () => {
     // (`estimate`) and the rail's current station is the next one in line.
     const { container } = await renderPage();
     expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
-    expect(screen.getByText(/send us your cis statements/i)).toBeTruthy();
+    expect(
+      screen.getByText(/upload your bank statements, plus any cis/i),
+    ).toBeTruthy();
   });
 
   // THE ONE THAT MATTERS MOST. A subbie who has already submitted sees a `used`

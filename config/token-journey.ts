@@ -9,7 +9,7 @@
  * walked end to end.
  *
  * ⚠️ THIS FLAG CHANGES WHERE A STATION LIVES, not merely whether a page exists.
- * `cis_documents` is `/upload/<token>` while it is off and `/upload/<token>/cis`
+ * Documents is `/upload/<token>` while it is off and `/upload/<token>/cis`
  * while it is on, so the rail and the redirector both have to be told which
  * world they are in. `stepPathFor` (lib/journey/stations.ts) is the one place
  * that answers, and it takes the flag as an argument rather than importing it,

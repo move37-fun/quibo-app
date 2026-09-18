@@ -41,7 +41,7 @@ export interface LeadJourneyStation {
 }
 
 /**
- * Resolve all six stations for one lead.
+ * Resolve all five stations for one lead.
  *
  * `knowledge` is `unreadable` when the lead exists but the counts failed.
  * Every station then reports `unknown`, never `not_reached` (or `reached`,

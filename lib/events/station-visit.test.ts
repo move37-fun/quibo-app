@@ -27,14 +27,14 @@ beforeEach(() => {
 
 describe("recordStationVisit", () => {
   it("writes one station_viewed row carrying the lead and the station", async () => {
-    await recordStationVisit("lead-1", "cis_documents");
+    await recordStationVisit("lead-1", "documents");
 
     expect(saved).toHaveLength(1);
     expect(saved[0]).toEqual({
       type: STATION_VISIT_EVENT,
       sessionId: STATION_VISIT_SESSION,
       leadId: "lead-1",
-      payload: { station: "cis_documents" },
+      payload: { station: "documents" },
     });
   });
 

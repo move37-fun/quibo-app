@@ -101,10 +101,10 @@ export default async function UploadPage({
   // so once the stepped journey is on this line only runs for a token whose
   // artefacts could not place it anywhere (expired, no lead, unreadable) —
   // never for a subbie who was actually sent onward to /bank, /review or
-  // /questions. Recording a cis_documents visit for every arrival regardless of
+  // /questions. Recording a Documents visit for every arrival regardless of
   // destination would corrupt the very drop-off metric this station-visit call
   // exists to produce, in the direction that looks like success.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
+  if (progressLeadId) await recordStationVisit(progressLeadId, "documents");
 
   // `unreadable` when a lead exists but the counts failed, so the rail draws
   // nothing rather than claiming we are still waiting for documents.
@@ -125,7 +125,7 @@ export default async function UploadPage({
   // computed only when we hold artefacts. So a `here` would have zero effect on
   // the stepped journey and 100% of its effect on live production, where there
   // is no one-page-per-station journey for it to be true about. It pinned the
-  // current marker to `cis_documents`, which showed a returning subbie who had
+  // current marker to Documents, which showed a returning subbie who had
   // already sent CIS statements AND bank statements the caption "Send us your
   // CIS statements for the tax year" — the exact untruth this module's own doc
   // comment exists to prevent. The artefacts are the only honest answer in the
@@ -136,11 +136,11 @@ export default async function UploadPage({
   const stations = artifacts
     ? journeyStationsFrom(
         knowledge,
-        furthestPosition("cis_documents", positionFromArtifacts(artifacts)),
+        furthestPosition("documents", positionFromArtifacts(artifacts)),
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: TOKEN_JOURNEY_STEPPED,
-          nav: { kind: "token", token, here: "cis_documents" },
+          nav: { kind: "token", token, here: "documents" },
         },
       )
     : null;

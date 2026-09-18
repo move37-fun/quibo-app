@@ -84,7 +84,7 @@ describe("buildStationBand", () => {
     ...over,
   });
 
-  it("returns all six stations in order", () => {
+  it("returns all five stations in order", () => {
     const rows = buildStationBand(counts());
 
     expect(rows.map((r) => r.station)).toEqual([...JOURNEY_STATIONS]);
@@ -93,13 +93,13 @@ describe("buildStationBand", () => {
   it("carries reached and completed side by side", () => {
     const rows = buildStationBand(
       counts({
-        reached: { ...zeros(), cis_documents: 5 },
-        completed: { ...zeros(), cis_documents: 2 },
+        reached: { ...zeros(), documents: 5 },
+        completed: { ...zeros(), documents: 2 },
       }),
     );
-    const cis = rows.find((r) => r.station === "cis_documents");
+    const documents = rows.find((r) => r.station === "documents");
 
-    expect(cis).toMatchObject({ reached: 5, completed: 2 });
+    expect(documents).toMatchObject({ reached: 5, completed: 2 });
   });
 
   // Deliberate: at N=2 a rate is noise. If this ever grows a `conversion` field,

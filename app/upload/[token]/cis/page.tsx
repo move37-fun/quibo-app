@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * The CIS documents station of the STEPPED tokenised journey.
+ * The consolidated Documents station of the stepped tokenised journey.
  *
  * SPLIT OFF `/upload/[token]` ON 15 SEP 2026 so the index route can become a
  * pure redirector: while `TOKEN_JOURNEY_STEPPED` is off, `/upload/[token]`
@@ -67,7 +67,7 @@ export default async function CisStepPage({
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
 
   // Records that the step was opened, which no artefact can show.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "cis_documents");
+  if (progressLeadId) await recordStationVisit(progressLeadId, "documents");
 
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
@@ -88,7 +88,7 @@ export default async function CisStepPage({
   // try/catch — there is none here.
   if (artifacts) {
     const target = redirectTargetForStep(
-      "cis_documents",
+      "documents",
       positionFromArtifacts(artifacts),
       token,
     );
@@ -108,15 +108,15 @@ export default async function CisStepPage({
   const stations = artifacts
     ? journeyStationsFrom(
         knowledge,
-        furthestPosition("cis_documents", positionFromArtifacts(artifacts)),
+        furthestPosition("documents", positionFromArtifacts(artifacts)),
         {
           formReachable: PAPER_POST_FLOW_ENABLED,
           stepped: true,
           // The page you are ON. The position above stays the furthest the case
           // has reached, so the rail is still monotone; this is what stops it
           // lighting a station you are not standing on.
-          here: "cis_documents",
-          nav: { kind: "token", token, here: "cis_documents" },
+          here: "documents",
+          nav: { kind: "token", token, here: "documents" },
         },
       )
     : null;

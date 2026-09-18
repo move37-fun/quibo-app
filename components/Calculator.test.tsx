@@ -607,18 +607,13 @@ async function captureWithoutToken(
  * isolation, not this call site's actual props.
  */
 describe("Calculator — journey rail wiring", () => {
-  it("shows the Form station only when paperPostEnabled is true", async () => {
-    // "Form" is the one JourneyRailClient station journeyStationsFrom filters
-    // out unless formReachable is true (lib/journey/stations.ts), so its
-    // presence/absence is an observable proxy for the prop actually reaching
-    // the rail — no need to mock JourneyRailClient to see it.
+  it("always shows the full five-step rail when the form is unavailable", async () => {
     await mountAt(`/${trade.slug}`, false);
-    expect(screen.queryByText("Form")).toBeNull();
-  });
-
-  it("shows the Form station when paperPostEnabled is true", async () => {
-    await mountAt(`/${trade.slug}`, true);
     expect(screen.getByText("Form")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(
+      screen.getByText("Form").closest("li")?.getAttribute("data-state"),
+    ).toBe("upcoming");
   });
 
   it("makes no fetch beyond /api/leads once a lead is captured", async () => {

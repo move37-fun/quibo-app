@@ -12,7 +12,6 @@
 import "server-only";
 import { countRows, DEFAULT_ROW_CAP, getAdminSupabase } from "@/lib/admin/data";
 import { stationFromPayload } from "@/lib/admin/lead-journey-source";
-import { cisSubmittedLeadIds } from "@/lib/admin/overview";
 import { STATION_VISIT_EVENT } from "@/lib/events/station-visit";
 import type { PreCaptureCounts, StationCounts } from "@/lib/journey/funnel";
 import { JOURNEY_STATIONS, type JourneyStation } from "@/lib/journey/stations";
@@ -124,7 +123,7 @@ async function visitedByStation(): Promise<
   }
 }
 
-/** The `estimate` station's total, plus the other five stations' id sets. */
+/** The `estimate` station's total, plus the other four stations' id sets. */
 interface CompletedByStation {
   /** The estimate station's artefact IS the lead row, so this is every lead. */
   estimateCount: number | null;
@@ -133,11 +132,8 @@ interface CompletedByStation {
 
 /** Distinct leads whose artefact for each station exists. */
 async function completedByStation(): Promise<CompletedByStation> {
-  const [leads, cis, bank, parsed, answers, declarations] = await Promise.all([
+  const [leads, bank, parsed, answers, declarations] = await Promise.all([
     leadCount(),
-    // The two-marker OR (submitted_at / statements_received_at) already lives in
-    // overview.ts; a second copy is how the two views start disagreeing.
-    cisSubmittedLeadIds(),
     distinctLeadIds("bank_statement_uploads"),
     distinctLeadIds("parsed_statements"),
     distinctLeadIds("live_question_answers"),
@@ -147,8 +143,9 @@ async function completedByStation(): Promise<CompletedByStation> {
   return {
     estimateCount: leads,
     sets: {
-      cis_documents: cis,
-      bank_documents: bank,
+      // Bank statements are required, so optional CIS evidence alone cannot
+      // complete the consolidated Documents stage.
+      documents: bank,
       ai_review: parsed,
       questions: answers,
       form: declarations,
@@ -184,8 +181,7 @@ export async function getJourneyCounts(windowDays: number): Promise<{
 
   const completedCounts: Record<JourneyStation, number | null> = {
     estimate: completed.estimateCount,
-    cis_documents: size(completed.sets.cis_documents),
-    bank_documents: size(completed.sets.bank_documents),
+    documents: size(completed.sets.documents),
     ai_review: size(completed.sets.ai_review),
     questions: size(completed.sets.questions),
     form: size(completed.sets.form),
@@ -197,8 +193,8 @@ export async function getJourneyCounts(windowDays: number): Promise<{
   // — without the union, day one would read "Reached 0 / Completed N" at
   // every station, and reached − completed (the drop-off this card exists to
   // show) would go negative. Completion implies reach: a lead who submitted a
-  // CIS document by definition reached that page, whether or not we happened
-  // to log the visit.
+  // required bank statement reached Documents whether or not we logged the
+  // visit.
   const reachedCounts: Record<JourneyStation, number | null> =
     Object.fromEntries(
       JOURNEY_STATIONS.map((station) => {

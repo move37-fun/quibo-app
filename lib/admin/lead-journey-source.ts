@@ -13,6 +13,9 @@ import { JOURNEY_STATIONS, type JourneyStation } from "@/lib/journey/stations";
 const isStation = (v: unknown): v is JourneyStation =>
   typeof v === "string" && (JOURNEY_STATIONS as readonly string[]).includes(v);
 
+/** Historical visit names written before the customer journey was consolidated. */
+const LEGACY_DOCUMENT_STATIONS = new Set(["cis_documents", "bank_documents"]);
+
 /**
  * Read a station out of one event payload, or null if it is not a valid one.
  *
@@ -23,6 +26,9 @@ const isStation = (v: unknown): v is JourneyStation =>
 export function stationFromPayload(payload: unknown): JourneyStation | null {
   if (!payload || typeof payload !== "object") return null;
   const station = (payload as Record<string, unknown>).station;
+  if (typeof station === "string" && LEGACY_DOCUMENT_STATIONS.has(station)) {
+    return "documents";
+  }
   return isStation(station) ? station : null;
 }
 
