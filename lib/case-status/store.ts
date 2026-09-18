@@ -26,21 +26,27 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 export async function loadCaseArtefacts(
   leadId: string,
 ): Promise<JourneyArtifacts | null> {
+  try {
+    return await readCaseArtefacts(leadId);
+  } catch (error) {
+    console.error(
+      "[case-status] artefact count threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return null;
+  }
+}
+
+async function readCaseArtefacts(
+  leadId: string,
+): Promise<JourneyArtifacts | null> {
   const client = getServiceSupabase();
   if (!client) return null;
 
   const counted = (table: string) =>
     client.from(table).select("id", { count: "exact", head: true });
 
-  const [
-    cis,
-    batches,
-    proposals,
-    answers,
-    declarations,
-    skipped,
-    reviewComplete,
-  ] = await Promise.all([
+  const counts = await Promise.all([
     // A minted-but-unused row is a link we sent, not a document they returned — so
     // one of the two arrival markers must be set. `submitted_at` is the
     // identity-bearing submission; `statements_received_at` is the in-calculator
@@ -74,6 +80,16 @@ export async function loadCaseArtefacts(
       .not("cis_skipped_at", "is", null),
     counted("statement_review_completions").eq("lead_id", leadId),
   ]);
+
+  const [
+    cis,
+    batches,
+    proposals,
+    answers,
+    declarations,
+    skipped,
+    reviewComplete,
+  ] = counts;
 
   if (
     cis.error ||
