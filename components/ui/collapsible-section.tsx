@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -49,15 +50,21 @@ export function CollapsibleSection({
       defaultOpen={defaultOpen}
       className={className}
     >
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md py-1 text-left text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        <span>{count === undefined ? title : `${title} (${count})`}</span>
-        {/* Decorative: the trigger's own role and open state already carry the
-            meaning for a screen reader. */}
-        <ChevronDown
-          aria-hidden
-          className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
-        />
-      </CollapsibleTrigger>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <span className="text-sm font-semibold">
+          {count === undefined ? title : `${title} (${count})`}
+        </span>
+        <CollapsibleTrigger
+          render={<Button variant="ghost" size="icon" />}
+          className="group"
+          aria-label={`Toggle ${title}`}
+        >
+          <ChevronDown
+            aria-hidden
+            className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+          />
+        </CollapsibleTrigger>
+      </div>
       <CollapsibleContent className="mt-2">
         {children}
         {trailing ? <div className="mt-3">{trailing}</div> : null}

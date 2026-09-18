@@ -9,6 +9,28 @@ afterEach(cleanup);
 const children = <div>jan.pdf</div>;
 
 describe("DocumentFamilyGroup", () => {
+  it.each(["CIS statements", "Bank statements", "Credit card statements"])(
+    "%s toggles only from its icon button, including with the keyboard",
+    async (title) => {
+      const user = userEvent.setup();
+      render(
+        <DocumentFamilyGroup title={title} count={2}>
+          {children}
+        </DocumentFamilyGroup>,
+      );
+      await user.click(screen.getByText(`${title} (2)`));
+      expect(screen.getByText("jan.pdf")).toBeTruthy();
+      const trigger = screen.getByRole("button", { name: `Toggle ${title}` });
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      await user.click(trigger);
+      expect(screen.queryByText("jan.pdf")).toBeNull();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      await user.keyboard("{Enter}");
+      expect(screen.getByText("jan.pdf")).toBeTruthy();
+      await user.keyboard(" ");
+      expect(screen.queryByText("jan.pdf")).toBeNull();
+    },
+  );
   it("starts open and can be collapsed", async () => {
     render(
       <DocumentFamilyGroup title="Bank statements" count={6}>
@@ -28,9 +50,7 @@ describe("DocumentFamilyGroup", () => {
         {children}
       </DocumentFamilyGroup>,
     );
-    expect(
-      screen.getByRole("button", { name: /bank statements/i }).textContent,
-    ).toContain("6");
+    expect(screen.getByText("Bank statements (6)")).toBeTruthy();
   });
 
   // The count must reflect the PROP, never the number of children rendered —
@@ -42,10 +62,7 @@ describe("DocumentFamilyGroup", () => {
         {children}
       </DocumentFamilyGroup>,
     );
-    expect(
-      screen.getByRole("button", { name: /credit card statements/i })
-        .textContent,
-    ).toContain("11");
+    expect(screen.getByText("Credit card statements (11)")).toBeTruthy();
   });
 
   // A click can re-open a group it just closed — proves this is a real toggle,
@@ -71,8 +88,8 @@ describe("DocumentFamilyGroup", () => {
         {children}
       </DocumentFamilyGroup>,
     );
-    const trigger = screen.getByRole("button", { name: /cis statements/i });
-    expect(trigger.textContent).not.toMatch(/\(\s*\d*\s*\)/);
+    expect(screen.getByText("CIS statements")).toBeTruthy();
+    expect(screen.queryByText(/CIS statements \(/)).toBeNull();
   });
 
   // `defaultOpen` is a real, functioning prop rather than decoration — a
