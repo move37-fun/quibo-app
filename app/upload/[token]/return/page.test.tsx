@@ -224,6 +224,7 @@ beforeEach(() => {
   state.load = READY;
   state.authorization = null;
   state.mandate = null;
+  resolveCohortForLead.mockClear();
   resolveCohortForLead.mockResolvedValue(null);
 
   // `ReturnCloseBody` fetches the preview PDF on mount. jsdom has no
