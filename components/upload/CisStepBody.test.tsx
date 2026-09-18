@@ -9,9 +9,19 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisStepBody } from "./CisStepBody";
 
-vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
-  StatementUploadForm: ({ nextHref }: { nextHref?: string }) => (
-    <div data-testid="statement-form" data-next={nextHref ?? ""} />
+vi.mock("@/components/upload/DocumentUploadCard", () => ({
+  DocumentUploadCard: ({
+    cisSkipped,
+    bankStatementsReceived,
+  }: {
+    cisSkipped: boolean;
+    bankStatementsReceived: boolean;
+  }) => (
+    <fieldset
+      aria-label="Document upload"
+      data-cis-skipped={String(cisSkipped)}
+      data-bank-received={String(bankStatementsReceived)}
+    />
   ),
 }));
 
@@ -45,27 +55,30 @@ const base = {
   stations: null,
   stepped: true,
   reviewHref: "/upload/tok/review",
+  cisSkipped: false,
 };
 
 describe("CisStepBody", () => {
-  it("offers the skip control while we hold no CIS statements", () => {
+  it("renders one consolidated upload card", () => {
     render(<CisStepBody {...base} cisDocumentsReceived={false} />);
-    expect(
-      screen.getByRole("button", { name: /no CIS statements/i }),
-    ).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
   });
 
-  it("withholds it once statements have arrived", () => {
-    // The subbie has sent them. Offering to say they have none is a control
-    // that contradicts what we are holding, and pressing it would record a
-    // skip against a case whose statements are already in hand.
-    render(<CisStepBody {...base} cisDocumentsReceived={true} />);
-    expect(
-      screen.queryByRole("button", { name: /no CIS statements/i }),
-    ).toBeNull();
+  it("passes persisted skip and statement state into the consolidated card", () => {
+    render(
+      <CisStepBody
+        {...base}
+        cisSkipped
+        cisDocumentsReceived={false}
+        statementBatchReceived
+      />,
+    );
+    const card = screen.getByRole("group", { name: "Document upload" });
+    expect(card.getAttribute("data-cis-skipped")).toBe("true");
+    expect(card.getAttribute("data-bank-received")).toBe("true");
   });
 
-  it("offers the explicit completion action once statements have arrived", () => {
+  it("does not render a second completion action outside the card", () => {
     render(
       <CisStepBody
         {...base}
@@ -74,7 +87,7 @@ describe("CisStepBody", () => {
       />,
     );
     expect(
-      screen.getByRole("link", { name: /everything i've got/i }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: /everything i've got/i }),
+    ).toBeNull();
   });
 });

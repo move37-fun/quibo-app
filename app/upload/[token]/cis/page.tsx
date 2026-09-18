@@ -5,6 +5,7 @@ import { Navbar } from "@/components/site/Navbar";
 import { CisStepBody } from "@/components/upload/CisStepBody";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
+import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -73,6 +75,9 @@ export default async function CisStepPage({
   const taxYear = progressLeadId
     ? await getLeadStore().taxYearFor(progressLeadId)
     : null;
+  const bankStatementsReceived = progressLeadId
+    ? await hasPersistedBankStatements(getBankStatementStore(), progressLeadId)
+    : false;
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
   // position redirects to where they really are; one BEHIND it is served,
@@ -132,7 +137,8 @@ export default async function CisStepPage({
         stations={stations}
         stepped
         cisDocumentsReceived={artifacts?.cisDocumentsReceived ?? false}
-        statementBatchReceived={(artifacts?.statementBatchCount ?? 0) > 0}
+        cisSkipped={artifacts?.cisSkipped ?? false}
+        statementBatchReceived={bankStatementsReceived}
         taxYear={taxYear}
         reviewHref={
           stepPathFor("ai_review", token, {

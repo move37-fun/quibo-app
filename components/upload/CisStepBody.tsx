@@ -1,10 +1,10 @@
 import { Check } from "lucide-react";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CisSkipButton } from "@/components/upload/CisSkipButton";
+import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import type { ResolveTokenResult } from "@/lib/cis-documents/store";
@@ -63,6 +63,7 @@ export function CisStepBody({
   stations,
   stepped,
   cisDocumentsReceived,
+  cisSkipped = false,
   statementBatchReceived = false,
   taxYear = null,
   reviewHref,
@@ -81,6 +82,8 @@ export function CisStepBody({
    * already sent statements is the milder failure.
    */
   cisDocumentsReceived: boolean;
+  /** Whether the subbie has explicitly said that CIS statements do not apply. */
+  cisSkipped?: boolean;
   statementBatchReceived?: boolean;
   taxYear?: string | null;
   reviewHref?: string;
@@ -132,82 +135,14 @@ export function CisStepBody({
               body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
             />
           ) : (
-            <div className="space-y-6">
-              <section
-                aria-labelledby="cis-lane-heading"
-                className="border-border bg-card rounded-2xl border p-5 sm:p-6"
-              >
-                <h2 id="cis-lane-heading" className="text-xl font-semibold">
-                  CIS statements
-                </h2>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  These show what each contractor paid you and deducted for tax.
-                </p>
-                <div className="mt-5">
-                  {status === "valid" ? (
-                    <>
-                      <CisStatementUploadForm
-                        ownership={{ kind: "token", token }}
-                        doneHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
-                      />
-                      {!cisDocumentsReceived && (
-                        <div className="mt-4 text-center">
-                          <CisSkipButton
-                            token={token}
-                            nextHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
-                          />
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-sm font-medium">
-                      We already have your CIS submission.
-                    </p>
-                  )}
-                </div>
-              </section>
-
-              <section
-                id="bank-statements"
-                aria-labelledby="statement-lane-heading"
-                className="border-border bg-card scroll-mt-4 rounded-2xl border p-5 sm:p-6"
-              >
-                <h2
-                  id="statement-lane-heading"
-                  className="text-xl font-semibold"
-                >
-                  Bank and card statements
-                </h2>
-                <div className="text-muted-foreground mt-2 grid gap-3 text-sm sm:grid-cols-2">
-                  <p>
-                    <strong className="text-foreground block font-semibold">
-                      Bank statements
-                    </strong>
-                    These show the day-to-day costs paid from your work
-                    accounts.
-                  </p>
-                  <p>
-                    <strong className="text-foreground block font-semibold">
-                      Card statements
-                    </strong>
-                    Send these too if you use a credit card for work spending.
-                  </p>
-                </div>
-                <div className="mt-5">
-                  <StatementUploadForm
-                    ownership={{ kind: "token", token }}
-                    nextHref={statementBatchReceived ? undefined : reviewHref}
-                    nextLabel="That's everything I've got"
-                  />
-                </div>
-                {statementBatchReceived && reviewHref && (
-                  <div className="mt-5 text-center">
-                    <Button render={<a href={reviewHref} />}>
-                      {"That's everything I've got"}
-                    </Button>
-                  </div>
-                )}
-              </section>
+            <div id="bank-statements" className="scroll-mt-4">
+              <DocumentUploadCard
+                token={token}
+                reviewHref={reviewHref}
+                cisSkipped={cisSkipped}
+                cisDocumentsReceived={cisDocumentsReceived}
+                bankStatementsReceived={statementBatchReceived}
+              />
             </div>
           )}
 
