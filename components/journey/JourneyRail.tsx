@@ -47,15 +47,16 @@ function StationLabel({
   label: string;
   className: string;
 }) {
-  if (!nav) return <span className={className}>{label}</span>;
-
   return (
-    <a
-      href={nav.href}
-      className={cn(className, "underline underline-offset-2")}
-    >
-      {label}
-    </a>
+    <span data-slot="journey-label" className={className}>
+      {nav ? (
+        <a href={nav.href} className="underline underline-offset-2">
+          {label}
+        </a>
+      ) : (
+        label
+      )}
+    </span>
   );
 }
 
@@ -63,6 +64,7 @@ function StationMarker({ state }: { state: JourneyStationState }) {
   return (
     <span
       aria-hidden
+      data-slot="journey-marker"
       data-state={state}
       className={cn(
         "h-1.5 flex-1 rounded-full border border-transparent",
@@ -70,8 +72,6 @@ function StationMarker({ state }: { state: JourneyStationState }) {
         state === "current" &&
           "bg-primary ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
         state === "upcoming" && "bg-border",
-        state === "passed_without_sending" &&
-          "border-dashed border-primary/50 bg-transparent",
       )}
     />
   );
@@ -81,11 +81,6 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
   if (stations.length === 0) return null;
 
   const current = stations.find((s) => s.state === "current");
-  const cisDocuments = stations.find((s) => s.station === "cis_documents");
-  const bankDocuments = stations.find((s) => s.station === "bank_documents");
-  const groupDocuments =
-    cisDocuments?.groupedWithNext === true && bankDocuments !== undefined;
-
   return (
     <section
       data-slot="journey-rail"
@@ -94,55 +89,15 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
     >
       <ol className="flex items-start gap-1.5">
         {stations.map((entry) => {
-          if (entry.station === "bank_documents" && groupDocuments) return null;
-          if (
-            entry.station === "cis_documents" &&
-            groupDocuments &&
-            cisDocuments &&
-            bankDocuments
-          ) {
-            const documentCurrent =
-              cisDocuments.state === "current" ||
-              bankDocuments.state === "current";
-            return (
-              <li
-                key="documents"
-                data-station="documents"
-                aria-current={documentCurrent ? "step" : undefined}
-                className="flex flex-1 flex-col gap-1.5"
-              >
-                <span className="flex gap-0.5">
-                  <StationMarker state={cisDocuments.state} />
-                  <StationMarker state={bankDocuments.state} />
-                </span>
-                <StationLabel
-                  nav={cisDocuments.nav ?? bankDocuments.nav}
-                  label="Documents"
-                  className={cn(
-                    "text-[11px] leading-tight sm:text-xs",
-                    documentCurrent && "font-semibold",
-                    !documentCurrent && "font-medium",
-                    !documentCurrent &&
-                      cisDocuments.state === "upcoming" &&
-                      bankDocuments.state === "upcoming"
-                      ? "text-muted-foreground"
-                      : "text-foreground",
-                  )}
-                />
-              </li>
-            );
-          }
           return (
             <li
               key={entry.station}
+              data-station={entry.station}
               data-state={entry.state}
               aria-current={entry.state === "current" ? "step" : undefined}
               className="flex flex-1 flex-col gap-1.5"
             >
-              {/* The bar is the marker. The four states differ by shape and
-                typography, not colour alone: done is solid, current is solid
-                with a ring and bolder label, upcoming is muted, and passed
-                without sending has a dashed border. */}
+              {/* Every station owns exactly one marker and one label. */}
               <StationMarker state={entry.state} />
               <StationLabel
                 nav={entry.nav}

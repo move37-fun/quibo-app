@@ -8,12 +8,8 @@ import type { LeadJourneyStation } from "@/lib/journey/lead-journey";
 
 const stations: LeadJourneyStation[] = [
   { station: "estimate", label: "Estimate", progress: "completed" },
-  { station: "cis_documents", label: "CIS documents", progress: "reached" },
-  {
-    station: "bank_documents",
-    label: "Bank documents",
-    progress: "not_reached",
-  },
+  { station: "documents", label: "Documents", progress: "reached" },
+  { station: "questions", label: "Questions", progress: "not_reached" },
 ];
 
 afterEach(cleanup);
@@ -23,8 +19,7 @@ describe("LeadJourneyCard", () => {
     render(<LeadJourneyCard stations={stations} />);
 
     expect(screen.getByText("Estimate")).toBeTruthy();
-    expect(screen.getByText("CIS documents")).toBeTruthy();
-    expect(screen.getByText("Bank documents")).toBeTruthy();
+    expect(screen.getByText("Documents")).toBeTruthy();
   });
 
   // The distinction the whole feature exists for, so it is asserted by its words
@@ -44,7 +39,7 @@ describe("LeadJourneyCard", () => {
   it("renders no definite claim for an unreadable lead, only 'Unknown'", () => {
     const unknownStations: LeadJourneyStation[] = [
       { station: "estimate", label: "Estimate", progress: "unknown" },
-      { station: "cis_documents", label: "CIS documents", progress: "unknown" },
+      { station: "documents", label: "Documents", progress: "unknown" },
     ];
 
     render(<LeadJourneyCard stations={unknownStations} />);

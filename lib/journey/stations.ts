@@ -15,34 +15,21 @@ import type { Step } from "@/lib/calculator/steps";
 /** The stations, in order. */
 export type JourneyStation =
   | "estimate"
-  | "cis_documents"
-  | "bank_documents"
+  | "documents"
   | "ai_review"
   | "questions"
   | "form";
 
 export const JOURNEY_STATIONS: readonly JourneyStation[] = [
   "estimate",
-  "cis_documents",
-  "bank_documents",
+  "documents",
   "ai_review",
   "questions",
   "form",
 ];
 
-/**
- * FOUR states, not three.
- *
- * `passed_without_sending` exists because both document steps are skippable.
- * Marking everything behind the current position "done" would claim a subbie
- * sent CIS statements they skipped, and it is also what makes a skipped step
- * visibly recoverable rather than a dead end.
- */
-export type JourneyStationState =
-  | "done"
-  | "current"
-  | "upcoming"
-  | "passed_without_sending";
+/** The one linear state machine rendered by every journey rail. */
+export type JourneyStationState = "done" | "current" | "upcoming";
 
 /**
  * How a station is opened, when it can be opened at all.
@@ -98,11 +85,9 @@ export interface JourneyArtifacts {
   /**
    * The subbie said they have no CIS statements to send.
    *
-   * ⛔ NOT AN ARTEFACT, AND DELIBERATELY NOT READ BY `hasArtifact`. It advances
-   * the POSITION so a skip is durable across visits, while the rail still draws
-   * `passed_without_sending` rather than `done`, because claiming we hold
-   * statements the subbie told us do not exist is the one thing the four-state
-   * rail was built to prevent.
+   * This remains upload-domain state so the optional CIS zone stays skipped on
+   * later visits. It deliberately does not complete or advance Documents;
+   * required bank statements are the progress signal for that station.
    */
   cisSkipped: boolean;
 }
@@ -132,21 +117,11 @@ export interface JourneyRailModel {
    * Whether THIS station's own artefact is present, resolved for every station
    * including the current one.
    *
-   * ⚠️ THE CURRENT STATION IS THE POINT. A position can run ahead of the
-   * artefacts in three reachable ways — `positionFromArtifacts` returns the
-   * station AFTER the furthest one passed, so one answered question lands on
-   * `form`; a RECORDED CIS SKIP passes the CIS station with nothing to show for
-   * it; and the `done` step used to map to `ai_review` whatever was skipped
-   * (that third one is now historical: Stage 1 removed the calculator's `done`
-   * step, so no arm of `positionFromStep` reaches `ai_review` any more) — and
-   * the caption must describe what we actually hold rather than where the
-   * subbie has got to. Without this the rail told a subbie who skipped every upload
-   * that their documents were "safe with us", and told one who answered a
-   * single card that their return was ready to print.
+   * The current entry needs this independently of its visual state because a
+   * page visit may select it before its completion artefact exists. Captions
+   * use the distinction to avoid claiming work has started when it has not.
    */
   artifactPresent: boolean;
-  /** Render CIS and bank as two evidence markers under one Documents label. */
-  groupedWithNext?: boolean;
   /**
    * How to open this station, when it has a page and the reader may go there.
    *
@@ -205,17 +180,10 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
       pendingCaption: null,
       awaitsUs: false,
     },
-    cis_documents: {
-      label: "CIS documents",
+    documents: {
+      label: "Documents",
       caption:
-        "Send us your CIS statements for the tax year. You can come back to this link at any time: nothing is lost if you stop halfway.",
-      pendingCaption: null,
-      awaitsUs: false,
-    },
-    bank_documents: {
-      label: "Bank documents",
-      caption:
-        "Send us your bank statements. You can come back to this link at any time: nothing is lost if you stop halfway.",
+        "Upload your bank statements, plus any CIS and credit card statements you have. You can come back to this link at any time: nothing is lost if you stop halfway.",
       pendingCaption: null,
       awaitsUs: false,
     },
@@ -257,10 +225,8 @@ export const JOURNEY_STATION_COPY: Record<JourneyStation, JourneyStationCopy> =
     //
     // The instruction belongs on the page that knows whether the document is
     // the preview or the real pack. What is left here is positional, and each
-    // sentence is true in every state that produces it: mid-questions (ONE
-    // answered question already puts the position here, since
-    // `positionFromArtifacts` returns the station AFTER the furthest artefact),
-    // on the unpaid preview, after authorising, and after declaring.
+    // sentence is true in every state that produces it: mid-questions, on the
+    // unpaid preview, after authorising, and after declaring.
     form: {
       label: "Form",
       // Reached only with `declarationCount > 0`, and a declaration is the
@@ -297,9 +263,9 @@ export function hasArtifact(
   switch (station) {
     case "estimate":
       return true;
-    case "cis_documents":
-      return a.cisDocumentsReceived;
-    case "bank_documents":
+    case "documents":
+      // Bank statements are the required document family. CIS and credit-card
+      // statements remain useful evidence, but neither completes this step.
       return a.statementBatchCount > 0;
     case "ai_review":
       return a.proposalCount > 0 || a.statementReviewCompleted === true;
@@ -308,21 +274,6 @@ export function hasArtifact(
     case "form":
       return a.declarationCount > 0;
   }
-}
-
-/**
- * Whether the subbie is PAST this station, which is wider than holding its artefact.
- *
- * The only station where the two differ is `cis_documents`, and the difference is
- * the recorded skip. Everything else delegates, so a new station cannot forget to.
- */
-function stationPassed(
-  station: JourneyStation,
-  knowledge: JourneyKnowledge,
-): boolean {
-  if (hasArtifact(station, knowledge)) return true;
-  if (station !== "cis_documents") return false;
-  return knowledge.kind === "known" && knowledge.artifacts.cisSkipped;
 }
 
 /**
@@ -338,10 +289,8 @@ function stationPassed(
  * close — but only where that page actually answers, which takes BOTH options
  * below.
  *
- * ⚠️ `cis_documents` MOVES. It is the index page while the stepped journey is
- * off and its own segment while it is on, which is why this takes the flag as an
- * argument rather than importing it: the module stays pure and every caller has
- * to say which world it is in.
+ * `documents` moves: it is the index page while the stepped journey is off and
+ * the consolidated `/cis` page while it is on.
  *
  * ⛔ `formReachable` IS REQUIRED, AND NOT MERELY THE RAIL'S BUSINESS. It used to
  * be `journeyStationsFrom`'s option alone, which meant the rail withheld the
@@ -362,10 +311,8 @@ export function stepPathFor(
   switch (station) {
     case "estimate":
       return null;
-    case "cis_documents":
+    case "documents":
       return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
-    case "bank_documents":
-      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}/bank`;
     case "ai_review":
       // A wait with nothing to open until the stepped journey gives it a page.
       return options.stepped ? `/upload/${t}/review` : null;
@@ -419,13 +366,9 @@ export function stepPathFor(
  * for no protective reason. So the general rule is gated on `stepped`;
  * `questions`'s own 404 reason is not, because it is independent of it.
  *
- * `bank_documents` is the one station the guard never bounces even while
- * stepped (it is always servable — see `redirectTargetForStep`'s own doc
- * comment), but the rail still withholds its link when it is ahead of the
- * position: this rule is about what the rail ADVERTISES, not about what the
- * guard would do if followed, and a subbie's own primary control (the page's
- * "Next" button, or the CIS step's skip button) is what carries them there
- * instead.
+ * Documents is always servable, but the rail still withholds links to any step
+ * ahead of the resolved position. The page's primary action advances the
+ * journey when its prerequisites are met.
  */
 function navFor(
   station: JourneyStation,
@@ -435,20 +378,15 @@ function navFor(
   formReachable: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
-  // `formReachable` is belt and braces here rather than the live rule:
-  // `journeyStationsFrom` has already filtered `form` out of the station list
-  // when it is unreachable, so this is never called for it in that state. It is
-  // passed anyway because the option is required, and because a rail that drew
-  // the station would otherwise get a link to a 404 out of the one helper that
-  // exists to prevent that.
+  // Form is always drawn, but stepPathFor withholds its link while the flow is
+  // unavailable. Keeping that decision here prevents an upcoming station from
+  // advertising a route that will 404.
   const href = stepPathFor(station, source.token, { stepped, formReachable });
   if (!href) return undefined;
   const currentHref = stepPathFor(source.here, source.token, {
     stepped,
     formReachable,
   });
-  // CIS and bank remain separate evidence in the model but share one page in
-  // the stepped journey. Neither half should link back to the page already open.
   if (currentHref === href) return undefined;
   const ahead =
     JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
@@ -481,9 +419,8 @@ export function journeyStationsFrom(
      * answers "how far has this case got", which drives done / upcoming and
      * must stay monotone so the rail never walks backwards. `here` answers
      * "which page is the reader looking at", which drives the current marker.
-     * Collapsing them is what lit "Bank documents" while a subbie stood on the
-     * CIS page, having sent their bank statements earlier (Gabriel, staging,
-     * 16 Sep 2026).
+     * Keeping them separate is what previously let a split Documents marker
+     * disagree with AI review. One station and one current index prevent that.
      *
      * Absent on the calculator's rail, which has no page of its own on the
      * line; there the position IS the answer to both, and the behaviour is
@@ -496,53 +433,28 @@ export function journeyStationsFrom(
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
 
-  const stations = JOURNEY_STATIONS.filter(
-    (s) => s !== "form" || options.formReachable,
-  );
+  const stations = JOURNEY_STATIONS;
 
-  // A `form` position with the form closed would index to -1 and mark every
-  // station upcoming. Clamp to the last station we are actually drawing.
   const raw = stations.indexOf(position);
-  const reached = raw === -1 ? stations.length - 1 : raw;
+  const lastReachable = options.formReachable
+    ? stations.length - 1
+    : stations.indexOf("questions");
+  const reached = Math.min(raw === -1 ? lastReachable : raw, lastReachable);
 
   // Same clamp, same reason: a `here` we are not drawing (the form, with the
   // form closed) falls back to the reached position rather than marking
   // nothing current.
   const rawHere = options.here ? stations.indexOf(options.here) : -1;
-  const current = rawHere === -1 ? reached : rawHere;
+  const current = rawHere === -1 ? reached : Math.min(rawHere, lastReachable);
 
   return stations.map((station, i) => ({
     station,
     label: JOURNEY_STATION_COPY[station].label,
-    state:
-      // ⛔ ARTEFACT FIRST, POSITION SECOND, AND THE ORDER IS THE WHOLE RULE.
-      // `passed_without_sending` means "the subbie SKIPPED this", drawn as a
-      // dashed hollow bar, so it may only ever be reached by a station the
-      // position is genuinely PAST. `positionFromArtifacts` returns the station
-      // AFTER the furthest one passed, so the station sitting exactly at
-      // `reached` normally holds nothing: an `i <= reached` test marked it
-      // skipped, which told a subbie standing on the CIS page that they had
-      // skipped Bank documents when they simply had not got there yet.
-      //
-      // Reading the artefact before the position also answers the clamped case
-      // (every artefact in, so `reached` lands ON a held station) without a
-      // second branch, and it cannot swallow a real skip: a recorded CIS skip
-      // moves the position without producing an artefact, so that station still
-      // falls through to `passed_without_sending`.
-      i === current
-        ? "current"
-        : hasArtifact(station, knowledge)
-          ? "done"
-          : i < reached
-            ? "passed_without_sending"
-            : "upcoming",
+    state: i < current ? "done" : i === current ? "current" : "upcoming",
     // Resolved for EVERY station, the current one included — `journeyCaption`
     // reads it off the current entry to decide whether the sentence it is about
     // to show is true.
     artifactPresent: hasArtifact(station, knowledge),
-    ...(options.stepped && station === "cis_documents"
-      ? { groupedWithNext: true }
-      : {}),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
     nav: navFor(
@@ -556,36 +468,23 @@ export function journeyStationsFrom(
 }
 
 /**
- * Where the artefacts say they are: the station AFTER the furthest one the
- * subbie has PASSED, clamped to the last. This is the direct generalisation of
- * `caseStageFrom`.
+ * Where the artefacts say they are: the first required station whose own
+ * artefact is absent, clamped to Form once everything is complete.
  *
- * ⚠️ "Passed" is deliberately WIDER than "holds an artefact", and the gap is
- * the whole of the recorded CIS skip: a subbie who told us they have no CIS
- * statements has passed that station without producing anything. That is why
- * this reads `stationPassed` and `journeyStationsFrom` still reads
- * `hasArtifact` — the position may advance on a decision, but nothing may claim
- * we hold a document on the strength of one.
+ * Every station now has one completion artefact. Optional CIS documents and a
+ * CIS skip do not advance the required Documents step; a bank batch does.
  */
 export function positionFromArtifacts(
   artifacts: JourneyArtifacts,
 ): JourneyStation {
   const knowledge: JourneyKnowledge = { kind: "known", artifacts };
-  // `estimate` counts here. Its artefact is the lead row, which exists whenever
-  // we hold artefacts at all, so an empty set still puts the position at
-  // `cis_documents` rather than back on the estimate.
-  let furthest = -1;
-  JOURNEY_STATIONS.forEach((station, i) => {
-    // `stationPassed`, not `hasArtifact`: a recorded CIS skip is wider than the
-    // station's own artefact, and it must still move the position on so a
-    // subbie who said "no CIS documents" is not stuck showing as current on the
-    // CIS station forever.
-    if (stationPassed(station, knowledge)) {
-      furthest = i;
-    }
-  });
-  const next = furthest + 1;
-  return JOURNEY_STATIONS[Math.min(next, JOURNEY_STATIONS.length - 1)];
+  // Stop at the first gap. This is what makes the rail a true linear state
+  // machine: a stray later artefact cannot make a missing required Documents
+  // or AI-review step appear done.
+  return (
+    JOURNEY_STATIONS.find((station) => !hasArtifact(station, knowledge)) ??
+    "form"
+  );
 }
 
 /**

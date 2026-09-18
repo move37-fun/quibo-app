@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest";
 import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 
 describe("visitedStationsFrom", () => {
-  it("collects stations from station_viewed rows", () => {
+  it("normalizes legacy document visits into the shared Documents station", () => {
     const visited = visitedStationsFrom([
       { type: "station_viewed", payload: { station: "cis_documents" } },
+      { type: "station_viewed", payload: { station: "bank_documents" } },
+      { type: "station_viewed", payload: { station: "documents" } },
       { type: "station_viewed", payload: { station: "questions" } },
     ]);
 
-    expect([...visited].sort()).toEqual(["cis_documents", "questions"]);
+    expect([...visited].sort()).toEqual(["documents", "questions"]);
   });
 
   it("de-duplicates repeat visits", () => {

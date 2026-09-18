@@ -8,7 +8,7 @@ import { JourneyRail } from "./JourneyRail";
 // never registers: without this the previous render leaks into `screen`.
 afterEach(cleanup);
 
-// A subbie who skipped CIS, sent bank statements, and whose statements have
+// A subbie who sent the required bank statements and whose statements have
 // been parsed. `artifactPresent` tracks that story station by station — it is
 // what decides which of the current station's two captions is shown, so a
 // fixture that set it uniformly would test nothing.
@@ -20,15 +20,8 @@ const RAIL: JourneyRailModel[] = [
     artifactPresent: true,
   },
   {
-    station: "cis_documents",
-    label: "CIS documents",
-    state: "passed_without_sending",
-    artifactPresent: false,
-    groupedWithNext: true,
-  },
-  {
-    station: "bank_documents",
-    label: "Bank documents",
+    station: "documents",
+    label: "Documents",
     state: "done",
     artifactPresent: true,
   },
@@ -49,7 +42,7 @@ const RAIL: JourneyRailModel[] = [
 
 describe("JourneyRail", () => {
   // A progress bar nobody can read the stages of is decoration.
-  it("renders one documents label with separate CIS and statement markers", () => {
+  it("renders exactly the five journey steps in order", () => {
     render(<JourneyRail stations={RAIL} />);
     for (const label of [
       "Estimate",
@@ -97,19 +90,22 @@ describe("JourneyRail", () => {
     ).toBe(null);
   });
 
-  // The four states must be distinguishable without colour: shape and
-  // typography differ, not opacity alone. Assert the className distinctions.
-  it("marks a skipped station distinctly from a completed one", () => {
+  it("gives every step one identical marker and label structure", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
-    const skipped = container.querySelector(
-      '[data-station="documents"] [data-state="passed_without_sending"]',
+    const items = container.querySelectorAll(
+      '[data-slot="journey-rail"] > ol > li',
     );
-    const done = container.querySelector(
-      '[data-station="documents"] [data-state="done"]',
-    );
-    // The skipped bar is dashed, the done bar is solid.
-    expect(skipped?.className).toContain("border-dashed");
-    expect(done?.className).not.toContain("border-dashed");
+    expect(items).toHaveLength(5);
+    for (const item of items) {
+      expect(item.children).toHaveLength(2);
+      expect(item.children[0]?.getAttribute("data-slot")).toBe(
+        "journey-marker",
+      );
+      expect(item.children[1]?.getAttribute("data-slot")).toBe("journey-label");
+    }
+    expect(
+      container.querySelector('[data-state="passed_without_sending"]'),
+    ).toBeNull();
   });
 
   it("distinguishes the current station by shape and typography", () => {
@@ -147,7 +143,7 @@ describe("JourneyRail — navigable stations", () => {
   // resident fbevents.js.
   it("renders an href station as a plain anchor", () => {
     const rail = RAIL.map((entry) =>
-      entry.station === "bank_documents"
+      entry.station === "documents"
         ? {
             ...entry,
             nav: { kind: "href" as const, href: "/upload/tok-1/bank" },

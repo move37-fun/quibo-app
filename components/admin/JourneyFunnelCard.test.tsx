@@ -44,7 +44,7 @@ describe("JourneyFunnelCard", () => {
   it("shows every station with reached and completed", () => {
     render(<JourneyFunnelCard {...props} />);
 
-    expect(screen.getByText("CIS documents")).toBeTruthy();
+    expect(screen.getByText("Documents")).toBeTruthy();
     expect(screen.getByText(/reached/i)).toBeTruthy();
     expect(screen.getByText(/completed/i)).toBeTruthy();
   });

@@ -327,10 +327,13 @@ describe("/upload/[token]/bank", () => {
   });
 
   // The station for the page you are on is not a link; the one before it is.
-  it("links back to the CIS station and not to itself", async () => {
+  it("renders one Documents station without split document links", async () => {
     const { container } = await renderPage();
     const rail = container.querySelector('[data-slot="journey-rail"]');
-    expect(rail?.querySelector('a[href="/upload/tok-1"]')).toBeTruthy();
+    expect(rail?.querySelectorAll('[data-station="documents"]')).toHaveLength(
+      1,
+    );
+    expect(rail?.querySelector('a[href="/upload/tok-1"]')).toBeNull();
     expect(rail?.querySelector('a[href="/upload/tok-1/bank"]')).toBeNull();
   });
 
@@ -348,10 +351,10 @@ describe("/upload/[token]/bank", () => {
     expect(rail?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
   });
 
-  it("records a bank_documents station visit for the resolved lead", async () => {
+  it("records a Documents station visit for the resolved lead", async () => {
     await renderPage();
 
-    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "bank_documents");
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "documents");
   });
 
   it("records nothing when the token resolves no lead", async () => {

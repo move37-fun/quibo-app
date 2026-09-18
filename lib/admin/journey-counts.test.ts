@@ -18,17 +18,13 @@ import type { ChainCall, ChainResult } from "../../test/stubs/supabase-chain";
  * consume from, in the exact call order `getJourneyCounts` produces them:
  * five `eventCount` reads, then the visited-by-station read, then (inside
  * `completedByStation`'s own `Promise.all`) four `distinctLeadIds` reads.
- * `countRows` and `cisSubmittedLeadIds` are mocked directly rather than
- * through the chain, since they are exercised by their own test suites.
+ * `countRows` is mocked directly because it is exercised by its own tests.
  */
 
 const h = vi.hoisted(() => ({
   queue: [] as unknown[],
   calls: [] as unknown[],
   countRows: vi.fn(async () => 0),
-  cisSubmittedLeadIds: vi.fn(
-    async (): Promise<Set<string> | null> => new Set(),
-  ),
 }));
 
 vi.mock("@/lib/admin/data", async () => {
@@ -40,10 +36,6 @@ vi.mock("@/lib/admin/data", async () => {
     countRows: h.countRows,
   };
 });
-
-vi.mock("@/lib/admin/overview", () => ({
-  cisSubmittedLeadIds: h.cisSubmittedLeadIds,
-}));
 
 import { getJourneyCounts } from "./journey-counts";
 
@@ -59,7 +51,6 @@ beforeEach(() => {
   queue.length = 0;
   calls.length = 0;
   h.countRows.mockReset().mockResolvedValue(0);
-  h.cisSubmittedLeadIds.mockReset().mockResolvedValue(new Set());
 });
 
 describe("getJourneyCounts", () => {
@@ -74,7 +65,6 @@ describe("getJourneyCounts", () => {
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
     h.countRows.mockResolvedValue(1); // one lead total
-    h.cisSubmittedLeadIds.mockResolvedValue(new Set(["lead-1"]));
 
     const result = await getJourneyCounts(30);
 
@@ -83,8 +73,7 @@ describe("getJourneyCounts", () => {
     // very drop-off the card exists to show.
     for (const station of [
       "estimate",
-      "cis_documents",
-      "bank_documents",
+      "documents",
       "ai_review",
       "questions",
       "form",
@@ -96,9 +85,14 @@ describe("getJourneyCounts", () => {
 
   it("counts a visited-but-not-completed lead in the union too", async () => {
     queuePreCaptureReads();
-    // One visit to cis_documents from a lead who never completed it.
+    // Legacy CIS and bank visits plus a new Documents visit for one lead must
+    // collapse into one reached lead, not three.
     queue.push({
-      data: [{ lead_id: "lead-2", payload: { station: "cis_documents" } }],
+      data: [
+        { lead_id: "lead-2", payload: { station: "cis_documents" } },
+        { lead_id: "lead-2", payload: { station: "bank_documents" } },
+        { lead_id: "lead-2", payload: { station: "documents" } },
+      ],
       error: null,
     });
     // No completed leads on any of the four distinct-id tables.
@@ -107,12 +101,10 @@ describe("getJourneyCounts", () => {
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     h.countRows.mockResolvedValue(0);
-    h.cisSubmittedLeadIds.mockResolvedValue(new Set());
-
     const result = await getJourneyCounts(30);
 
-    expect(result.stations.reached.cis_documents).toBe(1);
-    expect(result.stations.completed.cis_documents).toBe(0);
+    expect(result.stations.reached.documents).toBe(1);
+    expect(result.stations.completed.documents).toBe(0);
   });
 
   it("keeps reached null when the completed read failed, even with visits", async () => {
@@ -129,8 +121,8 @@ describe("getJourneyCounts", () => {
 
     const result = await getJourneyCounts(30);
 
-    expect(result.stations.reached.bank_documents).toBeNull();
-    expect(result.stations.completed.bank_documents).toBeNull();
+    expect(result.stations.reached.documents).toBeNull();
+    expect(result.stations.completed.documents).toBeNull();
   });
 
   it("keeps reached null for estimate when the lead count read failed", async () => {

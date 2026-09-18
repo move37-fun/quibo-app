@@ -23,13 +23,12 @@ const progressOf = (
 ) => rows.find((r) => r.station === s)?.progress;
 
 describe("leadJourneyFrom", () => {
-  it("returns all six stations in order", () => {
+  it("returns all five stations in order", () => {
     const rows = leadJourneyFrom(known(), visited());
 
     expect(rows.map((r) => r.station)).toEqual([
       "estimate",
-      "cis_documents",
-      "bank_documents",
+      "documents",
       "ai_review",
       "questions",
       "form",
@@ -37,34 +36,31 @@ describe("leadJourneyFrom", () => {
   });
 
   it("marks a station completed when its artefact is present", () => {
-    const rows = leadJourneyFrom(
-      known({ cisDocumentsReceived: true }),
-      visited(),
-    );
+    const rows = leadJourneyFrom(known({ statementBatchCount: 1 }), visited());
 
-    expect(progressOf(rows, "cis_documents")).toBe("completed");
+    expect(progressOf(rows, "documents")).toBe("completed");
   });
 
   // THE WHOLE POINT: opened the page, sent nothing.
   it("marks a visited station with no artefact as reached, not completed", () => {
-    const rows = leadJourneyFrom(known(), visited("cis_documents"));
+    const rows = leadJourneyFrom(known(), visited("documents"));
 
-    expect(progressOf(rows, "cis_documents")).toBe("reached");
+    expect(progressOf(rows, "documents")).toBe("reached");
   });
 
   it("prefers completed over reached when both are true", () => {
     const rows = leadJourneyFrom(
-      known({ cisDocumentsReceived: true }),
-      visited("cis_documents"),
+      known({ statementBatchCount: 1 }),
+      visited("documents"),
     );
 
-    expect(progressOf(rows, "cis_documents")).toBe("completed");
+    expect(progressOf(rows, "documents")).toBe("completed");
   });
 
   it("marks an untouched station not_reached", () => {
     const rows = leadJourneyFrom(known(), visited());
 
-    expect(progressOf(rows, "bank_documents")).toBe("not_reached");
+    expect(progressOf(rows, "documents")).toBe("not_reached");
   });
 
   // A lead row IS the estimate's artefact, so holding counts at all completes it.
@@ -92,8 +88,7 @@ describe("leadJourneyFrom", () => {
 
     expect(rows.map((r) => r.label)).toEqual([
       "Estimate",
-      "CIS documents",
-      "Bank documents",
+      "Documents",
       "AI review",
       "Questions",
       "Form",

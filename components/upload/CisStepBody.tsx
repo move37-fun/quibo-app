@@ -279,9 +279,9 @@ export function CisStepBody({
                 so it survived the form swapping to its own acknowledgement and was still
                 there on a later visit: a button offering to say "I have none" directly
                 below a list of the twelve we hold (Gabriel, staging, 16 Sep 2026).
-                `CisSkipButton` records `cis_skipped_at`, which is what lets the rail draw
-                `passed_without_sending`; recording one against a case whose statements
-                have arrived would make that marker lie. */}
+                `CisSkipButton` records `cis_skipped_at`, which keeps the optional zone
+                collapsed on later visits. Recording one after statements arrived would
+                make that saved upload state contradictory. */}
             {stepped && !cisDocumentsReceived && (
               <div className="mt-4 text-center">
                 <CisSkipButton
@@ -307,15 +307,11 @@ export function CisStepBody({
             no CIS statements to hand still has to reach the bank step, and this
             is what makes "I submitted and there was no way onward" (James, 14
             Sep 2026) unreachable rather than merely fixed — not merely because
-            this button renders unconditionally, but because `bank_documents`
-            is now ALWAYS servable, whatever the subbie's position
-            (`redirectTargetForStep`, lib/journey/step-guard.ts, fixed 15 Sep
-            2026): its input is the subbie's own files, exactly like this
-            station's own input, so pressing this button can never bounce back
-            to the page it was pressed from. Before that fix, a subbie with
-            nothing sent yet stood at the `cis_documents` position, and this
-            same button pointed at a station the guard read as "too early" and
-            redirected straight back here.
+            this button renders unconditionally. Both upload routes now belong
+            to one Documents station: the legacy /bank URL remains usable while
+            the stepped journey redirects it to this consolidated page, so the
+            control cannot create a second progress step or an ahead-of-position
+            bounce.
 
             Withheld only on an expired link, where the next page would refuse
             them too.
