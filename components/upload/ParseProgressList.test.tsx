@@ -1242,7 +1242,7 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
-    await screen.findByRole("button", { name: /^bank statements/i });
+    await screen.findByRole("button", { name: "Toggle Bank statements" });
     expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
   });
 
@@ -1306,13 +1306,8 @@ describe("grouped by family", () => {
 
     render(<ParseProgressList token="tok" />);
 
-    expect(
-      await screen.findByRole("button", { name: /bank statements/i }),
-    ).toHaveProperty("textContent", expect.stringContaining("2"));
-    expect(
-      screen.getByRole("button", { name: /credit card statements/i })
-        .textContent,
-    ).toContain("1");
+    expect(await screen.findByText("Bank statements (2)")).toBeTruthy();
+    expect(screen.getByText("Credit card statements (1)")).toBeTruthy();
   });
 
   // A response from before `family` existed at all (a tab open across the
