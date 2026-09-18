@@ -412,6 +412,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
+  it("shows the retry state when the token read throws", async () => {
+    findLeadForUnexpiredToken.mockRejectedValueOnce(
+      new Error("temporary token lookup failure"),
+    );
+
+    await renderPage();
+
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  });
+
   it("404s when the taxonomy sign-off is withdrawn", async () => {
     // Spec §12: the flow refuses outright. Every question here is phrased in
     // Aaron's nine categories, so asking at all while the taxonomy is unsigned
