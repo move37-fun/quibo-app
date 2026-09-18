@@ -32,22 +32,20 @@ describe("CollapsibleSection", () => {
     );
   });
 
-  it("shows the count in the trigger, and omits it entirely when undefined", () => {
+  it("shows the count in the heading, and omits it entirely when undefined", () => {
     const { rerender } = render(
       <CollapsibleSection title="Bank statements" count={3}>
         <p>rows</p>
       </CollapsibleSection>,
     );
-    expect(
-      screen.getByRole("button", { name: "Bank statements (3)" }),
-    ).toBeTruthy();
+    expect(screen.getByText("Bank statements (3)")).toBeTruthy();
 
     rerender(
       <CollapsibleSection title="CIS statements">
         <p>rows</p>
       </CollapsibleSection>,
     );
-    expect(screen.getByRole("button", { name: "CIS statements" })).toBeTruthy();
+    expect(screen.getByText("CIS statements")).toBeTruthy();
   });
 
   it("renders a trailing slot under the content", () => {
