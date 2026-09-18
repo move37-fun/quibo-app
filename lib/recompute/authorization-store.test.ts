@@ -75,6 +75,7 @@ function save(leadId: string, box20: number) {
     result: result(box20),
     claimCount: 3,
     acknowledgedFlagCodes: [],
+    dispositionRevision: 0,
   });
 }
 
@@ -110,6 +111,7 @@ describe("latestForLead", () => {
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
       acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
     });
     expect(row.box25).toBe(1_200);
 
@@ -121,6 +123,7 @@ describe("latestForLead", () => {
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
       acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
     });
     const latest = await getAuthorizationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
@@ -135,6 +138,7 @@ describe("latestForLead", () => {
       result: resultWithBox25(5_000, null),
       claimCount: 3,
       acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
     });
     expect(row.box25).toBeNull();
 
@@ -146,6 +150,7 @@ describe("latestForLead", () => {
       result: resultWithBox25(5_000, null),
       claimCount: 3,
       acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
     });
     const latest = await getAuthorizationStore().latestForLead("lead-6");
     expect(latest?.box25).toBeNull();
@@ -186,6 +191,7 @@ const baseInput: SaveAuthorizationInput = {
   result: result(5_000),
   claimCount: 3,
   acknowledgedFlagCodes: [],
+  dispositionRevision: 0,
 };
 
 /**
@@ -222,5 +228,42 @@ describe("SupabaseAuthorizationStore.saveAuthorization", () => {
     // Explicitly null, not absent: an absent key would take the column's
     // default, and there is none.
     expect(inserted[0]).toHaveProperty("profile_id", null);
+  });
+});
+
+function statusClient(result: {
+  data: { id: string } | null;
+  error: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          limit: () => ({
+            maybeSingle: async () => result,
+          }),
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseAuthorizationStore.authorizationStatus", () => {
+  it.each([
+    [{ data: { id: "auth-1" }, error: null }, "present"],
+    [{ data: null, error: null }, "absent"],
+  ] as const)("keeps row presence distinct", async (result, expected) => {
+    const store = new SupabaseAuthorizationStore(statusClient(result));
+    await expect(store.authorizationStatus("lead-1")).resolves.toBe(expected);
+  });
+
+  it("reports a failed read as unavailable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = new SupabaseAuthorizationStore(
+      statusClient({ data: null, error: { message: "offline" } }),
+    );
+    await expect(store.authorizationStatus("lead-1")).resolves.toBe(
+      "unavailable",
+    );
   });
 });

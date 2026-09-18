@@ -77,3 +77,54 @@ export function scopeStillCovers(
   if (storedDigest === null) return false;
   return storedDigest === scopeDigest(transactionIds);
 }
+
+/**
+ * One stable key per line, for a DISPOSITION rather than a scope digest.
+ *
+ * WHY THIS IS NOT `lineKeys`, AND WHY `lineKeys` MUST NOT SIMPLY GROW AN
+ * ORDINAL. The two answer different questions and only one of them can tolerate
+ * a collision. `lineKeys` feeds `scopeDigest`, which SORTS and hashes the whole
+ * array, so two identical payments collapsing to one key changes nothing about
+ * the digest. A disposition is keyed per row: the same collision would give two
+ * genuinely separate payments one shared decision, and the customer could never
+ * categorise them differently — the exact defect this whole change exists to fix.
+ *
+ * `lineKeys` ALSO HAS STORED CONSUMERS. Its output is already hashed into
+ * `live_question_answers.scope_digest` rows in production. Changing it would not
+ * fail a test; it would silently invalidate every stored scope and re-ask every
+ * answered question, which reads as the staleness feature working.
+ *
+ * `sourceFileIndex` IS DELIBERATELY EXCLUDED, exactly as in `lineKeys`. Its own
+ * docblock (lib/expense-categorize/types.ts) says it is neither stable nor stored,
+ * so keying on it would make the same statement re-parsed in a different file
+ * order produce different identities and orphan every disposition on it.
+ *
+ * The ordinal is the 0-based position among OTHERWISE IDENTICAL lines, counted
+ * within the array passed in — which is always one group's lines. Group rather
+ * than batch, because a group is what resolution reads and what a re-parse
+ * reproduces; a batch-wide ordinal would shift every key in a group whenever an
+ * unrelated earlier group gained a duplicate.
+ */
+export function dispositionKeys(
+  lines: readonly CandidateLine[],
+): readonly string[] {
+  const seen = new Map<string, number>();
+  return lines.map((line) => {
+    const base = JSON.stringify([
+      line.date,
+      line.description,
+      line.moneyOutPence,
+    ]);
+    const ordinal = seen.get(base) ?? 0;
+    seen.set(base, ordinal + 1);
+    // `JSON.stringify` of the four-field tuple for the same reason `lineKeys`
+    // uses it: a printable separator could appear inside a free-text narrative
+    // and shift a field boundary. Quoting keeps the boundary unambiguous.
+    return JSON.stringify([
+      line.date,
+      line.description,
+      line.moneyOutPence,
+      ordinal,
+    ]);
+  });
+}

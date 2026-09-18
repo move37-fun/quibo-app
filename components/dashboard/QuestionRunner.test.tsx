@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
@@ -605,6 +611,51 @@ describe("QuestionRunner", () => {
     expect(screen.getByText(/White Transit/)).toBeTruthy();
     const input = screen.getByRole("spinbutton") as HTMLInputElement;
     expect(input.value).toBe("");
+  });
+
+  it("keeps every outstanding question for one vehicle on one vehicle screen", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion, vehicleCo2Question]}
+        onAnswer={vi.fn(async () => true)}
+      />,
+    );
+
+    const vehicle = screen.getByRole("region", {
+      name: `${CAR.label} questions`,
+    });
+    expect(
+      within(vehicle).getByText(/buy the Astra during the tax year/i),
+    ).toBeTruthy();
+    expect(within(vehicle).getByText(/CO2/i)).toBeTruthy();
+    expect(screen.getByText("Vehicle 1 of 1")).toBeTruthy();
+  });
+
+  it("keeps one vehicle at the same progress position when its next dependent question appears", async () => {
+    const onAnswer = vi.fn(async () => true);
+    const { rerender } = render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "12500" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+
+    // The server refresh replaces the answered fact with the next dependency
+    // for the same car. It is still one vehicle beat, not a newly completed
+    // beat followed by another one.
+    rerender(
+      <QuestionRunner questions={[vehicleCo2Question]} onAnswer={onAnswer} />,
+    );
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+    expect(screen.getByText("Vehicle 1 of 1")).toBeTruthy();
+    expect(screen.getByText(/CO2/i)).toBeTruthy();
   });
 
   it("posts the private-use share against the right vehicle", () => {

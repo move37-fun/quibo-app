@@ -26,7 +26,9 @@ import {
   expenseCategoryById,
   useOfHomeMonthlyRate,
 } from "@/config/expense-categories";
+import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import { dispositionKeys } from "@/lib/expense-form/scope";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
 import {
@@ -98,11 +100,51 @@ function rosteredVehicles(
   return answer?.kind === "vehicle_roster" ? answer.vehicles : [];
 }
 
+/**
+ * Does ANY LINE of this group carry a motor category the customer decided?
+ *
+ * ⚠️ NOT THE SAME QUESTION AS "is this group motor spend". A group's own
+ * effective category is what every other motor check in this file reads, and
+ * that was the whole of S2: a line the subbie re-categorised into motor spend
+ * inside a materials group is refused by `apply.ts`'s per-cluster `unattributed`
+ * check, deliberately NOT recorded as excluded (unattributed means outstanding),
+ * and — before this function existed — asked about by nobody. Money disappeared
+ * and nothing on screen said so.
+ *
+ * ⚠️ DECIDED LINES ONLY, matching `claimsFromResolvedLines` exactly. A line with
+ * no disposition row inherits the GROUP'S category on `apply.ts`'s reconciled
+ * path, so if it were motor the group-level check above would already have it;
+ * counting undecided lines here would raise an attribution question about spend
+ * nobody has put into motor at all.
+ *
+ * The `size === 0` short-circuit is what makes "a lead with no dispositions gets
+ * byte-identical questions" true by inspection: the golden master and the 41KB
+ * of `questions.test.ts` never reach the key derivation below.
+ */
+function anyLineIsMotorSpend(
+  group: MerchantGroup,
+  dispositions: ReadonlyMap<string, Disposition>,
+): boolean {
+  if (dispositions.size === 0) return false;
+  return dispositionKeys(group.lines).some(
+    (key) => dispositions.get(key)?.category === "motor_and_fuel",
+  );
+}
+
+/**
+ * `dispositions` is this lead's PER-LINE decisions, keyed by `dispositionKeys`
+ * — empty for every lead that has never been through the ledger, which is what
+ * keeps today's question set byte-identical for them. Appended last and
+ * defaulted so every existing call site compiles unchanged. It is read for ONE
+ * purpose only (`anyLineIsMotorSpend` above): deciding whether a group whose own
+ * category is not motor still needs its vehicle named.
+ */
 export function buildQuestions(
   proposals: readonly Proposal[],
   answers: readonly Answer[],
   locks: readonly MethodLock[] = [],
   knownVehicles: readonly Vehicle[] = [],
+  dispositions: ReadonlyMap<string, Disposition> = new Map(),
 ): readonly Question[] {
   const answered = new Set(answers.map((a) => a.questionId));
   const byId = new Map(answers.map((a) => [a.questionId, a]));
@@ -375,6 +417,22 @@ export function buildQuestions(
       category === "motor_and_fuel" ? dispositionFor(group.merchantKey) : null;
     if (motorDisposed === "drop") continue;
 
+    // ⛔ A SEPARATE VARIABLE, NEVER A WIDENING OF `motorDisposed`, and the
+    // difference is a whole group's worth of spend. Widening it would let the
+    // `drop` guard one line above `continue` on a MATERIALS group that happens
+    // to hold one mileage-covered fuel line, skipping the group's own
+    // confirmation and every follow-up it needs, while `apply.ts` goes on
+    // claiming the materials clusters perfectly happily. Only the attribution
+    // question below is owed to a per-line motor claim.
+    //
+    // Null when the group's own category is already motor, because
+    // `motorDisposed` has that case and asking twice would push the same
+    // question twice.
+    const lineMotorDisposed =
+      category !== "motor_and_fuel" && anyLineIsMotorSpend(group, dispositions)
+        ? dispositionFor(group.merchantKey)
+        : null;
+
     if (!answered.has(id)) {
       questions.push({
         id,
@@ -396,6 +454,17 @@ export function buildQuestions(
       // An accepted motor group on a mixed-method case still needs its vehicle
       // named before anything else can be asked about it — see pushAttribution.
       if (motorDisposed === "unattributed") {
+        pushAttribution(group);
+        continue;
+      }
+      // The same hold, reached by the other door: the GROUP is not motor spend
+      // but one of its lines has been re-categorised into it, and on a
+      // mixed-method case no bank line says which vehicle that line belongs to.
+      // `continue` for the same reason the branch above does — which vehicle
+      // comes before how much of it is private, and the group's own
+      // apportionment (if its category even needs one) is asked on the next
+      // render once the vehicle is named.
+      if (lineMotorDisposed === "unattributed") {
         pushAttribution(group);
         continue;
       }

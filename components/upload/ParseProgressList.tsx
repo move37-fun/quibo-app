@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, Loader2, TriangleAlert } from "lucide-react";
+import { Check, CircleMinus, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -12,6 +13,7 @@ import type {
   CustomerFileView,
   ParseProgress,
 } from "@/lib/upload/parse-progress";
+import { statementCoverage } from "@/lib/upload/statement-coverage";
 import { cn } from "@/lib/utils";
 
 /** What the route returns: the projection plus what this request's resume did. */
@@ -37,8 +39,18 @@ const MAX_POLLS = 150;
  * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
  * A parse that failed fails identically on a second run — a password-protected PDF
  * is the clearest case — so a retry button would spend a model call to show the same
- * message. The bank-statement form below this list is the answer, and it already
- * exists.
+ * message.
+ *
+ * ⚠️ BOTH SAY "BELOW", SO SOMETHING MUST BE BELOW THEM — and what that is
+ * changed on 16 Sep 2026. It used to be a whole `StatementUploadForm` under
+ * this list; on the review step it is now the `showAddMore` popover inside the
+ * failed file's OWN family group, which is nearer and still opens a new batch
+ * rather than retrying anything. The bank step keeps the full form below.
+ * ⛔ Two mounts have neither, and the word is a promise there: the questions
+ * step renders no upload control at all, and the CIS step's form below takes
+ * CIS statements, not bank ones. Pre-dates this change and is recorded rather
+ * than fixed in passing, because the fix is a decision (give those mounts
+ * `showAddMore`, or narrow this copy) rather than a tidy-up.
  *
  * ⛔ `unreadable`'S ENTRY MAKES NO DIAGNOSIS — the action alone. It used to open
  * with "We couldn't read this one", which is FALSE for a `figures_missing` row:
@@ -58,6 +70,7 @@ const STATE_COPY: Record<CustomerFileState, string> = {
   read: "Read and checked",
   unreadable: "Send it again below and we’ll try the new copy",
   missing: "This one didn’t reach us. Send it again below",
+  held: "Held out of this review at your request",
 };
 
 /**
@@ -152,6 +165,13 @@ function FileStateMark({
           className="text-primary size-4 shrink-0"
         />
       );
+    case "held":
+      return (
+        <CircleMinus
+          aria-label={`${name} is held out of this review`}
+          className="text-muted-foreground size-4 shrink-0"
+        />
+      );
     case "unreadable":
     case "missing":
       return (
@@ -167,7 +187,67 @@ function FileStateMark({
  * One file's row, shared by the bank and credit-card groups below so the two
  * cannot drift in markup — only which files reach each is different.
  */
-function FileRow({ file }: { file: CustomerFileView & { key: string } }) {
+type KeyedFile = CustomerFileView & { key: string };
+
+function monthYear(value: string): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+function fileEvidenceCopy(file: CustomerFileView): string | null {
+  if (file.state !== "read" || file.paymentCount === undefined) return null;
+  const payments = `${file.paymentCount} ${file.paymentCount === 1 ? "payment" : "payments"}`;
+  if (!file.periodStart || !file.periodEnd) return payments;
+  return `${payments} · ${monthYear(file.periodStart)} to ${monthYear(file.periodEnd)}`;
+}
+
+function FileRow({
+  file,
+  token,
+  onRestart,
+}: {
+  file: KeyedFile;
+  token?: string;
+  onRestart?: () => void;
+}) {
+  const evidence = fileEvidenceCopy(file);
+  const [holding, setHolding] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
+
+  const hold = async () => {
+    if (!token || !file.holdRef) return;
+    setHolding(true);
+    setHoldError(null);
+    try {
+      const response = await fetch("/api/upload/statement-files/hold", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          token,
+          fileRef: file.holdRef,
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!response.ok || !body?.ok) {
+        setHoldError(body?.error ?? "We could not save that choice.");
+        return;
+      }
+      onRestart?.();
+    } catch {
+      setHoldError("We could not save that choice. Please try again.");
+    } finally {
+      setHolding(false);
+    }
+  };
+
   return (
     <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
       <span className="flex items-center gap-2">
@@ -184,6 +264,9 @@ function FileRow({ file }: { file: CustomerFileView & { key: string } }) {
       >
         {STATE_COPY[file.state]}
       </span>
+      {evidence && (
+        <span className="text-muted-foreground text-xs">{evidence}</span>
+      )}
       {/* WHY, alongside the "send it again" call to action above — never in
       place of it. Only a `failed` file carries a reason; `missing` never
       does, since nothing was ever read to have a reason about. */}
@@ -191,6 +274,24 @@ function FileRow({ file }: { file: CustomerFileView & { key: string } }) {
         <span className="text-muted-foreground text-xs">
           {REASON_COPY[file.reason]}
         </span>
+      )}
+      {file.state === "unreadable" && token && file.holdRef && (
+        <div className="mt-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={hold}
+            disabled={holding}
+          >
+            {holding ? "Saving…" : "Carry on without it"}
+          </Button>
+          {holdError && (
+            <p className="text-destructive mt-2 text-xs" role="alert">
+              {holdError}
+            </p>
+          )}
+        </div>
       )}
     </li>
   );
@@ -274,6 +375,12 @@ export type ParseProgressCredential = { token: string };
  */
 type ParseProgressNext = {
   nextHref?: string | null;
+  /** Enables the fiscal-year coverage bar on the consolidated upload page. */
+  taxYear?: string | null;
+  /** Where a customer can replace a blocked bank or card document. */
+  documentUploadHref?: string;
+  /** The review route gets the full three-band destination; other mounts stay compact. */
+  presentation?: "compact" | "destination";
   /**
    * Whether the CIS section renders at all. Defaults to `true`.
    *
@@ -305,6 +412,31 @@ type ParseProgressNext = {
    * keep the default.
    */
   showBlocked?: boolean;
+  /**
+   * Whether each bank/card group offers an "Add more" popover. Defaults to
+   * `false`, which is the opposite default to its two neighbours above and
+   * deliberately so.
+   *
+   * *"Remove the send us your statements section at the bottom, and put a
+   * small button under each collapsible instead."* (Gabriel, staging, 16 Sep
+   * 2026.) That report is about the AI REVIEW step, which is the one place
+   * this list is the only thing on the screen holding the subbie's documents,
+   * and the step that loses its `StatementUploadForm` in the same commit.
+   *
+   * ⛔ IT MUST NOT DEFAULT ON, because this component has four mounts and one
+   * of them is the BANK STEP, whose entire purpose is the full
+   * `StatementUploadForm` rendered forty lines below it. A trailing "Add
+   * more" there would put two ways to send a bank statement on one screen,
+   * the smaller of which silently drops the account label and period the
+   * bigger one asks for. The CIS step and the questions step have no
+   * bank-upload control at all, and giving them one here would be a new door
+   * arriving by default rather than by decision.
+   *
+   * The CIS group never gets one on any mount: its files go to a different
+   * route with different semantics, and the CIS step is repeatable and
+   * reachable from the rail.
+   */
+  showAddMore?: boolean;
 };
 
 /**
@@ -336,6 +468,212 @@ function outstanding(p: WatchedProgress | null): boolean {
   );
 }
 
+function ReviewDestination({
+  progress,
+  token,
+  nextHref,
+  bankRows,
+  cardRows,
+  showBlocked,
+  showAddMore,
+  documentUploadHref,
+  checking,
+  onRestart,
+}: {
+  progress: WatchedProgress;
+  token: string;
+  nextHref?: string | null;
+  bankRows: readonly KeyedFile[];
+  cardRows: readonly KeyedFile[];
+  showBlocked: boolean;
+  showAddMore: boolean;
+  documentUploadHref: string;
+  checking: boolean;
+  onRestart: () => void;
+}) {
+  return (
+    <section
+      data-slot="parse-destination"
+      aria-label="Reading your statements"
+      className="space-y-4"
+    >
+      <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
+        <h2 className="text-xl font-semibold">Reading</h2>
+        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+          Our AI reads every statement you send. You check its work before
+          anything goes on your return.
+        </p>
+        <p className="mt-3 text-sm font-medium">
+          {progress.read} of {progress.total} statements read
+        </p>
+        <div className="mt-4 space-y-4">
+          {bankRows.length > 0 && (
+            <DocumentFamilyGroup
+              title="Bank statements"
+              count={bankRows.length}
+              trailing={
+                showAddMore ? (
+                  <AddMoreStatements
+                    token={token}
+                    family="bank"
+                    onSent={onRestart}
+                    triggerText={
+                      bankRows.some((file) => file.state === "unreadable")
+                        ? "Send the missing page"
+                        : "Add more"
+                    }
+                  />
+                ) : undefined
+              }
+            >
+              <ul className="space-y-2">
+                {bankRows.map((file) => (
+                  <FileRow
+                    key={file.key}
+                    file={file}
+                    token={token}
+                    onRestart={onRestart}
+                  />
+                ))}
+              </ul>
+            </DocumentFamilyGroup>
+          )}
+          {cardRows.length > 0 && (
+            <DocumentFamilyGroup
+              title="Credit card statements"
+              count={cardRows.length}
+              trailing={
+                showAddMore ? (
+                  <AddMoreStatements
+                    token={token}
+                    family="credit_card"
+                    onSent={onRestart}
+                    triggerText={
+                      cardRows.some((file) => file.state === "unreadable")
+                        ? "Send the missing page"
+                        : "Add more"
+                    }
+                  />
+                ) : undefined
+              }
+            >
+              <ul className="space-y-2">
+                {cardRows.map((file) => (
+                  <FileRow
+                    key={file.key}
+                    file={file}
+                    token={token}
+                    onRestart={onRestart}
+                  />
+                ))}
+              </ul>
+            </DocumentFamilyGroup>
+          )}
+        </div>
+      </div>
+
+      <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
+        <h2 className="text-xl font-semibold">Checking it adds up</h2>
+        <div className="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
+          {bankRows.length > 0 && (
+            <p>
+              For bank statements, we check opening balance + money in − money
+              out = closing balance.
+            </p>
+          )}
+          {cardRows.length > 0 && (
+            <p>
+              For credit card statements, we check previous balance + purchases
+              − payments = new balance.
+            </p>
+          )}
+        </div>
+        <p className="mt-3 text-sm font-medium">
+          {progress.read === progress.total
+            ? `All ${progress.total} statements checked`
+            : `${progress.read} of ${progress.total} statements checked`}
+        </p>
+        {showBlocked && (
+          <div className="mt-3">
+            <BlockedDocumentsNotice
+              blockedFamilies={progress.blockedFamilies ?? []}
+              reviewHref={documentUploadHref}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
+        <h2 className="text-xl font-semibold">Sorting</h2>
+        {progress.categorised === "running" && (
+          <p
+            className="text-muted-foreground mt-3 flex items-center gap-2 text-sm"
+            role="status"
+          >
+            <Spinner aria-hidden="true" role="presentation" />
+            Sorting the payments we found into categories…
+          </p>
+        )}
+        {progress.categorised === "pending" && (
+          <p className="text-muted-foreground mt-3 text-sm">
+            Sorting starts after the statements pass their checks.
+          </p>
+        )}
+        {progress.categorised === "done" && (
+          <>
+            {(progress.sorting?.length ?? 0) > 0 && (
+              <ul
+                className="mt-3 flex flex-wrap gap-2"
+                aria-label="Sorting totals"
+              >
+                {progress.sorting.map((item) => (
+                  <li
+                    key={item.key}
+                    className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
+                  >
+                    {item.label} {item.payments}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-4 text-sm font-medium" role="status">
+              We read {progress.spendLines} payments across {progress.read}{" "}
+              {progress.read === 1 ? "statement" : "statements"}.{" "}
+              {progress.merchants}{" "}
+              {progress.merchants === 1 ? "thing needs" : "things need"} a
+              decision from you.
+            </p>
+            {nextHref && (
+              <Button
+                className="mt-4 w-full sm:w-auto"
+                render={<a href={nextHref} />}
+              >
+                Start reviewing
+              </Button>
+            )}
+          </>
+        )}
+        {outstanding(progress) && (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            onClick={onRestart}
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Check again"}
+          </Button>
+        )}
+        {progress.restarted && (
+          <p className="text-muted-foreground mt-4 text-sm" role="status">
+            This was taking longer than usual, so we’ve just picked it back up.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function ParseProgressList(
   props: ParseProgressCredential & ParseProgressNext,
 ) {
@@ -356,7 +694,16 @@ export function ParseProgressList(
   // Destructured to a PRIMITIVE before the effect, never passed as the props
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
-  const { token, nextHref, showCis = true, showBlocked = true } = props;
+  const {
+    token,
+    nextHref,
+    presentation = "compact",
+    showCis = true,
+    showBlocked = true,
+    showAddMore = false,
+    taxYear = null,
+    documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
+  } = props;
 
   useEffect(() => {
     let canceled = false;
@@ -466,6 +813,7 @@ export function ParseProgressList(
   // of every group.
   const bankRows = rows.filter((f) => (f.family ?? "bank") === "bank");
   const cardRows = rows.filter((f) => f.family === "credit_card");
+  const coverage = taxYear ? statementCoverage(progress.files, taxYear) : null;
 
   const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
   // Keyed outside the JSX, for the reason the bank rows are: position is the
@@ -526,26 +874,73 @@ export function ParseProgressList(
         </section>
       )}
 
-      {hasBank && (
+      {coverage && (
         <section
-          data-slot="parse-progress"
-          aria-label="Reading your statements"
+          aria-label={`Statement coverage for ${taxYear}`}
           className="border-border bg-card rounded-xl border p-5"
         >
-          <h2 className="text-lg font-semibold">Reading your statements</h2>
+          <h2 className="text-lg font-semibold">Your statement coverage</h2>
+          <ol className="mt-4 grid grid-cols-6 gap-1 sm:grid-cols-12">
+            {coverage.months.map((month) => (
+              <li key={month.label} className="text-center">
+                <span className="text-muted-foreground block text-[10px] font-medium uppercase">
+                  {month.shortLabel}
+                </span>
+                <span
+                  className={cn(
+                    "mt-1 block h-3 rounded-sm border",
+                    month.covered
+                      ? "border-primary bg-primary"
+                      : "border-border bg-muted",
+                  )}
+                />
+                <span className="sr-only">
+                  {month.label}: {month.covered ? "covered" : "missing"}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-sm font-medium">{coverage.coveredCopy}</p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {coverage.missingCopy}
+          </p>
+        </section>
+      )}
 
-          {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
+      {hasBank &&
+        (presentation === "destination" ? (
+          <ReviewDestination
+            progress={progress}
+            token={token}
+            nextHref={nextHref}
+            bankRows={bankRows}
+            cardRows={cardRows}
+            showBlocked={showBlocked}
+            showAddMore={showAddMore}
+            documentUploadHref={documentUploadHref}
+            checking={checking}
+            onRestart={() => restartRef.current?.()}
+          />
+        ) : (
+          <section
+            data-slot="parse-progress"
+            aria-label="Reading your statements"
+            className="border-border bg-card rounded-xl border p-5"
+          >
+            <h2 className="text-lg font-semibold">Reading your statements</h2>
+
+            {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
           Categorisation emits a proposal and never a claim — only the questions step
           produces a confirmed one — so "you check them" is a property of the type
           system, not a reassurance. Do not soften it into a general statement about
           AI, and do not drop the second half. */}
-          <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-            Our AI reads every statement you send, finds the payments that count
-            and suggests a category for each one. You check them: nothing goes
-            on your return until you say so.
-          </p>
+            <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+              Our AI reads every statement you send, finds the payments that
+              count and suggests a category for each one. You check them:
+              nothing goes on your return until you say so.
+            </p>
 
-          {/* THE PARTIAL-BATCH DISCLOSURE, ABOVE THE COUNTS ON PURPOSE. Once one
+            {/* THE PARTIAL-BATCH DISCLOSURE, ABOVE THE COUNTS ON PURPOSE. Once one
           document family's own chain joins, the counts just below are computed
           from that family ALONE — a blocked family no longer discards a usable
           one (Task 2, 15 Sep 2026) — so without this a subbie with 11 good card
@@ -554,72 +949,95 @@ export function ParseProgressList(
           nothing when nothing was blocked. Same component and the same
           `BlockedFamily` shape the dashboard's question doors use, so this
           screen and those two cannot drift about what "blocked" means. */}
-          {/* GATED ON `showBlocked` (FIX 3, 15 Sep 2026): the questions step
+            {/* GATED ON `showBlocked` (FIX 3, 15 Sep 2026): the questions step
           mounts its OWN copy of this notice from `loaded.blockedFamilies` —
           the very verdict its confirmation cards are built from — and passes
           `showBlocked={false}` here so the two cannot disagree about which
           family was blocked. Every other mount has no sibling notice, so it
           keeps the default. */}
-          {showBlocked && (
-            <div className="mt-3">
-              {/* `?? []`, not a bare read: a tab left open across a deploy polls the
+            {showBlocked && (
+              <div className="mt-3">
+                {/* `?? []`, not a bare read: a tab left open across a deploy polls the
               OLD route shape until it next reloads, same as `cis`/`categorised`
               below tolerate an older response rather than throwing on one. */}
-              <BlockedDocumentsNotice
-                blockedFamilies={progress.blockedFamilies ?? []}
-                reviewHref={`/upload/${encodeURIComponent(token)}/bank`}
-              />
-            </div>
-          )}
+                <BlockedDocumentsNotice
+                  blockedFamilies={progress.blockedFamilies ?? []}
+                  reviewHref={documentUploadHref}
+                />
+              </div>
+            )}
 
-          {progress.read > 0 && (
-            <p className="mt-3 text-sm font-medium">
-              {progress.read} of {progress.total} statements read
-            </p>
-          )}
-          {/* Only once there is something to report. A family's spend reaches this
+            {progress.read > 0 && (
+              <p className="mt-3 text-sm font-medium">
+                {progress.read} of {progress.total} statements read
+              </p>
+            )}
+            {/* Only once there is something to report. A family's spend reaches this
           total only once ITS OWN files have all reconciled AND its own chain
           joins — a blocked family no longer blocks a usable one (Task 2, 15 Sep
           2026: no gate moved, no tolerance introduced) — so a zero here still
           reads as "nothing usable yet" rather than "not yet reached". */}
-          {progress.merchants > 0 && (
-            <p className="text-muted-foreground mt-1 text-sm">
-              {progress.spendLines} payments found, grouped into{" "}
-              {progress.merchants} places you buy from
-            </p>
-          )}
+            {progress.merchants > 0 && (
+              <p className="text-muted-foreground mt-1 text-sm">
+                {progress.spendLines} payments found, grouped into{" "}
+                {progress.merchants} places you buy from
+              </p>
+            )}
 
-          {/* GROUPED BY FAMILY, so a long list does not push the rest of the
+            {/* GROUPED BY FAMILY, so a long list does not push the rest of the
           page down — see DocumentFamilyGroup.tsx. A family with no files
           renders no group at all, rather than an empty one. */}
-          <div className="mt-4 space-y-4">
-            {bankRows.length > 0 && (
-              <DocumentFamilyGroup
-                title="Bank statements"
-                count={bankRows.length}
-              >
-                <ul className="space-y-2">
-                  {bankRows.map((file) => (
-                    <FileRow key={file.key} file={file} />
-                  ))}
-                </ul>
-              </DocumentFamilyGroup>
-            )}
-            {cardRows.length > 0 && (
-              <DocumentFamilyGroup
-                title="Credit card statements"
-                count={cardRows.length}
-              >
-                <ul className="space-y-2">
-                  {cardRows.map((file) => (
-                    <FileRow key={file.key} file={file} />
-                  ))}
-                </ul>
-              </DocumentFamilyGroup>
-            )}
-          </div>
+            <div className="mt-4 space-y-4">
+              {bankRows.length > 0 && (
+                <DocumentFamilyGroup
+                  title="Bank statements"
+                  count={bankRows.length}
+                  trailing={
+                    showAddMore ? (
+                      <AddMoreStatements
+                        token={token}
+                        family="bank"
+                        // The EXISTING restart handle, not a second progress
+                        // mechanism: it clears the pending timer, resets the
+                        // `polls` ceiling and ticks immediately, so the new files
+                        // appear as "waiting to be read" and animate like the
+                        // originals.
+                        onSent={() => restartRef.current?.()}
+                      />
+                    ) : undefined
+                  }
+                >
+                  <ul className="space-y-2">
+                    {bankRows.map((file) => (
+                      <FileRow key={file.key} file={file} />
+                    ))}
+                  </ul>
+                </DocumentFamilyGroup>
+              )}
+              {cardRows.length > 0 && (
+                <DocumentFamilyGroup
+                  title="Credit card statements"
+                  count={cardRows.length}
+                  trailing={
+                    showAddMore ? (
+                      <AddMoreStatements
+                        token={token}
+                        family="credit_card"
+                        onSent={() => restartRef.current?.()}
+                      />
+                    ) : undefined
+                  }
+                >
+                  <ul className="space-y-2">
+                    {cardRows.map((file) => (
+                      <FileRow key={file.key} file={file} />
+                    ))}
+                  </ul>
+                </DocumentFamilyGroup>
+              )}
+            </div>
 
-          {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
+            {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so
           "this statement has been categorised" is not a fact that exists; see
           CategorizeState in lib/upload/parse-progress.ts.
@@ -632,12 +1050,12 @@ export function ParseProgressList(
           Categorisation emits proposals and never claims; only the questions step
           confirms one. Do not upgrade this copy to say anything is agreed, applied,
           or on the return. */}
-          {progress.categorised === "running" && (
-            <p
-              className="text-muted-foreground mt-4 flex items-center gap-2 text-sm"
-              role="status"
-            >
-              {/* ⚠️ NOT A PROGRESS INDICATOR, and the distinction is this
+            {progress.categorised === "running" && (
+              <p
+                className="text-muted-foreground mt-4 flex items-center gap-2 text-sm"
+                role="status"
+              >
+                {/* ⚠️ NOT A PROGRESS INDICATOR, and the distinction is this
                   file's own standing rule (⛔ NO PERCENTAGE, NO PROGRESS BAR,
                   NO SPINNER-AS-PROGRESS). This says "something is running",
                   which is true; it claims no fraction of the work is done. The
@@ -649,19 +1067,19 @@ export function ParseProgressList(
                   `role="presentation"` overrides the Spinner's own
                   `role="status"`: the paragraph is already the live region,
                   and nesting two would announce it twice. */}
-              <Spinner aria-hidden="true" role="presentation" />
-              Sorting the payments we found into categories…
-            </p>
-          )}
-          {progress.categorised === "done" && (
-            <p className="mt-4 text-sm font-medium" role="status">
-              {progress.merchants > 0
-                ? `Sorted into categories: ${progress.merchants} places ready for you to check`
-                : "Sorted into categories: ready for you to check"}
-            </p>
-          )}
+                <Spinner aria-hidden="true" role="presentation" />
+                Sorting the payments we found into categories…
+              </p>
+            )}
+            {progress.categorised === "done" && (
+              <p className="mt-4 text-sm font-medium" role="status">
+                {progress.merchants > 0
+                  ? `Sorted into categories: ${progress.merchants} places ready for you to check`
+                  : "Sorted into categories: ready for you to check"}
+              </p>
+            )}
 
-          {/* THE ENDING — the answer to "nothing happened".
+            {/* THE ENDING — the answer to "nothing happened".
           Until this link existed, the line above was the last thing that ever
           happened to a subbie on this screen: they were told N places were
           ready to check and given nothing to check them with. Gabriel, 10 Sep
@@ -700,36 +1118,36 @@ export function ParseProgressList(
           `null`, so the questions step — which passes `null` to say it is
           terminal — rendered this anchor pointing at `/questions`, i.e. at the
           page the reader was already on. */}
-          {progress.categorised === "done" &&
-            token &&
-            nextHref === undefined && (
-              <a
-                href={`/upload/${encodeURIComponent(token)}/questions`}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
-              >
-                Check what we found
-              </a>
-            )}
+            {progress.categorised === "done" &&
+              token &&
+              nextHref === undefined && (
+                <a
+                  href={`/upload/${encodeURIComponent(token)}/questions`}
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+                >
+                  Check what we found
+                </a>
+              )}
 
-          {/* THE STEP GATE. Only rendered when a caller opts a page into being
+            {/* THE STEP GATE. Only rendered when a caller opts a page into being
           drawn as a step rather than a panel (see `ParseProgressNext` above).
           Disabled while categorisation is anything but `done` — including
           `unknown`, a FAILED READ rather than a finished one — and a document
           navigation once it opens, for the same credential-in-the-URL reason
           the "Check what we found" anchor above is a plain `<a>` and not a
           `<Link>`. */}
-          {nextHref &&
-            (progress.categorised === "done" ? (
-              <Button className="mt-4" render={<a href={nextHref} />}>
-                Next
-              </Button>
-            ) : (
-              <Button className="mt-4" disabled>
-                Next
-              </Button>
-            ))}
+            {nextHref &&
+              (progress.categorised === "done" ? (
+                <Button className="mt-4" render={<a href={nextHref} />}>
+                  Next
+                </Button>
+              ) : (
+                <Button className="mt-4" disabled>
+                  Next
+                </Button>
+              ))}
 
-          {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
+            {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
           A file that failed to parse fails identically on a second run, and
           re-sending it is a fresh disclosure of the subbie's bank statement to a
           third-party processor — so the two failure states above offer a re-upload
@@ -742,29 +1160,29 @@ export function ParseProgressList(
           outstanding — once everything is read and sorted there is nothing left for
           it to find, and a button that cannot change anything is a lie about
           control. */}
-          {outstanding(progress) && (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-4"
-              onClick={() => restartRef.current?.()}
-              disabled={checking}
-            >
-              {checking ? "Checking…" : "Check again"}
-            </Button>
-          )}
+            {outstanding(progress) && (
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-4"
+                onClick={() => restartRef.current?.()}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : "Check again"}
+              </Button>
+            )}
 
-          {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
+            {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`
           from the resume's own outcome. A batch past the hop ceiling gets no line
           here, because nothing automatic is coming and ops has been alerted instead. */}
-          {progress.restarted && (
-            <p className="text-muted-foreground mt-4 text-sm" role="status">
-              This was taking longer than usual, so we’ve just picked it back
-              up.
-            </p>
-          )}
-        </section>
-      )}
+            {progress.restarted && (
+              <p className="text-muted-foreground mt-4 text-sm" role="status">
+                This was taking longer than usual, so we’ve just picked it back
+                up.
+              </p>
+            )}
+          </section>
+        ))}
     </div>
   );
 }

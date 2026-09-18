@@ -24,6 +24,7 @@ const RAIL: JourneyRailModel[] = [
     label: "CIS documents",
     state: "passed_without_sending",
     artifactPresent: false,
+    groupedWithNext: true,
   },
   {
     station: "bank_documents",
@@ -48,11 +49,19 @@ const RAIL: JourneyRailModel[] = [
 
 describe("JourneyRail", () => {
   // A progress bar nobody can read the stages of is decoration.
-  it("always renders every label", () => {
+  it("renders one documents label with separate CIS and statement markers", () => {
     render(<JourneyRail stations={RAIL} />);
-    for (const entry of RAIL) {
-      expect(screen.getByText(entry.label)).toBeTruthy();
+    for (const label of [
+      "Estimate",
+      "Documents",
+      "AI review",
+      "Questions",
+      "Form",
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy();
     }
+    expect(screen.queryByText("CIS documents")).toBeNull();
+    expect(screen.queryByText("Bank documents")).toBeNull();
   });
 
   it("carries the position with aria-current, not colour", () => {
@@ -93,10 +102,10 @@ describe("JourneyRail", () => {
   it("marks a skipped station distinctly from a completed one", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
     const skipped = container.querySelector(
-      '[data-state="passed_without_sending"] span:first-child',
+      '[data-station="documents"] [data-state="passed_without_sending"]',
     );
     const done = container.querySelector(
-      '[data-state="done"] span:first-child',
+      '[data-station="documents"] [data-state="done"]',
     );
     // The skipped bar is dashed, the done bar is solid.
     expect(skipped?.className).toContain("border-dashed");
@@ -148,7 +157,7 @@ describe("JourneyRail — navigable stations", () => {
     const { container } = render(<JourneyRail stations={rail} />);
     const link = container.querySelector('a[href="/upload/tok-1/bank"]');
     expect(link).toBeTruthy();
-    expect(link?.textContent).toContain("Bank documents");
+    expect(link?.textContent).toContain("Documents");
   });
 
   it("leaves a station with no destination as plain text", () => {

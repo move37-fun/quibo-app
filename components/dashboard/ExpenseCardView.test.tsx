@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildLedger, type LedgerRow } from "@/lib/dispositions/ledger";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
@@ -2335,5 +2336,164 @@ describe("a group total that grows while the card is open", () => {
     expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
       "75",
     );
+  });
+});
+
+// ── Task 13: the payment disclosure is now an EDITABLE ledger ──────────────
+
+/**
+ * A materials card whose Screwfix group carries seven REAL lines — every
+ * other fixture in this file builds a group with `lines: []`, which is fine
+ * for the fields these tests exercise but renders no disclosure at all
+ * (`GroupLedgerDisclosure`'s own invariant). Built through the real
+ * `buildExpenseForm`, like every other card fixture here, so the card's own
+ * `groups` come from the same place production reads them from.
+ */
+function screwfixCardWithLines(): ExpenseCard {
+  const lines = Array.from({ length: 7 }, (_, i) => ({
+    date: `2026-01-0${i + 1}`,
+    description: `SCREWFIX 402 #${i + 1}`,
+    moneyOutPence: 1_000 * (i + 1),
+  }));
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "Screwfix 402",
+          lines,
+          totalPence: lines.reduce((sum, l) => sum + l.moneyOutPence, 0),
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the screwfix card");
+  return card;
+}
+
+/**
+ * The CASE-WIDE ledger a real page would build via `buildLedger` (Task 13's
+ * own doc on `ExpenseCardView.ledgerRows`) — carrying a SHELL row alongside
+ * Screwfix's, so the initial-filter test below has another group's row to
+ * prove it does NOT show. Both merchants are marked line-editable, mirroring
+ * a case where `applyAnswers` has actually reached the disposition path for
+ * each.
+ */
+function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
+  const screwfixGroup = screwfix.groups[0];
+  if (!screwfixGroup) throw new Error("fixture missing the screwfix group");
+  const screwfixProposal = asProposal({
+    group: screwfixGroup,
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Materials.",
+    },
+  });
+  const shellProposal = asProposal({
+    group: {
+      merchantKey: "shell",
+      exampleDescription: "SHELL",
+      lines: [
+        { date: "2026-01-02", description: "SHELL", moneyOutPence: 2_000 },
+      ],
+      totalPence: 2_000,
+    },
+    outcome: {
+      kind: "proposed",
+      category: "motor_and_fuel",
+      confidence: "high",
+      reason: "Fuel.",
+    },
+  });
+  const proposals = [screwfixProposal, shellProposal];
+  return buildLedger(
+    proposals.map((p) => p.group),
+    new Map(proposals.map((p) => [p.group.merchantKey, p])),
+    new Map(),
+    {
+      lineEditableMerchantKeys: new Set(["screwfix", "shell"]),
+      groupWorkShareByMerchantKey: new Map(),
+    },
+  );
+}
+
+describe("ExpenseCardView payment disclosure", () => {
+  it("opens an EDITABLE ledger, not a read-only list", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    // The read-only list (`GroupLines`) had no per-row control at all. One
+    // editable control per row is the fix.
+    expect(screen.getAllByRole("button", { name: "Change this" })).toHaveLength(
+      7,
+    );
+  });
+
+  it("passes the card's own merchantKey as the initial filter", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    // The case's ledger carries SHELL's row too; opening Screwfix's
+    // disclosure must not show it.
+    expect(screen.getAllByTestId("ledger-row")).toHaveLength(7);
+    expect(screen.queryByText("SHELL")).toBeNull();
+  });
+
+  it("keeps the trigger's accessible name naming the merchant", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+      />,
+    );
+    // `GroupLines` needed this: the visible text is merchant-agnostic, which
+    // is fine with one trigger on screen and ambiguous on a page of them,
+    // where a screen-reader user listing buttons otherwise cannot tell them
+    // apart.
+    expect(
+      screen.getByRole("button", {
+        name: /see the 7 payments from screwfix 402/i,
+      }),
+    ).toBeTruthy();
   });
 });

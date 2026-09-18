@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
+import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
+import { normalizeNarrative } from "@/lib/expense-categorize/merchant";
 import type {
   ParsedBankStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
-import { buildParseProgress } from "./parse-progress";
+import { buildMergedParseProgress, buildParseProgress } from "./parse-progress";
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 
@@ -123,6 +125,31 @@ describe("buildParseProgress", () => {
     expect(progress.files[0]?.reason).toBe("figures_missing");
   });
 
+  it("keeps held files visible and completes an all-held review", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: [
+            {
+              name: "march.pdf",
+              sourceType: "bank",
+              holdRef: "opaque-file-ref",
+            },
+          ],
+          statuses: [{ kind: "held", source: "bank" }],
+        },
+      ],
+      false,
+    );
+
+    expect(progress.files[0]).toMatchObject({
+      name: "march.pdf",
+      state: "held",
+      holdRef: "opaque-file-ref",
+    });
+    expect(progress.categorised).toBe("done");
+  });
+
   it("never carries the operator detail, the recon code or a storage path", () => {
     // THE PRIVACY BOUNDARY. lib/admin/parse-view.ts documents `detail` as
     // operator-facing and says it "MAY name a transcribed figure"; this surface is
@@ -196,6 +223,23 @@ describe("buildParseProgress", () => {
     expect(progress.merchants).toBe(1);
   });
 
+  it("projects useful per-file evidence without exposing balances or narratives", () => {
+    const progress = buildParseProgress(named("april.pdf"), [APRIL_WITH_SPEND]);
+
+    expect(progress.files[0]).toEqual({
+      name: "april.pdf",
+      state: "read",
+      reason: null,
+      family: "bank",
+      paymentCount: 1,
+      periodStart: "2025-04-06",
+      periodEnd: "2025-05-05",
+      reconciliationKind: "bank_balance",
+    });
+    expect(JSON.stringify(progress.files[0])).not.toContain("95000");
+    expect(JSON.stringify(progress.files[0])).not.toContain("SCREWFIX");
+  });
+
   it("reports counts, never amounts", () => {
     const progress = buildParseProgress(named("april.pdf", "may.pdf"), [
       APRIL_WITH_SPEND,
@@ -218,6 +262,7 @@ describe("buildParseProgress", () => {
       "files",
       "merchants",
       "read",
+      "sorting",
       "spendLines",
       "total",
     ]);
@@ -380,6 +425,7 @@ describe("buildParseProgress", () => {
       cis: null,
       // Nothing was blocked because nothing was uploaded at all.
       blockedFamilies: [],
+      sorting: [],
     });
   });
 
@@ -505,5 +551,185 @@ describe("buildParseProgress", () => {
       expect(progress.read).toBe(1);
       expect(progress.categorised).toBe("done");
     });
+  });
+});
+
+/**
+ * A SECOND account's April statement: its own balances, its own merchant, and
+ * the SAME period as `APRIL_WITH_SPEND`.
+ *
+ * That overlap is not contrived. Two accounts a subbie held over one tax year
+ * always cover the same months, which is exactly why they cannot share a chain.
+ */
+const APRIL_SECOND_ACCOUNT = reconciled({
+  accountLabel: "Savings Account",
+  accountNumberLast4: "9876",
+  periodStart: "2025-04-06",
+  periodEnd: "2025-05-05",
+  openingBalancePence: 40_000,
+  closingBalancePence: 38_000,
+  transactions: [
+    {
+      date: "2025-04-12",
+      description: "TOOLSTATION 99",
+      moneyInPence: null,
+      moneyOutPence: 2_000,
+    },
+  ],
+} as Partial<ParsedBankStatement>);
+
+describe("buildMergedParseProgress across several batches", () => {
+  const proposal = (over: Partial<ProposalRecord> = {}): ProposalRecord => ({
+    batchId: "batch-1",
+    leadId: "lead-1",
+    taxYear: "2025/26",
+    merchantKey: normalizeNarrative("SCREWFIX DIRECT LTD"),
+    outcome: "proposed",
+    category: "materials",
+    confidence: "high",
+    reason: "Builders' merchant.",
+    matched: null,
+    model: "test",
+    usage: null,
+    proposedAt: "2026-09-17T10:00:00.000Z",
+    proposedBy: null,
+    ...over,
+  });
+
+  it("counts sorted payments by customer-facing category", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: named("april.pdf", "may.pdf"),
+          statuses: [APRIL_WITH_SPEND, MAY_WITH_SPEND],
+          proposals: [proposal()],
+        },
+      ],
+      true,
+    );
+
+    expect(progress.sorting).toEqual([
+      { key: "materials", label: "Materials", payments: 2 },
+    ]);
+  });
+
+  it("puts missing or unplaceable merchants in Need your help", () => {
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: named("april.pdf"),
+          statuses: [APRIL_WITH_SPEND],
+          proposals: [
+            proposal({
+              outcome: "unplaceable",
+              category: null,
+              confidence: null,
+              reason: "Could not tell.",
+            }),
+          ],
+        },
+      ],
+      true,
+    );
+
+    expect(progress.sorting).toEqual([
+      { key: "needs_help", label: "Need your help", payments: 1 },
+    ]);
+  });
+  it("counts the spend from BOTH accounts", () => {
+    // One submit posts one batch per account, so this is the ordinary
+    // multi-account case, not an edge one.
+    const progress = buildMergedParseProgress(
+      [
+        { files: named("halifax-april.pdf"), statuses: [APRIL_WITH_SPEND] },
+        {
+          files: named("barclays-april.pdf"),
+          statuses: [APRIL_SECOND_ACCOUNT],
+        },
+      ],
+      false,
+    );
+
+    expect(progress.total).toBe(2);
+    expect(progress.read).toBe(2);
+    expect(progress.spendLines).toBe(2);
+    expect(progress.merchants).toBe(2);
+    // Grouping is ready, nothing categorised yet: the state that keeps the
+    // screen polling.
+    expect(progress.categorised).toBe("running");
+  });
+
+  it("reports NOTHING if those same two accounts are flattened into one batch", () => {
+    // ⛔ THIS IS THE REGRESSION GUARD, AND IT ASSERTS A FACT ABOUT THE REAL
+    // RECONCILERS RATHER THAN ABOUT OUR CODE. `assessBatchForGrouping` chains
+    // every `source: "bank"` member as ONE run, and two accounts overlap in
+    // period, so one flattened list can never join. If someone "simplifies"
+    // `buildMergedParseProgress` back to a single concatenated pair, the test
+    // above starts reporting these zeros instead. The screen would then show
+    // zero payments beside two files marked read, render no explanation, and
+    // stop polling.
+    const flattened = buildParseProgress(
+      named("halifax-april.pdf", "barclays-april.pdf"),
+      [APRIL_WITH_SPEND, APRIL_SECOND_ACCOUNT],
+      false,
+    );
+
+    expect(flattened.spendLines).toBe(0);
+    expect(flattened.merchants).toBe(0);
+    expect(flattened.categorised).toBe("pending");
+  });
+
+  it("does not count the same payment twice when a statement is sent again", () => {
+    // The dedupe `loadCaseProposals` applies, applied here too, so the count
+    // advertised on this screen is the count the questions screen will ask
+    // about rather than one that silently shrinks a screen later.
+    const progress = buildMergedParseProgress(
+      [
+        { files: named("april.pdf"), statuses: [APRIL_WITH_SPEND] },
+        { files: named("april-again.pdf"), statuses: [APRIL_WITH_SPEND] },
+      ],
+      false,
+    );
+
+    expect(progress.total).toBe(2);
+    expect(progress.spendLines).toBe(1);
+    expect(progress.merchants).toBe(1);
+  });
+
+  it("names a blocked family once, however many batches blocked it", () => {
+    // `BlockedDocumentsNotice` renders one label per entry with no dedupe of its
+    // own, so a repeated family would read as "your credit card statements and
+    // credit card statements".
+    const cardOnly: FileParseStatus[] = [
+      {
+        kind: "failed",
+        source: "credit_card",
+        reconCode: "opening_mismatch",
+        detail: "x",
+      } as unknown as FileParseStatus,
+    ];
+    const progress = buildMergedParseProgress(
+      [
+        {
+          files: [
+            { name: "april.pdf" },
+            { name: "visa.pdf", sourceType: "credit_card" },
+          ],
+          statuses: [APRIL_WITH_SPEND, ...cardOnly],
+        },
+        {
+          files: [
+            { name: "may.pdf" },
+            { name: "visa-2.pdf", sourceType: "credit_card" },
+          ],
+          statuses: [MAY_WITH_SPEND, ...cardOnly],
+        },
+      ],
+      false,
+    );
+
+    expect(
+      progress.blockedFamilies.filter((f) => f.source === "credit_card"),
+    ).toHaveLength(1);
   });
 });

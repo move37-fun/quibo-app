@@ -29,6 +29,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Field,
   FieldDescription,
   FieldError,
@@ -44,6 +49,8 @@ import {
 } from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import {
   isChoiceAllValue,
   isChoiceNoneValue,
@@ -65,9 +72,10 @@ import type {
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions } from "./CategoryOptions";
-import { GroupLines } from "./GroupLines";
+import { TransactionLedger } from "./TransactionLedger";
 
 export interface ExpenseCardViewProps {
   card: ExpenseCard;
@@ -92,6 +100,85 @@ export interface ExpenseCardViewProps {
    * of it — the route's `parseAnswerPair` doc spells out both orders.
    */
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  /**
+   * Every payment in this CASE, across every merchant group — Task 13's mount
+   * of the editable ledger behind a card's payment disclosure.
+   *
+   * ⚠️ DELIBERATELY THE WHOLE CASE, NOT ONE GROUP'S OWN LINES. `buildLedger`
+   * is run ONCE, upstream (the questions page, over the same five reads
+   * `POST /api/dashboard/dispositions` makes), and `GroupLedgerDisclosure`
+   * below narrows it to this group via `TransactionLedger`'s own
+   * `initialFilter` — never re-derived per card, which would mean re-running
+   * `applyAnswers` once per card on a page that can hold a dozen of them.
+   *
+   * Defaulted to an empty array so every existing caller — including every
+   * fixture in this file's own test suite, none of which builds a ledger —
+   * keeps compiling and rendering exactly as before: a group with no
+   * matching rows here simply discloses nothing behind its trigger.
+   */
+  ledgerRows?: readonly LedgerRow[];
+  /**
+   * How this caller may act on the case, passed straight through to
+   * `TransactionLedger`. Absent means READ-ONLY — that component's own
+   * contract — which is the safe default: a caller with no ownership proof
+   * to hand over gets a disclosure with no control, never one that would
+   * 404/409 the moment it tries to save.
+   */
+  ownership?: CaseOwnership;
+}
+
+/**
+ * The individual payments behind a merchant group, as an EDITABLE ledger —
+ * replaces `GroupLines`' read-only list at this ONE call site (Task 13).
+ * `GroupLines` itself is unchanged and still mounted elsewhere (the
+ * authorisation summary, the sweep screens), where a read-only list is still
+ * the right disclosure.
+ *
+ * Same `Collapsible` shape and the same merchant-naming `aria-label`
+ * `GroupLines` carried — Aaron's 10 Aug 2026 condition (a subbie must be able
+ * to inspect the individual payments before answering) still holds, and a
+ * screen-reader user listing every trigger on the page still needs each one
+ * to name its own merchant. The difference is entirely inside the
+ * disclosure: `TransactionLedger`, narrowed to this group's own
+ * `merchantKey` via its `initialFilter`, so a payment can be corrected
+ * without leaving the question it sits inside.
+ */
+function GroupLedgerDisclosure({
+  group,
+  rows,
+  ownership,
+}: {
+  group: MerchantGroup;
+  rows: readonly LedgerRow[];
+  ownership: CaseOwnership | undefined;
+}) {
+  // Same invariant `GroupLines` relies on: a production group always has at
+  // least one line, so an empty one is a fixture or a bug, and a disclosure
+  // opening onto nothing is worse than no disclosure.
+  if (group.lines.length === 0) return null;
+
+  const count = group.lines.length;
+
+  return (
+    <Collapsible data-slot="group-lines">
+      <CollapsibleTrigger
+        className="text-sm text-muted-foreground underline underline-offset-4"
+        // Same reasoning as `GroupLines`: the visible text is
+        // merchant-agnostic ("See the 3 payments"), fine with one trigger on
+        // screen but ambiguous once a page carries several.
+        aria-label={`See the ${count} payment${count === 1 ? "" : "s"} from ${group.exampleDescription}`}
+      >
+        See the {count} payment{count === 1 ? "" : "s"}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <TransactionLedger
+          rows={rows}
+          initialFilter={{ merchantKey: group.merchantKey }}
+          ownership={ownership}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 /**
@@ -1678,6 +1765,8 @@ export function ExpenseCardView({
   onChange,
   onSave,
   onSavePair,
+  ledgerRows = [],
+  ownership,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
   // Computed once for the card, from the SAME draft map `visibleCardFields`
@@ -1711,10 +1800,11 @@ export function ExpenseCardView({
         {/* Above the questions: Aaron's condition is that the subbie can
             inspect the individual payments BEFORE answering (7 Aug 2026). */}
         {card.groups.map((group) => (
-          <GroupLines
+          <GroupLedgerDisclosure
             key={group.merchantKey}
             group={group}
-            category={card.claimCategory}
+            rows={ledgerRows}
+            ownership={ownership}
           />
         ))}
         {/* The two exclusion reasons with no field at all (see the function's

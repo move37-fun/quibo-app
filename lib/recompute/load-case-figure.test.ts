@@ -215,12 +215,17 @@ describe("loadCaseFigure — what it hands over", () => {
             totalPence: 1000,
             lines: [
               {
-                id: "line-new",
-                descriptionRaw: "SCREWFIX",
-                datedOn: "2025-06-01",
-                amountPence: 1000,
+                description: "SCREWFIX",
+                date: "2025-06-01",
+                moneyOutPence: 1000,
               },
             ],
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
           },
         },
       ],

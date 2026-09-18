@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim, Question } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
@@ -8,7 +15,11 @@ import { AuthorizationSummary } from "./AuthorizationSummary";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function claim(claimablePence: number): ConfirmedClaim {
   return {
@@ -32,6 +43,54 @@ function claim(claimablePence: number): ConfirmedClaim {
     // The unreduced case: this claim IS the sum of its lines, so the screen has
     // nothing to explain about it.
     basis: null,
+  };
+}
+
+function claimFor({
+  merchantKey,
+  description,
+  category,
+  amounts,
+}: {
+  merchantKey: string;
+  description: string;
+  category: ConfirmedClaim["category"];
+  amounts: readonly number[];
+}): ConfirmedClaim {
+  const claimablePence = amounts.reduce((sum, amount) => sum + amount, 0);
+  return {
+    proposal: {
+      group: {
+        merchantKey,
+        exampleDescription: description,
+        totalPence: claimablePence,
+        lines: amounts.map((moneyOutPence, index) => ({
+          date: `2025-06-${String(index + 1).padStart(2, "0")}`,
+          description,
+          moneyOutPence,
+        })),
+      },
+    } as unknown as ConfirmedClaim["proposal"],
+    category,
+    claimablePence,
+    evidence: "document",
+    basis: null,
+  };
+}
+
+function ledgerRow(over: Partial<LedgerRow> = {}): LedgerRow {
+  return {
+    lineKey: "line-1",
+    merchantKey: "screwfix",
+    date: "2025-06-01",
+    description: "SCREWFIX DIRECT",
+    amountPence: 10_000,
+    category: "materials",
+    workUsePercent: 100,
+    source: "bulk",
+    sourceFileIndex: null,
+    notEditableReason: null,
+    ...over,
   };
 }
 
@@ -109,6 +168,10 @@ const applied: AppliedAnswers = {
   confirmed: [claim(500_000)],
   excluded: [],
   outstanding: [],
+  // No group is line-editable in these fixtures: none of them exercises the
+  // ledger, and an empty set declines every per-line control (fail-closed).
+  lineEditableMerchantKeys: new Set<string>(),
+  groupWorkShareByMerchantKey: new Map(),
 };
 
 describe("AuthorizationSummary", () => {
@@ -262,6 +325,102 @@ describe("AuthorizationSummary", () => {
     expect(screen.getByText("Materials")).toBeTruthy();
   });
 
+  it("groups confirmed payments by category and opens the ledger filtered to that category", () => {
+    const categoryApplied: AppliedAnswers = {
+      ...applied,
+      confirmed: [
+        claimFor({
+          merchantKey: "screwfix",
+          description: "SCREWFIX",
+          category: "materials",
+          amounts: [10_000, 20_000],
+        }),
+        claimFor({
+          merchantKey: "wickes",
+          description: "WICKES",
+          category: "materials",
+          amounts: [5_000],
+        }),
+        claimFor({
+          merchantKey: "shell",
+          description: "SHELL",
+          category: "motor_and_fuel",
+          amounts: [7_500],
+        }),
+      ],
+      excluded: [
+        {
+          group: {
+            merchantKey: "declined-materials",
+            exampleDescription: "DECLINED MATERIALS",
+            totalPence: 9_000,
+            lines: [
+              {
+                date: "2025-06-09",
+                description: "DECLINED MATERIALS",
+                moneyOutPence: 9_000,
+              },
+            ],
+          },
+          reason: "Not a business cost.",
+        },
+      ],
+    };
+    const rows = [
+      ledgerRow(),
+      ledgerRow({
+        lineKey: "line-materials-2",
+        merchantKey: "screwfix",
+        description: "SCREWFIX DIRECT 2",
+        amountPence: 20_000,
+      }),
+      ledgerRow({
+        lineKey: "line-materials-3",
+        merchantKey: "wickes",
+        description: "WICKES",
+        amountPence: 5_000,
+      }),
+      ledgerRow({
+        lineKey: "line-2",
+        merchantKey: "shell",
+        description: "SHELL",
+        amountPence: 7_500,
+        category: "motor_and_fuel",
+      }),
+      ledgerRow({
+        lineKey: "line-declined-materials",
+        merchantKey: "declined-materials",
+        description: "DECLINED MATERIALS",
+        amountPence: 9_000,
+        category: "materials",
+        source: "bulk",
+      }),
+    ];
+
+    const { container } = render(
+      <AuthorizationSummary
+        result={result()}
+        applied={categoryApplied}
+        flags={[]}
+        ledgerRows={rows}
+        ledgerOwnership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+
+    const summaries = container.querySelectorAll(
+      '[data-slot="category-summary"]',
+    );
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]?.textContent).toContain("Materials");
+    expect(summaries[0]?.textContent).toContain("£350.00");
+    expect(summaries[0]?.textContent).toContain("3 payments");
+
+    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
+    expect(screen.getByText("SCREWFIX DIRECT")).toBeTruthy();
+    expect(screen.queryByText("SHELL")).toBeNull();
+    expect(screen.queryByText("DECLINED MATERIALS")).toBeNull();
+  });
+
   it("shows what was excluded and why", () => {
     const withExcluded: AppliedAnswers = {
       ...applied,
@@ -283,11 +442,132 @@ describe("AuthorizationSummary", () => {
         applied={withExcluded}
         flags={[]}
         onAuthorize={vi.fn()}
+        reviewHref="/upload/token/questions"
       />,
     );
     expect(
+      screen.getByRole("button", { name: /not claimed/i }).textContent,
+    ).toContain("£4.00");
+    fireEvent.click(screen.getByRole("button", { name: /not claimed/i }));
+    expect(
       screen.getByText("The customer said this is not a business cost."),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /change any/i }).getAttribute("href"),
+    ).toBe("/upload/token/questions");
+  });
+
+  it("counts a line-level exclusion without re-counting the claimed part of its merchant", () => {
+    const mixedClaim = claimFor({
+      merchantKey: "mixed",
+      description: "MIXED MERCHANT",
+      category: "materials",
+      amounts: [1_000],
+    });
+    render(
+      <AuthorizationSummary
+        result={result()}
+        applied={{ ...applied, confirmed: [mixedClaim], excluded: [] }}
+        flags={[]}
+        ledgerRows={[
+          ledgerRow({
+            lineKey: "mixed-claimed",
+            merchantKey: "mixed",
+            description: "MIXED WORK PAYMENT",
+            amountPence: 1_000,
+          }),
+          ledgerRow({
+            lineKey: "mixed-excluded",
+            merchantKey: "mixed",
+            description: "MIXED PERSONAL PAYMENT",
+            amountPence: 400,
+            category: null,
+            workUsePercent: 0,
+            source: "line",
+          }),
+        ]}
+        ledgerOwnership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /not claimed/i });
+    expect(trigger.textContent).toContain("£4.00");
+    expect(trigger.textContent).toContain("1 payment");
+    fireEvent.click(trigger);
+    expect(screen.getAllByText("MIXED PERSONAL PAYMENT")).toHaveLength(2);
+    expect(screen.queryByText("MIXED WORK PAYMENT")).toBeNull();
+    expect(
+      screen.getByText(/marked these payments as not for the business/i),
+    ).toBeTruthy();
+  });
+
+  it("withholds authorisation until a ledger correction has reached the server", async () => {
+    vi.useFakeTimers();
+    let finishSave: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishSave = resolve;
+          }),
+      ),
+    );
+    render(
+      <AuthorizationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorize={vi.fn()}
+        ledgerRows={[ledgerRow()]}
+        ledgerOwnership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Change this" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(screen.getByText(/saving your changes/i)).toBeTruthy();
+    await act(async () => vi.advanceTimersByTime(10_000));
+    // The undo window has elapsed, but the POST is still in flight.
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+
+    await act(async () => {
+      finishSave?.(new Response(null, { status: 200 }));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: /authorise/i })).toBeTruthy();
+  });
+
+  it("shows a car capital allowance separately from total expenses", () => {
+    const { container } = render(
+      <AuthorizationSummary
+        result={result({
+          capitalAllowancePence: 90_000,
+          capitalAllowances: [
+            {
+              vehicleId: "vehicle-1",
+              kind: "allowed",
+              allowancePence: 90_000,
+              treatment: "main_pool",
+            },
+          ],
+        })}
+        applied={applied}
+        flags={[]}
+      />,
+    );
+
+    expect(
+      container.querySelector('[data-slot="capital-allowance-total"]')
+        ?.textContent,
+    ).toBe("£900.00");
+    expect(
+      container.querySelector('[data-slot="box20-total"]')?.textContent,
+    ).toBe("£5,000.00");
+    expect(screen.getByText("Car capital allowance")).toBeTruthy();
   });
 
   it("REFUSES authorisation while the result is provisional", () => {
@@ -516,6 +796,10 @@ describe("AuthorizationSummary", () => {
           confirmed: [apportionedClaim()],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -540,6 +824,10 @@ describe("AuthorizationSummary", () => {
           confirmed: [apportionedClaim()],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -584,6 +872,10 @@ describe("AuthorizationSummary", () => {
           ],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -618,6 +910,10 @@ describe("AuthorizationSummary", () => {
           ],
           excluded: [],
           outstanding: [],
+          // No group is line-editable in these fixtures: none of them exercises the
+          // ledger, and an empty set declines every per-line control (fail-closed).
+          lineEditableMerchantKeys: new Set<string>(),
+          groupWorkShareByMerchantKey: new Map(),
         }}
         flags={[]}
         onAuthorize={vi.fn()}
@@ -642,6 +938,10 @@ describe("AuthorizationSummary", () => {
       confirmed: [],
       excluded: [],
       outstanding: [],
+      // No group is line-editable in these fixtures: none of them exercises the
+      // ledger, and an empty set declines every per-line control (fail-closed).
+      lineEditableMerchantKeys: new Set<string>(),
+      groupWorkShareByMerchantKey: new Map(),
     };
 
     it("names the use-of-home allowance when it is the whole figure", () => {
@@ -707,6 +1007,10 @@ describe("AuthorizationSummary", () => {
             confirmed: [claim(500_000)],
             excluded: [],
             outstanding: [],
+            // No group is line-editable in these fixtures: none of them exercises the
+            // ledger, and an empty set declines every per-line control (fail-closed).
+            lineEditableMerchantKeys: new Set<string>(),
+            groupWorkShareByMerchantKey: new Map(),
           }}
           flags={[]}
         />,

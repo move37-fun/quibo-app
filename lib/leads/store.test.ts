@@ -26,6 +26,14 @@ const lead: Lead = {
   taxYear: TAX_YEAR,
 };
 
+/**
+ * A distinct, dialable fixture for the mobileFor test below — deliberately NOT
+ * an `07700 900xxx` number (Ofcom's range reserved for drama), which
+ * `normalizeE164` rejects, and deliberately spaced/unnormalised, because
+ * `mobileFor` hands back exactly what was captured raw.
+ */
+const MOBILE = "07412 345678";
+
 type PgError = { code: string; message: string; details: string | null };
 
 /**
@@ -630,5 +638,442 @@ describe("memoryLeadStore.taxContextFor", () => {
     await expect(
       memoryLeadStore.taxContextFor("nonexistent-lead"),
     ).resolves.toBeNull();
+  });
+});
+
+/**
+ * The one-time authorise code (Stage 5a) on the real backend. `memoryLeadStore`
+ * gets full coverage below; until now nothing exercised `SupabaseLeadStore`'s
+ * side at all, the same gap `SupabaseLeadStore return-link throttle` and
+ * `SupabaseLeadStore.taxContextFor` above already closed for their own methods.
+ */
+describe("SupabaseLeadStore authorise code", () => {
+  /**
+   * Stand-in for the read half both `authorizeCodeFor`/`mobileFor` and
+   * `lastAuthorizeCodeSentAt` use (`.select().eq().maybeSingle()`) and the
+   * plain write half `saveAuthorizeCode`/`burnAuthorizeCode`/
+   * `recordAuthorizeCodeSent` use (`.update().eq()`, awaited directly rather
+   * than chained further) — same shape as `throttleClient` above, kept as its
+   * own copy because it is scoped to this block, not a shared shape another
+   * block could start depending on by accident.
+   */
+  function authorizeClient(
+    readResult: { data: unknown; error: PgError | null },
+    updateError: PgError | null = null,
+    spy?: { updateArg?: Record<string, unknown> },
+  ) {
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => readResult,
+          }),
+        }),
+        update: (arg: Record<string, unknown>) => {
+          if (spy) spy.updateArg = arg;
+          return { eq: async () => ({ error: updateError }) };
+        },
+      }),
+    } as unknown as SupabaseClient;
+  }
+
+  it("reads the mobile back raw", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({ data: { mobile: MOBILE }, error: null }),
+    );
+
+    expect(await store.mobileFor("lead-1")).toBe(MOBILE);
+  });
+
+  it("reads an outstanding code back", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({
+        data: {
+          authorize_code_hash: "hash-1",
+          authorize_code_expires_at: "2026-09-17T12:10:00.000Z",
+          authorize_code_attempts: 2,
+        },
+        error: null,
+      }),
+    );
+
+    await expect(store.authorizeCodeFor("lead-1")).resolves.toEqual({
+      hash: "hash-1",
+      expiresAt: "2026-09-17T12:10:00.000Z",
+      attempts: 2,
+    });
+  });
+
+  // No row yet: maybeSingle()'s `data` is null, and all three fields must read
+  // as "no code" rather than throwing on the optional-chained access.
+  it("reports no outstanding code as all-null, not a throw", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({ data: null, error: null }),
+    );
+
+    await expect(store.authorizeCodeFor("lead-1")).resolves.toEqual({
+      hash: null,
+      expiresAt: null,
+      attempts: null,
+    });
+  });
+
+  // This is the credential-check read: a query error must refuse authorise
+  // (null), never wave a subbie through on a database blip — the OPPOSITE
+  // posture from the send-throttle read below.
+  it("returns null on a read error rather than an all-null code", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({
+        data: null,
+        error: { code: "500", message: "boom", details: null },
+      }),
+    );
+
+    await expect(store.authorizeCodeFor("lead-1")).resolves.toBeNull();
+  });
+
+  it("saves a freshly minted code, resetting attempts to zero", async () => {
+    const spy: { updateArg?: Record<string, unknown> } = {};
+    const store = new SupabaseLeadStore(
+      authorizeClient({ data: null, error: null }, null, spy),
+    );
+
+    await store.saveAuthorizeCode(
+      "lead-1",
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+
+    expect(spy.updateArg).toEqual({
+      authorize_code_hash: "hash-1",
+      authorize_code_expires_at: "2026-09-17T12:10:00.000Z",
+      authorize_code_attempts: 0,
+    });
+  });
+
+  it("swallows a save failure instead of throwing", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient(
+        { data: null, error: null },
+        { code: "500", message: "boom", details: null },
+      ),
+    );
+
+    await expect(
+      store.saveAuthorizeCode("lead-1", "hash-1", "2026-09-17T12:10:00.000Z"),
+    ).resolves.toBeUndefined();
+  });
+
+  it("burns the code by nulling only the hash", async () => {
+    const spy: { updateArg?: Record<string, unknown> } = {};
+    const store = new SupabaseLeadStore(
+      authorizeClient({ data: null, error: null }, null, spy),
+    );
+
+    await store.burnAuthorizeCode("lead-1");
+
+    expect(spy.updateArg).toEqual({ authorize_code_hash: null });
+  });
+
+  it("swallows a burn failure instead of throwing", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient(
+        { data: null, error: null },
+        { code: "500", message: "boom", details: null },
+      ),
+    );
+
+    await expect(store.burnAuthorizeCode("lead-1")).resolves.toBeUndefined();
+  });
+
+  it("returns the send-throttle stamp when one is stored", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({
+        data: { last_authorize_code_sent_at: "2026-09-15T10:00:00.000Z" },
+        error: null,
+      }),
+    );
+
+    expect(await store.lastAuthorizeCodeSentAt("lead-1")).toBe(
+      "2026-09-15T10:00:00.000Z",
+    );
+  });
+
+  // Opposite posture from authorizeCodeFor above: a read error here must
+  // PERMIT a resend, not block a subbie waiting on their code.
+  it("returns null (permits the send) on a throttle read error", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient({
+        data: null,
+        error: { code: "500", message: "boom", details: null },
+      }),
+    );
+
+    expect(await store.lastAuthorizeCodeSentAt("lead-1")).toBeNull();
+  });
+
+  it("swallows a send-stamp write failure instead of throwing", async () => {
+    const store = new SupabaseLeadStore(
+      authorizeClient(
+        { data: null, error: null },
+        { code: "500", message: "boom", details: null },
+      ),
+    );
+
+    await expect(
+      store.recordAuthorizeCodeSent("lead-1"),
+    ).resolves.toBeUndefined();
+  });
+
+  /**
+   * `countAuthorizeCodeAttempt` chains a SECOND `.eq` (the optimistic-
+   * concurrency match on the counter's current value) then `.select("id")`
+   * rather than resolving after one `.eq` — a shape `authorizeClient` above
+   * cannot reach, so it needs its own fake.
+   */
+  function countAttemptClient(
+    updateResult: { data: unknown; error: PgError | null },
+    spy?: {
+      setValue?: number;
+      idColumn?: string;
+      idValue?: string;
+      attemptsColumn?: string;
+      matchValue?: number;
+    },
+  ) {
+    return {
+      from: () => ({
+        update: (arg: { authorize_code_attempts: number }) => {
+          if (spy) spy.setValue = arg.authorize_code_attempts;
+          return {
+            // Both chained `.eq` calls are captured by column AND value — a
+            // fake that only reads the second `.eq`'s value (as this one
+            // used to) would stay green if the first `.eq` filtered on the
+            // wrong column, e.g. `.eq("id", leadId)` silently becoming
+            // `.eq("lead_id", leadId)`. That passes here and in memory but
+            // fails against the real `leads` table.
+            eq: (idColumn: string, idValue: string) => {
+              if (spy) {
+                spy.idColumn = idColumn;
+                spy.idValue = idValue;
+              }
+              return {
+                eq: (attemptsColumn: string, matchValue: number) => {
+                  if (spy) {
+                    spy.attemptsColumn = attemptsColumn;
+                    spy.matchValue = matchValue;
+                  }
+                  return { select: async () => updateResult };
+                },
+              };
+            },
+          };
+        },
+      }),
+    } as unknown as SupabaseClient;
+  }
+
+  it("wins the race and reports true when a row is updated", async () => {
+    const store = new SupabaseLeadStore(
+      countAttemptClient({ data: [{ id: "lead-1" }], error: null }),
+    );
+
+    await expect(store.countAuthorizeCodeAttempt("lead-1", 0)).resolves.toBe(
+      true,
+    );
+  });
+
+  // The second `.eq` filters on the counter's CURRENT value matching what the
+  // caller read — a racing request that read the same value updates zero rows
+  // rather than double-counting, which is what stops a five-attempt limit
+  // being brute-forced past.
+  it("loses the race and reports false when no row matches", async () => {
+    const store = new SupabaseLeadStore(
+      countAttemptClient({ data: [], error: null }),
+    );
+
+    await expect(store.countAuthorizeCodeAttempt("lead-1", 0)).resolves.toBe(
+      false,
+    );
+  });
+
+  it("sets the counter to from + 1 and matches the row on from", async () => {
+    const spy: {
+      setValue?: number;
+      idColumn?: string;
+      idValue?: string;
+      attemptsColumn?: string;
+      matchValue?: number;
+    } = {};
+    const store = new SupabaseLeadStore(
+      countAttemptClient({ data: [{ id: "lead-1" }], error: null }, spy),
+    );
+
+    await store.countAuthorizeCodeAttempt("lead-1", 3);
+
+    expect(spy.setValue).toBe(4);
+    // Column-name exactness: a filter on the wrong column compiles, passes
+    // against the memory store, and only fails against the real database.
+    expect(spy.idColumn).toBe("id");
+    expect(spy.idValue).toBe("lead-1");
+    expect(spy.attemptsColumn).toBe("authorize_code_attempts");
+    expect(spy.matchValue).toBe(3);
+  });
+
+  it("reports false, not a throw, on an update error", async () => {
+    const store = new SupabaseLeadStore(
+      countAttemptClient({
+        data: null,
+        error: { code: "500", message: "boom", details: null },
+      }),
+    );
+
+    await expect(store.countAuthorizeCodeAttempt("lead-1", 0)).resolves.toBe(
+      false,
+    );
+  });
+});
+
+/**
+ * The one-time authorise code (Stage 5a): `mobileFor` (narrow reader, like
+ * `emailFor`), `authorizeCodeFor`/`saveAuthorizeCode`/`countAuthorizeCodeAttempt`/
+ * `burnAuthorizeCode` (the credential lifecycle), and its own send throttle
+ * (`lastAuthorizeCodeSentAt`/`recordAuthorizeCodeSent`), independent of the two
+ * pre-existing throttles for the same reason those two are independent of each
+ * other.
+ */
+describe("memoryLeadStore authorise code", () => {
+  it("reads the mobile raw and reports no outstanding code by default", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-mobile@example.com",
+      mobile: MOBILE,
+      consentEvidenceRef: "l:authorize-mobile",
+    });
+    const leadId = saved.id as string;
+
+    expect(await memoryLeadStore.mobileFor(leadId)).toBe(MOBILE);
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: null,
+      expiresAt: null,
+      attempts: null,
+    });
+  });
+
+  it("stores a freshly minted code with attempts reset to zero", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-save@example.com",
+      consentEvidenceRef: "l:authorize-save",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: "hash-1",
+      expiresAt: "2026-09-17T12:10:00.000Z",
+      attempts: 0,
+    });
+  });
+
+  it("minting a second code replaces the first and clears its attempts", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-remint@example.com",
+      consentEvidenceRef: "l:authorize-remint",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+    await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0);
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-2",
+      "2026-09-17T12:20:00.000Z",
+    );
+
+    expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
+      hash: "hash-2",
+      expiresAt: "2026-09-17T12:20:00.000Z",
+      attempts: 0,
+    });
+  });
+
+  // Optimistic concurrency: the update only applies if the stored counter still
+  // equals what the caller read. A racing request that read the same value must
+  // lose, never double-count — a plain read-then-write is exactly how the
+  // five-attempt limit gets brute-forced past.
+  it("counts an attempt only if the counter still matches the caller's read", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-race@example.com",
+      consentEvidenceRef: "l:authorize-race",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+
+    expect(await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0)).toBe(
+      true,
+    );
+    // A racing request that also read 0 must lose, not double-count.
+    expect(await memoryLeadStore.countAuthorizeCodeAttempt(leadId, 0)).toBe(
+      false,
+    );
+    expect((await memoryLeadStore.authorizeCodeFor(leadId))?.attempts).toBe(1);
+  });
+
+  it("burns the code by nulling its hash but keeps the expiry readable", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-burn@example.com",
+      consentEvidenceRef: "l:authorize-burn",
+    });
+    const leadId = saved.id as string;
+
+    await memoryLeadStore.saveAuthorizeCode(
+      leadId,
+      "hash-1",
+      "2026-09-17T12:10:00.000Z",
+    );
+    await memoryLeadStore.burnAuthorizeCode(leadId);
+
+    const held = await memoryLeadStore.authorizeCodeFor(leadId);
+    expect(held?.hash).toBeNull();
+    expect(held?.expiresAt).toBe("2026-09-17T12:10:00.000Z");
+  });
+
+  it("stamps and reads its own send throttle, independent of the other two", async () => {
+    const saved = await memoryLeadStore.save({
+      ...lead,
+      email: "authorize-throttle@example.com",
+      consentEvidenceRef: "l:authorize-throttle",
+    });
+    const leadId = saved.id as string;
+
+    expect(await memoryLeadStore.lastAuthorizeCodeSentAt(leadId)).toBeNull();
+
+    await memoryLeadStore.recordAuthorizeCodeSent(leadId);
+
+    expect(
+      await memoryLeadStore.lastAuthorizeCodeSentAt(leadId),
+    ).not.toBeNull();
+    // Independent columns: sending an authorise code must not touch either of
+    // the two pre-existing throttle stamps.
+    expect(await memoryLeadStore.lastReturnLinkSentAt(leadId)).toBeNull();
+    expect(await memoryLeadStore.lastSignInLinkSentAt(leadId)).toBeNull();
   });
 });

@@ -21,6 +21,11 @@ import type { ConsentMethod } from "@/lib/leads/consent-method";
 // treated as a wildcard pattern. See that file's doc comment on the function.
 import { escapeForIlike } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
+// Type-only: `lib/upload/authorize-code.ts` owns the crypto (Web Crypto,
+// timing-safe compare) and this store owns persistence only. `import type` is
+// erased at compile time, so this creates no cycle even though that module
+// will need nothing back from here.
+import type { StoredAuthorizeCode } from "@/lib/upload/authorize-code";
 
 export interface Lead {
   /** Trade product the lead came from, e.g. "plumber". */
@@ -384,6 +389,10 @@ export interface LeadStore {
    * better than turning a delivered link into a failure response.
    */
   recordReturnLinkSent(leadId: string): Promise<void>;
+  /** When the statement-ready text was last delivered, or null if never. */
+  lastParseReadySentAt(leadId: string): Promise<string | null>;
+  /** Stamp a successful statement-ready text. Never called before delivery. */
+  recordParseReadySent(leadId: string): Promise<void>;
   /**
    * Find the most recent lead captured under `email`, case-insensitively — the lookup
    * `POST /api/leads` uses (Stage 2, "one lead per email") to recognise a returning
@@ -409,6 +418,52 @@ export interface LeadStore {
     mobile: string | null;
     declaredMonthlyPay: number | null;
   } | null>;
+
+  /**
+   * This lead's mobile, captured. FREE TEXT: `leads.mobile` is stored raw by
+   * `POST /api/leads`, so every caller normalises with `normalizeE164` before
+   * dialling. Narrow on purpose, like `emailFor`: deliberately no
+   * general `get(id)` handing out the whole record to a caller that only
+   * needs one column.
+   */
+  mobileFor(leadId: string): Promise<string | null>;
+  /** The outstanding authorise code, or all-nulls when none. */
+  authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null>;
+  /**
+   * Store a freshly minted code, REPLACING any outstanding one and resetting
+   * the attempt count to 0. Minting is also what clears a burned code, which
+   * is why the customer is told to request a new one rather than try again.
+   */
+  saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<void>;
+  /**
+   * Record one wrong guess, but only if the stored count still equals `from`.
+   * Returns whether the caller won the update. Optimistic concurrency, not
+   * read-then-write: two parallel requests that both read 4 must not both
+   * proceed, which is exactly how the attempt limit gets brute-forced past.
+   */
+  countAuthorizeCodeAttempt(leadId: string, from: number): Promise<boolean>;
+  /** Burn the outstanding code by nulling its hash. */
+  burnAuthorizeCode(leadId: string): Promise<void>;
+  /**
+   * When an authorise code was last texted for this lead, or null if never.
+   *
+   * ⚠️ ASYMMETRIC WITH `authorizeCodeFor` ABOVE ON PURPOSE. This is the read
+   * half of a resend THROTTLE: a failed/unknown read returns null, which
+   * PERMITS the send — a duplicate text is cheap, so a database blip must not
+   * block a subbie waiting on their code. `authorizeCodeFor` is the read half
+   * of a CREDENTIAL check: a failed read there returns null too, but the
+   * caller must REFUSE to authorise on it — waving someone through because we
+   * could not read what code they should have typed must never happen. Both
+   * methods return null on failure; what differs is what the caller does with
+   * it. Do not "tidy" these into the same semantics.
+   */
+  lastAuthorizeCodeSentAt(leadId: string): Promise<string | null>;
+  /** Stamp a successful send. Called only after Twilio accepted the message. */
+  recordAuthorizeCodeSent(leadId: string): Promise<void>;
 }
 
 /**
@@ -496,6 +551,7 @@ class MemoryLeadStore implements LeadStore {
    * independent facts, and sharing one map would let one silently suppress the other.
    */
   private readonly returnLinkSentAt = new Map<string, string>();
+  private readonly parseReadySentAt = new Map<string, string>();
 
   async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
     return this.returnLinkSentAt.get(leadId) ?? null;
@@ -503,6 +559,14 @@ class MemoryLeadStore implements LeadStore {
 
   async recordReturnLinkSent(leadId: string): Promise<void> {
     this.returnLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    return this.parseReadySentAt.get(leadId) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    this.parseReadySentAt.set(leadId, new Date().toISOString());
   }
 
   async findLeadByEmail(email: string): Promise<{
@@ -539,6 +603,59 @@ class MemoryLeadStore implements LeadStore {
     if (!lead) return null;
     lead.cohort ??= cohort;
     return lead.cohort;
+  }
+
+  async mobileFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.mobile ?? null;
+  }
+
+  /**
+   * The outstanding authorise code, deliberately OUTSIDE `Lead`: this is a
+   * credential, not a captured fact about the subbie.
+   */
+  private readonly authorizeCodes = new Map<
+    string,
+    { hash: string | null; expiresAt: string | null; attempts: number }
+  >();
+  private readonly authorizeCodeSentAt = new Map<string, string>();
+
+  async authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null> {
+    const held = this.authorizeCodes.get(leadId);
+    if (!held) return { hash: null, expiresAt: null, attempts: null };
+    return held;
+  }
+
+  async saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<void> {
+    this.authorizeCodes.set(leadId, { hash, expiresAt, attempts: 0 });
+  }
+
+  async countAuthorizeCodeAttempt(
+    leadId: string,
+    from: number,
+  ): Promise<boolean> {
+    const held = this.authorizeCodes.get(leadId);
+    // Optimistic concurrency: only wins if the stored count still matches
+    // what the caller read, matching the Supabase store's conditional update.
+    if (!held || held.attempts !== from) return false;
+    held.attempts = from + 1;
+    return true;
+  }
+
+  async burnAuthorizeCode(leadId: string): Promise<void> {
+    const held = this.authorizeCodes.get(leadId);
+    if (held) held.hash = null;
+  }
+
+  async lastAuthorizeCodeSentAt(leadId: string): Promise<string | null> {
+    return this.authorizeCodeSentAt.get(leadId) ?? null;
+  }
+
+  async recordAuthorizeCodeSent(leadId: string): Promise<void> {
+    this.authorizeCodeSentAt.set(leadId, new Date().toISOString());
   }
 
   /** Test/dev helper — not part of the LeadStore interface. */
@@ -828,6 +945,29 @@ export class SupabaseLeadStore implements LeadStore {
     }
   }
 
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_parse_ready_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] parse-ready stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_parse_ready_sent_at as string | null) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_parse_ready_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) console.error("[leads] parse-ready stamp failed", error.message);
+  }
+
   /**
    * Find the most recent lead captured under `email`, case-insensitively. See the
    * interface doc comment for the full reasoning; this is the Supabase-backed half.
@@ -914,6 +1054,136 @@ export class SupabaseLeadStore implements LeadStore {
 
     // Nothing updated: either the lead already had a cohort, or it does not exist.
     return await this.cohortFor(leadId);
+  }
+
+  /**
+   * Read just the mobile. Selects that single column for the same reason as
+   * `emailFor`: a missing row returns null rather than raising.
+   */
+  async mobileFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("mobile")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] mobile lookup failed", error.message);
+      return null;
+    }
+    return (data?.mobile as string | null) ?? null;
+  }
+
+  /**
+   * Read the outstanding authorise code. A query error returns NULL, NOT AN
+   * ALL-NULLS CODE — this is the credential-check read, so a failure must
+   * make the caller refuse authorise, never wave one through. That is the
+   * opposite direction from the throttle reads below, where failing open only
+   * costs a duplicate text.
+   */
+  async authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select(
+        "authorize_code_hash, authorize_code_expires_at, authorize_code_attempts",
+      )
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] authorise code lookup failed", error.message);
+      return null;
+    }
+    return {
+      hash: (data?.authorize_code_hash as string | null) ?? null,
+      expiresAt: (data?.authorize_code_expires_at as string | null) ?? null,
+      attempts: (data?.authorize_code_attempts as number | null) ?? null,
+    };
+  }
+
+  async saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({
+        authorize_code_hash: hash,
+        authorize_code_expires_at: expiresAt,
+        authorize_code_attempts: 0,
+      })
+      .eq("id", leadId);
+    if (error)
+      console.error("[leads] authorise code save failed", error.message);
+  }
+
+  async countAuthorizeCodeAttempt(
+    leadId: string,
+    from: number,
+  ): Promise<boolean> {
+    // Optimistic concurrency: the second `.eq` on the counter's current value
+    // makes the read-and-check atomic in Postgres, so a racing request that
+    // read the same value updates zero rows instead of double-counting.
+    const { data, error } = await this.client
+      .from("leads")
+      .update({ authorize_code_attempts: from + 1 })
+      .eq("id", leadId)
+      .eq("authorize_code_attempts", from)
+      .select("id");
+    if (error) {
+      console.error("[leads] authorise attempt count failed", error.message);
+      return false;
+    }
+    return (data?.length ?? 0) > 0;
+  }
+
+  async burnAuthorizeCode(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ authorize_code_hash: null })
+      .eq("id", leadId);
+    if (error)
+      console.error("[leads] authorise code burn failed", error.message);
+  }
+
+  /**
+   * Read half of the authorise-code send throttle. A query error returns
+   * null — "never sent" — the same asymmetry as `lastSignInLinkSentAt` and
+   * `lastReturnLinkSentAt`: a database blip must permit a resend, not block a
+   * subbie waiting on their code. See the interface doc comment for why this
+   * is the OPPOSITE posture from `authorizeCodeFor` above.
+   */
+  async lastAuthorizeCodeSentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_authorize_code_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error(
+        "[leads] authorise code stamp lookup failed",
+        error.message,
+      );
+      return null;
+    }
+    return (data?.last_authorize_code_sent_at as string | null) ?? null;
+  }
+
+  /**
+   * Write half. Self-swallowing on purpose, same as `recordReturnLinkSent`:
+   * the text has ALREADY been sent by the time this runs, so throwing here
+   * would turn a delivered code into a failure response and invite a
+   * duplicate send. A lost stamp costs one extra permitted send.
+   */
+  async recordAuthorizeCodeSent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_authorize_code_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+    if (error)
+      console.error("[leads] authorise code stamp failed", error.message);
   }
 }
 

@@ -49,6 +49,8 @@ export interface SaveAuthorizationInput {
    * change, and this must stay a record of what was actually on screen.
    */
   acknowledgedFlagCodes: readonly string[];
+  /** Latest transaction_dispositions.seq included in this snapshot, or zero. */
+  dispositionRevision: number;
 }
 
 /**
@@ -109,6 +111,10 @@ export interface AuthorizationStore {
    * point of this path is that the money is not client-supplied.
    */
   latestForLead(leadId: string): Promise<AuthorizedFigures | null>;
+  /** Presence check that keeps a database failure distinct from absence. */
+  authorizationStatus(
+    leadId: string,
+  ): Promise<"present" | "absent" | "unavailable">;
   /**
    * How many DISTINCT clients have had a return authorised — the count billing uses
    * to decide whether the free allowance is used up (see lib/billing/cohort.ts).
@@ -157,6 +163,7 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     // explanation of what was left out and why.
     expenses: result.expenses,
     claim_count: input.claimCount,
+    disposition_revision: input.dispositionRevision,
   };
 }
 
@@ -232,6 +239,12 @@ class MemoryAuthorizationStore implements AuthorizationStore {
     return null;
   }
 
+  async authorizationStatus(leadId: string) {
+    return this.rows.some((row) => row.lead_id === leadId)
+      ? ("present" as const)
+      : ("absent" as const);
+  }
+
   async servedClientCount(): Promise<number | null> {
     return new Set(this.rows.map((r) => r.lead_id)).size;
   }
@@ -281,6 +294,23 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
       return null;
     }
     return data ? toAuthorizedFigures(data as Record<string, unknown>) : null;
+  }
+
+  async authorizationStatus(
+    leadId: string,
+  ): Promise<"present" | "absent" | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("id")
+      .eq("lead_id", leadId)
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[recompute] authorizationStatus failed", error.message);
+      return "unavailable";
+    }
+    return data ? "present" : "absent";
   }
 
   /**

@@ -176,6 +176,12 @@ describe("nextStep", () => {
     });
   });
 
+  it("finishes without categorising when every failed file was held", () => {
+    expect(nextStep([{ kind: "held", source: "bank" }], untouched)).toEqual({
+      kind: "done",
+    });
+  });
+
   /**
    * Task 3, 15 Sep 2026 — the pipeline now acts on the PER-FAMILY verdict Task 2
    * introduced, instead of stopping the whole batch on any failure. See the

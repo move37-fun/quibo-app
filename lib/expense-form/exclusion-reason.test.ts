@@ -106,4 +106,57 @@ describe("exclusionReasonFor", () => {
       "declined",
     );
   });
+
+  // ── Whole-group against per-line, the distinction Task 10A added ───────────
+  it("reads a PARTLY refused group as claimable, not claimed_elsewhere", () => {
+    // Per-line dispositions let one cluster of a group be refused while another
+    // is claimed, so the group lands in BOTH of `applyAnswers`' buckets and
+    // `cardStatusFor` reports it `ready_for_draft`. `claimed_elsewhere` carries
+    // no control at all (`fieldsFor`), so returning it here left the subbie
+    // looking at a live figure with nothing on the card to change it.
+    const accepted: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    expect(
+      exclusionReasonFor(proposed, accepted, false, true, true),
+    ).toBeNull();
+  });
+
+  it("still reads a group with NO surviving claim as claimed_elsewhere", () => {
+    // The contrast that makes the assertion above mean something: it is the
+    // presence of a claim that changes the verdict, not the new parameter
+    // existing.
+    const accepted: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    expect(exclusionReasonFor(proposed, accepted, false, true, false)).toBe(
+      "claimed_elsewhere",
+    );
+  });
+
+  it("keeps a partly refused NON-proposed group's own correction control", () => {
+    // A `personal` group the customer rescued, then partly refused per line.
+    // The whole-group branch would have stamped `claimed_elsewhere` and stripped
+    // the category picker they had just used; the partial case falls through to
+    // the outcome-derived reason, so the route back survives.
+    const personal: Proposal["outcome"] = {
+      kind: "personal",
+      confidence: "medium",
+      reason: "General online retailer.",
+    };
+    const rescue: Answer = {
+      questionId: "personal_spend:amazon",
+      kind: "personal_spend",
+      category: "tools_and_equipment",
+    };
+    expect(exclusionReasonFor(personal, rescue, false, true, true)).toBe(
+      "personal",
+    );
+  });
 });

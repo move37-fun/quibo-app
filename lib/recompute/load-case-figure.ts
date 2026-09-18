@@ -39,6 +39,12 @@
 
 import "server-only";
 import type { TaxRegion } from "@/config/tax-rates";
+import {
+  buildLedger,
+  type LedgerRow,
+  NO_LINE_EDITING,
+} from "@/lib/dispositions/ledger";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -58,7 +64,13 @@ import { type CaseFigureOutcome, caseFigureFrom } from "./case-figures";
  * would tell them to wait for something that is never coming.
  */
 export type LoadedCaseFigure =
-  | { kind: "figure"; figure: CaseFigureOutcome; taxYear: string }
+  | {
+      kind: "figure";
+      figure: CaseFigureOutcome;
+      taxYear: string;
+      /** The same resolved lines the figure was derived from. */
+      ledgerRows: readonly LedgerRow[];
+    }
   /** No tax year on the lead, a failed scopes read, or a failed proposals read. */
   | { kind: "unreadable" }
   /** Statements are in but have not become claims yet. */
@@ -125,14 +137,23 @@ export async function loadCaseFigure(
       : { kind: "profile", profileId: subject.profileId };
 
   const store = getLiveQuestionStore();
-  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
-    await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks(owner),
-      store.listVehicles(owner),
-      loadCaseProposals(leadId),
-      store.listAnswerScopes(leadId),
-    ]);
+  const [
+    storedAnswers,
+    locks,
+    knownVehicles,
+    loaded,
+    answerScopes,
+    dispositions,
+  ] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks(owner),
+    store.listVehicles(owner),
+    loadCaseProposals(leadId),
+    store.listAnswerScopes(leadId),
+    // Per CASE, so lead-scoped like the answers — a token and a session must
+    // see the identical set of per-line decisions.
+    getDispositionStore().listDispositions(leadId),
+  ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund, with nothing on screen to say
@@ -149,6 +170,14 @@ export async function loadCaseFigure(
   // as still current and re-asks nothing a later upload widened.
   if (answerScopes === null) return { kind: "unreadable" };
 
+  // ⚠️ AND THE SAME REFUSAL FOR THE DISPOSITIONS READ. `null` is "we could not
+  // read what this customer decided per line", which is NOT "they decided
+  // nothing per line": carrying on with an empty map would silently revert
+  // every ledger correction to the merchant group's own answer and compute a
+  // figure the customer has never seen — the same shape of defect as the scopes
+  // read above, arriving by the newer door. Our outage, so `unreadable`.
+  if (dispositions === null) return { kind: "unreadable" };
+
   // Drop any answer a later upload has outgrown BEFORE anything is derived from
   // it. A re-asked group leaves its question outstanding, which `caseFigureFrom`
   // then reports as `outstanding` rather than folding into a total.
@@ -158,19 +187,32 @@ export async function loadCaseFigure(
     answerScopes,
   );
 
+  const figure = caseFigureFrom({
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+    taxYear: context.taxYear,
+    // The lead's OWN region, passed through unresolved: the null fallback
+    // lives inside `caseFigureFrom` so every caller resolves an absent region
+    // identically rather than computing a different return for one case.
+    region: context.taxRegion,
+  });
+  const editability =
+    "applied" in figure && figure.applied ? figure.applied : NO_LINE_EDITING;
+
   return {
     kind: "figure",
     taxYear: context.taxYear,
-    figure: caseFigureFrom({
-      proposals,
-      scopedAnswers,
-      locks,
-      knownVehicles,
-      taxYear: context.taxYear,
-      // The lead's OWN region, passed through unresolved: the null fallback
-      // lives inside `caseFigureFrom` so every caller resolves an absent region
-      // identically rather than computing a different return for one case.
-      region: context.taxRegion,
-    }),
+    figure,
+    ledgerRows: buildLedger(
+      proposals.map((proposal) => proposal.group),
+      new Map(
+        proposals.map((proposal) => [proposal.group.merchantKey, proposal]),
+      ),
+      dispositions,
+      editability,
+    ),
   };
 }

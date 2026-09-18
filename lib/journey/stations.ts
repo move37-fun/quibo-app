@@ -91,6 +91,8 @@ export interface JourneyArtifacts {
    * being processed and there was nothing to ask them.
    */
   proposalCount: number;
+  /** Terminal review with no proposals, for example when every failed file was held. */
+  statementReviewCompleted?: boolean;
   answerCount: number;
   declarationCount: number;
   /**
@@ -143,6 +145,8 @@ export interface JourneyRailModel {
    * single card that their return was ready to print.
    */
   artifactPresent: boolean;
+  /** Render CIS and bank as two evidence markers under one Documents label. */
+  groupedWithNext?: boolean;
   /**
    * How to open this station, when it has a page and the reader may go there.
    *
@@ -298,7 +302,7 @@ export function hasArtifact(
     case "bank_documents":
       return a.statementBatchCount > 0;
     case "ai_review":
-      return a.proposalCount > 0;
+      return a.proposalCount > 0 || a.statementReviewCompleted === true;
     case "questions":
       return a.answerCount > 0;
     case "form":
@@ -361,7 +365,7 @@ export function stepPathFor(
     case "cis_documents":
       return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
     case "bank_documents":
-      return `/upload/${t}/bank`;
+      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}/bank`;
     case "ai_review":
       // A wait with nothing to open until the stepped journey gives it a page.
       return options.stepped ? `/upload/${t}/review` : null;
@@ -439,6 +443,13 @@ function navFor(
   // exists to prevent that.
   const href = stepPathFor(station, source.token, { stepped, formReachable });
   if (!href) return undefined;
+  const currentHref = stepPathFor(source.here, source.token, {
+    stepped,
+    formReachable,
+  });
+  // CIS and bank remain separate evidence in the model but share one page in
+  // the stepped journey. Neither half should link back to the page already open.
+  if (currentHref === href) return undefined;
   const ahead =
     JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
   if (ahead && (stepped || station === "questions")) {
@@ -529,6 +540,9 @@ export function journeyStationsFrom(
     // reads it off the current entry to decide whether the sentence it is about
     // to show is true.
     artifactPresent: hasArtifact(station, knowledge),
+    ...(options.stepped && station === "cis_documents"
+      ? { groupedWithNext: true }
+      : {}),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
     nav: navFor(

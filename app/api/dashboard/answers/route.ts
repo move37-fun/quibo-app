@@ -59,18 +59,23 @@ import {
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import type { SaveDispositionInput } from "@/lib/dispositions/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
+import { workUsePercentFromAnswer } from "@/lib/dispositions/work-use";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import {
   groupScopedMerchantKey,
   splitByScope,
 } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
   asWorkUsePercent,
   privateUsePercentFromWorkUse,
 } from "@/lib/expense-form/percent";
 import {
+  dispositionKeys,
   lineKeys,
   scopeDigest,
   scopeLineCount,
@@ -89,6 +94,10 @@ import {
   parseAnswerOwnership,
 } from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import {
+  decidingAnswer,
+  effectiveCategory,
+} from "@/lib/live-questions/effective-category";
 import {
   isVehicleKind,
   lockFromAnswer,
@@ -1283,6 +1292,22 @@ export async function POST(request: Request) {
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
   const proposalsResult = await loadCaseProposals(leadId);
+  // ⚠️ THE PER-LINE DECISIONS THE REBUILD BELOW MUST SEE. `buildExpenseForm`
+  // and the `askableQuestion` probe both decide whether a question is still
+  // open, and `buildQuestions` asks `vehicle_attribution` for a group only some
+  // of whose LINES are motor spend — so without this map this route's notion of
+  // "outstanding" disagrees with the screen the customer is looking at, and a
+  // legitimate answer 400s as `not_answerable`.
+  //
+  // ⚠️ A FAILED READ DEGRADES TO EMPTY HERE, DELIBERATELY, and this is the ONE
+  // place in the chain that does. This is the visibility refusal, not a figure:
+  // it decides whether an answer the customer has already given is recorded at
+  // all, and `proposals` a few lines above degrades the same way for the same
+  // reason. Refusing the write on OUR read failure costs the customer their
+  // answer; the money paths (`caseFigureFrom`'s callers) all refuse instead,
+  // because there the cost of carrying on is a wrong figure.
+  const dispositions =
+    (await getDispositionStore().listDispositions(leadId)) ?? new Map();
   const proposals =
     proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
   // ⚠️ BOTH MEMBERS OF A PAIR ARE FOLDED IN, and the pair is then judged
@@ -1296,6 +1321,7 @@ export async function POST(request: Request) {
     answers: [...storedAnswers, ...answers],
     locks: existingLocks,
     knownVehicles: ownedVehicles,
+    dispositions,
     taxYear,
   });
   // ⚠️ SCOPE-FILTERED, NOT the raw `storedAnswers` — this must match what
@@ -1338,6 +1364,11 @@ export async function POST(request: Request) {
       scopedStoredAnswers.filter((a) => a.questionId !== id),
       existingLocks,
       ownedVehicles,
+      // ⚠️ THE SAME MAP `buildExpenseForm` was given above. This probe and that
+      // form are compared against each other by `answerScope`, so handing them
+      // different maps would make the route refuse an answer its own rebuilt
+      // form says is open.
+      dispositions,
     ).some((q) => q.id === id);
 
   // ⛔ EVERY MEMBER IS JUDGED BEFORE ANY IS SAVED. A refusal on either half of
@@ -1396,6 +1427,211 @@ export async function POST(request: Request) {
     : await store.saveAnswer(saveInputs[0]);
   if (!saved) {
     return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  }
+
+  // ==========================================================================
+  //  DISPOSITION DUAL-WRITE (Task 6 of the per-line-dispositions plan).
+  // ==========================================================================
+  //
+  // The answer above is saved exactly as it always has been — everything
+  // below is ADDITIVE. It fans a group-scoped answer just saved out to one
+  // `transaction_dispositions` row per line in the group it answers, so a
+  // later stage (Task 7) has a per-line ledger to read a claim from. Nothing
+  // reads dispositions for a claim yet, so a write failure here is a
+  // repairable gap (closed by Task 8's backfill), never a reason to refuse an
+  // answer the customer has already given — hence the try/catch below rather
+  // than propagating a failure into this request's response. That tolerance
+  // is deliberately narrower than every other failure path in this route,
+  // and is removed once dispositions become the only source (stage 3 of the
+  // plan).
+  //
+  // ⛔ WHICH ANSWERS QUALIFY is decided by `groupScopedMerchantKey`
+  // (lib/expense-form/answer-scope.ts), the SAME check `scopeForGroupScopedAnswer`
+  // above already runs to decide what to scope-stamp — both derive from the
+  // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
+  // disagree with the set treated as group-scoped elsewhere in this route. A
+  // case-level answer (turnover, disposal, use-of-home, every vehicle question)
+  // has no merchant-group prefix at all and is skipped outright.
+  const answersById = new Map<string, Answer>(
+    [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
+  );
+
+  // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
+  //
+  // Re-answering a merchant's confirmation is a supported gesture
+  // (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out below writes one
+  // `decidedBy: "bulk"` row per line of the group. Reads are latest-wins, so
+  // without this the second answer silently buried the first: a subbie who had
+  // marked ONE £310 Screwfix payment "not for the business" got it stamped back
+  // to `materials, 100%` by re-confirming Screwfix, the £310 returned to the
+  // return, and the ledger then attributed that to them ("You changed this").
+  // Nothing on any screen said so.
+  //
+  // ⚠️ AND A FAILED READ SKIPS THE FAN-OUT ENTIRELY, which costs nothing.
+  // `reconcileGroupLines` (lib/live-questions/apply.ts) makes an UNDECIDED line
+  // inherit its group's own answer, so a lead with no rows for this group claims
+  // exactly what the group path would have claimed. Fanning out blind, by
+  // contrast, would destroy a decision the customer cannot get back. The
+  // asymmetry is the whole argument for failing closed here rather than, as
+  // every other branch of this block does, carrying on.
+  const existingDispositions = await getDispositionStore()
+    .listDispositions(leadId)
+    .catch(() => null);
+  if (existingDispositions === null) {
+    // Logged without the merchant key — see the fan-out failure logs below for
+    // why a narrative and a case id must not be paired in a Worker log.
+    console.error(
+      "[dispositions] fan-out skipped, disposition read unavailable for lead",
+      leadId,
+    );
+    return NextResponse.json({ ok: true }, { status: 201 });
+  }
+  for (const answer of answers) {
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    if (merchantKey === null) continue; // case-level or per-vehicle: no group to fan out over
+    if (proposalsResult.kind !== "ready") continue; // no batch to key rows on
+    const proposal = proposals.find((p) => p.group.merchantKey === merchantKey);
+    if (!proposal) continue; // no known group for this merchant — nothing to key rows on
+
+    // The SAME category-resolution logic every other reader of a group's
+    // category goes through (lib/live-questions/effective-category.ts) —
+    // never a second, hand-kept notion of "what category does this group
+    // carry", which is exactly how `apply.ts` and `questions.ts` used to
+    // disagree before that module existed.
+    const decided = decidingAnswer(proposal, answersById);
+    const effective = effectiveCategory(proposal.outcome, decided);
+    // Named directly off THIS answer's own kind and value — never
+    // re-derived from `apply.ts`'s downstream double-claim refusals (the
+    // mileage lock, the use-of-home flat rate), which need vehicle/lock
+    // state this fan-out has no reason to load and which nothing reads a
+    // disposition's `exclusionReason` for yet. `declined` and
+    // `never_allowable` are the only two reasons visible directly on the
+    // group-scoped answer kinds this loop ever sees.
+    const exclusionReason: ExclusionReason | null =
+      (answer.kind === "confirm_batch" || answer.kind === "confirm_group") &&
+      !answer.accepted
+        ? "declined"
+        : answer.kind === "deny_list_correction" && answer.category === null
+          ? "never_allowable"
+          : null;
+    const category = exclusionReason ? null : effective;
+    // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
+    // why `apportionment` must be inverted (private use stored, work use
+    // wanted) and `group_work_amount` must NOT be (already a work figure).
+    const workUsePercent = workUsePercentFromAnswer(
+      answer,
+      proposal.group.totalPence,
+    );
+
+    const dispositionInputs: SaveDispositionInput[] = [];
+    for (const lineKey of dispositionKeys(proposal.group.lines)) {
+      const existing = existingDispositions.get(lineKey);
+      const base = {
+        leadId,
+        profileId: answeredByProfileId,
+        batchId: proposalsResult.batchId,
+        lineKey,
+        merchantKey,
+        ruleVersion: EXPENSE_FORM_RULE_VERSION,
+      };
+
+      // ⛔ A `"line"` ROW'S CATEGORY IS NEVER OVERWRITTEN BY A GROUP ANSWER, AND
+      // ITS SHARE IS CAPPED RATHER THAN LEFT ALONE. Two separate rules, and the
+      // second one was missing.
+      //
+      // The category rule is the C1 fix: the narrower, payment-specific
+      // statement wins, and the customer can change that one payment back in
+      // the ledger, which is a gesture they can see.
+      //
+      // ⛔ THE SHARE RULE IS THE ORDERING THE CAP'S OWN JUSTIFICATION ASSUMES,
+      // ENFORCED HERE BECAUSE HERE IS WHERE IT IS KNOWN. `reconcileGroupLines`
+      // exempts a `"line"` row from the group-share cap on the reasoning that
+      // such a row is "later and more specifically than the group answer it
+      // departs from". On a FRESH CASE that is false, and every group is in
+      // that state at first contact: no group answer exists yet, so the ledger
+      // shows a line at 100%, a Save that changes nothing mints a cap-exempt
+      // `"line"` row at 100, and the apportionment answered MINUTES LATER can
+      // no longer reduce it. Six £100 payments at 40% private became a £400
+      // claim against the group path's £360 — the same magnitude and the same
+      // gesture as the defect the ledger's own reconciliation already closed,
+      // arriving from the other side of the clock.
+      //
+      // At READ time the ordering cannot be recovered: `Answer` carries no
+      // timestamp, and the `"bulk"` rows whose `decided_at` would proxy for one
+      // are hidden by the latest-per-line read as soon as a `"line"` row
+      // supersedes them. At WRITE time it is free — this answer IS the later
+      // event, by construction — so the reduction is applied here.
+      //
+      // ⚠️ `Math.min`, SO IT REMAINS A CAP AND NOT AN OVERWRITE. A row BELOW the
+      // group's share is the narrower statement and must survive: a subbie who
+      // said one payment was 40% work keeps 40 when the group answer says 60.
+      // Only a row ABOVE it moves, which is the stale direction.
+      if (existing?.decidedBy === "line") {
+        const capped = Math.min(existing.workUsePercent, workUsePercent);
+        // Nothing to say: the group answer does not reduce this line. Skipping
+        // keeps a re-answer over an untouched group a genuine no-op rather than
+        // appending a row per line per answer to an append-only table.
+        if (capped === existing.workUsePercent) continue;
+        dispositionInputs.push({
+          ...base,
+          // ⛔ THEIRS, BOTH OF THEM. Only the share moves.
+          category: existing.category,
+          exclusionReason: existing.exclusionReason,
+          workUsePercent: capped,
+          // ⚠️ `"line"`, NOT `"bulk"`, AND THE CHOICE IS THE CATEGORY'S. This
+          // row still carries a category the customer picked payment by
+          // payment, so the ledger must keep saying "You changed this";
+          // relabelling it "From your group answer" would tell them we had
+          // overridden a choice we have in fact preserved. See the narrowed
+          // rule on `decidedBy` in app/api/dashboard/dispositions/route.ts:
+          // that route is the only place a `"line"` row is MINTED from fresh
+          // input, and this is the only place one is REDUCED.
+          decidedBy: "line",
+        });
+        continue;
+      }
+
+      dispositionInputs.push({
+        ...base,
+        category,
+        workUsePercent,
+        exclusionReason,
+        decidedBy: "bulk",
+      });
+    }
+
+    // Every line of this group already carries the customer's own per-line
+    // decision, so the group answer has nothing left to say about it. Skipped
+    // rather than sent as an empty insert, which PostgREST would reject.
+    if (dispositionInputs.length === 0) continue;
+
+    // ⚠️ THE MERCHANT KEY IS DELIBERATELY ABSENT FROM BOTH LOGS BELOW. It is a
+    // normalised merchant narrative — "SCREWFIX 402", "THE DOG AND DUCK" — and
+    // printing it beside `leadId` would put a subbie's spending next to their
+    // case id in the Worker log, which nothing else in app/ or lib/ does. The
+    // line COUNT is what an operator actually needs to size the repair, and the
+    // backfill re-derives the rest from the case itself.
+    try {
+      const dispositionsSaved =
+        await getDispositionStore().saveDispositions(dispositionInputs);
+      if (!dispositionsSaved) {
+        console.error(
+          "[dispositions] fan-out failed for lead",
+          leadId,
+          `(${dispositionInputs.length} lines)`,
+        );
+      }
+    } catch (err) {
+      // A THROW is treated exactly like a `false` return — logged, never
+      // propagated. See the module-level comment above for why a miss here
+      // must not cost the customer the answer already saved.
+      console.error(
+        "[dispositions] fan-out threw for lead",
+        leadId,
+        `(${dispositionInputs.length} lines)`,
+        err,
+      );
+    }
   }
 
   return NextResponse.json({ ok: true }, { status: 201 });

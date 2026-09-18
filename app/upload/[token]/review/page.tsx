@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -9,6 +8,7 @@ import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import { normalizeE164 } from "@/lib/admin/phone";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -19,6 +19,7 @@ import {
   stepPathFor,
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
+import { getLeadStore } from "@/lib/leads/store";
 
 // Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -72,6 +73,9 @@ export default async function ReviewStepPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+  const canTextWhenReady = progressLeadId
+    ? Boolean(normalizeE164(await getLeadStore().mobileFor(progressLeadId)))
+    : false;
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
   // position redirects to where they really are; one BEHIND it is served,
@@ -193,9 +197,37 @@ export default async function ReviewStepPage({
                 effect's removal would otherwise have left behind: it stays
                 disabled until categorisation reports `done`, and `done` here
                 means proposals exist, never that anything has been agreed. */}
+            {/*
+              ⛔ THE RE-UPLOAD IS A NEW FILE, NEVER A RETRY, AND THAT IS STILL
+              TRUE NOW THAT IT LIVES INSIDE THE LIST. This repository holds a
+              deliberate rule that a failed parse is never re-run: re-sending is
+              a fresh, irreversible disclosure of a customer's document to a
+              third-party processor, and a password-protected PDF fails
+              identically every time. `showAddMore` puts an "Add more" popover
+              under each document family, and what it opens is a NEW batch with
+              a NEW file, exactly as the bank step does. It is not a "retry"
+              button beside the failed row and must never become one.
+
+              ⚠️ THE WHOLE `StatementUploadForm` CAME OFF THE BOTTOM OF THIS PAGE
+              (16 Sep 2026, Gabriel on staging): the statements were already
+              sent, so a full multi-account form under them asked a subbie
+              adding one late statement to describe their accounts again.
+
+              ⚠️ ONE THING THE POPOVERS CANNOT DO, NAMED SO IT READS AS A
+              DECISION RATHER THAN AN OVERSIGHT. A family with no files renders
+              no group at all, so a subbie who sent only bank statements sees no
+              credit-card popover here. The full two-zone form is one click away
+              on the rail above (the bank station is behind them, and behind is
+              always served), which is the right home for "I have a kind of
+              document I have never sent before" — this control is for adding
+              more of what is already listed under it.
+            */}
             <div className="mb-10">
               <ParseProgressList
                 token={token}
+                presentation="destination"
+                showAddMore
+                documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
                 nextHref={
                   stepPathFor("questions", token, {
                     stepped: true,
@@ -204,17 +236,6 @@ export default async function ReviewStepPage({
                 }
               />
             </div>
-
-            {/*
-              ⛔ THE RE-UPLOAD IS A NEW FILE, NEVER A RETRY. This repository holds a
-              deliberate rule that a failed parse is never re-run: re-sending is a
-              fresh, irreversible disclosure of a customer's document to a
-              third-party processor, and a password-protected PDF fails identically
-              every time. What this control does is open a NEW batch with a NEW
-              file, exactly as the bank step does, which is why it is the same
-              form and not a button beside the failed row.
-            */}
-            <StatementUploadForm ownership={{ kind: "token", token }} />
           </>
         )}
 
@@ -234,8 +255,9 @@ export default async function ReviewStepPage({
           link always resolves to wherever the case has actually got to.
         */}
         <p className="text-muted-foreground mt-5 text-center text-sm leading-relaxed">
-          You can close this page and come back whenever you like: your link
-          always takes you to wherever your case has got to.
+          {canTextWhenReady
+            ? "We’ll text you when it’s ready. You can close this page and come back whenever you like."
+            : "You can close this page and come back whenever you like: your link always takes you to wherever your case has got to."}
         </p>
       </section>
 

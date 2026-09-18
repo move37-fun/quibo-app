@@ -22,6 +22,7 @@
  * region is a legitimate state for a case to be in, not a fault.
  */
 import { NextResponse } from "next/server";
+import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
@@ -30,8 +31,10 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { sendAuthorizeReceipt } from "@/lib/billing/receipt";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -40,6 +43,11 @@ import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import {
+  checkAuthorizeCode,
+  codeUsability,
+  hashAuthorizeCode,
+} from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -90,6 +98,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    code?: unknown;
   };
   try {
     body = await request.json();
@@ -101,6 +110,9 @@ export async function POST(request: Request) {
   // dashboard shape and is read as a session claim, exactly as the answers route
   // reads it, so no already-loaded tab breaks on the deploy.
   const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  // The one-time code presented for the token-branch authorise gate. Read
+  // beside the other body fields; only the token case ever consults it.
+  const presentedCode = typeof body.code === "string" ? body.code.trim() : "";
   const ownership =
     parseCaseOwnership(body.ownership) ??
     (claimedLeadId
@@ -227,6 +239,90 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "not_found" }, { status: 404 });
       }
 
+      // ⛔ THE CODE IS CHECKED HERE, INSIDE THE TOKEN CASE, because nothing
+      // below the switch may consult `ownership` again and this gate exists
+      // for one door only. Being here also puts it ahead of the outstanding
+      // check, the snapshot and `chargeFilingFee`, which is the required
+      // order: a failed code must never reach the charge.
+      if (AUTHORIZE_CODE_REQUIRED && !presentedCode) {
+        return NextResponse.json({ error: "code_required" }, { status: 409 });
+      }
+      if (presentedCode) {
+        const stored = await getLeadStore().authorizeCodeFor(resolved);
+        // A read failure refuses. Waving an authorise through because we could
+        // not read the credential is the one direction that must not happen.
+        if (!stored) {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+
+        // Usability comes from STORED STATE ALONE, before any hash
+        // comparison and before any attempt is counted: none/expired/burned
+        // collapse into one message (the remedy is the same for all three,
+        // ask for a new code), and none of them may cost the customer a try
+        // — they depend on nothing the customer typed.
+        if (codeUsability(stored, Date.now()) !== "usable") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+
+        // ⛔ THE INCREMENT GATES THE EVALUATION, deliberately in that order.
+        // Evaluating a guess and counting it afterwards lets N concurrent
+        // requests all read the same stale `attempts`, all get compared
+        // against the hash, and still cost only ONE counted attempt — the
+        // limit would bound sequential guessing only, not concurrent. Optimistic
+        // concurrency here (`countAuthorizeCodeAttempt` only wins if the
+        // stored count still equals `stored.attempts`) means a losing
+        // concurrent request never reaches a hash comparison at all.
+        const won = await getLeadStore().countAuthorizeCodeAttempt(
+          resolved,
+          stored.attempts ?? 0,
+        );
+        if (!won) {
+          // Another request guessing concurrently already claimed this
+          // attempt slot. `attemptsRemaining` computed from our own stale
+          // read would be a lie — the real count has already moved past it
+          // — so we report 0 rather than a number we know is wrong.
+          return NextResponse.json(
+            { error: "code_invalid", attemptsRemaining: 0 },
+            { status: 409 },
+          );
+        }
+
+        // We hold the one attempt slot this guess consumes.
+        // `checkAuthorizeCode` re-derives none/expired/burned by delegating
+        // to `codeUsability` internally (so the two cannot drift apart), as
+        // a defensive re-check even though `codeUsability` above already
+        // ruled those out against the same `stored`.
+        const check = checkAuthorizeCode(
+          stored,
+          await hashAuthorizeCode(resolved, presentedCode),
+          Date.now(),
+        );
+        if (check.outcome === "wrong") {
+          if (check.attemptsRemaining <= 0) {
+            await getLeadStore().burnAuthorizeCode(resolved);
+          }
+          return NextResponse.json(
+            {
+              error: "code_invalid",
+              attemptsRemaining: check.attemptsRemaining,
+            },
+            { status: 409 },
+          );
+        }
+        // ⛔ FAIL-CLOSED BACKSTOP: the usability pre-check above should make
+        // "none"/"expired"/"burned" unreachable here, but this refuses on
+        // any outcome other than "ok" rather than assume the pre-check and
+        // `checkAuthorizeCode` can never disagree. Without this, an outcome
+        // neither branch above anticipates falls straight through to
+        // `leadId = resolved` below and authorises the request.
+        if (check.outcome !== "ok") {
+          return NextResponse.json({ error: "code_expired" }, { status: 409 });
+        }
+        // outcome is "ok". A correct guess also consumes the attempt slot
+        // won above — harmless, since a code is single-use and this is the
+        // one authorise it will ever grant.
+      }
+
       leadId = resolved;
       // Nobody's identity has been proved, so nobody is attributable. Recorded
       // as NULL rather than guessed at from the lead's (never verified) email.
@@ -266,12 +362,17 @@ export async function POST(request: Request) {
   // Checked BEFORE recompute so a repeat cannot reach the card at all, and
   // returned as 409 like every other legitimate-state refusal on this route.
   //
-  // ⚠️ `latestForLead` returns null both for "no authorisation" and for a READ
-  // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
-  // why `chargeFilingFee` carries its own independent already-charged guard:
-  // the money must not depend on this read succeeding.
-  const existing = await getAuthorizationStore().latestForLead(leadId);
-  if (existing) {
+  // `authorizationStatus` keeps a read failure distinct from absence, so an
+  // outage cannot reopen an already-authorised case or reach the card.
+  const authorizationStatus =
+    await getAuthorizationStore().authorizationStatus(leadId);
+  if (authorizationStatus === "unavailable") {
+    return NextResponse.json(
+      { error: "authorization_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (authorizationStatus === "present") {
     return NextResponse.json({ error: "already_authorised" }, { status: 409 });
   }
 
@@ -281,21 +382,32 @@ export async function POST(request: Request) {
   // way the questions page does — what is claimed comes from this lead's own
   // answers.
   const store = getLiveQuestionStore();
-  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
-    await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks(artefactOwner),
-      store.listVehicles(artefactOwner),
-      loadCaseProposals(leadId),
-      // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
-      // stored answer was applied as still current, so a subbie who answered
-      // a merchant group and then uploaded another statement covering more of
-      // it had the old answer applied to the wider group — and this route
-      // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
-      // return built out of real figures, reconciling perfectly against every
-      // other number on the row.
-      store.listAnswerScopes(leadId),
-    ]);
+  const [
+    storedAnswers,
+    locks,
+    knownVehicles,
+    loaded,
+    answerScopes,
+    dispositions,
+  ] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks(artefactOwner),
+    store.listVehicles(artefactOwner),
+    loadCaseProposals(leadId),
+    // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
+    // stored answer was applied as still current, so a subbie who answered
+    // a merchant group and then uploaded another statement covering more of
+    // it had the old answer applied to the wider group — and this route
+    // SNAPSHOTS the result into `return_authorizations`. That is a wrong tax
+    // return built out of real figures, reconciling perfectly against every
+    // other number on the row.
+    store.listAnswerScopes(leadId),
+    // ⚠️ AND THE PER-LINE DECISIONS, for the same reason: this route SNAPSHOTS
+    // the figure and charges a card against it, so it must apply exactly the
+    // corrections the customer made in the ledger. Per CASE, so lead-scoped
+    // whichever proof got here.
+    getDispositionStore().dispositionSnapshot(leadId),
+  ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund. The customer cannot see that
@@ -335,6 +447,21 @@ export async function POST(request: Request) {
     );
   }
 
+  // The same refusal for the per-line decisions, and for the same reason it is
+  // a refusal rather than a default: `null` is "we could not read what this
+  // customer decided per line", not "they decided nothing". Carrying on with an
+  // empty map would revert every ledger correction to the merchant group's own
+  // answer and snapshot a figure the customer never saw — then charge for it.
+  // 503, not 409: nothing about the case is wrong, our read is.
+  if (dispositions === null) {
+    return NextResponse.json(
+      { error: "dispositions_unavailable" },
+      { status: 503 },
+    );
+  }
+  const dispositionRevision = dispositions.revision;
+  const currentDispositions = dispositions.dispositions;
+
   // Drop any answer a later upload has outgrown BEFORE anything is derived
   // from it. A re-asked group leaves its question outstanding, which
   // `caseFigureFrom`'s own outstanding guard turns into a 409 below rather
@@ -358,6 +485,7 @@ export async function POST(request: Request) {
     scopedAnswers,
     locks,
     knownVehicles,
+    dispositions: currentDispositions,
     taxYear,
     region: taxRegion,
   });
@@ -450,6 +578,7 @@ export async function POST(request: Request) {
     result: figure.result,
     claimCount: figure.applied.confirmed.length,
     acknowledgedFlagCodes: flags.map((f) => f.code),
+    dispositionRevision,
   });
 
   if (!saved) {
@@ -483,6 +612,16 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+
+  // BOTH DOORS. This is below the ownership switch so token and session
+  // authorisations cannot drift about whether the customer is told. The helper
+  // never throws: the authorisation is already committed, and an SMS outage
+  // must not invite a second authorisation or charge.
+  await sendAuthorizeReceipt({
+    leadId,
+    amountPence:
+      charge?.status === "succeeded" ? (payment?.amountPence ?? null) : null,
+  });
 
   // `feePence` is read off the PAYMENT ROW, never re-derived from config here:
   // the fee was resolved and persisted when the mandate was created, and

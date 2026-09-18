@@ -12,16 +12,18 @@ import {
   furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
+  stepPathFor,
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
+import { getLeadStore } from "@/lib/leads/store";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Upload your CIS documents | Quibo",
+  title: "Send us your paperwork | Quibo",
   description:
-    "Securely send Quibo your CIS statements on your own private link.",
+    "Securely send Quibo your CIS, bank and card statements on your own private link.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
@@ -67,6 +69,9 @@ export default async function CisStepPage({
 
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
+    : null;
+  const taxYear = progressLeadId
+    ? await getLeadStore().taxYearFor(progressLeadId)
     : null;
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
@@ -127,6 +132,14 @@ export default async function CisStepPage({
         stations={stations}
         stepped
         cisDocumentsReceived={artifacts?.cisDocumentsReceived ?? false}
+        statementBatchReceived={(artifacts?.statementBatchCount ?? 0) > 0}
+        taxYear={taxYear}
+        reviewHref={
+          stepPathFor("ai_review", token, {
+            stepped: true,
+            formReachable: PAPER_POST_FLOW_ENABLED,
+          }) ?? undefined
+        }
       />
 
       <Footer />

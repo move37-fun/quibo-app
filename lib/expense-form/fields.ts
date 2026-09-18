@@ -285,6 +285,17 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
     // a category picker would invite them to claim it twice. The card needs a
     // truthful sentence and nothing else, and "this is already claimed a
     // different way" is a different sentence from "you declined this".
+    //
+    // ⛔ WHOLE-GROUP ONLY, AND THAT IS WHY `return []` IS STILL RIGHT. Per-line
+    // dispositions let ONE cluster of a group be refused while another survives,
+    // and stripping the controls off such a card would leave the subbie looking
+    // at a live `ready_for_draft` figure with nothing on the card to change —
+    // which reads as a card-layer bug rather than the refusal it is. That case
+    // never arrives here: `exclusionReasonFor` returns NULL for a partly-refused
+    // group (see its `claimedByApply` parameter), so it falls through to the
+    // presentation switch below and keeps its ordinary fields. Do not "handle"
+    // the partial case here by returning fields for this reason — that would
+    // put a picker on a genuinely fully-refused card.
     case "claimed_elsewhere":
       return [];
     case "place_unknown":

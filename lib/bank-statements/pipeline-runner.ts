@@ -44,6 +44,7 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { sendParseReadyText } from "@/lib/leads/parse-ready";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 import {
   assessBatchForGrouping,
@@ -515,6 +516,18 @@ export async function advancePipeline(input: {
     if (stopReason) {
       await notifyOpsPipelineStalled({ batchId, leadId, reason: stopReason });
       return;
+    }
+
+    // The categorise insert is the first point at which the whole case may be
+    // ready. The helper re-checks every batch before sending, so a second account
+    // still in flight suppresses the text. Best-effort: delivery can never turn a
+    // successful pipeline step into a failed one.
+    if (step.kind === "categorise" && leadId) {
+      try {
+        await sendParseReadyText(leadId);
+      } catch {
+        console.error("[pipeline] parse-ready text threw", { lead: leadId });
+      }
     }
 
     // ON SUCCESS ONLY. A dispatch after a terminal decision or a refusal is the loop

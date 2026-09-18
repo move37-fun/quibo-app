@@ -26,9 +26,13 @@ export interface BlockedDocumentsNoticeProps {
  * days. Sending them back to the upload page with the same files is how a
  * product feels broken even when every sentence on the screen is true.
  */
-type Remedy = "resend" | "find_missing_month" | "both";
+type Remedy = "resend" | "find_missing_month" | "held" | "held_mixed" | "both";
 
 function remedyFor(families: readonly BlockedFamily[]): Remedy {
+  if (families.every((family) => family.reason === "held")) return "held";
+  if (families.some((family) => family.reason === "held")) {
+    return "held_mixed";
+  }
   const isChainGap = (family: BlockedFamily) =>
     family.reason === "broken" || family.reason === "period_unreadable";
   if (families.every(isChainGap)) return "find_missing_month";
@@ -49,6 +53,14 @@ const REMEDY_COPY: Record<Remedy, { lead: string; link: string }> = {
   find_missing_month: {
     lead: "That usually means a month is missing rather than anything being wrong with what you sent. You can carry on as you are, or",
     link: "send us the month we have not seen",
+  },
+  held: {
+    lead: "You chose to carry on without them. You can leave them out, or",
+    link: "send them later",
+  },
+  held_mixed: {
+    lead: "Some were held at your request and others need another document. You can carry on as you are, or",
+    link: "send us what is missing",
   },
   both: {
     lead: "Some could not be read, and some look like a month is missing. You can carry on as you are, or",
@@ -99,11 +111,16 @@ export function BlockedDocumentsNotice({
   if (blockedFamilies.length === 0) return null;
 
   const remedy = remedyFor(blockedFamilies);
+  const allHeld = remedy === "held";
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Some of your documents could not be used</CardTitle>
+        <CardTitle>
+          {allHeld
+            ? "Documents held out of this review"
+            : "Some of your documents could not be used"}
+        </CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         {/* "COULD NOT USE" — DELIBERATELY NOT "COULD NOT CHECK" OR "COULD NOT
@@ -122,8 +139,10 @@ export function BlockedDocumentsNotice({
         cannot work is how a product feels broken while every sentence on the
         screen stays true. See `remedyFor`. */}
         <p>
-          We could not use your {familyList(blockedFamilies)}, so the figures
-          below do not include them. {REMEDY_COPY[remedy].lead}{" "}
+          {allHeld
+            ? `The ${familyList(blockedFamilies)} are left out of the figures below.`
+            : `We could not use your ${familyList(blockedFamilies)}, so the figures below do not include them.`}{" "}
+          {REMEDY_COPY[remedy].lead}{" "}
           {/* A plain anchor, not next/link's soft navigation: `reviewHref`
               can carry the upload token that IS this journey's credential
               (see the token page's own "Check what we found" link), and a

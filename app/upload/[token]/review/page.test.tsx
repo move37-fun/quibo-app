@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   stepped: false,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
+  mobile: null as string | null,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
   // inline structural cast listing the fields cannot drift loudly: when
@@ -79,6 +80,10 @@ vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
 
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ mobileFor: async () => state.mobile }),
+}));
+
 vi.mock("@/lib/events/station-visit", () => ({
   recordStationVisit: vi.fn(),
 }));
@@ -87,15 +92,13 @@ vi.mock("@/lib/events/station-visit", () => ({
 // the review step's own content.
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
-// The re-upload control: rendered as a stub, the way every other step page
-// stubs the heavy upload forms it merely mounts. What this file actually
-// tests is what `ParseProgressList` (rendered for real below) says about a
-// failed file, not this form's own behaviour.
-vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
-  StatementUploadForm: ({ ownership }: { ownership: { kind: string } }) => (
-    <div data-testid="bank-form" data-kind={ownership.kind} />
-  ),
-}));
+
+// The re-upload control is NO LONGER STUBBED, because it is no longer a
+// separate heavy form this page merely mounts: it is now `AddMoreStatements`
+// inside `ParseProgressList`, which this file renders for real (see below).
+// Stubbing it would hide the one thing the re-upload test checks, which is
+// that the instruction in the failed file's row has something under it to
+// press.
 
 import { recordStationVisit } from "@/lib/events/station-visit";
 import ReviewStepPage from "./page";
@@ -145,6 +148,7 @@ beforeEach(() => {
   state.stepped = false;
   state.status = "valid";
   state.leadId = "lead-1";
+  state.mobile = null;
   state.artefacts = {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
@@ -172,14 +176,16 @@ describe("/upload/[token]/review", () => {
     const ui = await renderPage("tok");
 
     expect(
-      await within(ui).findByText(/reading your statements/i),
+      await within(ui).findByRole("heading", { name: "Reading" }),
     ).toBeTruthy();
     // ⛔ THE ASSERTION THIS TEST'S OWN NAME PROMISES AND A BARE HEADING CHECK
     // WOULD NOT PROVE: a plausible wrong implementation renders the heading
     // with no working Next at all (or a Next pointing somewhere else,
     // e.g. back at itself), and would still pass a check on the heading
     // alone.
-    const next = await within(ui).findByRole("link", { name: /next/i });
+    const next = await within(ui).findByRole("link", {
+      name: /start reviewing/i,
+    });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
@@ -187,14 +193,33 @@ describe("/upload/[token]/review", () => {
     setFlag(true);
     const ui = await renderPage("tok");
     expect(await within(ui).findByText(/send it again/i)).toBeTruthy();
-    // The control that answers it is mounted too, not merely described.
-    expect(within(ui).getByTestId("bank-form")).toBeTruthy();
+    // The control that answers it is mounted too, not merely described. It
+    // MOVED on 16 Sep 2026, from a whole `StatementUploadForm` at the bottom
+    // of the page into an "Add more" popover under the failed file's own
+    // family group, and this assertion moved with it rather than being
+    // dropped: the copy says "send it again BELOW", so a page that renders
+    // the instruction with nothing under it to press is the exact failure
+    // this test exists to catch.
+    expect(
+      within(ui).getByRole("button", { name: /add more bank statements/i }),
+    ).toBeTruthy();
   });
 
   it("tells the subbie they can close the tab and come back on their link", async () => {
     setFlag(true);
     const ui = await renderPage("tok");
     expect(within(ui).getByText(/close this page/i)).toBeTruthy();
+  });
+
+  it("promises the ready text only when the stored mobile is dialable", async () => {
+    setFlag(true);
+    state.mobile = "07728 327 316";
+
+    const ui = await renderPage("tok");
+
+    expect(
+      within(ui).getByText(/we’ll text you when it’s ready/i),
+    ).toBeTruthy();
   });
 
   /**
@@ -218,7 +243,7 @@ describe("/upload/[token]/review", () => {
         cisSkipped: false,
       };
       await expect(renderPage("tok")).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok/bank",
+        "NEXT_REDIRECT:/upload/tok/cis",
       );
     });
 
@@ -259,7 +284,7 @@ describe("/upload/[token]/review", () => {
       const ui = await renderPage("tok");
       expect(redirectMock).not.toHaveBeenCalled();
       expect(
-        await within(ui).findByText(/reading your statements/i),
+        await within(ui).findByRole("heading", { name: "Reading" }),
       ).toBeTruthy();
     });
   });

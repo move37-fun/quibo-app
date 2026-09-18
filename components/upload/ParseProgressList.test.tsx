@@ -51,6 +51,112 @@ describe("ParseProgressList", () => {
     ).toBeTruthy();
   });
 
+  it("renders the review destination as reading, checking and sorting bands", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "current-account.pdf",
+            state: "read",
+            reason: null,
+            family: "bank",
+            paymentCount: 12,
+            periodStart: "2025-04-06",
+            periodEnd: "2025-05-05",
+            reconciliationKind: "bank_balance",
+          },
+          {
+            name: "visa.pdf",
+            state: "read",
+            reason: null,
+            family: "credit_card",
+            paymentCount: 4,
+            periodStart: "2025-04-01",
+            periodEnd: "2025-04-30",
+            reconciliationKind: "card_balance",
+          },
+        ],
+        read: 2,
+        total: 2,
+        spendLines: 16,
+        merchants: 3,
+        sorting: [
+          { key: "materials", label: "Materials", payments: 11 },
+          { key: "needs_help", label: "Need your help", payments: 5 },
+        ],
+        categorised: "done",
+      }),
+    );
+
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Checking it adds up" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
+    expect(
+      screen.getByText(/12 payments · Apr 2025 to May 2025/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/opening balance \+ money in/i)).toBeTruthy();
+    expect(screen.getByText(/previous balance \+ purchases/i)).toBeTruthy();
+    expect(screen.getByText("Materials 11")).toBeTruthy();
+    expect(screen.getByText("Need your help 5")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "We read 16 payments across 2 statements. 3 things need a decision from you.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Start reviewing" })
+        .getAttribute("href"),
+    ).toBe("/upload/tok/questions");
+  });
+
+  it("lets the customer hold a failed file from the review destination", async () => {
+    const failed = progress({
+      files: [
+        {
+          name: "may.pdf",
+          state: "unreadable",
+          reason: "does_not_add_up",
+          family: "bank",
+          holdRef: "opaque-file-ref",
+        },
+      ],
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => failed } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ok: true }),
+      } as Response)
+      .mockResolvedValue({ ok: true, json: async () => failed } as Response);
+
+    render(<ParseProgressList token="tok" presentation="destination" />);
+    const button = await screen.findByRole("button", {
+      name: "Carry on without it",
+    });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/upload/statement-files/hold");
+    expect(JSON.parse(String(init.body))).toEqual({
+      token: "tok",
+      fileRef: "opaque-file-ref",
+    });
+  });
+
   it("renders one row per file, with its own state", async () => {
     answer(
       progress({
@@ -75,6 +181,44 @@ describe("ParseProgressList", () => {
     // "the failure reason" tests below for that).
     expect(screen.getByText(/we’ll try the new copy/i)).toBeTruthy();
     expect(screen.getByText(/didn’t reach us/i)).toBeTruthy();
+  });
+
+  it("shows fiscal-month coverage from read statement dates", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "spring.pdf",
+            state: "read",
+            family: "bank",
+            periodStart: "2025-04-06",
+            periodEnd: "2025-07-05",
+          },
+        ],
+        read: 1,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    expect(
+      await screen.findByRole("region", {
+        name: "Statement coverage for 2025/26",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("April: covered")).toBeTruthy();
+    expect(screen.getByText("July: missing")).toBeTruthy();
+    expect(screen.getByText("April to June covered.")).toBeTruthy();
+    expect(screen.getByText("July to March missing.")).toBeTruthy();
+  });
+
+  it("hides coverage until a parsed date range exists", async () => {
+    answer(progress());
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(screen.queryByText("Your statement coverage")).toBeNull();
   });
 
   it("offers a re-upload for a terminal file, never a retry", async () => {
@@ -1069,6 +1213,67 @@ describe("grouped by family", () => {
     expect(bankGroup?.textContent).not.toContain("visa.pdf");
     expect(cardGroup?.textContent).toContain("visa.pdf");
     expect(cardGroup?.textContent).not.toContain("march.pdf");
+  });
+
+  /**
+   * ⛔ THE DEFAULT IS THE WHOLE POINT OF THESE TWO. This component has four
+   * mounts, and one of them is the bank step, which renders the full
+   * `StatementUploadForm` forty lines below it. A default-on "Add more" would
+   * put two ways to send a bank statement on that one screen, the smaller of
+   * which drops the account label and period the bigger one asks for — and it
+   * would arrive there by default rather than by anyone deciding it should.
+   *
+   * ⚠️ Note the query: "Add more bank statements" also matches a loose
+   * /bank statements/i, which is the disclosure trigger's own name, so the
+   * group queries elsewhere in this file only stay unambiguous while
+   * `showAddMore` is off. Ask for the full name when both are rendered.
+   */
+  it("offers no Add more control unless the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByRole("button", { name: /^bank statements/i });
+    expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
+  });
+
+  it("offers Add more under BOTH families when the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" showAddMore />);
+
+    // Each control sits inside ITS OWN family's panel. A single shared button,
+    // or two both scoped to the same family, would post a card statement as a
+    // bank statement — which reconciles perfectly while recording every
+    // purchase as income.
+    const bankGroup = (
+      await screen.findByRole("button", { name: /add more bank statements/i })
+    ).closest('[data-slot="collapsible-section"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /add more credit card statements/i })
+      .closest('[data-slot="collapsible-section"]');
+
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(bankGroup).not.toBe(cardGroup);
   });
 
   it("renders no credit-card group at all when nothing is one", async () => {

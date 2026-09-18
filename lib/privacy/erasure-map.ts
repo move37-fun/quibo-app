@@ -157,6 +157,27 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "What the customer told us about their own spending and circumstances.",
   },
   {
+    name: "transaction_dispositions",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "One row per payment the customer decided about. `line_key` holds the date, the merchant narrative and the amount IN CLEAR (it is a JSON tuple, not a hash), so a row is a readable line of their bank statement whether or not the statement itself survives. Append-only, so erasure needs the trigger bypassed - the same design decision return_authorizations already carries.",
+  },
+  {
+    name: "statement_file_decisions",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Records which uploaded financial documents the customer chose to hold outside the claim. It includes the private storage path and is append-only.",
+  },
+  {
+    name: "statement_review_completions",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Marks a completed document review, including cases where every failed file was held and no proposal exists.",
+  },
+  {
     name: "return_authorizations",
     kind: "table",
     linkedBy: "lead_id (no FK)",
