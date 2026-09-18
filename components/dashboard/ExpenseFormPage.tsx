@@ -39,6 +39,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { statementSweepCards } from "@/lib/expense-form/sweep";
 import type {
   CardAnswerValue,
   CardStatus,
@@ -79,24 +80,9 @@ export interface ExpenseFormPageProps {
   presentation?: "cards" | "sweep" | "interview";
 }
 
-/** Actionable statement cards in the order that protects the most value first. */
-export function statementSweepCards(form: ExpenseForm): readonly ExpenseCard[] {
-  return form.cards
-    .filter(
-      (card) =>
-        card.id !== "additional_expenses" &&
-        card.status === "needs_answer" &&
-        !card.askedBelow &&
-        // High-confidence proposal groups keep their existing batched
-        // confirmation screen. Rendering them here as individual cards would
-        // turn the quickest decisions back into one tap per merchant and make
-        // the batch appear later as part of the interview.
-        !card.fields.some((field) =>
-          field.questionId?.startsWith("confirm_batch:"),
-        ),
-    )
-    .sort((a, b) => b.statementTotalPence - a.statementTotalPence);
-}
+// Kept as a re-export for existing component callers and tests. The Questions
+// server page imports the helper from its server-safe module directly.
+export { statementSweepCards } from "@/lib/expense-form/sweep";
 
 /**
  * The request bodies `POST /api/dashboard/answers` accepts, as a union.

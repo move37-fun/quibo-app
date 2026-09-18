@@ -42,10 +42,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
-import {
-  ExpenseFormPage,
-  statementSweepCards,
-} from "@/components/dashboard/ExpenseFormPage";
+import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -67,6 +64,7 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { formatPence } from "@/lib/expense-form/copy";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import { statementSweepCards } from "@/lib/expense-form/sweep";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -134,7 +132,20 @@ export default async function TokenQuestionsPage({
   // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so this
   // still answers for a token whose CIS half has been claimed — which is most
   // people by the time they reach this page.
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  let leadId: string | null;
+  try {
+    leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  } catch (error) {
+    console.error(
+      "[questions] token lookup threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return (
+      <main className={PAGE_SHELL}>
+        <LoadFailureNotice />
+      </main>
+    );
+  }
   // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
   // them indistinguishable here.
   if (!leadId) notFound();
@@ -209,22 +220,46 @@ export default async function TokenQuestionsPage({
   // record of which year a mileage-vs-actuals choice was locked for. The same
   // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
   // question the route would then reject.
-  const taxYear = await getLeadStore().taxYearFor(leadId);
+  let taxYear: string | null = null;
+  try {
+    taxYear = await getLeadStore().taxYearFor(leadId);
+  } catch (error) {
+    console.error(
+      "[questions] tax year lookup threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
 
-  const store = getLiveQuestionStore();
+  let store: ReturnType<typeof getLiveQuestionStore> | null = null;
+  let dispositionStore: ReturnType<typeof getDispositionStore> | null = null;
+  try {
+    store = getLiveQuestionStore();
+    dispositionStore = getDispositionStore();
+  } catch (error) {
+    console.error(
+      "[questions] store construction threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
   // ⛔ THE OWNER IS THE LEAD. See the module doc.
   const [answers, locks, knownVehicles, answerScopes, dispositions] =
     await Promise.all([
-      store.listAnswers(leadId),
-      store.listMethodLocks({ kind: "lead", leadId }),
-      store.listVehicles({ kind: "lead", leadId }),
-      store.listAnswerScopes(leadId),
+      store?.listAnswers(leadId).catch(() => null) ?? Promise.resolve(null),
+      store?.listMethodLocks({ kind: "lead", leadId }).catch(() => null) ??
+        Promise.resolve(null),
+      store?.listVehicles({ kind: "lead", leadId }).catch(() => null) ??
+        Promise.resolve(null),
+      store?.listAnswerScopes(leadId).catch(() => null) ??
+        Promise.resolve(null),
       // The per-line decisions. Per CASE like the answers, so this screen and
       // the signed-in one see exactly the same set.
-      getDispositionStore().listDispositions(leadId),
+      dispositionStore?.listDispositions(leadId).catch(() => null) ??
+        Promise.resolve(null),
     ]);
 
-  const loaded = await loadCaseProposals(leadId);
+  const loaded = await loadCaseProposals(leadId).catch(() => ({
+    kind: "unavailable" as const,
+  }));
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE PAGE. `null` is "we could not read what
   // these answers were about", which is NOT "they have no scope": treating it
@@ -237,6 +272,9 @@ export default async function TokenQuestionsPage({
   // an empty map would show every ledger correction reverted to the merchant
   // group's own answer, with nothing on screen to say the read had failed.
   const failed =
+    answers === null ||
+    locks === null ||
+    knownVehicles === null ||
     answerScopes === null ||
     dispositions === null ||
     loaded.kind === "unavailable";
@@ -250,8 +288,8 @@ export default async function TokenQuestionsPage({
           answers,
           // Non-null on this branch — `failed` covers the null case above.
           answerScopes: answerScopes as ReadonlyMap<string, string | null>,
-          locks,
-          knownVehicles,
+          locks: locks as NonNullable<typeof locks>,
+          knownVehicles: knownVehicles as NonNullable<typeof knownVehicles>,
           // Non-null on this branch — `failed` covers the null case above.
           dispositions: dispositions as NonNullable<typeof dispositions>,
           taxYear,
@@ -273,8 +311,8 @@ export default async function TokenQuestionsPage({
     ? applyAnswers(
         proposals,
         surface.scopedAnswers,
-        locks,
-        knownVehicles,
+        locks as NonNullable<typeof locks>,
+        knownVehicles as NonNullable<typeof knownVehicles>,
         dispositions as NonNullable<typeof dispositions>,
       )
     : null;
