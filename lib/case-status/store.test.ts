@@ -14,13 +14,16 @@ import type { ChainCall, ChainResult } from "../../test/stubs/supabase-chain";
 const h = vi.hoisted(() => ({
   queue: [] as unknown[],
   calls: [] as unknown[],
+  clientThrows: false,
 }));
 
 vi.mock("@/lib/supabase/server", async () => {
   const { chainClient } = await import("../../test/stubs/supabase-chain");
   return {
-    getServiceSupabase: () =>
-      chainClient(h.queue as ChainResult[], h.calls as ChainCall[]),
+    getServiceSupabase: () => {
+      if (h.clientThrows) throw new Error("invalid Supabase configuration");
+      return chainClient(h.queue as ChainResult[], h.calls as ChainCall[]);
+    },
   };
 });
 
@@ -32,6 +35,7 @@ const calls = h.calls as ChainCall[];
 beforeEach(() => {
   queue.length = 0;
   calls.length = 0;
+  h.clientThrows = false;
 });
 
 /**
@@ -151,6 +155,12 @@ describe("loadCaseArtefacts", () => {
   it("returns null when Supabase rejects a count request", async () => {
     queue.push({ data: null, error: null, throws: true });
     queueCounts(0, 0, 0, 0, 0, 0);
+
+    await expect(loadCaseArtefacts("lead-1")).resolves.toBe(null);
+  });
+
+  it("returns null when constructing the Supabase client throws", async () => {
+    h.clientThrows = true;
 
     await expect(loadCaseArtefacts("lead-1")).resolves.toBe(null);
   });

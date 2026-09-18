@@ -26,6 +26,20 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 export async function loadCaseArtefacts(
   leadId: string,
 ): Promise<JourneyArtifacts | null> {
+  try {
+    return await readCaseArtefacts(leadId);
+  } catch (error) {
+    console.error(
+      "[case-status] artefact count threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return null;
+  }
+}
+
+async function readCaseArtefacts(
+  leadId: string,
+): Promise<JourneyArtifacts | null> {
   const client = getServiceSupabase();
   if (!client) return null;
 
@@ -65,15 +79,7 @@ export async function loadCaseArtefacts(
       .eq("lead_id", leadId)
       .not("cis_skipped_at", "is", null),
     counted("statement_review_completions").eq("lead_id", leadId),
-  ]).catch((error: unknown) => {
-    console.error(
-      "[case-status] artefact count threw",
-      error instanceof Error ? error.message : "unknown error",
-    );
-    return null;
-  });
-
-  if (!counts) return null;
+  ]);
 
   const [
     cis,

@@ -1,7 +1,6 @@
 "use client";
 
 import { RotateCcw, TriangleAlert } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -59,7 +58,7 @@ export default function ReviewError({
               <RotateCcw />
               Try again
             </Button>
-            <Button variant="outline" render={<Link href="/contact" />}>
+            <Button variant="outline" render={<a href="/contact" />}>
               Contact us
             </Button>
           </div>

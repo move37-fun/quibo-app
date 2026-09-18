@@ -9,6 +9,20 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
 
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => (
+    <a href={href} data-navigation="soft">
+      {children}
+    </a>
+  ),
+}));
+
 import ReviewError from "./error";
 
 describe("the review route error boundary", () => {
@@ -43,8 +57,8 @@ describe("the review route error boundary", () => {
 
     expect(screen.getByText("review-123")).toBeTruthy();
     expect(screen.queryByText("server-only detail")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /contact us/i }).getAttribute("href"),
-    ).toBe("/contact");
+    const contact = screen.getByRole("link", { name: /contact us/i });
+    expect(contact.getAttribute("href")).toBe("/contact");
+    expect(contact.getAttribute("data-navigation")).toBeNull();
   });
 });
