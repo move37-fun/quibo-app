@@ -1,0 +1,149 @@
+import "server-only";
+
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { getCisParseTarget } from "./parse-target";
+import { getParsedCisStatementsForDocument } from "./parsed-store";
+import { readCisPipelineActivity } from "./pipeline-lease";
+import { summarizeCisFiles } from "./pipeline-status";
+
+export type CisReviewDraft = {
+  status: "not_required" | "waiting" | "ready" | "unavailable";
+  grossPence: number;
+  deductedPence: number;
+  materialsPence: number;
+  reconciledFiles: number;
+  failedFiles: number;
+  evidenceVersion: string | null;
+  confirmed: boolean;
+};
+
+/** Rebuild the customer-reviewable draft from durable reconciled evidence only. */
+export async function getCisReviewDraft(
+  leadId: string,
+): Promise<CisReviewDraft> {
+  const svc = getServiceSupabase();
+  if (!svc)
+    return {
+      status: "not_required",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+    };
+  const { data, error } = await svc
+    .from("cis_documents")
+    .select("id")
+    .eq("lead_id", leadId)
+    .or("submitted_at.not.is.null,statements_received_at.not.is.null");
+  if (error)
+    return {
+      status: "unavailable",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+    };
+  if (!data?.length)
+    return {
+      status: "not_required",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+    };
+
+  let grossPence = 0;
+  let deductedPence = 0;
+  let materialsPence = 0;
+  let reconciledFiles = 0;
+  let failedFiles = 0;
+  let waiting = false;
+  let evidenceVersion: string | null = null;
+
+  for (const row of data) {
+    const target = await getCisParseTarget(String(row.id));
+    const parsed = await getParsedCisStatementsForDocument(String(row.id));
+    const activity = await readCisPipelineActivity(String(row.id));
+    if (!target.ok || !parsed || !activity)
+      return {
+        status: "unavailable",
+        grossPence: 0,
+        deductedPence: 0,
+        materialsPence: 0,
+        reconciledFiles: 0,
+        failedFiles: 0,
+        evidenceVersion: null,
+        confirmed: false,
+      };
+    const statuses = summarizeCisFiles(
+      target.target.files.map((file) => ({ name: file.name, path: file.path })),
+      parsed.map((item) => ({
+        filePath: item.filePath,
+        outcome: item.outcome,
+        reconCode: item.reconCode,
+        parsed: item.parsed,
+        parsedAt: item.parsedAt,
+      })),
+      activity.liveClaim,
+    );
+    waiting ||= statuses.some(
+      (file) => file.state === "waiting" || file.state === "reading",
+    );
+    failedFiles += statuses.filter((file) => file.state === "failed").length;
+    for (const item of parsed) {
+      if (!evidenceVersion || item.parsedAt > evidenceVersion)
+        evidenceVersion = item.parsedAt;
+    }
+    for (const file of target.target.files) {
+      const row = parsed.filter((item) => item.filePath === file.path).at(-1);
+      if (row?.outcome !== "reconciled" || !row.parsed) continue;
+      const status = statuses.find((item) => item.path === file.path);
+      if (status?.state !== "reconciled") continue;
+      grossPence += row.parsed.grossPence ?? 0;
+      deductedPence += row.parsed.deductedPence ?? 0;
+      materialsPence += row.parsed.materialsPence ?? 0;
+      reconciledFiles += 1;
+    }
+  }
+  let confirmed = false;
+  if (!waiting && evidenceVersion) {
+    const { data: confirmation, error: confirmationError } = await svc
+      .from("cis_review_confirmations")
+      .select("evidence_version")
+      .eq("lead_id", leadId)
+      .order("confirmed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (confirmationError)
+      return {
+        status: "unavailable",
+        grossPence: 0,
+        deductedPence: 0,
+        materialsPence: 0,
+        reconciledFiles: 0,
+        failedFiles: 0,
+        evidenceVersion: null,
+        confirmed: false,
+      };
+    confirmed = confirmation?.evidence_version === evidenceVersion;
+  }
+  return {
+    status: waiting ? "waiting" : "ready",
+    grossPence,
+    deductedPence,
+    materialsPence,
+    reconciledFiles,
+    failedFiles,
+    evidenceVersion,
+    confirmed,
+  };
+}

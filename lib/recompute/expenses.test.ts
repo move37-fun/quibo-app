@@ -89,6 +89,25 @@ function privateUseAnswer(
 }
 
 describe("computeExpenseComponents", () => {
+  it("includes CIS materials only after an explicit customer claim", () => {
+    const declared: Answer = {
+      questionId: "cis_materials_declared",
+      kind: "cis_materials_declared",
+      materialsPence: 125_00,
+    };
+    expect(
+      computeExpenseComponents(emptyApplied(), [declared], "2025/26", 12)
+        .totalPence,
+    ).toBe(0);
+    expect(
+      computeExpenseComponents(
+        emptyApplied(),
+        [{ ...declared, claimAsExpense: true }],
+        "2025/26",
+        12,
+      ).totalPence,
+    ).toBe(125_00);
+  });
   it("sums the confirmed claims", () => {
     const out = computeExpenseComponents(
       applied([claim(1000), claim(2500)]),

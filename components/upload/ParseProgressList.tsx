@@ -464,7 +464,12 @@ function outstanding(p: WatchedProgress | null): boolean {
   // a categorise line below the list, stopping there freezes it on "sorting" and it
   // never reaches "sorted" — the batch finishes and the screen never says so.
   return (
-    p.files.some((f) => f.state === "waiting") || p.categorised === "running"
+    p.files.some((f) => f.state === "waiting") ||
+    p.categorised === "running" ||
+    (!p.cis?.stateReadFailed &&
+      (p.cis?.files ?? []).some(
+        (f) => f.state === "waiting" || f.state === "reading",
+      ))
   );
 }
 
@@ -823,6 +828,21 @@ export function ParseProgressList(
     key: `${i}-${file.name}`,
   }));
 
+  const cisStateCopy = (state: (typeof cisRows)[number]["state"]): string => {
+    switch (state) {
+      case "reading":
+        return "Reading this statement";
+      case "reconciled":
+        return "Read and checked";
+      case "failed":
+        return "We could not check this statement. Please send it again below.";
+      case "held":
+        return "Held out of this review at your request";
+      default:
+        return "Waiting to be read";
+    }
+  };
+
   return (
     <div className="space-y-6">
       {cis && (
@@ -856,7 +876,15 @@ export function ParseProgressList(
                       key={file.key}
                       className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
                     >
-                      {file.name}
+                      <span className="font-medium">{file.name}</span>
+                      {file.state && (
+                        <span
+                          className="text-muted-foreground mt-1 block text-xs font-normal"
+                          role={file.state === "reading" ? "status" : undefined}
+                        >
+                          {cisStateCopy(file.state)}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

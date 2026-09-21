@@ -33,6 +33,7 @@ import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { sendAuthorizeReceipt } from "@/lib/billing/receipt";
 import { getPaymentStore } from "@/lib/billing/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -408,6 +409,26 @@ export async function POST(request: Request) {
     // whichever proof got here.
     getDispositionStore().dispositionSnapshot(leadId),
   ]);
+
+  const cisDraft = await getCisReviewDraft(leadId);
+  if (cisDraft.status === "unavailable") {
+    return NextResponse.json(
+      { error: "cis_review_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (cisDraft.status === "waiting") {
+    return NextResponse.json(
+      { error: "cis_statements_awaiting_review" },
+      { status: 409 },
+    );
+  }
+  if (cisDraft.status === "ready" && !cisDraft.confirmed) {
+    return NextResponse.json(
+      { error: "cis_review_outstanding" },
+      { status: 409 },
+    );
+  }
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund. The customer cannot see that

@@ -22,6 +22,7 @@
 
 /** Mirror of PIPELINE_SWEEP_PATH in config/auto-pipeline.ts. A test pins the two. */
 export const SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
+export const CIS_SWEEP_PATH = "/api/internal/cis-statement-pipeline/sweep";
 
 export type SweepEnv = {
   BASE_URL?: string;
@@ -77,6 +78,25 @@ export async function sweepStalledBatches(
       });
     } else {
       console.log("[pipeline-cron] swept", { status: response.status, body });
+    }
+
+    // CIS has a separate lease identity and sweep route. Keep this as a second
+    // request so a CIS recovery cannot weaken bank-batch sweep semantics.
+    const cisResponse = await fetchImpl(`${base}${CIS_SWEEP_PATH}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const cisBody = await cisResponse.text();
+    if (!cisResponse.ok && cisResponse.status !== 404) {
+      console.error("[pipeline-cron] CIS sweep failed", {
+        status: cisResponse.status,
+        body: cisBody,
+      });
+    } else {
+      console.log("[pipeline-cron] CIS swept", {
+        status: cisResponse.status,
+        body: cisBody,
+      });
     }
   } catch (error) {
     // NEVER THROWS: a scheduled invocation has no caller to report to, and an

@@ -147,9 +147,15 @@ export type CategorizeState = "pending" | "running" | "done" | "unknown";
  * no further, exactly as `loadCaseDocuments` treats it one surface across.
  */
 export interface CisArrivalInput {
-  files: readonly { name: string; path?: string }[];
+  files: readonly {
+    name: string;
+    path?: string;
+    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    reason?: "unreadable" | "could_not_check" | "generic";
+  }[];
   /** Whichever arrival marker fired, or null when neither carried a time. */
   receivedAt: string | null;
+  stateReadFailed?: boolean;
 }
 
 /**
@@ -160,8 +166,13 @@ export interface CisArrivalInput {
  * is the more important fact. Silence would read as "we never got them".
  */
 export interface CisArrivalView {
-  files: readonly { name: string }[];
+  files: readonly {
+    name: string;
+    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    reason?: "unreadable" | "could_not_check" | "generic";
+  }[];
   receivedAt: string | null;
+  stateReadFailed?: boolean;
 }
 
 export interface ParseProgress {
@@ -485,8 +496,13 @@ export function buildMergedParseProgress(
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.
     cis: cis
       ? {
-          files: cis.files.map((file) => ({ name: file.name })),
+          files: cis.files.map((file) => ({
+            name: file.name,
+            ...(file.state ? { state: file.state } : {}),
+            ...(file.reason ? { reason: file.reason } : {}),
+          })),
           receivedAt: cis.receivedAt,
+          ...(cis.stateReadFailed ? { stateReadFailed: true } : {}),
         }
       : null,
   };

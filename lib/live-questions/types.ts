@@ -398,6 +398,8 @@ export type Answer =
       questionId: string;
       kind: "cis_materials_declared";
       materialsPence: Pence;
+      /** Only true after the customer explicitly confirms this was personally paid and claimed. */
+      claimAsExpense?: boolean;
     }
   /**
    * What they sold previously-expensed kit for this year.

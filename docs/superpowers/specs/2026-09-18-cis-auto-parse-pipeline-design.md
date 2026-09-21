@@ -2,13 +2,13 @@
 
 **Date:** 2026-09-18  
 **Status:** approved design, implementation pending  
-**Scope:** automatic CIS parsing for every supported customer upload door, truthful token-review progress, and a safe manual-admin fallback.
+**Scope:** automatic CIS parsing for every supported customer upload door, truthful token-review progress, customer-confirmed CIS tax inputs in the prepared return, and a safe manual-admin fallback.
 
 ## Objective
 
 When CIS files are successfully persisted through any customer upload route, Quibo schedules server-side parsing without requiring an administrator to click Parse. Each uploaded file is processed independently, with durable success/failure evidence and customer-safe progress on the token-scoped review flow.
 
-This feature is transcription and reconciliation only. Parsed CIS figures are evidence for review and operations; they do not derive turnover, overwrite `cis_materials_declared`, alter recompute inputs, populate prepared-return inputs, or enter expense categorisation.
+Reconciled CIS figures become a customer-reviewable draft tax input. They do not become final return inputs until the customer confirms them. The confirmed snapshot is then used by recompute and the generated PDF. Bank/card expense categorisation remains independent. Parsed CIS materials are a suggestion only: they become an allowable materials expense only when the customer explicitly confirms that the cost was personally paid and should be claimed.
 
 ## Current system and constraints
 
@@ -18,6 +18,8 @@ This feature is transcription and reconciliation only. Parsed CIS figures are ev
 - Bank automation uses bank-batch-specific sequencing and balance/categorisation invariants. CIS has no balance chain and no categorisation phase.
 - Cloudflare Worker execution uses internal routes plus `waitUntil`; one invocation must make at most one model call.
 - Private storage paths, upload tokens, signed URLs, raw model responses, figures, and audit metadata are never customer-visible or logged.
+
+HMRC’s current SA103S notes say box 9 includes the full subcontractor income before CIS deductions and box 38 contains total CIS deductions; the official form lists box 20 as total allowable expenses. These mappings are verified against the current GOV.UK SA103S materials and remain subject to the customer confirmation gate: [SA103S notes](https://assets.publishing.service.gov.uk/media/69ce15395cf899414a0bc69f/SA103S_Notes_2026.pdf), [SA103S form](https://assets.publishing.service.gov.uk/media/69c12ae013101e9908704a53/SA103S-2026.pdf).
 
 ## Design decisions
 
@@ -86,8 +88,11 @@ The existing bank and card groups, categorisation status, and response fields re
 
 ### Tax and product invariants
 
-- No parsed CIS total is passed to turnover or any recompute path.
-- Parsed materials are never substituted for the customer's `cis_materials_declared` answer.
+- A reconciled file contributes to a server-side draft aggregate containing gross paid, CIS deducted, and materials evidence. Draft values are shown with their source files and are not used to authorise or generate a return.
+- The customer must review every reconciled file and confirm the aggregate before the values reach recompute or the prepared-return/PDF boundary. A customer can correct the aggregate; the correction is recorded as a new customer-confirmed answer/snapshot rather than rewriting the parsed evidence.
+- After confirmation, gross paid is the proposed box 9 input and CIS deducted is the proposed box 38 input, subject to the existing customer-answer and authorisation contract. The flow must still make clear that box 9 covers all business income, not only statements that happened to be uploaded.
+- Parsed materials are never silently substituted for the customer's declaration. They are only included in box 20 when the customer explicitly confirms that they personally paid the materials cost and want to claim it; otherwise the existing categorised-expense total remains authoritative.
+- If any reconciled file is unreviewed, or a confirmed CIS review becomes stale after new reconciled files arrive, authorisation and PDF generation refuse until review is complete.
 - No CIS file is added to bank/card expense categorisation.
 - Existing CIS parser validation, permitted deduction rates, and ±1p deduction tolerance remain unchanged.
 - Parsed evidence remains reviewable by authorised staff through existing admin surfaces, subject to current privacy and erasure rules.
@@ -113,6 +118,7 @@ Focused tests must cover:
 - safe status projection, live reading claims, opaque hold references, and transient read failure;
 - CIS-only polling/termination, old response-shape compatibility, and unchanged bank/card categorisation;
 - parsed CIS figures never entering recompute or prepared-return inputs;
+- parsed CIS figures entering recompute/PDF only after a durable customer confirmation snapshot;
 - migration, privacy/erasure, route, component, and browser-flow behavior.
 
 The runtime verification must use `npm test`, `npm run typecheck`, `npm run lint`, migration tests, `npm run build`, `npm run preview`, and relevant Playwright/browser checks. The real-browser flow must upload CIS-only documents, observe waiting/reading/terminal success and failure, refresh/reopen the token, verify no admin action is needed, and verify bank/card work independently.
@@ -129,8 +135,9 @@ The runtime verification must use `npm test`, `npm run typecheck`, `npm run lint
 2. At most one model call occurs per worker invocation, with audit-before-transmit and durable result-before-next-hop ordering.
 3. Reconciled files are never automatically retransmitted; failed files require deliberate manual intervention; stalled runs recover through lease expiry and sweep.
 4. Token review exposes truthful per-file CIS progress and safe closed-set outcomes, including opaque customer holds, while preserving old response compatibility and independent bank/card status.
-5. No parsed CIS figure reaches turnover, recompute, prepared-return inputs, or expense categorisation.
-6. Full unit, typecheck, lint, migration, build, preview, and real-browser verification provide evidence for the customer flow.
+5. Reconciled CIS figures appear as a reviewable draft, and only confirmed values reach recompute, authorisation, and the generated PDF; unreviewed/new files block the return.
+6. Customer-confirmed materials are the only CIS-document-derived expense amount that can reach box 20; unconfirmed materials never do.
+7. Full unit, typecheck, lint, migration, build, preview, and real-browser verification provide evidence for the customer flow.
 
 ## Open questions
 

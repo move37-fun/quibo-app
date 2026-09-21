@@ -24,6 +24,10 @@
 
 import "server-only";
 import { listCisFiles } from "@/lib/admin/files";
+import { getCisParseTarget } from "@/lib/cis-documents/parse-target";
+import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-store";
+import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
+import { summarizeCisFiles } from "@/lib/cis-documents/pipeline-status";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { CisArrivalInput } from "@/lib/upload/parse-progress";
 
@@ -61,7 +65,7 @@ export async function loadCisArrival(
   // cannot coalesce two columns in `order`. The same call `loadCaseDocuments` makes.
   const { data, error } = await client
     .from("cis_documents")
-    .select("upload_token, submitted_at, statements_received_at")
+    .select("id, upload_token, submitted_at, statements_received_at")
     .eq("lead_id", leadId)
     .or("submitted_at.not.is.null,statements_received_at.not.is.null")
     .order("created_at", { ascending: false });
@@ -69,6 +73,7 @@ export async function loadCisArrival(
   if (error || !data || data.length === 0) return null;
 
   const files: CisArrivalInput["files"][number][] = [];
+  let stateReadFailed = false;
   let receivedAt: string | null = null;
 
   for (const row of data) {
@@ -84,10 +89,60 @@ export async function loadCisArrival(
     // reading: a bare lead prefix would enumerate every token's folder at once.
     const token = row.upload_token ? String(row.upload_token) : "";
     if (!token) continue;
+    // Older test doubles and pre-pipeline deployments may not return the id
+    // column. Preserve the receipt projection in that compatibility window.
+    if (!row.id) {
+      try {
+        for (const file of await listCisFiles(leadId, token)) {
+          files.push({ name: file.name, path: file.path });
+        }
+      } catch {
+        // The arrival marker remains authoritative even when storage is unavailable.
+      }
+      continue;
+    }
 
     try {
-      for (const file of await listCisFiles(leadId, token)) {
-        files.push({ name: file.name, path: file.path });
+      const target = await getCisParseTarget(String(row.id));
+      if (!target.ok) {
+        stateReadFailed = true;
+        for (const file of await listCisFiles(leadId, token)) {
+          files.push({ name: file.name, path: file.path });
+        }
+        continue;
+      }
+      const [parsed, activity] = await Promise.all([
+        getParsedCisStatementsForDocument(String(row.id)),
+        readCisPipelineActivity(String(row.id)),
+      ]);
+      if (!parsed || !activity) {
+        stateReadFailed = true;
+        for (const file of target.target.files) {
+          files.push({ name: file.name, path: file.path });
+        }
+        continue;
+      }
+      const statuses = summarizeCisFiles(
+        target.target.files.map((file) => ({
+          name: file.name,
+          path: file.path,
+        })),
+        parsed.map((item) => ({
+          filePath: item.filePath,
+          outcome: item.outcome,
+          reconCode: item.reconCode,
+          parsed: item.parsed,
+          parsedAt: item.parsedAt,
+        })),
+        activity.liveClaim,
+      );
+      for (const file of statuses) {
+        files.push({
+          name: file.name,
+          path: file.path ?? undefined,
+          state: file.state,
+          ...(file.reason ? { reason: file.reason } : {}),
+        });
       }
     } catch (err) {
       // A storage listing failure must not hide the submission itself. The row
@@ -100,5 +155,9 @@ export async function loadCisArrival(
     }
   }
 
-  return { files, receivedAt };
+  return {
+    files,
+    receivedAt,
+    ...(stateReadFailed ? { stateReadFailed: true } : {}),
+  };
 }
