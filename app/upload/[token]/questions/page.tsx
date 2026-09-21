@@ -409,6 +409,15 @@ export default async function TokenQuestionsPage({
             token={token}
             nextHref={null}
             showBlocked={false}
+            // COLLAPSED HERE AND NOWHERE ELSE (Gabriel, staging, 21 Sep 2026).
+            // This step's subject is the questions below, not the documents:
+            // by the time a subbie reaches it they have already watched these
+            // same files being read on the upload and review steps, and three
+            // open lists push the first question a screen and a half down. The
+            // groups stay expandable, so nothing here becomes unreachable —
+            // see the prop's own doc for why this is per-mount rather than a
+            // new default.
+            familiesDefaultOpen={false}
             documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
           />
         </div>
