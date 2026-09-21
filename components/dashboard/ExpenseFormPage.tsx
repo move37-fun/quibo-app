@@ -27,6 +27,19 @@
  * category is decided by the classifier and no answer can change it, so
  * bucketing on it keeps a card where the subbie left it.
  *
+ * ⚠️ ONE ANSWER STILL MOVES ITS OWN CARD, DELIBERATELY, AND THE EARLIER
+ * WORDING HERE CLAIMED OTHERWISE. Answering "not a business cost", or
+ * declining a group, pushes it to `excluded` (lib/live-questions/apply.ts),
+ * and the loop below skips `excluded` before bucketing — so that card leaves
+ * its category for the "Not counted as expenses" slot. That is Rich's design
+ * and it is the feedback the answer earns: the subbie said it was not a work
+ * cost, and the screen shows them where it went. The invariant is narrower
+ * than "nothing ever moves": a card moves only where the SUBBIE'S OWN ANSWER
+ * is what moved it, never as a side effect of saving something else. The
+ * bystander half of that — the sibling left behind when a two-merchant
+ * category drops to one — is held by `CategoryCardGroup`, which renders
+ * `MerchantSection` unconditionally so the surviving card is not remounted.
+ *
  * Two slots stay OUTSIDE the category groups, both because they are
  * cross-category and would lose their meaning filed under one heading:
  *  - "Anything else?" — always open, always last of the answerable cards.

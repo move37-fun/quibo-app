@@ -307,18 +307,16 @@ describe("CategoryCardGroup", () => {
 
   it("totals the group's statement amount on the trigger", () => {
     const cards = twoSameCategoryCards();
-    const total = cards.reduce(
-      (sum, card) => sum + card.statementTotalPence,
-      0,
-    );
     renderGroup(cards);
 
     const trigger = screen.getByRole("button", {
       name: /Tools & materials/,
     });
-    // formatPence(total) is only part of the trigger's text ("N to answer ·
-    // £X.XX" are two sibling text nodes in one span), so a substring check
-    // on the trigger's own textContent rather than an exact getByText match.
-    expect(trigger.textContent).toContain(formatPence(total));
+    // ⚠️ A LITERAL, not `formatPence(cards.reduce(...))`. Recomputing the
+    // component's own sum here would catch "renders no total" and nothing
+    // else: summing the WRONG FIELD, or the claimable rather than the
+    // statement total, would move both sides together and still pass. The
+    // fixture is £500.00 (Travis Perkins) + £120.00 (Screwfix).
+    expect(trigger.textContent).toContain("£620.00");
   });
 });

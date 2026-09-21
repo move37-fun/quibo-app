@@ -45,6 +45,20 @@ export const FORM_COPY = {
   anythingElseHelp:
     "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
+  /**
+   * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
+   * cards by category rather than by status (`ExpenseFormPage`), which deleted
+   * the "Still being checked" section these two headed. Kept because
+   * `cardStatusFor` still PRODUCES `needs_review` (lib/expense-form/status.ts)
+   * and this is its only signed-off wording: a card-level hold becoming
+   * reachable would otherwise need new regulated copy written under time
+   * pressure. Do not delete them as unused.
+   *
+   * ⚠️ `needs_review` currently has NO presentation of its own in the grouped
+   * view — such a card renders inside its category like any other, and the
+   * group trigger counts it as "answered". Whoever makes that status reachable
+   * owns giving it a third phrase there as well as re-mounting these.
+   */
   heldHeading: "Still being checked",
   heldHelp:
     "We've found these but can't include them yet. They're not in the total above.",
@@ -102,6 +116,16 @@ export const FORM_COPY = {
    * one, so a function value would silently EXEMPT this heading from the check
    * that no customer-facing copy here promises a filing. `{count}` is
    * substituted at the call site.
+   *
+   * ⛔ ORPHANED, NOT DEAD, along with `yoursHelp` below. Bucketing by category
+   * removed the one section that held exactly the outstanding cards, so there
+   * is nothing left for a page-level count to head; each category group counts
+   * its own ("N to answer"), and the page-level count survives in
+   * `stillOutstanding*`. Kept for the same reason as `heldHeading` above: the
+   * wording is signed off and a future outstanding-only view would need it
+   * back. Do not delete them as unused. ⚠️ Note the scan reads them either
+   * way, so an unread key here is neither protected by that test nor costly to
+   * keep — the reason is the sign-off, not the test.
    */
   yoursHeadingOne: "1 thing to check",
   yoursHeadingOther: "{count} things to check",

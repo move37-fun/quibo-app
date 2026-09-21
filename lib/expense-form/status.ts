@@ -141,6 +141,14 @@ export function cardStatusFor(input: StatusInput): StatusResult {
     };
   }
 
+  // ⚠️ UNREACHABLE IN PRODUCTION TODAY — no caller supplies `reviewReasons` —
+  // AND IT HAS NO PRESENTATION OF ITS OWN on the questions screen. Since that
+  // screen began bucketing by category rather than by status, a `needs_review`
+  // card renders inside its category like any other and its group trigger
+  // counts it under "N answered", which would be a false statement about a
+  // card WE are holding. `FORM_COPY.heldHeading` / `heldHelp` are kept,
+  // unmounted, for whoever makes this reachable; they also owe that trigger a
+  // third phrase. See both comments in lib/expense-form/copy.ts.
   if (input.reviewReasons.length > 0) {
     return {
       status: "needs_review",

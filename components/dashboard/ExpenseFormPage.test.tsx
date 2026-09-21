@@ -76,6 +76,11 @@ async function openCategory(title: RegExp) {
   if (!trigger.hasAttribute("data-panel-open")) {
     await userEvent.click(trigger);
   }
+  // ⚠️ VERIFIED, NOT ASSUMED. Most call sites below follow this with an
+  // ABSENCE assertion ("the amount box is not shown yet"), which a helper that
+  // silently failed to open anything would satisfy every time. One line here
+  // forecloses that whole class of vacuous pass.
+  expect(trigger.hasAttribute("data-panel-open")).toBe(true);
 }
 
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use plain
@@ -186,7 +191,7 @@ describe("ExpenseFormPage", () => {
     expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
-  it("shows Rich's title and the amount found on every card", () => {
+  it("shows Rich's title and the amount found on every card", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
@@ -196,6 +201,12 @@ describe("ExpenseFormPage", () => {
     expect(
       screen.getByRole("heading", { name: "Check your main work costs" }),
     ).toBeTruthy();
+    // ON THE CARD, which is what this test is about — so open its category
+    // first. The group trigger also names the figure, but as one run of text
+    // with the merchant and status counts ("1 merchant · 1 answered ·
+    // £10,200.00"), and asserting there would pass even if the card itself
+    // stopped showing the amount found.
+    await openCategory(/Tools & materials/);
     expect(screen.getByText("£10,200.00")).toBeTruthy();
   });
 
@@ -327,16 +338,73 @@ describe("ExpenseFormPage", () => {
       // only one that stays true as a card inside it is answered. The
       // PAGE-level count still exists in the confirm message, asserted in its
       // own describe block below.
-      // `\s*`, not a literal space: the trigger's title and its count live in
-      // two sibling spans with no whitespace between them, so the accessible
-      // name concatenates to "Boots & clothing1 to answer · £372.00".
-      for (const category of [
-        /Boots & clothing\s*1 to answer/,
-        /Accountant\s*1 to answer/,
-        /Vehicle costs\s*1 to answer/,
+      // ⚠️ LITERAL ACCESSIBLE NAMES, not a regex tolerating the concatenation.
+      // These used to have to read `/Boots & clothing\s*1 to answer/`, because
+      // the title and count spans ran together into "Boots & clothing1 to
+      // answer" — a real defect in what a screen reader announces, which the
+      // test was accommodating instead of catching. The trigger now carries an
+      // explicit `aria-label`, so the name is exactly this.
+      for (const name of [
+        "Boots & clothing, 1 merchant, 1 to answer, £372.00",
+        "Accountant, 1 merchant, 1 to answer, £540.00",
+        "Vehicle costs, 1 merchant, 1 to answer, £1,860.00",
       ]) {
-        expect(screen.getByRole("button", { name: category })).toBeTruthy();
+        expect(screen.getByRole("button", { name })).toBeTruthy();
       }
+    });
+
+    it("says what an ALL-ANSWERED category holds, so its row is not a bare total", () => {
+      // ⛔ THE ALL-ANSWERED SCREEN. Both the token review step and
+      // `/dashboard/questions`' correction form render this component with
+      // nothing outstanding, and every category then seeds closed. The old
+      // trigger rendered its count prefix as an EMPTY STRING in that state, so
+      // the whole page read as a column of static "Tools & materials £620.00"
+      // summary lines with nothing to say they could be opened.
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      // Materials is `ready_for_draft` in the specimen: nothing to answer.
+      const trigger = screen.getByRole("button", {
+        name: "Tools & materials, 1 merchant, 1 answered, £10,200.00",
+      });
+      expect(trigger).toBeTruthy();
+      // Closed, which is the state the wording has to survive.
+      expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    });
+
+    it("gives every category row a chevron that turns with the panel", async () => {
+      // ⛔ `collapsible-section.tsx` exists in this repo BECAUSE a disclosure
+      // with no chevron reads as inert (Gabriel, staging, 16 Sep 2026), and
+      // "no chevron" is one of the four affordances the 10 Sep defect was
+      // made of. Three were fixed and this one was reintroduced.
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      const trigger = screen.getByRole("button", {
+        name: "Tools & materials, 1 merchant, 1 answered, £10,200.00",
+      });
+      const chevron = trigger.querySelector("svg");
+      expect(chevron).toBeTruthy();
+      // ⚠️ `group-data-`, NOT `data-`. Base UI stamps `data-panel-open` on the
+      // TRIGGER, never on the icon, so a bare `data-[panel-open]:rotate-180`
+      // matches nothing and the arrow stays frozen — which is the exact bug
+      // the repo's own helper documents. The coupling needs BOTH halves.
+      expect(chevron?.getAttribute("class")).toContain(
+        "group-data-[panel-open]:rotate-180",
+      );
+      expect(trigger.getAttribute("class")).toContain("group");
+
+      // And the attribute the rotation keys off really does appear on open.
+      await userEvent.click(trigger);
+      expect(trigger.hasAttribute("data-panel-open")).toBe(true);
     });
 
     it("never files them under copy about our own processing", () => {
@@ -404,7 +472,9 @@ describe("ExpenseFormPage", () => {
 
       // Counted — on its own category group, not silently in the collapsed
       // excluded list, which carries no count at all.
-      expect(screen.getByRole("button", { name: /1 to answer/ })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /, 1 to answer,/ }),
+      ).toBeTruthy();
       expect(
         document.querySelector('[data-slot="excluded-expenses"]'),
       ).toBeNull();
@@ -1343,6 +1413,95 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     expect(document.activeElement?.textContent).not.toMatch(/See the/);
   });
 
+  /**
+   * ⛔ THE FIXTURE ABOVE CANNOT TELL THE RIGHT IMPLEMENTATION FROM THE WRONG
+   * ONE. `formWithOutstanding(6)` makes all six cards `needs_answer`, so "the
+   * first card still owed" and "the first card on the page" are the SAME
+   * element and a positional `querySelector('[data-card-id]')` — the exact
+   * mistake the button's own comment exists to rule out — passes it. This one
+   * puts an ANSWERED card first, opens it the way a subbie reviewing their own
+   * work would, and so separates the two.
+   */
+  it("skips an answered card above it and focuses the first one still owed", async () => {
+    const proposals = [0, 1].map((i) =>
+      asProposal({
+        group: {
+          merchantKey: `merchant-${i}`,
+          exampleDescription: `MERCHANT ${i}`,
+          lines: [
+            {
+              date: "2026-01-01",
+              description: `MERCHANT ${i} PAYMENT`,
+              moneyOutPence: 1_000,
+            },
+          ],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Test merchant.",
+        },
+      }),
+    );
+    // Only merchant-0 confirmed, so it is `ready_for_draft` and merchant-1 is
+    // still `needs_answer` — both in the one `tools_materials` category, in
+    // that order.
+    const mixed = buildExpenseForm({
+      proposals,
+      answers: [
+        {
+          questionId: "confirm_batch:merchant-0",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    expect(mixed.cards.find((c) => c.id === "merchant-0")?.status).toBe(
+      "ready_for_draft",
+    );
+    expect(mixed.cards.find((c) => c.id === "merchant-1")?.status).toBe(
+      "needs_answer",
+    );
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={mixed}
+      />,
+    );
+
+    // The answered merchant's own section seeds CLOSED (its card needs
+    // nothing), so open it first — otherwise Base UI never mounts its card and
+    // the positional implementation would reach merchant-1 by accident,
+    // leaving the test just as blind as the one above.
+    const answeredRow = screen.getByRole("button", {
+      name: /^MERCHANT 0/,
+    });
+    await userEvent.click(answeredRow);
+    const answeredCard = document.querySelector('[data-card-id="merchant-0"]');
+    const owedCard = document.querySelector('[data-card-id="merchant-1"]');
+    if (!answeredCard || !owedCard) throw new Error("expected both cards");
+    // The premise the whole test rests on: the answered card really is FIRST
+    // in the document, so "first card on the page" is the wrong answer.
+    expect(
+      answeredCard.compareDocumentPosition(owedCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+
+    expect(owedCard.contains(document.activeElement)).toBe(true);
+    expect(answeredCard.contains(document.activeElement)).toBe(false);
+    // Still the real control, not the payment disclosure.
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+  });
+
   it("keeps the button enabled with work still outstanding", async () => {
     // Rich's customer asked whether the button should be disabled instead.
     // It must stay enabled — see the button's own comment for why — so a
@@ -1482,11 +1641,80 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       .querySelector('[data-card-id="screwfix"]')
       ?.closest('[data-slot="category-group"]');
 
-    // ⚠️ `toBe`, NOT `toEqual`. The defect is that the card changes DOM
-    // PARENT, and two structurally identical sections are exactly what a
-    // status-bucketed page would produce here — only node identity can tell
-    // "it stayed put" from "an equivalent section was rendered elsewhere".
+    // `toBe`, because the requirement IS node identity: the card must not
+    // change DOM parent. ⚠️ Do not read more into the matcher than that. Both
+    // mutations tried (bucket by `card.status`; re-derive the group's open
+    // state every render) leave `groupAfter` UNDEFINED rather than an
+    // equivalent node, so `toEqual` would have failed those too — `toBe` is
+    // the honest statement of the rule here, not a mutation-proven upgrade
+    // over `toEqual`.
     expect(groupAfter).toBe(groupBefore);
+  });
+
+  /**
+   * ⛔ THE BYSTANDER. Answering "not a business cost" pushes that group to
+   * `excluded` (lib/live-questions/apply.ts), which this page renders in a
+   * separate slot — correct, and the answered card moving there is the
+   * feedback the answer earns. What is NOT correct is what that did to the
+   * merchant BESIDE it: the category dropped from two cards to one, the
+   * group's children flipped from a keyed `MerchantSection` array to a bare
+   * card, React unmounted the subtree, and a card nobody touched was destroyed
+   * and rebuilt.
+   */
+  it("does not remount the sibling when the other merchant in its category is excluded", () => {
+    const before = materialsForm([]);
+    // Screwfix declined: `applyAnswers` pushes it to `excluded`.
+    const after = materialsForm([
+      {
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: false,
+        category: "tools_and_equipment",
+      },
+    ]);
+    // Premises: the decline really excludes screwfix, and travis-perkins is
+    // genuinely untouched by it.
+    expect(statusOf(before, "screwfix")).toBe("needs_answer");
+    expect(statusOf(after, "screwfix")).toBe("excluded");
+    expect(statusOf(after, "travis-perkins")).toBe(
+      statusOf(before, "travis-perkins"),
+    );
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+    const siblingBefore = document.querySelector(
+      '[data-card-id="travis-perkins"]',
+    );
+    const groupBefore = siblingBefore?.closest('[data-slot="category-group"]');
+    expect(siblingBefore).toBeTruthy();
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    const siblingAfter = document.querySelector(
+      '[data-card-id="travis-perkins"]',
+    );
+
+    // ⚠️ THE CARD'S OWN NODE, and this is the assertion that bites. Its
+    // `closest('[data-slot="category-group"]')` is asserted below too, because
+    // that is the stated requirement — but on its own it is VACUOUS here:
+    // measured against the ternary, the group root survives its child's
+    // remount unchanged, so that line passes under the broken implementation.
+    // Only the card node distinguishes them.
+    // (`toEqual` also fails against that mutation — the rebuilt card is not
+    // deeply equal either — so this is not a toBe-over-toEqual claim.)
+    expect(siblingAfter).toBe(siblingBefore);
+    expect(siblingAfter?.closest('[data-slot="category-group"]')).toBe(
+      groupBefore,
+    );
   });
 
   it("renders at most one group per category, and never one for the cross-category slots", () => {

@@ -417,6 +417,12 @@ describe("ExpenseCardView — the optional title suppression", () => {
     // that only looks for the absence of the title.
     expect(document.querySelector('[data-slot="expense-card"]')).toBeTruthy();
     expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+    // ⛔ AND THE BADGE SURVIVES. It is `<CardTitle>`'s SIBLING inside one flex
+    // div, so an implementation that hid the whole div instead of the title
+    // would satisfy every assertion above while deleting the only thing on
+    // the card saying it still needs an answer.
+    expect(card.status).toBe("needs_answer");
+    expect(screen.getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
   });
 });
 
