@@ -393,6 +393,28 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Letting a card and the runner each defer to the other** — the token questions page
+  offers an outstanding question through exactly three doors (a sweep card, a batched
+  `confirm_batch` screen, the runner remainder), and nothing checked that every question
+  reached one of them. `askedBelowFrom` ([build.ts](../../lib/expense-form/build.ts)) used
+  to read an EMPTY per-card outstanding set as "asked below", which is right for a
+  materials card whose questions `buildQuestions` withheld and **wrong for the card
+  holding the withholding question itself**. With motor spend and no vehicle named,
+  `buildQuestions` early-returns with `vehicle_roster` alone; the vehicle card carries a
+  field for it, so `deriveReviewSurface` dropped it from `runnerQuestions` (a card can ask
+  it) while `statementSweepCards` dropped the card (it says it is asked below). Result:
+  `/upload/<token>/questions` rendered the lone "Anything else?" card beside a counter
+  reading "Left: 1", on a case that had parsed, reconciled and categorised perfectly —
+  which is why it read as a broken pipeline and every DB check came back healthy. Fixed
+  21 Sep 2026 by giving `askedBelowFrom` the case's own outstanding set. **Do instead:**
+  when you add a presentation that renders a SUBSET of the cards, assert the invariant
+  rather than the branch — every `surface.questions` entry must be answerable through the
+  runner or through a card that presentation actually renders
+  ([review-surface.test.ts](../../lib/expense-form/review-surface.test.ts) pins it). And
+  remember `askedBelow` is not decoration: it is an input to `statementSweepCards`, so a
+  wrong `true` silently removes a card from the screen rather than merely adding a line of
+  copy to it.
+
 - **Reading `loadCaseProposals`'s `ready` as "the whole batch was used"** — since 15 Sep 2026 it
   returns a **partial** set, deliberately. `assessBatchForGrouping` now decides usability per
   document family, so a subbie whose bank statements reconciled and whose credit-card statements
