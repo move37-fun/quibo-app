@@ -234,9 +234,17 @@ export interface ParseProgress {
    * anything. A `{ files: [], receivedAt: null }` would be the broken shape, because
    * it asserts an arrival with nothing behind it.
    *
-   * ⚠️ CIS HAS NO PARSE PIPELINE, so there is no state to poll for here. Nothing in
-   * this field may be fed into `outstanding()` on the screen: a case with CIS and no
-   * bank statements would poll forever waiting for work that is never scheduled.
+   * ⚠️ CIS DOES HAVE A PARSE PIPELINE NOW, and this said the opposite until
+   * 21 Sep 2026 — "CIS HAS NO PARSE PIPELINE, so there is no state to poll for
+   * here. Nothing in this field may be fed into `outstanding()`". Automated CIS
+   * parsing gave it `cis_statement_pipeline_steps`, a kickoff, a lease and a
+   * sweep, so each file carries a real `reading` / `reconciled` state, and both
+   * `outstanding()` and the `read` / `total` counts now consult it.
+   *
+   * ⛔ THE HAZARD THE OLD RULE NAMED IS STILL REAL, and is handled by
+   * `stateReadFailed` rather than by excluding the family: a file whose state
+   * could not be read must never be polled for or counted, or a case with
+   * nothing scheduled waits for ever. Both readers guard on the same flag.
    */
   cis: CisArrivalView | null;
 }
@@ -462,10 +470,41 @@ export function buildMergedParseProgress(
   const merchants = groups.length;
   const proposalRows = batches.flatMap((batch) => batch.proposals ?? []);
 
+  /**
+   * CIS statements count towards "N of M statements read", alongside the bank
+   * and card files above.
+   *
+   * ⚠️ THIS CHANGED ON 21 SEP 2026, AND THE OLD REASON FOR EXCLUDING THEM IS
+   * NOW FALSE. `ParseProgress.cis` still carried "CIS HAS NO PARSE PIPELINE, so
+   * there is no state to poll for here", which stopped being true when CIS
+   * parsing was automated: there is a `cis_statement_pipeline_steps` table, a
+   * kickoff, a lease and a sweep, and each file carries its own `reading` /
+   * `reconciled` state. A subbie who sent twelve CIS statements and eight bank
+   * ones was reading "8 of 8" while twelve of their documents were still being
+   * worked on.
+   *
+   * ⛔ ONLY FILES WHOSE STATE WE ACTUALLY READ. A file with no `state`, or any
+   * file at all when `stateReadFailed`, is UNKNOWN rather than unread: counting
+   * it into `total` without it ever being able to reach `read` would freeze the
+   * count at "3 of 4" for ever and hold `everythingRead` false with nothing left
+   * to happen. This is the same `stateReadFailed` guard `outstanding()` applies
+   * on the screen, deliberately, so the count and the polling cannot disagree
+   * about whether anything is still in flight.
+   *
+   * `reconciled` is the only CIS state that counts as read, mirroring `read`
+   * for a bank file: `held` and `failed` are no more "read" here than they are
+   * there, and inventing a looser rule for one family is how two surfaces start
+   * disagreeing about the same document.
+   */
+  const cisCounted =
+    cis && !cis.stateReadFailed ? cis.files.filter((f) => f.state) : [];
+
   return {
     files: views,
-    read: views.filter((v) => v.state === "read").length,
-    total: views.length,
+    read:
+      views.filter((v) => v.state === "read").length +
+      cisCounted.filter((f) => f.state === "reconciled").length,
+    total: views.length + cisCounted.length,
     spendLines,
     merchants,
     sorting: sortingCounts(groups, proposalRows),

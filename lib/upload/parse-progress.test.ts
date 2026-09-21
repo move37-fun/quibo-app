@@ -77,6 +77,92 @@ const MAY_WITH_SPEND = reconciled({
   ],
 } as Partial<ParsedBankStatement>);
 
+describe("the CIS half of the read count", () => {
+  const bankFile = [{ name: "march.pdf" }];
+  // The file's own `reconciled()` helper, which carries a statement that really
+  // passes its gate — the reconcilers are not mocked here.
+  const oneReadBank = [reconciled()];
+
+  /**
+   * ⚠️ CIS STATEMENTS COUNT SINCE 21 SEP 2026. They are read by their own
+   * pipeline, so leaving them out told a subbie with eight bank statements and
+   * twelve CIS ones that all their documents were read while twelve were still
+   * being worked on.
+   */
+  it("counts reconciled CIS statements towards read and total", () => {
+    const progress = buildMergedParseProgress(
+      [{ files: bankFile, statuses: oneReadBank }],
+      null,
+      {
+        files: [
+          { name: "cis-a.pdf", state: "reconciled" },
+          { name: "cis-b.pdf", state: "reading" },
+        ],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      },
+    );
+
+    // 1 bank + 1 CIS reconciled, out of 1 bank + 2 CIS.
+    expect(progress.read).toBe(2);
+    expect(progress.total).toBe(3);
+  });
+
+  /**
+   * ⛔ THE FREEZE THIS PREVENTS. A file whose state we could not read can never
+   * reach `reconciled`, so counting it into `total` alone would leave the
+   * screen reading "1 of 2" for ever with nothing scheduled to change it — and
+   * would hold the past-tense heading back permanently. Same `stateReadFailed`
+   * guard the polling uses, so the count and the poll agree.
+   */
+  it("counts no CIS file when the pipeline state could not be read", () => {
+    const progress = buildMergedParseProgress(
+      [{ files: bankFile, statuses: oneReadBank }],
+      null,
+      {
+        files: [{ name: "cis-a.pdf", state: "reconciled" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+        stateReadFailed: true,
+      },
+    );
+
+    expect(progress.read).toBe(1);
+    expect(progress.total).toBe(1);
+  });
+
+  /** A file carrying no state at all is unknown, not unread. */
+  it("counts no CIS file that carries no state", () => {
+    const progress = buildMergedParseProgress(
+      [{ files: bankFile, statuses: oneReadBank }],
+      null,
+      {
+        files: [{ name: "cis-a.pdf" }, { name: "cis-b.pdf" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      },
+    );
+
+    expect(progress.read).toBe(1);
+    expect(progress.total).toBe(1);
+  });
+
+  /**
+   * `held` and `failed` are no more "read" for a CIS statement than they are
+   * for a bank one. A looser rule for one family is how two surfaces start
+   * disagreeing about the same document.
+   */
+  it("does not count a held or failed CIS statement as read", () => {
+    const progress = buildMergedParseProgress([], null, {
+      files: [
+        { name: "cis-a.pdf", state: "held" },
+        { name: "cis-b.pdf", state: "failed" },
+      ],
+      receivedAt: "2026-09-10T09:00:00.000Z",
+    });
+
+    expect(progress.read).toBe(0);
+    expect(progress.total).toBe(2);
+  });
+});
+
 describe("buildParseProgress", () => {
   it("maps each parse status to its own customer state", () => {
     const statuses = [

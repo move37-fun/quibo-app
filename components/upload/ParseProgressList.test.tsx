@@ -113,7 +113,10 @@ describe("ParseProgressList", () => {
     expect(screen.getByText("Need your help 5")).toBeTruthy();
     expect(
       screen.getByText(
-        "We read 16 payments across 2 statements. 3 things need a decision from you.",
+        // No statement count in this sentence any more: `read` now includes CIS
+        // statements, which contribute no spend lines, so "across N statements"
+        // would attribute bank payments to documents that produced none.
+        "We read 16 payments. 3 things need a decision from you.",
       ),
     ).toBeTruthy();
     expect(
@@ -894,6 +897,156 @@ describe("ParseProgressList — the link onward", () => {
     ).toBeTruthy();
   });
 
+  describe("one card, three families", () => {
+    const threeFamilies = () =>
+      progress({
+        files: [
+          { name: "current-account.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+        cis: {
+          files: [{ name: "cis-april.pdf", state: "reconciled" }],
+          receivedAt: "2026-09-10T09:00:00.000Z",
+        },
+      });
+
+    /**
+     * ⛔ THE ORDER IS THE REQUIREMENT, NOT JUST THE GROUPING. *"The card should
+     * have three collapsible groups in this order: Bank statements, CIS
+     * statements, then credit card statements."* (Gabriel, 21 Sep 2026.)
+     * Asserting only that all three exist would pass against the old layout's
+     * order and against any future reshuffle, so this reads their positions off
+     * the rendered document rather than checking presence three times.
+     */
+    it("orders the groups bank, CIS, then credit card", async () => {
+      answer(threeFamilies());
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      // Read in document order off the rendered text, so a reshuffle fails
+      // here rather than being absorbed by three independent presence checks.
+      const text = container.textContent ?? "";
+      const bankAt = text.indexOf("Bank statements");
+      const cisAt = text.indexOf("CIS statements");
+      const cardAt = text.indexOf("Credit card statements");
+      expect(bankAt).toBeGreaterThan(-1);
+      expect(cisAt).toBeGreaterThan(bankAt);
+      expect(cardAt).toBeGreaterThan(cisAt);
+    });
+
+    /**
+     * The CIS group used to live in its own `<section data-slot="cis-received">`
+     * ABOVE the bank card, so "one card" is pinned by that section being gone
+     * AND by all three families sharing one ancestor — either alone would pass
+     * against a half-done move.
+     */
+    it("puts all three groups inside a single card", async () => {
+      answer(threeFamilies());
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(container.querySelector('[data-slot="cis-received"]')).toBeNull();
+
+      const cisGroup = screen.getByRole("button", { name: /cis statements/i });
+      const bankGroup = screen.getByRole("button", {
+        name: /bank statements/i,
+      });
+      const card = cisGroup.closest(".bg-card");
+      expect(card).not.toBeNull();
+      expect(card?.contains(bankGroup)).toBe(true);
+    });
+
+    /**
+     * *"Add a loading animation next to each CIS statement, like the ones for
+     * credit card and bank statements."* The spinner is `FileStateMark`'s
+     * `waiting` arm, whose accessible name is "Reading <file>" — so this fails
+     * against a CIS row that renders text only, which is what it did before.
+     */
+    it("marks a CIS statement still being read with the shared spinner", async () => {
+      answer(
+        progress({
+          files: [],
+          total: 0,
+          cis: {
+            files: [
+              { name: "cis-april.pdf", state: "reading" },
+              { name: "cis-may.pdf", state: "reconciled" },
+            ],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      const spinner = screen.getByLabelText("Reading cis-april.pdf");
+      expect(spinner.classList.contains("animate-spin")).toBe(true);
+      // The read one gets the tick, not a second spinner.
+      expect(screen.getByLabelText("cis-may.pdf has been read")).toBeTruthy();
+      expect(container.querySelectorAll(".animate-spin")).toHaveLength(1);
+    });
+
+    /**
+     * ⛔ THE ENDPOINT IS THE ASSERTION. A CIS batch posted to
+     * `/api/bank-statements/submit-by-token` would be stored as a BANK
+     * statement and reconciled against the bank identity — it uses the same
+     * `files` field name, so a test that only checked the field would pass
+     * against exactly that bug.
+     */
+    it("sends added CIS statements to the CIS route, not the bank one", async () => {
+      answer(threeFamilies());
+
+      render(<ParseProgressList token="tok" showAddMore />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add more CIS statements" }),
+      );
+
+      // The trigger's aria-label and the drop zone's own prompt read the same,
+      // so target the file input specifically rather than by accessible name.
+      const input = await waitFor(() => {
+        const node = document.querySelector('input[type="file"]');
+        if (!node) throw new Error("no file input yet");
+        return node;
+      });
+      fireEvent.change(input, {
+        target: {
+          files: [new File(["x"], "cis-june.pdf", { type: "application/pdf" })],
+        },
+      });
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (call) => call[0] === "/api/cis-documents/statements-by-token",
+          ),
+        ).toBe(true),
+      );
+      const posted = fetchMock.mock.calls.find(
+        (call) => call[0] === "/api/cis-documents/statements-by-token",
+      );
+      const body = posted?.[1]?.body as FormData;
+      expect(body.get("token")).toBe("tok");
+      expect((body.getAll("files")[0] as File).name).toBe("cis-june.pdf");
+    });
+  });
+
   describe("the CIS statements we already hold", () => {
     const cis = (over: Record<string, unknown> = {}) => ({
       files: [{ name: "cis-april.pdf" }, { name: "cis-may.pdf" }],
@@ -930,10 +1083,21 @@ describe("ParseProgressList — the link onward", () => {
       ).not.toContain("(0)");
     });
 
-    it("does not claim to be reading them when nothing else arrived", async () => {
-      // CIS statements go through no parse pipeline, so the AI disclosure and the
-      // per-file states below it would both be claims about work that is not
-      // happening.
+    it("still shows the card, and the AI disclosure, when nothing else arrived", async () => {
+      /**
+       * ⚠️ THIS TEST ASSERTED THE OPPOSITE UNTIL 21 SEP 2026, on a premise that
+       * had gone stale: "CIS statements go through no parse pipeline, so the AI
+       * disclosure and the per-file states below it would both be claims about
+       * work that is not happening." CIS parsing was automated — there is a
+       * pipeline, a lease and a sweep — so the disclosure is TRUE for a CIS-only
+       * case, and withholding it would be the dishonest direction: a subbie
+       * whose only documents are being sent to a model would be shown no notice
+       * that any model was involved.
+       *
+       * It also had to change mechanically: the CIS group now lives inside the
+       * one document card, which is gated on `hasBank || cis`, so a CIS-only
+       * case renders that card rather than a separate one.
+       */
       answer(progress({ files: [], total: 0, cis: cis() }));
 
       render(<ParseProgressList token="tok" />);
@@ -941,8 +1105,10 @@ describe("ParseProgressList — the link onward", () => {
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
       );
-      expect(screen.queryByText(/our ai reads every statement/i)).toBeNull();
-      expect(screen.queryByText(/reading your statements/i)).toBeNull();
+      expect(screen.getByText(/our ai reads every statement/i)).toBeTruthy();
+      // No bank files, so no "0 of 0 statements read" under it: that line is
+      // still gated on there being something to report.
+      expect(screen.queryByText(/statements read/i)).toBeNull();
     });
 
     it("renders nothing at all when neither half has anything", async () => {
@@ -954,9 +1120,17 @@ describe("ParseProgressList — the link onward", () => {
       expect(container.firstChild).toBeNull();
     });
 
-    it("never polls on a CIS arrival alone", async () => {
-      // There is no CIS pipeline, so a second request could never learn anything
-      // new. A case with CIS and no bank statements would otherwise poll forever.
+    it("never polls on CIS files carrying no state", async () => {
+      /**
+       * ⚠️ THE REASON IS NARROWER THAN IT WAS. This said "there is no CIS
+       * pipeline, so a second request could never learn anything new", which
+       * stopped being true when CIS parsing was automated: a CIS file that is
+       * `waiting` or `reading` DOES get polled for, exactly like a bank one.
+       * What must never be polled for is a file with no state at all, and a
+       * response flagged `stateReadFailed` — nothing is scheduled to change
+       * either, so a case holding only those would poll for ever. The fixture
+       * below is the stateless kind, which is what this pins.
+       */
       vi.useFakeTimers();
       answer(progress({ files: [], total: 0, cis: cis() }));
 
