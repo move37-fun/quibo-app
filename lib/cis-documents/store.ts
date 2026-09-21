@@ -314,6 +314,15 @@ export interface CisDocumentStore {
    *
    * Returns false for an unknown, expired or revoked token AND for a write error.
    * The caller must answer identically either way.
+   *
+   * ⛔ NO CALLER SINCE 21 SEP 2026, AND UNLIKE `cisSkippedAt` BELOW THIS ONE IS
+   * NOT WAITING FOR ONE. Its only caller was `POST /api/upload/cis-skip`, which
+   * went with the "I have no CIS statements" control on the same day: all three
+   * document zones are simply optional now, so declining is sending nothing and
+   * there is no event left to record. Kept for one release only so the column's
+   * existing staging rows still have a documented writer; delete both methods,
+   * the column read in `lib/case-status/store.ts` and `JourneyKnowledge.cisSkipped`
+   * together, since nothing reads any of them.
    */
   recordCisSkip(token: string): Promise<boolean>;
 

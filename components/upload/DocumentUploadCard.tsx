@@ -66,24 +66,31 @@ function selectionFor(
   };
 }
 
+/**
+ * ⛔ THERE IS NO "I HAVE NO CIS STATEMENTS" CONTROL, AND ITS REMOVAL IS THE
+ * POINT (Gabriel, staging, 21 Sep 2026). It used to sit under the CIS zone and
+ * swap that zone for a "CIS statements skipped" panel, and because it also
+ * recorded `cis_skipped_at` the panel came back on every later visit — so a
+ * subbie who pressed it once, then found a statement, had no way back to the
+ * drop zone. All three zones are now simply optional, exactly as the
+ * credit-card zone always was: declining is pressing send without adding
+ * anything, which needs no record and strands nobody.
+ *
+ * Nothing downstream lost a gate with it. Since the five-station rail (#586)
+ * `hasArtifact("documents")` is `statementBatchCount > 0` — bank statements
+ * only — so no skip marker was ever needed to advance past this station.
+ */
 export function DocumentUploadCard({
   token: _token,
   reviewHref: _reviewHref,
-  cisSkipped: initialCisSkipped,
-  cisDocumentsReceived: _cisDocumentsReceived,
   bankStatementsReceived,
 }: {
   token: string;
   reviewHref?: string;
-  cisSkipped: boolean;
-  cisDocumentsReceived: boolean;
   bankStatementsReceived: boolean;
 }) {
   const [documents, setDocuments] = useState<UploadDocument[]>([]);
   const [consent, setConsent] = useState(false);
-  const [cisSkipped, setCisSkipped] = useState(
-    initialCisSkipped && !_cisDocumentsReceived,
-  );
   const [sentStatementCounts, setSentStatementCounts] = useState<{
     bank: number;
     credit_card: number;
@@ -120,19 +127,6 @@ export function DocumentUploadCard({
 
   function clear(family: DocumentFamily) {
     storeSelection(family, EMPTY_SELECTION);
-  }
-
-  function skipCis() {
-    clear("cis");
-    setCisSkipped(true);
-    void fetch("/api/upload/cis-skip", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: _token }),
-    }).catch(() => {
-      // The choice still applies to this visit. A network failure means the server
-      // may ask again next time, but optional CIS must not trap the current journey.
-    });
   }
 
   async function post(body: FormData, endpoint: string, fallback: string) {
@@ -248,18 +242,6 @@ export function DocumentUploadCard({
         onFiles={(picked) => add(family, picked)}
         onRemove={(index) => remove(family, index)}
         onClear={() => clear(family)}
-        footer={
-          family === "cis" && !_cisDocumentsReceived ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="mt-3 w-full"
-              onClick={skipCis}
-            >
-              I have no CIS statements
-            </Button>
-          ) : undefined
-        }
       />
     );
   }
@@ -275,21 +257,11 @@ export function DocumentUploadCard({
       className="border-border bg-card rounded-2xl border p-5 sm:p-6"
     >
       <div className="space-y-5">
+        {/* Bank first because it is the only required family, then the two
+            optional ones. The CIS zone has no state that can replace it: see
+            the note on this component for why the skip control went. */}
         {zone("bank", false)}
-        {cisSkipped ? (
-          <section
-            className="border-border border-t pt-5"
-            aria-label="CIS statements"
-            role="status"
-          >
-            <p className="font-semibold">CIS statements skipped</p>
-            <p className="text-muted-foreground mt-1 text-sm">
-              We won&apos;t hold up your statement review.
-            </p>
-          </section>
-        ) : (
-          zone("cis", true)
-        )}
+        {zone("cis", true)}
         {zone("credit_card", true)}
       </div>
 

@@ -97,17 +97,14 @@ vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
 vi.mock("@/components/upload/DocumentUploadCard", () => ({
   DocumentUploadCard: ({
     reviewHref,
-    cisSkipped,
     bankStatementsReceived,
   }: {
     reviewHref?: string;
-    cisSkipped: boolean;
     bankStatementsReceived: boolean;
   }) => (
     <div
       data-testid="document-upload-card"
       data-review-href={reviewHref ?? ""}
-      data-cis-skipped={String(cisSkipped)}
       data-bank-received={String(bankStatementsReceived)}
     />
   ),
@@ -153,15 +150,17 @@ describe("/upload/[token]/cis", () => {
     expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
-  it("passes the persisted CIS skip into the consolidated card", async () => {
+  /**
+   * A persisted `cisSkipped` used to be threaded into the card here and used to
+   * hide the CIS drop zone. It no longer reaches the card at all (21 Sep 2026),
+   * so this asserts the page renders the same card regardless — the stored flag
+   * must never come back as a reason to withhold a zone.
+   */
+  it("renders the same card whether or not a CIS skip was ever recorded", async () => {
     state.stepped = true;
     if (state.artefacts) state.artefacts.cisSkipped = true;
     const { container } = await renderPage("tok");
-    expect(
-      within(container)
-        .getByTestId("document-upload-card")
-        .getAttribute("data-cis-skipped"),
-    ).toBe("true");
+    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
   it("points the one card at review and reports persisted bank statements", async () => {
