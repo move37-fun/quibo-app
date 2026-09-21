@@ -90,11 +90,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Same shell as `/dashboard/questions` — wide enough for GroupLines' rows. */
+/**
+ * Same shell as `/dashboard/questions`, and for the same reason: GroupLines'
+ * five-column row (date, description, amount, category, "Statement") needs
+ * `max-w-3xl` (768px), or the description column wraps character by
+ * character into an unreadable ribbon — see the full comment on that page's
+ * own `PAGE_SHELL`. `bank`, `review` and `return` were narrowed to `max-w-2xl`
+ * in an earlier pass of this same refactor and then widened back here, so
+ * every step of the journey converges on the GroupLines floor, not below it.
+ */
 const PAGE_SHELL =
-  // max-w-2xl: one measure across every step of this journey. See the note on
-  // the bank step. This page was the widest of the four at 3xl.
-  "mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * One retry card for any read this page cannot proceed without — the categorise

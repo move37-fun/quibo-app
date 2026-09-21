@@ -19,23 +19,25 @@ const PAGES = [
 ];
 
 describe("stepped journey body width", () => {
-  it.each(PAGES)("%s uses max-w-2xl for its body shell", (page) => {
+  it.each(PAGES)("%s uses max-w-3xl for its body shell", (page) => {
     const src = readFileSync(join(process.cwd(), page), "utf8");
     // The body shell is the mx-auto container that is NOT the hero. A
     // value-based filter (excluding literal "3xl") is vacuous here: it
-    // yields zero matches on questions/page.tsx, whose (pre-fix) body shell
-    // is ITSELF 3xl with no separate hero to distinguish it from, and it
-    // still lets the hero <h1>/<p> on the other three pages leak through as
-    // false shells. Heroes in this flow are structurally distinct instead:
-    // every hero container pairs `w-full` with `text-center`, and no body
-    // shell ever does, so filtering on that combination isolates the real
-    // body shell regardless of its current width value.
+    // yields zero matches on questions/page.tsx, whose body shell is ITSELF
+    // 3xl with no separate hero to distinguish it from, and it still lets
+    // the hero <h1>/<p> on the other three pages leak through as false
+    // shells. Heroes in this flow are structurally distinct instead: every
+    // hero container pairs `w-full` with `text-center`, and no body shell
+    // ever does, so filtering on that combination isolates the real body
+    // shell regardless of its current width value — including now that the
+    // body shell and the hero share the same 3xl value on every page (see
+    // the GroupLines floor: app/dashboard/questions/page.tsx's PAGE_SHELL).
     const shells = [...src.matchAll(/"([^"]*mx-auto[^"]*max-w-(\w+)[^"]*)"/g)]
       .filter((m) => m[1].includes("w-full") && !m[1].includes("text-center"))
       .map((m) => m[2]);
     expect(shells.length).toBeGreaterThan(0);
     for (const width of shells) {
-      expect(width).toBe("2xl");
+      expect(width).toBe("3xl");
     }
   });
 });

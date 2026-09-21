@@ -195,17 +195,25 @@ Body shells across the stepped flow:
 
 | Page | Today | Target |
 | --- | --- | --- |
-| `bank` | `max-w-xl` | `max-w-2xl` |
-| `review` | `max-w-xl` | `max-w-2xl` |
-| `questions` | `max-w-3xl` | `max-w-2xl` |
-| `return` | `max-w-2xl` | unchanged |
+| `bank` | `max-w-xl` | `max-w-3xl` |
+| `review` | `max-w-xl` | `max-w-3xl` |
+| `questions` | `max-w-3xl` | unchanged |
+| `return` | `max-w-2xl` | `max-w-3xl` |
 
 Heroes already agree at `max-w-3xl` and are left alone. `JourneyRail` goes in the
 same slot (directly above the page heading, `mb-2`) on each, which is where
 `questions` and `return` already put it.
 
-`max-w-2xl` is the target because the money step already uses it and it is the
-narrower, more readable measure for the long-form question copy.
+**Corrected during Task 3 review (fix round 1):** this table originally targeted
+`max-w-2xl`, reasoning "the money step already uses it and it is the narrower,
+more readable measure". That target was wrong: `questions/page.tsx` renders the
+same `GroupLines` five-column row (date, description, amount, category,
+"Statement") that forced `/dashboard/questions`'s own `PAGE_SHELL` up to
+`max-w-3xl` on 10 Sep 2026 — narrowing it back to `2xl` wraps the description
+column character by character into an unreadable ribbon (see that page's own
+`PAGE_SHELL` comment). `max-w-3xl` is the actual target, because it is the one
+value that both satisfies "all four steps agree" and respects that documented
+768px floor; `2xl` never satisfied the second constraint.
 
 ### 4. Category grouping
 
