@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorize/types";
+import { buildExpenseForm } from "@/lib/expense-form/build";
+import { formatPence } from "@/lib/expense-form/copy";
+import {
+  SPECIMEN_VAN,
+  specimenAnswers,
+  specimenProposals,
+} from "@/lib/expense-form/specimen-fixture";
+import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
+import { CategoryCardGroup } from "./CategoryCardGroup";
+
+// A stub proof of case ownership — the group only threads this straight
+// through to the unmodified ExpenseCardView, never reads it itself.
+const OWNERSHIP = { kind: "token", token: "tok" } as const;
+
+// No router in jsdom; ExpenseCardView reaches for next/navigation's
+// useRouter() when it saves — same stand-in ExpenseFormPage.test.tsx and
+// QuestionRunner.test.tsx use.
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+afterEach(() => {
+  cleanup();
+  refresh.mockClear();
+});
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    ),
+  );
+});
+
+/**
+ * Two merchant groups that both title as "Tools & materials" —
+ * `presentationCategoryFor` maps BOTH "materials" and "tools_and_equipment"
+ * to "tools_materials", which is exactly the case this component exists to
+ * disambiguate (two sibling cards, same heading, no way to tell them apart).
+ * Rich's specimen fixture does not contain two same-category groups (each of
+ * its six proposal-producing groups maps to a distinct presentation
+ * category), so this is a small hand-built fixture rather than a slice of it.
+ */
+function twoSameCategoryCards(): readonly ExpenseCard[] {
+  const built = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "travis-perkins",
+          exampleDescription: "TRAVIS PERKINS",
+          lines: [
+            {
+              date: "2026-01-05",
+              description: "TRAVIS PERKINS",
+              moneyOutPence: 50_000,
+            },
+          ],
+          totalPence: 50_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Builders' merchant.",
+        },
+      }),
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "SCREWFIX",
+          lines: [
+            {
+              date: "2026-01-12",
+              description: "SCREWFIX",
+              moneyOutPence: 12_000,
+            },
+          ],
+          totalPence: 12_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Tool supplier.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  }).cards;
+  return built.filter(
+    (card) => card.presentationCategory === "tools_materials",
+  );
+}
+
+function specimenCards(): readonly ExpenseCard[] {
+  return buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: specimenAnswers(),
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+    isSpecimen: true,
+  }).cards;
+}
+
+function renderGroup(
+  cards: readonly ExpenseCard[],
+  title = "Tools & materials",
+) {
+  return render(
+    <CategoryCardGroup
+      title={title}
+      cards={cards}
+      valuesFor={() => new Map<string, CardAnswerValue>()}
+      onChange={() => {}}
+      onSave={() => {}}
+      onSavePair={() => {}}
+      ownership={OWNERSHIP}
+      ledgerRows={[]}
+    />,
+  );
+}
+
+describe("CategoryCardGroup", () => {
+  it("renders several merchants under ONE category trigger", async () => {
+    const cards = twoSameCategoryCards();
+    expect(cards.length).toBe(2);
+    renderGroup(cards);
+
+    const triggers = screen.getAllByRole("button", {
+      name: /Tools & materials/,
+    });
+    expect(triggers).toHaveLength(1);
+
+    // Both cards default to "needs_answer" (no answers supplied), so the
+    // category already opens on mount; only click if it does not, so this
+    // test exercises the grouping invariant regardless of that unrelated
+    // (separately tested) default-open behaviour.
+    if (triggers[0].getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(triggers[0]);
+    }
+
+    for (const card of cards) {
+      // Anchored: an unanchored regex also matches ExpenseCardView's own
+      // "See N payment(s) from <merchant>" statement-opener button once the
+      // panel is open (its accessible name contains the merchant name as a
+      // substring), which is a second match this query must not accept.
+      expect(
+        screen.getByRole("button", {
+          name: new RegExp(`^${card.merchants[0]}`),
+        }),
+      ).toBeTruthy();
+    }
+  });
+
+  it("flattens straight to the card when a category holds exactly one merchant", () => {
+    const cards = twoSameCategoryCards().slice(0, 1);
+    expect(cards).toHaveLength(1);
+    const { container } = renderGroup(cards);
+
+    // No MerchantSection wrapper: querying by role/name here would also
+    // match ExpenseCardView's own unrelated "See the N payments from
+    // <merchant>" statement-opener button, so assert on this component's
+    // own data-slot instead of on any button naming the merchant.
+    expect(
+      container.querySelector('[data-slot="merchant-section"]'),
+    ).toBeNull();
+  });
+
+  it("opens by default when a card in the category still needs an answer", () => {
+    const cards = specimenCards().filter(
+      (card) => card.status === "needs_answer",
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    renderGroup(cards, cards[0].title);
+
+    // Base UI's real open-state hook: `data-panel-open` is present (empty
+    // string) when open, entirely absent — not "false" — when closed.
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(cards[0].title),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(true);
+  });
+
+  it("stays collapsed when nothing in the category needs an answer", () => {
+    const cards = specimenCards().filter(
+      (card) => card.status !== "needs_answer",
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    renderGroup(cards, cards[0].title);
+
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(cards[0].title),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+  });
+
+  it("totals the group's statement amount on the trigger", () => {
+    const cards = twoSameCategoryCards();
+    const total = cards.reduce(
+      (sum, card) => sum + card.statementTotalPence,
+      0,
+    );
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: /Tools & materials/,
+    });
+    // formatPence(total) is only part of the trigger's text ("N to answer ·
+    // £X.XX" are two sibling text nodes in one span), so a substring check
+    // on the trigger's own textContent rather than an exact getByText match.
+    expect(trigger.textContent).toContain(formatPence(total));
+  });
+});
