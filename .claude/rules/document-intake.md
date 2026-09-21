@@ -342,26 +342,41 @@ belongs to this area.
 
 - **Calling `createUploadLink` without first asking `findActiveTokenForLead`** — it mints unconditionally. There is no "get or create": every call on a lead that already holds a live token produces a **second** live 90-day credential, and because `findActiveTokenForLead` returns only the most recently created row while `revokeUploadLink` is keyed on the lead id, the older one becomes unreachable but stays open. Stage 2 ("one lead per email", 15 Sep 2026) removed the *caller* that did this on the web capture path and taught `lib/leads/return-link.ts` to reuse first and mint only when there is none — **it did not change this helper**, so the next caller wired without that check reintroduces the duplicate-token half of the bug on its own. Nothing reports it: both tokens work, and the surplus one simply sits in `cis_documents` unreferenced. **Do instead:** ask `findActiveTokenForLead` first and mint only on null, the way `sendReturnLink` does; if you need to know whether *this* call generated a credential (for an audit row, say), keep the mint result in its own variable rather than collapsing it into the token.
 
-- **Reading `hasArtifact("cis_documents")` as "has this subbie dealt with the CIS
-  step?"** — since 15 Sep 2026 (Stage 3) there are two ways past that station and
-  `hasArtifact` only knows one. `cis_skipped_at` records a subbie who told us they have
-  no CIS statements, and it deliberately does NOT satisfy `hasArtifact`, because that
-  predicate drives the rail's `done` versus `passed_without_sending` and a skip rendered
-  as `done` claims we hold documents that do not exist. `stationPassed`
-  ([lib/journey/stations.ts](../../lib/journey/stations.ts)) is the wider predicate and
-  the one `positionFromArtifacts` uses to advance past the station. **Do instead:** ask
-  `stationPassed` when you mean "are they past it" and `hasArtifact` when you mean "do we
-  hold it", and never add `cis_skipped_at` to the two arrival markers (`submitted_at` /
-  `statements_received_at`) documented above.
+- ⛔ **Rebuilding an "I have no CIS statements" control of any kind** — there were two,
+  and BOTH were removed on 21 Sep 2026 (Gabriel: *"Remove this button and keep the
+  dropzone uploader optional, as it already is, just like the credit card statements
+  uploader"*). The one on `DocumentUploadCard` swapped the CIS drop zone for a "skipped"
+  panel AND recorded `cis_skipped_at`, so the panel returned on every later visit: a
+  subbie who pressed it once and then found a statement had **no way back to the zone**.
+  `CisSkipButton` was the other, and it had already been dead — its mount sat inside
+  `CisStepBody`'s NON-stepped return behind `stepped &&`, which the `if (stepped)` above
+  has already taken, so it could not render on either branch. All three families are
+  simply optional now: declining is pressing send with nothing in that zone, which needs
+  no record. **Do instead:** if a station ever needs to know someone has nothing to send,
+  derive it from what they did, never from a stored flag that outlives the moment. The
+  two arrival markers (`submitted_at` / `statements_received_at`) documented above stay
+  the only CIS evidence.
+  - ⚠️ **`cis_skipped_at` IS NOW UNWRITABLE, AND ITS READERS HAVE NO READER.**
+    `POST /api/upload/cis-skip` is deleted, so `recordCisSkip` has no caller; `cisSkippedAt`
+    was already documented as orphaned; and `loadCaseArtefacts`'s `cisSkipped` count plus
+    `JourneyKnowledge.cisSkipped` now feed nothing. They are a scheduled deletion, kept one
+    release only because the column holds staging rows. Do not wire anything new to them.
+  - ⚠️ **The station half of the old trap was ALREADY stale before this.** There is no
+    `cis_documents` station: the five-station rail (#586) collapsed the document stations
+    into one `documents`, and `hasArtifact("documents")` is `statementBatchCount > 0` —
+    **bank statements only**. So no skip marker was needed to pass the station even
+    before the control went, which is why removing it strands nobody.
 
 - **Passing a handler to `CisStatementUploadForm` from a Server Component to get its skip
   button** — the `onSkip` prop is real and renders "I'll do this later", which makes it
   look like the intended door. It is not reachable from any `/upload/[token]` page: those
   are Server Components, and any function prop throws at render as the masked React
   error #441, which neither `tsc` nor the jsdom suite can see because the tests render
-  the form directly rather than across an RSC boundary. **Do instead:** mount
-  [components/upload/CisSkipButton.tsx](../../components/upload/CisSkipButton.tsx), which
-  is a Client Component and owns its own handler.
+  the form directly rather than across an RSC boundary. ⚠️ **This used to end "Do
+  instead: mount `components/upload/CisSkipButton.tsx`", which is now advice to mount a
+  DELETED file** — see the entry above. **Do instead:** nothing. There is no skip control
+  to reach, and `onSkip` is a prop with no remaining caller rather than a door you are
+  failing to open.
 
 - **"Helpfully" telling the statement-parse model what the reconciliation gate checks** — adding `opening + money in − money out must equal the closing balance` to a prompt in [lib/statement-parse/](lib/statement-parse/) reads like an accuracy improvement and is the one edit that destroys the whole design. A model that knows the identity will **satisfy** it, inventing the transaction that closes the gap — so the gate passes, the figures look complete, and a fabricated expense lands on a tax return. Independent verification only works while the verifier's rule is unknown to the producer, which is why the prompt states absolute prohibitions ("every number must be printed on the document") and never a relationship between figures. Nothing about the output *looks* wrong when this breaks — that is the danger. `RECONCILIATION_LEAK_MARKERS` in [lib/statement-parse/protocol.ts](lib/statement-parse/protocol.ts) plus a "NEVER states the reconciliation rule" test per document type now fail CI on any such phrase; the marker list has its own non-empty test, because emptying it would make those assertions pass vacuously. Related trap in the same directory: reintroducing float money (`Math.round(parseFloat(s) * 100)`, or amounts as JSON numbers) silently forces a tolerance onto an equality check, and a tolerance is exactly what lets a small genuinely-missing transaction through.
 
@@ -440,7 +455,7 @@ belongs to this area.
 > Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026. CLAUDE.md keeps the flag-state table, the
 > two type-level invariants and the traps that produce a wrong-but-reconciling return.
 
-The tokenised journey was **TWO document pages since 14 Sep 2026 (#557), not one**, and since 15 Sep 2026 (Stage 3) that is only half true, gated on `TOKEN_JOURNEY_STEPPED` (`config/token-journey.ts`, default-closed, staging only — see the flag-state table in [CLAUDE.md](../../CLAUDE.md)). **With the flag off (production, and code by default):** [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) carries the in-flow `"cis"` form (files only, no identity) and links onward to [app/upload/[token]/bank/page.tsx](app/upload/%5Btoken%5D/bank/page.tsx), which carries the repeatable bank-statement form — the two-pages picture below. **With the flag on (staging):** `/upload/[token]` renders no form at all and becomes a redirector to whichever step the subbie's artefacts imply; the CIS form moves to its own `/upload/[token]/cis` route (gaining a durable "I have no CIS statements" control, `cis_skipped_at` — see the trap below), a new `/upload/[token]/review` step is inserted between the document stations and `/questions`, and — since Stage 4, 16 Sep 2026 — **`/upload/[token]/return` closes the journey**. One family per page, so the rail's document stations each have a page to open.
+The tokenised journey was **TWO document pages since 14 Sep 2026 (#557), not one**, and since 15 Sep 2026 (Stage 3) that is only half true, gated on `TOKEN_JOURNEY_STEPPED` (`config/token-journey.ts`, default-closed, staging only — see the flag-state table in [CLAUDE.md](../../CLAUDE.md)). **With the flag off (production, and code by default):** [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) carries the in-flow `"cis"` form (files only, no identity) and links onward to [app/upload/[token]/bank/page.tsx](app/upload/%5Btoken%5D/bank/page.tsx), which carries the repeatable bank-statement form — the two-pages picture below. **With the flag on (staging):** `/upload/[token]` renders no form at all and becomes a redirector to whichever step the subbie's artefacts imply; the CIS form moves to its own `/upload/[token]/cis` route (which gained a durable "I have no CIS statements" control writing `cis_skipped_at`, and **lost it again on 21 Sep 2026** — all three drop zones are simply optional now; see the trap below), a new `/upload/[token]/review` step is inserted between the document stations and `/questions`, and — since Stage 4, 16 Sep 2026 — **`/upload/[token]/return` closes the journey**. One family per page, so the rail's document stations each have a page to open.
 
 ⛔ **THE CLOSE IS WHERE THE MONEY IS, AND IT NEEDS NO SIGN-IN.** `/upload/[token]/return` shows the return we prepared as a **watermarked preview** (`POST /api/upload/return-preview` → `fillPreviewReturnPdf`: `PREVIEW: not for filing` on every page, identity stripped twice, and no name at all since `LeadStore` exposes no name reader), takes a card (`POST /api/billing/setup-intent` on the token proof), authorises the figure and charges the filing fee (`POST /api/dashboard/authorize` on the token proof), then runs the declaration gate, the SA100 identity form and the clean return, all on that one page. Its gate is `TOKEN_JOURNEY_STEPPED` **and** `PAPER_POST_FLOW_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF`, and deliberately **not** `CUSTOMER_DASHBOARD_ENABLED`. ⚠️ The preview route checks only the last two, so in production it serves a stamped preview while the page that would show it 404s. ⚠️ **The page gates on the FIGURE, never on position** (the redirector reaches `form` off one answered question) **and on the preview having actually rendered**, because that route refuses in three places — `turnover_above_short_form_limit`, `net_loss`, `unsupported_form_year` — which neither the page's own gate nor the authorise route can see. Offering a card for a document `/api/prepared-return` would then refuse is the most damaging possible moment to refuse. Between them they hand source documents over as **files + metadata only** at the point of upload (the two CIS arrival markers: the CIS-document-upload bullet above; the full door count: [CLAUDE.md](../../CLAUDE.md)'s Document Intake section). ⚠️ **The calculator had its own versions of both** — a bank-statement step and an in-flow `"cis"` step, inside `components/Calculator.tsx` — **until Stage 1 removed them, 14 Sep 2026**: `CALC_STEPS` no longer includes either, so these tokenised pages are now the only route in for both file kinds, in either world. Bank statements' ownership type still carries **three** proofs — this used to say two:
 a calculator session (now unconstructed in production, for the same reason), that upload token, or a signed-in customer's own verified

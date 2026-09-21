@@ -136,8 +136,6 @@ export default async function CisStepPage({
         status={result.status}
         stations={stations}
         stepped
-        cisDocumentsReceived={artifacts?.cisDocumentsReceived ?? false}
-        cisSkipped={artifacts?.cisSkipped ?? false}
         statementBatchReceived={bankStatementsReceived}
         taxYear={taxYear}
         reviewHref={

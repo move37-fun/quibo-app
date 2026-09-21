@@ -16,8 +16,8 @@ import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
+  MAX_STATEMENT_FILES,
 } from "@/config/uploads";
-import type { StatementSourceType } from "@/lib/uploads/files";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 /**
@@ -29,10 +29,14 @@ import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
  * subbie who had already sent everything to fill in accounts and periods again
  * to add one late statement.
  *
- * ⛔ THIS IS NOT A NEW DOOR. It posts to `/api/bank-statements/submit-by-token`,
- * the same route, with the same ownership proof (the token, in the BODY, never a
- * header) and the same consent wording as the bank step. No new validation path
- * exists for these files, and the server still re-checks everything.
+ * ⛔ THIS IS NOT A NEW DOOR, FOR ANY OF THE THREE FAMILIES. It posts to the same
+ * routes the document step already posts to — `/api/bank-statements/submit-by-token`
+ * for bank and card files, `/api/cis-documents/statements-by-token` for CIS ones
+ * (added 21 Sep 2026) — with the same ownership proof (the token, in the BODY,
+ * never a header) and the same consent wording. No new validation path exists for
+ * these files, and the server still re-checks everything. Both routes are
+ * repeatable and neither claims the token, which is what makes "add one more"
+ * safe to offer at all.
  *
  * ⚠️ IT IS ONLY CORRECT ON TOP OF THE BATCH MERGE (16 Sep 2026). Each send
  * creates a NEW batch; while `loadCaseProposals` read the newest batch alone,
@@ -53,45 +57,70 @@ import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
  */
 
 /**
- * The form field each family's files ride, which is the ONE thing that differs
- * between the two mounts.
+ * The three families this control can add to.
+ *
+ * ⛔ DELIBERATELY NOT `StatementSourceType`, WHICH THIS USED TO BE. That type is
+ * the `parsed_statements.source_type` domain vocabulary — bank and credit card,
+ * the two families that share a table, a parse pipeline and a batch. CIS
+ * statements are none of those: a different table, a different route, a
+ * different pipeline. Widening the domain type to carry a presentation family
+ * would let a CIS file be handed to something expecting a parsed bank or card
+ * statement, so the union stops here, at the component that needs all three.
+ */
+export type AddMoreFamily = "bank" | "credit_card" | "cis";
+
+/**
+ * Where each family's batch goes, and under which field name.
  *
  * ⛔ THE ZONE A FILE LANDS IN IS ITS SOURCE TYPE, and the server builds its
  * `sourceType` key by key from these field names. A card statement posted as
  * `files` would be stored as a bank statement, and a card's identity is INVERTED
  * against a bank's: its purchases would be recorded as INCOME and the bill
- * payment as the expense, and the arithmetic would still reconcile. Keyed off the
- * discriminated `family` prop rather than a boolean so a third family cannot be
- * added without naming its field here.
+ * payment as the expense, and the arithmetic would still reconcile.
+ *
+ * ⚠️ CIS IS THE ONE THAT CHANGES THE ENDPOINT, NOT JUST THE FIELD. It uses
+ * `files` exactly as the bank family does, so keying only on the field name
+ * would post CIS statements to the bank route and store them as bank
+ * statements — reconciling against the wrong identity entirely. Endpoint and
+ * field are one record for that reason: neither can be set without the other.
+ * Both routes take the token in the BODY and are repeatable; neither claims it.
  */
-const FIELD_NAME: Record<StatementSourceType, string> = {
-  bank: "files",
-  credit_card: "cardFiles",
-};
+const DESTINATION: Record<AddMoreFamily, { endpoint: string; field: string }> =
+  {
+    bank: { endpoint: "/api/bank-statements/submit-by-token", field: "files" },
+    credit_card: {
+      endpoint: "/api/bank-statements/submit-by-token",
+      field: "cardFiles",
+    },
+    cis: { endpoint: "/api/cis-documents/statements-by-token", field: "files" },
+  };
 
 /**
- * Per-family caps, matching the route's own. The two are genuinely separate
+ * Per-family caps, matching each route's own. They are genuinely separate
  * constants (see config/uploads.ts) and must not collapse into one here.
  */
-const MAX_FILES: Record<StatementSourceType, number> = {
+const MAX_FILES: Record<AddMoreFamily, number> = {
   bank: MAX_BANK_STATEMENT_FILES,
   credit_card: MAX_CARD_STATEMENT_FILES,
+  cis: MAX_STATEMENT_FILES,
 };
 
 /** What each zone collects. Required by FileDropzone, never defaulted. */
-const PROMPT: Record<StatementSourceType, string> = {
+const PROMPT: Record<AddMoreFamily, string> = {
   bank: "Add more bank statements",
   credit_card: "Add more credit card statements",
+  cis: "Add more CIS statements",
 };
 
 /**
- * Disambiguates the two triggers for a screen reader listing the page's buttons:
- * both read "Add more" visually, and the section heading above them is not part
- * of either button's accessible name.
+ * Disambiguates the three triggers for a screen reader listing the page's
+ * buttons: all read "Add more" visually, and the section heading above them is
+ * not part of any button's accessible name.
  */
-const TRIGGER_LABEL: Record<StatementSourceType, string> = {
+const TRIGGER_LABEL: Record<AddMoreFamily, string> = {
   bank: "Add more bank statements",
   credit_card: "Add more credit card statements",
+  cis: "Add more CIS statements",
 };
 
 export function AddMoreStatements({
@@ -102,7 +131,7 @@ export function AddMoreStatements({
 }: {
   /** The ownership proof. Goes in the body; never a header, never a lead id. */
   token: string;
-  family: StatementSourceType;
+  family: AddMoreFamily;
   /**
    * Called once the batch is stored. The review list restarts its poll here, so
    * the new files appear as "waiting to be read" and animate exactly like the
@@ -140,12 +169,15 @@ export function AddMoreStatements({
     // columns), and it is not the blocker it first looks like: a reconciled
     // statement carries its own machine-read period, which is a better basis for
     // any future overlap check than a customer-typed one that was always optional.
-    for (const file of selected.files) body.append(FIELD_NAME[family], file);
+    // Endpoint and field read from ONE record, in one statement, so a family can
+    // never be posted to the wrong route under the right field name.
+    const { endpoint, field } = DESTINATION[family];
+    for (const file of selected.files) body.append(field, file);
 
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header: the browser sets the multipart boundary itself.
-      const res = await fetch("/api/bank-statements/submit-by-token", {
+      const res = await fetch(endpoint, {
         method: "POST",
         body,
       });

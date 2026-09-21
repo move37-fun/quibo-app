@@ -24,8 +24,6 @@ function renderCard(
     <DocumentUploadCard
       token="tok"
       reviewHref="/upload/tok/review"
-      cisSkipped={false}
-      cisDocumentsReceived={false}
       bankStatementsReceived={false}
       {...overrides}
     />,
@@ -189,7 +187,24 @@ describe("DocumentUploadCard", () => {
     expect(assign).toHaveBeenCalledWith("/upload/tok/review");
   });
 
-  it("collapses the CIS zone into a skipped acknowledgement when requested", async () => {
+  /**
+   * THE DEAD END THIS REPLACED. Two tests used to live here, one pressing "I
+   * have no CIS statements" and one seeding the persisted skip, and both
+   * asserted the CIS file input was GONE afterwards — which is exactly the
+   * state a subbie could not get out of once they later found a statement.
+   * These assert the inverse, and the first one deliberately checks the zone
+   * survives a full send: the skip is gone, so nothing may remove that input.
+   */
+  it("offers no way to declare CIS statements absent: no skip control", () => {
+    renderCard();
+
+    expect(screen.queryByRole("button", { name: /no CIS statements/i })).toBe(
+      null,
+    );
+    expect(screen.getByLabelText("CIS statements")).toBeTruthy();
+  });
+
+  it("keeps the CIS zone open after a send that carried no CIS files", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(
@@ -198,35 +213,21 @@ describe("DocumentUploadCard", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { container } = renderCard();
 
-    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
-      pdf("cis.pdf"),
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
     ]);
-    fireEvent.click(
-      screen.getByRole("button", { name: "I have no CIS statements" }),
-    );
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /That's everything/ }));
 
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // Never posted, because there is no endpoint left to post a skip to.
+    expect(fetchMock.mock.calls.map((call) => call[0] as string)).not.toContain(
+      "/api/upload/cis-skip",
+    );
     expect(
       container.querySelector(
         'input[type="file"][aria-label="CIS statements"]',
       ),
-    ).toBeNull();
-    expect(screen.getByText("CIS statements skipped")).toBeTruthy();
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/upload/cis-skip",
-        expect.objectContaining({ method: "POST" }),
-      ),
-    );
-  });
-
-  it("starts in the compact state when the persisted CIS skip is present", () => {
-    const { container } = renderCard({ cisSkipped: true });
-
-    expect(
-      container.querySelector(
-        'input[type="file"][aria-label="CIS statements"]',
-      ),
-    ).toBeNull();
-    expect(screen.getByText("CIS statements skipped")).toBeTruthy();
+    ).not.toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
+  CisArrivalView,
   CustomerFileState,
   CustomerFileView,
   ParseProgress,
@@ -297,6 +298,242 @@ function FileRow({
   );
 }
 
+type CisFileView = CisArrivalView["files"][number];
+type KeyedCisFile = CisFileView & { key: string };
+
+/**
+ * A CIS file's state expressed in the marks the bank and card rows already use.
+ *
+ * ⚠️ THE TWO VOCABULARIES ARE GENUINELY DIFFERENT AND STAY THAT WAY. A CIS file
+ * is `waiting | reading | reconciled | failed | held`; a bank file is
+ * `waiting | read | unreadable | missing | held`. Collapsing them into one union
+ * would either lose `reading` (which the CIS copy below distinguishes from
+ * `waiting`) or invent a `missing` state CIS files cannot be in. What IS shared
+ * is the ICON, because two families of document being read by two pipelines must
+ * not look like two different kinds of progress to the person watching.
+ *
+ * `undefined` maps to `waiting` at the call site, not here: a file whose state we
+ * have not read yet is waiting as far as the screen is concerned, and it is the
+ * `stateReadFailed` flag — never a missing per-file state — that says we could
+ * not look.
+ */
+const CIS_MARK_STATE: Record<
+  NonNullable<CisFileView["state"]>,
+  CustomerFileState
+> = {
+  waiting: "waiting",
+  reading: "waiting",
+  reconciled: "read",
+  failed: "unreadable",
+  held: "held",
+};
+
+/** What each CIS state says in words, under the file's own name. */
+const CIS_STATE_COPY: Record<NonNullable<CisFileView["state"]>, string> = {
+  waiting: "Waiting to be read",
+  reading: "Reading this statement",
+  reconciled: "Read and checked",
+  failed: "We could not check this statement. Please send it again below.",
+  held: "Held out of this review at your request",
+};
+
+/**
+ * One CIS statement's row, deliberately the same shape as `FileRow` above:
+ * mark, name, then a line of state copy.
+ *
+ * ⛔ NO HOLD CONTROL, AND THAT IS NOT AN OVERSIGHT. `FileRow`'s "Carry on
+ * without it" needs a `holdRef`, which only the bank pipeline mints
+ * (`/api/upload/statement-files/hold` resolves a batch and a file index). CIS
+ * statements are not in a batch, so there is nothing for that route to resolve;
+ * offering the button would be offering an action that cannot be carried out.
+ */
+function CisFileRow({ file }: { file: KeyedCisFile }) {
+  const state = file.state ?? "waiting";
+  return (
+    <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
+      <span className="flex items-center gap-2">
+        <FileStateMark state={CIS_MARK_STATE[state]} name={file.name} />
+        <span className="text-sm font-medium">{file.name}</span>
+      </span>
+      <span
+        className={cn(
+          "text-xs",
+          state === "failed" ? "text-destructive" : "text-muted-foreground",
+        )}
+        // Announced while it changes, matching the bank rows' own live region.
+        role={state === "reading" ? "status" : undefined}
+      >
+        {CIS_STATE_COPY[state]}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The three document families, as three disclosures inside ONE card.
+ *
+ * *"On the AI Review step, use one card for bank statements, CIS statements, and
+ * credit card statements … The card should have three collapsible groups in this
+ * order: Bank statements, CIS statements, then credit card statements. Do the
+ * same on the Questions step."* (Gabriel, staging, 21 Sep 2026.) CIS statements
+ * used to sit in a separate card ABOVE the bank one, so a subbie read about the
+ * same upload in two places with a coverage strip between them.
+ *
+ * ⛔ SHARED BY BOTH PRESENTATIONS ON PURPOSE. The review step and the other
+ * mounts each used to build their own group stack, which is how the CIS group
+ * came to exist in only one of them and how the two could have drifted on order.
+ * One definition, two call sites.
+ *
+ * ⚠️ A FAMILY WITH NO FILES RENDERS NO GROUP, rather than an empty one — so a
+ * subbie who sent only bank statements sees one heading, not three. The CIS
+ * group is the one exception: it also renders when we hold the arrival marker
+ * but could not list the files, because saying nothing there reads as "we never
+ * got them", which is the failure that section was built to remove.
+ */
+function DocumentFamilyGroups({
+  bankRows,
+  cisRows,
+  cardRows,
+  cis,
+  cisSent,
+  token,
+  showAddMore,
+  familiesDefaultOpen,
+  onRestart,
+  holdToken,
+}: {
+  bankRows: readonly KeyedFile[];
+  cisRows: readonly KeyedCisFile[];
+  cardRows: readonly KeyedFile[];
+  cis: CisArrivalView | null;
+  cisSent: string | null;
+  token: string;
+  showAddMore: boolean;
+  familiesDefaultOpen: boolean;
+  onRestart: () => void;
+  /** Present only where the hold action is wanted — the review step. */
+  holdToken?: string;
+}) {
+  /** "Send the missing page" is the concrete action when a file failed. */
+  const triggerText = (rows: readonly KeyedFile[]) =>
+    rows.some((file) => file.state === "unreadable")
+      ? "Send the missing page"
+      : "Add more";
+
+  return (
+    <div className="mt-4 space-y-4">
+      {bankRows.length > 0 && (
+        <DocumentFamilyGroup
+          title="Bank statements"
+          count={bankRows.length}
+          defaultOpen={familiesDefaultOpen}
+          trailing={
+            showAddMore ? (
+              <AddMoreStatements
+                token={token}
+                family="bank"
+                // The EXISTING restart handle, not a second progress mechanism:
+                // it clears the pending timer, resets the `polls` ceiling and
+                // ticks immediately, so new files appear as "waiting to be read"
+                // and animate exactly like the originals.
+                onSent={onRestart}
+                triggerText={triggerText(bankRows)}
+              />
+            ) : undefined
+          }
+        >
+          <ul className="space-y-2">
+            {bankRows.map((file) => (
+              <FileRow
+                key={file.key}
+                file={file}
+                token={holdToken}
+                onRestart={onRestart}
+              />
+            ))}
+          </ul>
+        </DocumentFamilyGroup>
+      )}
+
+      {cis && (
+        // ⚠️ `count={… || undefined}`, NOT the bare count. `cis.files.length` is
+        // exactly 0 in the state just below, where the row proved the arrival
+        // but the storage listing did not answer — the reassurance "We've got
+        // your CIS statements" would otherwise sit under a heading reading
+        // "CIS statements (0)", contradicting it.
+        <DocumentFamilyGroup
+          title="CIS statements"
+          count={cisRows.length || undefined}
+          defaultOpen={familiesDefaultOpen}
+          trailing={
+            showAddMore ? (
+              <AddMoreStatements
+                token={token}
+                family="cis"
+                onSent={onRestart}
+                triggerText={
+                  cisRows.some((file) => file.state === "failed")
+                    ? "Send it again"
+                    : "Add more"
+                }
+              />
+            ) : undefined
+          }
+        >
+          {cisRows.length > 0 ? (
+            <>
+              {cisSent && (
+                <p className="text-muted-foreground text-sm">{cisSent}</p>
+              )}
+              <ul className="mt-2 space-y-2">
+                {cisRows.map((file) => (
+                  <CisFileRow key={file.key} file={file} />
+                ))}
+              </ul>
+            </>
+          ) : (
+            // The row proved the arrival and the storage listing did not
+            // answer. Naming nothing is right; saying nothing would read as
+            // "we never got them", which is the failure this exists to remove.
+            <p className="text-muted-foreground text-sm">
+              We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
+            </p>
+          )}
+        </DocumentFamilyGroup>
+      )}
+
+      {cardRows.length > 0 && (
+        <DocumentFamilyGroup
+          title="Credit card statements"
+          count={cardRows.length}
+          defaultOpen={familiesDefaultOpen}
+          trailing={
+            showAddMore ? (
+              <AddMoreStatements
+                token={token}
+                family="credit_card"
+                onSent={onRestart}
+                triggerText={triggerText(cardRows)}
+              />
+            ) : undefined
+          }
+        >
+          <ul className="space-y-2">
+            {cardRows.map((file) => (
+              <FileRow
+                key={file.key}
+                file={file}
+                token={holdToken}
+                onRestart={onRestart}
+              />
+            ))}
+          </ul>
+        </DocumentFamilyGroup>
+      )}
+    </div>
+  );
+}
+
 /**
  * "How far have you got with my statements?" — the watched per-file list.
  *
@@ -432,9 +669,14 @@ type ParseProgressNext = {
    * bank-upload control at all, and giving them one here would be a new door
    * arriving by default rather than by decision.
    *
-   * The CIS group never gets one on any mount: its files go to a different
-   * route with different semantics, and the CIS step is repeatable and
-   * reachable from the rail.
+   * ⚠️ THE CIS GROUP GETS ONE TOO SINCE 21 SEP 2026, and this used to say it
+   * "never gets one on any mount". *"Add a button to let users add more CIS
+   * statements at the AI review step."* (Gabriel.) Its files do go to a
+   * different route with different semantics, which is why `AddMoreStatements`
+   * carries a per-family endpoint rather than assuming the bank one — but that
+   * difference is the reason to name the route, not a reason to withhold the
+   * control from the one screen where a subbie is looking at the list and
+   * realises one is missing.
    */
   showAddMore?: boolean;
   /**
@@ -499,7 +741,10 @@ function ReviewDestination({
   token,
   nextHref,
   bankRows,
+  cisRows,
   cardRows,
+  cis,
+  cisSent,
   showBlocked,
   showAddMore,
   familiesDefaultOpen,
@@ -511,7 +756,10 @@ function ReviewDestination({
   token: string;
   nextHref?: string | null;
   bankRows: readonly KeyedFile[];
+  cisRows: readonly KeyedCisFile[];
   cardRows: readonly KeyedFile[];
+  cis: CisArrivalView | null;
+  cisSent: string | null;
   showBlocked: boolean;
   showAddMore: boolean;
   familiesDefaultOpen: boolean;
@@ -534,72 +782,20 @@ function ReviewDestination({
         <p className="mt-3 text-sm font-medium">
           {progress.read} of {progress.total} statements read
         </p>
-        <div className="mt-4 space-y-4">
-          {bankRows.length > 0 && (
-            <DocumentFamilyGroup
-              title="Bank statements"
-              count={bankRows.length}
-              defaultOpen={familiesDefaultOpen}
-              trailing={
-                showAddMore ? (
-                  <AddMoreStatements
-                    token={token}
-                    family="bank"
-                    onSent={onRestart}
-                    triggerText={
-                      bankRows.some((file) => file.state === "unreadable")
-                        ? "Send the missing page"
-                        : "Add more"
-                    }
-                  />
-                ) : undefined
-              }
-            >
-              <ul className="space-y-2">
-                {bankRows.map((file) => (
-                  <FileRow
-                    key={file.key}
-                    file={file}
-                    token={token}
-                    onRestart={onRestart}
-                  />
-                ))}
-              </ul>
-            </DocumentFamilyGroup>
-          )}
-          {cardRows.length > 0 && (
-            <DocumentFamilyGroup
-              title="Credit card statements"
-              count={cardRows.length}
-              defaultOpen={familiesDefaultOpen}
-              trailing={
-                showAddMore ? (
-                  <AddMoreStatements
-                    token={token}
-                    family="credit_card"
-                    onSent={onRestart}
-                    triggerText={
-                      cardRows.some((file) => file.state === "unreadable")
-                        ? "Send the missing page"
-                        : "Add more"
-                    }
-                  />
-                ) : undefined
-              }
-            >
-              <ul className="space-y-2">
-                {cardRows.map((file) => (
-                  <FileRow
-                    key={file.key}
-                    file={file}
-                    token={token}
-                    onRestart={onRestart}
-                  />
-                ))}
-              </ul>
-            </DocumentFamilyGroup>
-          )}
-        </div>
+        <DocumentFamilyGroups
+          bankRows={bankRows}
+          cisRows={cisRows}
+          cardRows={cardRows}
+          cis={cis}
+          cisSent={cisSent}
+          token={token}
+          showAddMore={showAddMore}
+          familiesDefaultOpen={familiesDefaultOpen}
+          onRestart={onRestart}
+          // The review step is where the hold action belongs: it is the screen
+          // that shows a subbie a file we could not read.
+          holdToken={token}
+        />
       </div>
 
       <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
@@ -615,6 +811,19 @@ function ReviewDestination({
             <p>
               For credit card statements, we check previous balance + purchases
               − payments = new balance.
+            </p>
+          )}
+          {/* ⚠️ ADDED WITH THE COUNT BELOW (21 Sep 2026), not as decoration.
+              That count now includes CIS statements, so without this line the
+              panel names two families and then says "All 14 statements
+              checked" over three. A CIS statement has no running balance, so
+              it is genuinely a different check, and saying which one keeps the
+              sentence beneath it true. */}
+          {cisRows.length > 0 && (
+            <p>
+              For CIS statements, we check the figures on the statement itself:
+              gross − materials = the amount tax was taken off, and the
+              deduction matches the rate.
             </p>
           )}
         </div>
@@ -666,10 +875,14 @@ function ReviewDestination({
                 ))}
               </ul>
             )}
+            {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
+                now counts CIS statements too, and CIS statements produce no
+                spend lines at all — so that phrasing would have attributed
+                bank and card payments to a total including documents that
+                contributed none of them. The count was redundant anyway: the
+                per-family lists above already say what was read. */}
             <p className="mt-4 text-sm font-medium" role="status">
-              We read {progress.spendLines} payments across {progress.read}{" "}
-              {progress.read === 1 ? "statement" : "statements"}.{" "}
-              {progress.merchants}{" "}
+              We read {progress.spendLines} payments. {progress.merchants}{" "}
               {progress.merchants === 1 ? "thing needs" : "things need"} a
               decision from you.
             </p>
@@ -875,81 +1088,17 @@ export function ParseProgressList(
     key: `${i}-${file.name}`,
   }));
 
-  const cisStateCopy = (state: (typeof cisRows)[number]["state"]): string => {
-    switch (state) {
-      case "reading":
-        return "Reading this statement";
-      case "reconciled":
-        return "Read and checked";
-      case "failed":
-        return "We could not check this statement. Please send it again below.";
-      case "held":
-        return "Held out of this review at your request";
-      default:
-        return "Waiting to be read";
-    }
-  };
+  // The CIS state copy moved to `CIS_STATE_COPY`, beside the mark that has to
+  // agree with it, when the group moved into the shared card (21 Sep 2026).
 
   return (
     <div className="space-y-6">
-      {cis && (
-        <section
-          data-slot="cis-received"
-          aria-label="CIS statements we have"
-          className="border-border bg-card rounded-xl border p-5"
-        >
-          {/* The trigger names the same "CIS statements" the signed-in
-              dashboard uses, so the two surfaces cannot describe the same
-              documents differently — see DocumentFamilyGroup.tsx.
-
-              ⚠️ `|| undefined`, NOT the bare count (FIX 4, 15 Sep 2026).
-              `cis.files.length` is exactly `0` in the state right below,
-              where the row proved the arrival but the storage listing did
-              not answer — the reassurance "We've got your CIS statements"
-              would sit directly under a heading reading "CIS statements
-              (0)", contradicting it. */}
-          <DocumentFamilyGroup
-            title="CIS statements"
-            count={cis.files.length || undefined}
-            defaultOpen={familiesDefaultOpen}
-          >
-            {cis.files.length > 0 ? (
-              <>
-                {cisSent && (
-                  <p className="text-muted-foreground text-sm">{cisSent}</p>
-                )}
-                <ul className="mt-2 space-y-2">
-                  {cisRows.map((file) => (
-                    <li
-                      key={file.key}
-                      className="border-border border-b pb-2 text-sm font-medium last:border-b-0 last:pb-0"
-                    >
-                      <span className="font-medium">{file.name}</span>
-                      {file.state && (
-                        <span
-                          className="text-muted-foreground mt-1 block text-xs font-normal"
-                          role={file.state === "reading" ? "status" : undefined}
-                        >
-                          {cisStateCopy(file.state)}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              // The row proved the arrival and the storage listing did not
-              // answer. Naming nothing is right; saying nothing would read as
-              // "we never got them", which is the failure this whole section
-              // exists to remove.
-              <p className="text-muted-foreground text-sm">
-                We’ve got your CIS statements{cisSent ? `. ${cisSent}` : "."}
-              </p>
-            )}
-          </DocumentFamilyGroup>
-        </section>
-      )}
-
+      {/* ⛔ NO SEPARATE CIS CARD HERE ANY MORE (21 Sep 2026). A `cis-received`
+          section used to sit at the top of this stack, above the coverage strip
+          and above the bank card, so the same upload was described in two cards
+          with something else between them. The CIS group now sits inside the
+          one document card below, between bank and credit card — see
+          `DocumentFamilyGroups`. */}
       {coverage && (
         <section
           aria-label={`Statement coverage for ${taxYear}`}
@@ -983,14 +1132,23 @@ export function ParseProgressList(
         </section>
       )}
 
-      {hasBank &&
+      {/* ⚠️ `hasBank || cis`, NOT `hasBank` (21 Sep 2026). The CIS group lives
+          inside this card now, so gating the card on bank files alone would
+          render nothing at all for a subbie who has sent CIS statements and no
+          bank ones — the exact state the old separate CIS card existed to
+          cover. `!cis && !hasBank` above still returns null for a case with
+          neither, so an empty card is still unreachable. */}
+      {(hasBank || cis) &&
         (presentation === "destination" ? (
           <ReviewDestination
             progress={progress}
             token={token}
             nextHref={nextHref}
             bankRows={bankRows}
+            cisRows={cisRows}
             cardRows={cardRows}
+            cis={cis}
+            cisSent={cisSent}
             showBlocked={showBlocked}
             showAddMore={showAddMore}
             familiesDefaultOpen={familiesDefaultOpen}
@@ -1090,59 +1248,23 @@ export function ParseProgressList(
             )}
 
             {/* GROUPED BY FAMILY, so a long list does not push the rest of the
-          page down — see DocumentFamilyGroup.tsx. A family with no files
-          renders no group at all, rather than an empty one. */}
-            <div className="mt-4 space-y-4">
-              {bankRows.length > 0 && (
-                <DocumentFamilyGroup
-                  title="Bank statements"
-                  count={bankRows.length}
-                  defaultOpen={familiesDefaultOpen}
-                  trailing={
-                    showAddMore ? (
-                      <AddMoreStatements
-                        token={token}
-                        family="bank"
-                        // The EXISTING restart handle, not a second progress
-                        // mechanism: it clears the pending timer, resets the
-                        // `polls` ceiling and ticks immediately, so the new files
-                        // appear as "waiting to be read" and animate like the
-                        // originals.
-                        onSent={() => restartRef.current?.()}
-                      />
-                    ) : undefined
-                  }
-                >
-                  <ul className="space-y-2">
-                    {bankRows.map((file) => (
-                      <FileRow key={file.key} file={file} />
-                    ))}
-                  </ul>
-                </DocumentFamilyGroup>
-              )}
-              {cardRows.length > 0 && (
-                <DocumentFamilyGroup
-                  title="Credit card statements"
-                  count={cardRows.length}
-                  defaultOpen={familiesDefaultOpen}
-                  trailing={
-                    showAddMore ? (
-                      <AddMoreStatements
-                        token={token}
-                        family="credit_card"
-                        onSent={() => restartRef.current?.()}
-                      />
-                    ) : undefined
-                  }
-                >
-                  <ul className="space-y-2">
-                    {cardRows.map((file) => (
-                      <FileRow key={file.key} file={file} />
-                    ))}
-                  </ul>
-                </DocumentFamilyGroup>
-              )}
-            </div>
+          page down — see DocumentFamilyGroup.tsx. The same three groups, in the
+          same order, as the review step's own card: one definition, so the two
+          presentations cannot drift about which families exist or what order
+          they come in. */}
+            <DocumentFamilyGroups
+              bankRows={bankRows}
+              cisRows={cisRows}
+              cardRows={cardRows}
+              cis={cis}
+              cisSent={cisSent}
+              token={token}
+              showAddMore={showAddMore}
+              familiesDefaultOpen={familiesDefaultOpen}
+              onRestart={() => restartRef.current?.()}
+              // No `holdToken`: the hold action belongs to the review step, and
+              // these mounts have never offered it.
+            />
 
             {/* THE CATEGORISE STAGE, as ONE LINE FOR THE WHOLE BATCH — never a per-row
           badge. Categorising runs once over every file's grouped payments, so

@@ -11,15 +11,12 @@ import { CisStepBody } from "./CisStepBody";
 
 vi.mock("@/components/upload/DocumentUploadCard", () => ({
   DocumentUploadCard: ({
-    cisSkipped,
     bankStatementsReceived,
   }: {
-    cisSkipped: boolean;
     bankStatementsReceived: boolean;
   }) => (
     <fieldset
       aria-label="Document upload"
-      data-cis-skipped={String(cisSkipped)}
       data-bank-received={String(bankStatementsReceived)}
     />
   ),
@@ -55,39 +52,41 @@ const base = {
   stations: null,
   stepped: true,
   reviewHref: "/upload/tok/review",
-  cisSkipped: false,
 };
 
 describe("CisStepBody", () => {
   it("renders one consolidated upload card", () => {
-    render(<CisStepBody {...base} cisDocumentsReceived={false} />);
+    render(<CisStepBody {...base} />);
     expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
   });
 
-  it("passes persisted skip and statement state into the consolidated card", () => {
-    render(
-      <CisStepBody
-        {...base}
-        cisSkipped
-        cisDocumentsReceived={false}
-        statementBatchReceived
-      />,
-    );
+  it("passes statement state into the consolidated card", () => {
+    render(<CisStepBody {...base} statementBatchReceived />);
     const card = screen.getByRole("group", { name: "Document upload" });
-    expect(card.getAttribute("data-cis-skipped")).toBe("true");
     expect(card.getAttribute("data-bank-received")).toBe("true");
   });
 
   it("does not render a second completion action outside the card", () => {
-    render(
-      <CisStepBody
-        {...base}
-        cisDocumentsReceived={true}
-        statementBatchReceived
-      />,
-    );
+    render(<CisStepBody {...base} statementBatchReceived />);
     expect(
       screen.queryByRole("link", { name: /everything i've got/i }),
     ).toBeNull();
   });
+
+  /**
+   * ⛔ THE REGRESSION THIS PINS IS A RESURRECTED SKIP CONTROL, ON EITHER
+   * BRANCH. The old `CisSkipButton` mount sat inside the NON-stepped return
+   * behind `stepped &&`, so it could never render and no test caught that it
+   * had become dead — which is also why this asserts both branches rather than
+   * only the one staging runs.
+   */
+  it.each([true, false])(
+    "offers no CIS skip control (stepped: %s)",
+    (stepped) => {
+      render(<CisStepBody {...base} stepped={stepped} />);
+      expect(screen.queryByRole("button", { name: /no CIS statements/i })).toBe(
+        null,
+      );
+    },
+  );
 });

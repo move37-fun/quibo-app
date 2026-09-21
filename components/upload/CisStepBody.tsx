@@ -3,7 +3,6 @@ import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementU
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CisSkipButton } from "@/components/upload/CisSkipButton";
 import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
@@ -54,16 +53,17 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  * read and the rail construction, and hands the results down: this component
  * is pure presentation.
  *
- * `stepped` gates only the skip control below — new UI this step adds, with no
- * equivalent on the index page before the stepped journey existed.
+ * `stepped` chooses between the two whole layouts below: the consolidated
+ * three-zone `DocumentUploadCard`, or the flag-off index page's CIS-only form.
+ * It used to be described as gating "only the skip control", which was already
+ * wrong when #585 gave the stepped branch its own card and became misleading
+ * once that skip control went (21 Sep 2026).
  */
 export function CisStepBody({
   token,
   status,
   stations,
   stepped,
-  cisDocumentsReceived,
-  cisSkipped = false,
   statementBatchReceived = false,
   taxYear = null,
   reviewHref,
@@ -73,17 +73,11 @@ export function CisStepBody({
   stations: JourneyRailModel[] | null;
   stepped: boolean;
   /**
-   * Whether either CIS arrival marker has fired for this case.
-   *
-   * ⚠️ FALSE WHEN UNKNOWN, AND THAT DIRECTION IS DELIBERATE. An unreadable
-   * artefact read must still leave a subbie who genuinely has nothing to send
-   * a way past this step; withholding the control on a failed read would
-   * strand exactly the person it was built for. Showing it to someone who has
-   * already sent statements is the milder failure.
+   * ⚠️ `cisDocumentsReceived` AND `cisSkipped` BOTH WENT ON 21 SEP 2026, and
+   * only ever fed the skip control this step no longer has. Neither told the
+   * page anything it still acts on: what CIS statements we hold is reported by
+   * `ParseProgressList` from its own poll, which reads both arrival markers.
    */
-  cisDocumentsReceived: boolean;
-  /** Whether the subbie has explicitly said that CIS statements do not apply. */
-  cisSkipped?: boolean;
   statementBatchReceived?: boolean;
   taxYear?: string | null;
   reviewHref?: string;
@@ -139,8 +133,6 @@ export function CisStepBody({
               <DocumentUploadCard
                 token={token}
                 reviewHref={reviewHref}
-                cisSkipped={cisSkipped}
-                cisDocumentsReceived={cisDocumentsReceived}
                 bankStatementsReceived={statementBatchReceived}
               />
             </div>
@@ -274,22 +266,16 @@ export function CisStepBody({
                   : undefined
               }
             />
-            {/* THE SKIP CONTROL — gated on `stepped`, and now also withheld once the
-                statements are actually here. It used to be a plain sibling of the form,
-                so it survived the form swapping to its own acknowledgement and was still
-                there on a later visit: a button offering to say "I have none" directly
-                below a list of the twelve we hold (Gabriel, staging, 16 Sep 2026).
-                `CisSkipButton` records `cis_skipped_at`, which keeps the optional zone
-                collapsed on later visits. Recording one after statements arrived would
-                make that saved upload state contradictory. */}
-            {stepped && !cisDocumentsReceived && (
-              <div className="mt-4 text-center">
-                <CisSkipButton
-                  token={token}
-                  nextHref={`/upload/${encodeURIComponent(token)}/bank`}
-                />
-              </div>
-            )}
+            {/* ⛔ NO SKIP CONTROL, ON EITHER BRANCH (21 Sep 2026). A
+                `CisSkipButton` used to sit here behind `stepped &&` — inside
+                the NON-stepped return, which `if (stepped)` above has already
+                taken, so it could never render and was dead from the day #585
+                moved the stepped branch onto `DocumentUploadCard`. Declining
+                is now pressing send with nothing in the CIS zone, everywhere:
+                see `DocumentUploadCard`'s own note for why a recorded skip was
+                the wrong shape. The unconditional "Next" button below is what
+                keeps this page from trapping a subbie with no CIS statements,
+                and always was. */}
           </>
         ) : status === "expired" ? (
           <MessagePanel
