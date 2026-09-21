@@ -1,4 +1,8 @@
-import type { ExpenseCard, ExpenseForm } from "./types";
+import {
+  ALWAYS_OPEN_CARD_ID,
+  type ExpenseCard,
+  type ExpenseForm,
+} from "./types";
 
 /**
  * Actionable statement cards in the order that protects the most value first.
@@ -10,7 +14,7 @@ export function statementSweepCards(form: ExpenseForm): readonly ExpenseCard[] {
   return form.cards
     .filter(
       (card) =>
-        card.id !== "additional_expenses" &&
+        card.id !== ALWAYS_OPEN_CARD_ID &&
         card.status === "needs_answer" &&
         !card.askedBelow &&
         // High-confidence proposal groups keep their existing batched

@@ -65,10 +65,11 @@ import {
   workUseFromPence,
 } from "@/lib/expense-form/percent";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
-import type {
-  CardAnswerValue,
-  CardField,
-  ExpenseCard,
+import {
+  ALWAYS_OPEN_CARD_ID,
+  type CardAnswerValue,
+  type CardField,
+  type ExpenseCard,
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
@@ -1717,7 +1718,7 @@ function pendingConfirmDraft(
  * is not being read.
  */
 function cardStatusLine(card: ExpenseCard): string {
-  if (card.id === "additional_expenses") return FORM_COPY.optional;
+  if (card.id === ALWAYS_OPEN_CARD_ID) return FORM_COPY.optional;
   const explicit = primaryChoiceValue(card);
   const choice = explicit ?? (card.status === "ready_for_draft" ? "all" : null);
   const pence = card.claimablePence ?? card.possiblePence ?? 0;
@@ -1769,7 +1770,7 @@ function exclusionOnlyCopy(card: ExpenseCard): string | null {
  * an unanswered question they do not have.
  */
 function needsAnswer(card: ExpenseCard): boolean {
-  return card.status === "needs_answer" && card.id !== "additional_expenses";
+  return card.status === "needs_answer" && card.id !== ALWAYS_OPEN_CARD_ID;
 }
 
 export function ExpenseCardView({
