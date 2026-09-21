@@ -161,10 +161,16 @@ function GroupLedgerDisclosure({
   group,
   rows,
   ownership,
+  ownerCardId,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
   ownership: CaseOwnership | undefined;
+  // The enclosing `ExpenseCard`'s own id — see `TransactionLedger`'s
+  // `ownerCardId` doc comment. Always the card this group lives on, even for
+  // a vehicle-aggregated card whose id is the vehicle's, not this group's
+  // own merchant key.
+  ownerCardId: string;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -189,6 +195,7 @@ function GroupLedgerDisclosure({
           rows={rows}
           initialFilter={{ merchantKey: group.merchantKey }}
           ownership={ownership}
+          ownerCardId={ownerCardId}
         />
       </CollapsibleContent>
     </Collapsible>
@@ -1794,6 +1801,11 @@ export function ExpenseCardView({
     <Card
       data-slot="expense-card"
       data-card-id={card.id}
+      // Real DOM id, not just the `data-card-id` marker: this is what lets
+      // a same-page `href="#merchantKey"` (the ledger's "go to that
+      // question" pointer, `TransactionLedger.tsx`) fragment-navigate here
+      // when the card happens to already be mounted.
+      id={card.id}
       className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
     >
       <CardHeader>
@@ -1823,6 +1835,7 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
+            ownerCardId={card.id}
           />
         ))}
         {/* The two exclusion reasons with no field at all (see the function's

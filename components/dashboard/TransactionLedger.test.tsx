@@ -554,6 +554,161 @@ describe("TransactionLedger — correcting one payment", () => {
     expect(said).not.toContain("as a whole");
   });
 
+  /**
+   * Design item #6 ("Merchant and line-item polish"), testing item 7: the
+   * refusal wraps instead of overflowing its row. Asserted on both classes
+   * separately, since a wrong implementation could add the wrapping class
+   * while forgetting to drop `shrink-0`.
+   */
+  it("wraps the not-editable sentence instead of letting it overflow its row", () => {
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a", notEditableReason: "decided_as_a_whole" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    const el = screen.getByTestId("ledger-row-not-editable");
+    expect(el.className).not.toContain("shrink-0");
+    expect(el.className).toContain("whitespace-normal");
+    expect(el.className).toContain("break-words");
+  });
+
+  /**
+   * Testing item 8: the refusal's pointer control targets the CARD this
+   * ledger is mounted inside (`ownerCardId`), not the row's own
+   * `merchantKey` — see the vehicle-aggregation test below for why those two
+   * are NOT interchangeable (fix round 1 targeted `merchantKey` directly and
+   * was silently dead on exactly that shape).
+   */
+  it("points the decided-as-a-whole refusal's control at the ledger's owning card", () => {
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            lineKey: "a",
+            merchantKey: "shell",
+            notEditableReason: "decided_as_a_whole",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        ownerCardId="shell"
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    // Rendered via `render={<a href=... />}`, so it announces as a link, not
+    // a button (components/ui/button.tsx resolves the role from the href).
+    const link = screen.getByRole("link", { name: "Go to that question" });
+    expect(link.getAttribute("href")).toBe("#shell");
+  });
+
+  /**
+   * A vehicle-aggregated `ExpenseCard`'s id is the VEHICLE's own id, never
+   * any one member merchant's — the card aggregates several merchant groups
+   * (fuel, garage, insurer, DVLA). `ownerCardId` and `row.merchantKey`
+   * genuinely differ here, so this fails against the round-1 code that
+   * pointed at `row.merchantKey` directly, and it is the shape that made the
+   * control dead exactly where a `decided_as_a_whole` refusal is most likely
+   * (an apportioned vehicle group).
+   */
+  it("targets the owning card, not the row's own merchant key, when the two differ (vehicle aggregation)", () => {
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            lineKey: "a",
+            merchantKey: "shell",
+            notEditableReason: "decided_as_a_whole",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        ownerCardId="vehicle-1"
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Go to that question" });
+    expect(link.getAttribute("href")).toBe("#vehicle-1");
+    expect(link.getAttribute("href")).not.toBe("#shell");
+  });
+
+  it("offers no pointer control on a merchant we have never classified — there is nothing yet to point at", () => {
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "a", notEditableReason: "not_classified" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
+  });
+
+  it("offers no pointer control when this mount has no single owning card to point at", () => {
+    // Mirrors AuthorizationSummary's two production mounts, which omit
+    // `ownerCardId` deliberately: its ledger groups by tax category and can
+    // span several merchant groups, even several different cards, in one
+    // mount, so there is no single id to supply. A dead control is worse
+    // than none (fix round 1) — so absence suppresses the control, it does
+    // not fall back to `row.merchantKey`.
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            lineKey: "a",
+            merchantKey: "shell",
+            notEditableReason: "decided_as_a_whole",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
+  });
+
+  /**
+   * The href alone is a static target; this is the behaviour it names.
+   * Stands in for the card `ExpenseCardView` renders elsewhere on the page
+   * — `TransactionLedger` has no import on it, so the click handler's own
+   * `data-card-id` walk is what has to find the stand-in. Uses a
+   * vehicle-shaped `ownerCardId` that differs from the row's own
+   * `merchantKey`, so this cannot pass by accident against the round-1 code
+   * that walked to `row.merchantKey`.
+   */
+  it("focuses the owning card's own question control when it is already mounted", () => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div data-card-id="vehicle-1"><div data-slot="field"><input id="vehicle-target" /></div></div>',
+    );
+    try {
+      render(
+        <TransactionLedger
+          rows={[
+            row({
+              lineKey: "a",
+              merchantKey: "shell",
+              notEditableReason: "decided_as_a_whole",
+            }),
+          ]}
+          ownership={TOKEN_OWNERSHIP}
+          ownerCardId="vehicle-1"
+          onSave={vi.fn(async () => true)}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("link", { name: "Go to that question" }),
+      );
+      expect(document.activeElement).toBe(
+        document.getElementById("vehicle-target"),
+      );
+    } finally {
+      document.querySelector('[data-card-id="vehicle-1"]')?.remove();
+    }
+  });
+
   it("sends an outstanding edit rather than dropping it when a second row is changed", async () => {
     vi.useFakeTimers();
     const onSave = vi.fn(
