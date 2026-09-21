@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
   lastAuthorizeCodeSentAt: vi.fn<(id: string) => Promise<string | null>>(),
   recordAuthorizeCodeSent: vi.fn<(id: string) => Promise<void>>(),
   saveAuthorizeCode:
-    vi.fn<(id: string, hash: string, exp: string) => Promise<void>>(),
+    vi.fn<(id: string, hash: string, exp: string) => Promise<boolean>>(),
   sendSmsMessage:
     vi.fn<
       (to: string, body: string) => Promise<{ ok: boolean; error?: string }>
@@ -57,6 +57,7 @@ describe("POST /api/upload/authorize-code", () => {
     h.findLeadForUnexpiredToken.mockResolvedValue("lead-1");
     h.mobileFor.mockResolvedValue("07412 345678");
     h.lastAuthorizeCodeSentAt.mockResolvedValue(null);
+    h.saveAuthorizeCode.mockResolvedValue(true);
     h.sendSmsMessage.mockResolvedValue({ ok: true });
   });
 
@@ -94,6 +95,19 @@ describe("POST /api/upload/authorize-code", () => {
     expect(texted).toBeTruthy();
     expect(storedHash).not.toContain(texted as string);
     expect(storedHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  // The write-failure loop this pins: a code that arrives but was never
+  // saved leaves the customer with a number the authorise tap can never
+  // accept, and "ask for a new code" just repeats the same failure. Refusing
+  // here, before the text goes out, is what stops it looping.
+  it("refuses and never texts a code that could not be saved", async () => {
+    h.saveAuthorizeCode.mockResolvedValue(false);
+    const res = await POST(post({ token: "t" }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: "save_failed" });
+    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.recordAuthorizeCodeSent).not.toHaveBeenCalled();
   });
 
   it("stamps the send only after Twilio accepted it", async () => {
