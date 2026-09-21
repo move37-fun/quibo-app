@@ -52,13 +52,19 @@ describe("ClaimSummaryBanner", () => {
   // side, never summed — a combined total is the number someone would put on
   // a return, and it would be wrong while anything is still held.
   //
-  // ⚠️ Structural, not a banned-string check: an earlier version of this
-  // test only asserted `queryByText("£7,197.00")` was absent, which a
-  // reworded, reformatted, or split-across-elements combined total (a
-  // fourth cell reading "719700", say) would sail past while still
-  // violating the invariant. Asserting the exact cell count AND content
-  // closes that gap — proven by inserting a real fourth cell into the
-  // component and confirming this test fails before reverting.
+  // ⚠️ Two assertions, deliberately, and each covers a gap the other
+  // leaves open. The structural one (exactly three `<strong>` cells, this
+  // content, this order) catches a combined total added as a fourth
+  // `<strong>` cell, or substituted into/appended onto one of the three
+  // existing ones. It does NOT catch a combined total rendered through any
+  // OTHER element — a `<span>`, a `<b>`, a bare text node, a new `<p>` —
+  // since `querySelectorAll("strong")` would still return the same three
+  // untouched nodes while the invariant is broken. The `container.textContent`
+  // assertion closes that gap: it checks the combined figure's formatted
+  // value does not appear ANYWHERE in the rendered output, in any element.
+  // Verified against a real span-rendered combined total (not just a
+  // fourth `<strong>`) before landing; see the fix-round entry in
+  // task-2-report.md for the mutation result.
   it("renders exactly three figure cells, never a combined fourth", () => {
     const { container } = render(
       <ClaimSummaryBanner
@@ -73,6 +79,10 @@ describe("ClaimSummaryBanner", () => {
       "£890.00",
       "13",
     ]);
+    // 630700 + 89000 = 719700 → "£7,197.00". Checked against the WHOLE
+    // rendered output, not just the `<strong>` cells above, so a combined
+    // total rendered through a non-`<strong>` element still fails this.
+    expect(container.textContent).not.toContain("£7,197.00");
   });
 
   it("counts questions left", () => {
