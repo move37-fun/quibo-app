@@ -489,25 +489,48 @@ function withCategoryAnswers(
 function askedBelowFrom(
   status: StatusResult,
   fields: readonly CardField[],
+  caseOutstandingQuestionIds: ReadonlySet<string>,
 ): boolean {
   if (status.status !== "needs_answer") return false;
+
+  const answerableHere = new Set(
+    fields.flatMap((f) => (f.questionId === null ? [] : [f.questionId])),
+  );
 
   // ⚠️ AN EMPTY OUTSTANDING SET IS THE STRONGEST CASE FOR THE POINTER, NOT THE
   // WEAKEST, and reading it as "nothing is asked below" is the bug a real
   // tester hit (11 Sep 2026). A `needs_answer` card with no outstanding
   // question reached that status through `cardStatusFor`'s fall-through, which
   // fires when the card's own questions are WITHHELD rather than absent — today
-  // by `buildQuestions`' motor-method early return, which suppresses every
-  // other question until each rostered vehicle has a method. The questions are
-  // real and are asked below; this card simply cannot see them. Falling through
-  // to the `.some()` below returned false on the empty set, so the card was
-  // badged "Needs your answer", counted in "they're in the list above", and
-  // said nothing about where the question actually was.
-  if (status.outstandingQuestionIds.length === 0) return true;
+  // by `buildQuestions`' motor-method and vehicle-roster early returns, which
+  // suppress every other question until the roster is named and each rostered
+  // vehicle has a method. The questions are real and are asked below; this card
+  // simply cannot see them. Falling through to the `.some()` below returned
+  // false on the empty set, so the card was badged "Needs your answer", counted
+  // in "they're in the list above", and said nothing about where the question
+  // actually was.
+  //
+  // ⛔ BUT "BELOW" HAS TO BE SOMEWHERE, AND FOR THE CARD HOLDING THE WITHHELD
+  // QUESTION IT IS THIS CARD (21 Sep 2026). The early return that suppresses
+  // everything else also leaves the suppressing question itself outstanding —
+  // `vehicle_roster` — and that one IS answerable here, on the vehicle card.
+  // Claiming it was asked below sent the card into every "we ask this
+  // elsewhere" filter at once: `statementSweepCards` drops an `askedBelow`
+  // card, and `deriveReviewSurface`'s runner remainder drops a question a card
+  // field can write to, so `/upload/<token>/questions` rendered the sweep
+  // branch empty, the runner empty, and finally the lone "Anything else?" card
+  // — a screen with nothing on it to answer while one question was genuinely
+  // outstanding, reported from staging with the case fully parsed and
+  // categorised. So the pointer is withheld when the case's own outstanding set
+  // is answerable HERE, and every other card (materials, tools) still gets it,
+  // because none of their fields can write to the roster question.
+  if (status.outstandingQuestionIds.length === 0) {
+    for (const id of caseOutstandingQuestionIds) {
+      if (answerableHere.has(id)) return false;
+    }
+    return true;
+  }
 
-  const answerableHere = new Set(
-    fields.flatMap((f) => (f.questionId === null ? [] : [f.questionId])),
-  );
   return status.outstandingQuestionIds.some((id) => !answerableHere.has(id));
 }
 
@@ -600,6 +623,10 @@ function excludedCard(
   reason: ExclusionReason,
   status: StatusResult,
   byId: ReadonlyMap<string, Answer>,
+  // The case's whole outstanding set, for `askedBelowFrom` — see its doc. Taken
+  // as a parameter rather than recomputed here so every card in one form judges
+  // "is it asked below?" against the same set `buildExpenseForm` already built.
+  caseOutstandingQuestionIds: ReadonlySet<string>,
 ): ExpenseCard {
   const fields = withCategoryAnswers(
     fieldsFor({
@@ -640,7 +667,7 @@ function excludedCard(
     // A `cash_withdrawal` card carries no field at all, so its own question is
     // always asked below; every other reason here has a category control and
     // is answered on the card.
-    askedBelow: askedBelowFrom(status, fields),
+    askedBelow: askedBelowFrom(status, fields, caseOutstandingQuestionIds),
     exclusionReason: reason,
     // Both null in every branch `cardStatusFor` can reach from here: this card
     // is only built when `reason !== null`, which requires either no effective
@@ -725,6 +752,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     knownVehicles,
     dispositions,
   );
+  // Every question the CASE is waiting on, for `askedBelowFrom` — see its doc.
+  // Built from `outstanding` above rather than re-derived, so a card can never
+  // point at a question the form itself does not believe is outstanding.
+  const outstandingQuestionIds = new Set(outstanding.map((q) => q.id));
   const applied = applyAnswers(
     proposals,
     answers,
@@ -863,6 +894,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
             reviewReasons: [],
           }),
           byId,
+          outstandingQuestionIds,
         ),
       );
       continue;
@@ -1079,7 +1111,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // True for a RESCUED group, whose `apportionment` question
       // `pushCategoryFollowUps` asks through the runner while this card
       // carries no field able to answer it.
-      askedBelow: askedBelowFrom(status, fields),
+      askedBelow: askedBelowFrom(status, fields, outstandingQuestionIds),
       // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"` — see
       // the guard's comment above the loop for the authoritative derivation
       // of that set (not repeated at each of its three use sites).
@@ -1182,7 +1214,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // a vehicle's work-use percentage and its finance type, while
       // `motor_method`, `vehicle_attribution`, `missing_vehicle_costs` and
       // every capital-allowance question are asked by the runner below.
-      askedBelow: askedBelowFrom(status, fields),
+      askedBelow: askedBelowFrom(status, fields, outstandingQuestionIds),
       // ⚠️ NOT "always null" — a vehicle card never goes through the
       // `excludedCard` HELPER, but it can still land on `status: "excluded"`.
       // ⚠️ CORRECTED: NOT always `claimed_elsewhere` either. A mileage lock

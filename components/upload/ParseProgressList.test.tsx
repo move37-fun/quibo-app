@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -1391,5 +1392,119 @@ describe("the per-file state mark", () => {
     expect(spinner.getAttribute("class") ?? "").toContain(
       "motion-reduce:animate-none",
     );
+  });
+});
+
+/**
+ * The questions step's two requests (Gabriel, staging, 21 Sep 2026): land the
+ * document groups collapsed, and stop the heading saying we are still reading
+ * once we have finished.
+ */
+describe("ParseProgressList — the finished state", () => {
+  /** Everything read and categorised: what the questions step normally shows. */
+  const finished = () =>
+    progress({
+      files: [
+        { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        {
+          name: "visa.pdf",
+          state: "read",
+          reason: null,
+          family: "credit_card",
+        },
+      ],
+      read: 2,
+      total: 2,
+      spendLines: 16,
+      merchants: 3,
+      categorised: "done",
+    });
+
+  it("collapses every family when the mount asks for it", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" familiesDefaultOpen={false} />);
+
+    // The headings stay: this collapses the lists, it does not remove them,
+    // and a subbie must still be able to open one.
+    await screen.findByText("Bank statements (1)");
+    expect(screen.getByText("Credit card statements (1)")).toBeTruthy();
+    expect(screen.queryByText("jan.pdf")).toBeNull();
+    expect(screen.queryByText("visa.pdf")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /toggle bank statements/i }),
+    );
+    expect(screen.getByText("jan.pdf")).toBeTruthy();
+  });
+
+  // ⛔ THE OTHER HALF, AND THE ONE A PLAUSIBLE WRONG IMPLEMENTATION BREAKS:
+  // hard-coding `defaultOpen={false}` on the groups themselves would pass the
+  // test above while silently collapsing the review and bank steps, whose
+  // whole subject IS the list.
+  it("leaves them open on every other mount", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("jan.pdf")).toBeTruthy();
+    expect(screen.getByText("visa.pdf")).toBeTruthy();
+  });
+
+  it("says the statements have been read once reading and checking are done", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByText(/statements we’ve read and checked/i),
+    ).toBeTruthy();
+    expect(screen.queryByText("Reading your statements")).toBeNull();
+    // The disclosure survives the tense change: it is what `Proposal` vs
+    // `Confirmed` guarantees, so it is as true after categorising as during.
+    expect(
+      screen.getByText(/nothing goes on your return until you say so/i),
+    ).toBeTruthy();
+  });
+
+  // ⚠️ BOTH HALVES OF THE GATE, ONE TEST EACH. A heading announcing that we
+  // have read everything while a file is still in flight is the copy defect
+  // this journey spent 15 Sep 2026 removing, and either condition alone would
+  // let it through.
+  it("keeps the present tense while a file is still being read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+          { name: "feb.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+        read: 1,
+        total: 2,
+        categorised: "done",
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("Reading your statements")).toBeTruthy();
+    expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
+  });
+
+  it("keeps the present tense while categorising is still running", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        ],
+        read: 1,
+        total: 1,
+        categorised: "running",
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("Reading your statements")).toBeTruthy();
+    expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
   });
 });

@@ -12,6 +12,7 @@
  */
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -679,7 +680,13 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await renderPage();
 
-    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    // Waits on the GROUP HEADING rather than the filename: this step mounts
+    // the list collapsed (21 Sep 2026), so the name is behind a disclosure
+    // while the heading is not. The assertion below is what this test is
+    // actually about and is unchanged.
+    await waitFor(() =>
+      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
+    );
     expect(
       screen.getAllByText(/some of your documents could not be used/i),
     ).toHaveLength(1);
@@ -717,7 +724,17 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
-  it("still shows the document names it holds, via the read-only progress list", async () => {
+  /**
+   * ⚠️ COLLAPSED HERE, NEVER ABSENT (21 Sep 2026). This test used to assert
+   * the filename outright, and the collapse would have turned it green again
+   * had it simply been deleted or softened to "renders the list" — so it now
+   * asserts the stronger version of what it always meant: the step still says
+   * what we hold, and the names are one click away rather than gone. The two
+   * halves are the point; either alone passes under a wrong implementation
+   * (removing the list entirely passes a heading-only check if the heading
+   * came from somewhere else, and a hard-coded open list passes the second).
+   */
+  it("shows what it holds behind a collapsed group, names one click away", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -735,7 +752,15 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await renderPage();
 
-    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
+    );
+    expect(screen.queryByText("march.pdf")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /toggle bank statements/i }),
+    );
+    expect(screen.getByText("march.pdf")).toBeTruthy();
   });
 
   /**

@@ -437,6 +437,27 @@ type ParseProgressNext = {
    * reachable from the rail.
    */
   showAddMore?: boolean;
+  /**
+   * Whether the bank, credit card and CIS groups land OPEN. Defaults to
+   * `true`, which is `DocumentFamilyGroup`'s own default and the right resting
+   * state on every step whose subject IS the documents.
+   *
+   * *"Please collapse the bank, credit card and CIS statements by default on
+   * this step to reduce scrolling."* (Gabriel, staging, 21 Sep 2026.)
+   *
+   * `false` on the questions-step mount ONLY, and the reason it is a per-mount
+   * prop rather than a new default is in `DocumentFamilyGroup`'s own doc:
+   * collapsing is a relief valve, never the resting state a subbie lands on.
+   * On this one step the documents are not the subject — the questions are,
+   * and they sit below three lists of ten filenames the subbie has already
+   * watched being read twice. Everywhere else the list IS the screen, and
+   * landing on three collapsed headings there would hide the very thing the
+   * step exists to show.
+   *
+   * ⚠️ It moves the RESTING state and nothing else: every group stays
+   * expandable, so no content becomes unreachable on any mount.
+   */
+  familiesDefaultOpen?: boolean;
 };
 
 /**
@@ -481,6 +502,7 @@ function ReviewDestination({
   cardRows,
   showBlocked,
   showAddMore,
+  familiesDefaultOpen,
   documentUploadHref,
   checking,
   onRestart,
@@ -492,6 +514,7 @@ function ReviewDestination({
   cardRows: readonly KeyedFile[];
   showBlocked: boolean;
   showAddMore: boolean;
+  familiesDefaultOpen: boolean;
   documentUploadHref: string;
   checking: boolean;
   onRestart: () => void;
@@ -516,6 +539,7 @@ function ReviewDestination({
             <DocumentFamilyGroup
               title="Bank statements"
               count={bankRows.length}
+              defaultOpen={familiesDefaultOpen}
               trailing={
                 showAddMore ? (
                   <AddMoreStatements
@@ -547,6 +571,7 @@ function ReviewDestination({
             <DocumentFamilyGroup
               title="Credit card statements"
               count={cardRows.length}
+              defaultOpen={familiesDefaultOpen}
               trailing={
                 showAddMore ? (
                   <AddMoreStatements
@@ -706,6 +731,8 @@ export function ParseProgressList(
     showCis = true,
     showBlocked = true,
     showAddMore = false,
+    // Open everywhere but the questions step — see the prop's own doc.
+    familiesDefaultOpen = true,
     taxYear = null,
     documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
   } = props;
@@ -790,6 +817,26 @@ export function ParseProgressList(
   const cis = showCis ? progress.cis : null;
   const hasBank = progress.files.length > 0;
 
+  /**
+   * Whether the heading can speak in the past tense: every statement we hold
+   * has been read AND the categorise step has finished proposing against it.
+   *
+   * ⛔ BOTH HALVES, AND `categorised === "done"` IS NOT REDUNDANT. `read`
+   * reaching `total` only means the files were transcribed; the categorise
+   * step runs after it and is where "checked" comes from, so reading is
+   * finished a visible stretch before the work is. `pending`, `running` and
+   * `unknown` all fail this, `unknown` in particular because it is a FAILED
+   * READ rather than a finished one — the same rule the Next control one
+   * screen up already applies to the same field.
+   *
+   * ⚠️ `total > 0` GUARDS THE VACUOUS CASE: with no statements at all,
+   * `0 === 0` would otherwise announce that we had read everything.
+   */
+  const everythingRead =
+    progress.total > 0 &&
+    progress.read === progress.total &&
+    progress.categorised === "done";
+
   // Absent is strictly better than an empty card, the rule this component already
   // follows on every failure.
   if (!cis && !hasBank) return null;
@@ -864,6 +911,7 @@ export function ParseProgressList(
           <DocumentFamilyGroup
             title="CIS statements"
             count={cis.files.length || undefined}
+            defaultOpen={familiesDefaultOpen}
           >
             {cis.files.length > 0 ? (
               <>
@@ -945,6 +993,7 @@ export function ParseProgressList(
             cardRows={cardRows}
             showBlocked={showBlocked}
             showAddMore={showAddMore}
+            familiesDefaultOpen={familiesDefaultOpen}
             documentUploadHref={documentUploadHref}
             checking={checking}
             onRestart={() => restartRef.current?.()}
@@ -952,20 +1001,48 @@ export function ParseProgressList(
         ) : (
           <section
             data-slot="parse-progress"
-            aria-label="Reading your statements"
+            aria-label={
+              everythingRead
+                ? "Statements we’ve read and checked"
+                : "Reading your statements"
+            }
             className="border-border bg-card rounded-xl border p-5"
           >
-            <h2 className="text-lg font-semibold">Reading your statements</h2>
+            {/* ⚠️ PAST TENSE ONLY ONCE IT IS TRUE, never as a flat retitle.
+          *"The section title should be updated to wording that reflects that
+          all documents have been read and checked."* (Gabriel, staging, 21 Sep
+          2026.) On the questions step that is the normal state, which is what
+          made "Reading your statements" read as though we were still working
+          while the subbie was being asked about the results. But this same
+          list is mounted mid-parse on other steps, and a subbie can add a
+          statement from here at any time, so the finished wording is derived
+          from `everythingRead` rather than asserted: a heading that says we
+          have read everything while a file is still in flight is the exact
+          shape of copy this journey spent 15 Sep 2026 removing. */}
+            <h2 className="text-lg font-semibold">
+              {everythingRead
+                ? "Statements we’ve read and checked"
+                : "Reading your statements"}
+            </h2>
 
             {/* THE AI DISCLOSURE, and the sentence that makes it defensible.
           Categorisation emits a proposal and never a claim — only the questions step
           produces a confirmed one — so "you check them" is a property of the type
           system, not a reassurance. Do not soften it into a general statement about
-          AI, and do not drop the second half. */}
+          AI, and do not drop the second half.
+
+          ⛔ THE SECOND HALF IS IDENTICAL IN BOTH TENSES, deliberately: only the
+          reporting verbs move. "You check them: nothing goes on your return
+          until you say so" is as true after categorising as during it — it is
+          what `Proposal` vs `Confirmed` guarantees — and rewording it for the
+          finished state would weaken the disclosure at exactly the moment the
+          subbie is about to act on the results.
+
+          APOSTROPHES ARE THE LITERAL ’ (see the module doc). */}
             <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              Our AI reads every statement you send, finds the payments that
-              count and suggests a category for each one. You check them:
-              nothing goes on your return until you say so.
+              {everythingRead
+                ? "Our AI has read every statement you sent, found the payments that count and suggested a category for each one. You check them: nothing goes on your return until you say so."
+                : "Our AI reads every statement you send, finds the payments that count and suggests a category for each one. You check them: nothing goes on your return until you say so."}
             </p>
 
             {/* THE PARTIAL-BATCH DISCLOSURE, ABOVE THE COUNTS ON PURPOSE. Once one
@@ -1020,6 +1097,7 @@ export function ParseProgressList(
                 <DocumentFamilyGroup
                   title="Bank statements"
                   count={bankRows.length}
+                  defaultOpen={familiesDefaultOpen}
                   trailing={
                     showAddMore ? (
                       <AddMoreStatements
@@ -1046,6 +1124,7 @@ export function ParseProgressList(
                 <DocumentFamilyGroup
                   title="Credit card statements"
                   count={cardRows.length}
+                  defaultOpen={familiesDefaultOpen}
                   trailing={
                     showAddMore ? (
                       <AddMoreStatements
