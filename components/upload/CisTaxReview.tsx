@@ -24,7 +24,7 @@ export function CisTaxReview({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    let aborted = false;
     const load = async () => {
       let body: { draft?: Draft } | null = null;
       try {
@@ -39,7 +39,7 @@ export function CisTaxReview({ token }: { token: string }) {
       } catch {
         return;
       }
-      if (cancelled || !body?.draft) return;
+      if (aborted || !body?.draft) return;
       setDraft(body.draft);
       if (body.draft.status === "ready") {
         setGross(String(body.draft.grossPence));
@@ -50,7 +50,7 @@ export function CisTaxReview({ token }: { token: string }) {
     };
     void load();
     return () => {
-      cancelled = true;
+      aborted = true;
     };
   }, [token]);
 
