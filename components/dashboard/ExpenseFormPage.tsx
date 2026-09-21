@@ -18,15 +18,19 @@
  * stored confirmation with no amount reads back as ALL — which is what made
  * the amount box vanish a beat after the click.
  *
- * Cards split into three groups, by `card.status`:
- *  - OPEN, always interactive: every `ready_for_draft` card, plus
- *    "Anything else?" unconditionally — see the resolution-2 note below.
- *  - HELD (`needs_answer` / `needs_review`, minus "Anything else?"), under
- *    `FORM_COPY.heldHeading`, collapsed by default. Still the SAME
- *    `ExpenseCardView` — expanding one answers it exactly like an open card —
- *    just grouped so a customer isn't asked to resolve a merchant we're
- *    already holding for review before the fields they CAN act on now.
- *  - EXCLUDED, in a plain collapsed list — nothing to answer, just a total.
+ * ⛔ CARDS ARE BUCKETED BY `presentationCategory`, NEVER BY `card.status`.
+ * They used to split three ways on status (open / the subbie's own questions /
+ * held), which made every save move a card between two rendered sections: the
+ * refresh above hands down a form where the answered card is `ready_for_draft`
+ * instead of `needs_answer`, so it left one section, appeared in another, and
+ * jumped up the page away from the control that had just been used. A card's
+ * category is decided by the classifier and no answer can change it, so
+ * bucketing on it keeps a card where the subbie left it.
+ *
+ * Two slots stay OUTSIDE the category groups, both because they are
+ * cross-category and would lose their meaning filed under one heading:
+ *  - "Anything else?" — always open, always last of the answerable cards.
+ *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -38,16 +42,17 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
-import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import type {
   CardAnswerValue,
-  CardStatus,
   ExpenseCard,
   ExpenseForm,
+  PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
+import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
 
 export interface ExpenseFormPageProps {
@@ -161,27 +166,28 @@ function seedDrafts(form: ExpenseForm): Record<string, CardAnswerValue> {
 }
 
 /**
- * Rich's §6 "held" bucket is the two statuses `heldTotalPence` sums over, and
- * that FIGURE still spans both. The PRESENTATION does not, and splitting it is
- * a bug fix rather than a refinement.
+ * Every card the SUBBIE still owes an answer on, in `build.ts`'s own order.
  *
- * ⛔ THE OLD SINGLE BUCKET TOLD SUBBIES TO WAIT FOR THEIR OWN HOMEWORK.
- * `needs_answer` means the CUSTOMER must answer; `needs_review` means we must.
- * Both rendered under "Still being checked" — "We've found these but can't
- * include them yet" — which describes OUR processing. And in production only
- * one of the two occurs: no caller supplies `reviewReasons`
- * (lib/expense-form/status.ts), so that bucket was ENTIRELY questions waiting on
- * the subbie, collapsed behind copy telling them not to bother.
+ * ⛔ `needs_answer` ONLY, never "anything held". `needs_answer` means the
+ * CUSTOMER must act; `needs_review` means WE must, and in production only the
+ * first occurs (no caller supplies `reviewReasons` — lib/expense-form/status.ts).
+ * A count covering both would tell a subbie to answer something only we can
+ * move. That conflation is the defect observed live on 10 Sep 2026: 19
+ * proposals, eleven answerable cards filed under "Still being checked" with a
+ * £0.00 total, read as a failed parse by the person who built the pipeline
+ * when it had completed perfectly.
  *
- * Observed live 10 Sep 2026: 19 proposals, eleven cards under that heading, a
- * £0.00 total, one optional card open — read as a failed parse by the person who
- * built the pipeline. It had completed perfectly.
+ * "Anything else?" is optional and never outstanding — see `isAlwaysOpen`.
  *
- * ⛔ DO NOT MERGE THESE TWO SETS BACK. One word covering a customer obligation
- * and an internal hold is the defect itself.
+ * Drives the confirm button's count, its message and its focus target. It is
+ * NOT a rendering bucket: cards render by category (see the module doc), so
+ * nothing here can move a card between sections.
  */
-const AWAITING_CUSTOMER: ReadonlySet<CardStatus> = new Set(["needs_answer"]);
-const AWAITING_US: ReadonlySet<CardStatus> = new Set(["needs_review"]);
+function outstandingCardsOf(form: ExpenseForm): readonly ExpenseCard[] {
+  return form.cards.filter(
+    (card) => !isAlwaysOpen(card) && card.status === "needs_answer",
+  );
+}
 
 /**
  * "Anything else?" is never held, however `buildExpenseForm` status-tags it.
@@ -217,8 +223,8 @@ export function ExpenseFormPage({
   const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
   const [lastSweepCardId, setLastSweepCardId] = useState<string | null>(null);
   const [revisitingLast, setRevisitingLast] = useState(false);
-  /** The "your questions" section, so the button can move focus into it. */
-  const yourQuestionsRef = useRef<HTMLElement | null>(null);
+  /** The category groups, so the confirm button can move focus into one. */
+  const cardsRef = useRef<HTMLDivElement | null>(null);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -382,36 +388,42 @@ export function ExpenseFormPage({
     await post({ ownership, answers: [confirm, amount] });
   }
 
-  // ⚠️ Task 14: "Anything else?" NO LONGER shares this bucket — it is its own
-  // slot below, rendered last of the answerable sections (spec §6.1: open →
-  // your questions → held → "Anything else?" → excluded). Splitting it out is
-  // a REORDER only; `isAlwaysOpen` still decides whether it renders open at
-  // all, and that must keep returning true (see its own doc — a collapsed
-  // "Anything else?" makes an hours answer write-once).
-  const openCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && c.status === "ready_for_draft",
-  );
-  // Waiting on the SUBBIE. Rendered open, under their own heading — never
-  // collapsed behind copy that says we are handling it.
-  const yourCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && AWAITING_CUSTOMER.has(c.status),
-  );
-  // Waiting on US. Unreachable in production today (no caller supplies
-  // `reviewReasons`), kept because `cardStatusFor` still implements it and a
-  // future card-level hold has to land somewhere.
-  const heldCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && AWAITING_US.has(c.status),
-  );
+  // ⚠️ BUCKETED BY CATEGORY, NOT BY STATUS, AND THAT IS THE FIX — see the
+  // module doc for the jump this removes. `presentationCategory` is decided by
+  // the classifier and no answer can change it, so a card saved here stays in
+  // the group it was saved from, under the same DOM parent.
+  const grouped = new Map<PresentationCategory, ExpenseCard[]>();
+  for (const card of form.cards) {
+    // ⛔ BOTH KEEP THEIR OWN SLOTS BELOW. They are cross-category — "Anything
+    // else?" is any cost the statements missed, and the excluded list spans
+    // every category at once — so filing either under one category's heading
+    // would state something untrue about it. `isAlwaysOpen` still decides
+    // whether "Anything else?" renders open (see its own doc: a collapsed one
+    // makes an hours answer write-once), and that is unchanged here.
+    if (card.status === "excluded" || isAlwaysOpen(card)) continue;
+    const bucket = grouped.get(card.presentationCategory);
+    if (bucket) bucket.push(card);
+    else grouped.set(card.presentationCategory, [card]);
+  }
+  // Insertion order is `build.ts`'s own emission order, so the page's ordering
+  // stays server-derived rather than re-sorted client-side — a client sort
+  // would be a second ordering rule to keep in step with the builder's.
+  const categories = [...grouped.entries()];
+
   const excludedCards = form.cards.filter((c) => c.status === "excluded");
-  // The one always-open card, in its own slot now — see the reorder note
-  // above. `find`, not `filter`: `isAlwaysOpen` matches exactly one card id.
+  // Task 14's reorder, unchanged: the one always-open card sits last of the
+  // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
+  // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  const outstandingCards = outstandingCardsOf(form);
   // DERIVED, not stored. The flag records only that the button was pressed
   // while something was outstanding; the message shows while that is true AND
   // work is genuinely still outstanding, so an answer landing (which shrinks
-  // `yourCards` on the next `form` prop) clears it with no second piece of
-  // state to keep in step.
-  const showOutstanding = pressedWithOutstanding && yourCards.length > 0;
+  // this list on the next `form` prop) clears it with no second piece of state
+  // to keep in step.
+  const showOutstanding = pressedWithOutstanding && outstandingCards.length > 0;
+  /** The card the confirm button moves focus to — the first one still owed. */
+  const firstOutstandingCard = outstandingCards[0] ?? null;
 
   const sweepCards = statementSweepCards(form);
   const [initialSweepTotal] = useState(sweepCards.length);
@@ -545,159 +557,53 @@ export function ExpenseFormPage({
         </span>
       </p>
 
-      {openCards.map((card) => (
-        <ExpenseCardView
-          key={card.id}
-          card={card}
-          values={valuesFor(card)}
-          onChange={(fieldId, value) => handleChange(card, fieldId, value)}
-          onSave={(draft) => {
-            void handleSave(draft);
-          }}
-          onSavePair={(confirm, amount) => {
-            void handleSavePair(confirm, amount);
-          }}
-          ledgerRows={ledgerRows}
-          ownership={ownership}
-        />
-      ))}
-
-      {/* THE SUBBIE'S OWN QUESTIONS, open and named as theirs.
-          Rendered exactly like the open cards above — a plain ExpenseCardView
-          list, no Collapsible — because the defect this fixes was discoverability:
-          eleven answerable cards sat collapsed behind a heading saying we were
-          handling them, on rows with no hover, cursor, focus ring or chevron.
-          Gabriel, 10 Sep 2026: "I didn't even know they could be clicked!"
-
-          Long is fine. Eleven questions IS eleven questions, and a long page
-          beats an invisible one. */}
-      {yourCards.length > 0 ? <Separator /> : null}
-      {yourCards.length > 0 ? (
-        <section
-          ref={yourQuestionsRef}
-          data-slot="your-questions"
-          className="flex flex-col gap-4 rounded-lg border border-border p-3"
-        >
-          <div>
-            <h2 className="font-medium">
-              {yourCards.length === 1
-                ? FORM_COPY.yoursHeadingOne
-                : FORM_COPY.yoursHeadingOther.replace(
-                    "{count}",
-                    String(yourCards.length),
-                  )}
-            </h2>
-            <p className="text-muted-foreground text-sm">
-              {FORM_COPY.yoursHelp}
-            </p>
-            {/* THE HELD TOTAL LIVES HERE NOW, and it has to: it spans both
-                statuses, and the bucket it used to sit in is unreachable in
-                production — so leaving it there deleted the figure from every
-                real screen. ⚠️ If `needs_review` ever becomes reachable, this
-                figure covers BOTH sections and must be split or moved to a
-                neutral position rather than left attributed to this one. */}
-            {form.heldTotalPence > 0 ? (
-              <p className="text-sm">
-                Held so far:{" "}
-                <span className="font-semibold tabular-nums">
-                  {formatPence(form.heldTotalPence)}
-                </span>
-              </p>
-            ) : null}
-          </div>
-          {yourCards.map((card) => (
-            <ExpenseCardView
-              key={card.id}
-              card={card}
-              values={valuesFor(card)}
-              onChange={(fieldId, value) => handleChange(card, fieldId, value)}
-              onSave={(draft) => {
-                void handleSave(draft);
-              }}
-              onSavePair={(confirm, amount) => {
-                void handleSavePair(confirm, amount);
-              }}
-              ledgerRows={ledgerRows}
-              ownership={ownership}
-            />
-          ))}
-        </section>
+      {/* ⚠️ THE HELD TOTAL HAS NO CATEGORY, so it cannot live inside a
+          category group; it spans every held card on the page. It used to sit
+          inside the status-based "things to check" section, which no longer
+          exists, and `/dashboard/questions` renders no `ClaimSummaryBanner` —
+          so leaving it there would have deleted the figure from that screen
+          entirely. Here it reads as what it is: a second, separate figure.
+          ⛔ STILL NEVER ADDED TO `draftTotalPence`. A combined number is the
+          one someone would put on a return, and it would be wrong while
+          anything is held. Zero earns no line: it means nothing held is
+          quantifiable yet, and "£0.00" reads as a decided nil. */}
+      {form.heldTotalPence > 0 ? (
+        <p className="text-sm">
+          Held so far:{" "}
+          <span className="font-semibold tabular-nums">
+            {formatPence(form.heldTotalPence)}
+          </span>
+        </p>
       ) : null}
 
-      {heldCards.length > 0 ? <Separator /> : null}
-      {heldCards.length > 0 ? (
-        <section
-          data-slot="held-expenses"
-          className="flex flex-col gap-2 rounded-lg border border-border p-3"
-        >
-          <div>
-            <h2 className="font-medium">{FORM_COPY.heldHeading}</h2>
-            <p className="text-muted-foreground text-sm">
-              {FORM_COPY.heldHelp}
-            </p>
-            {/* The second of the spec's TWO totals, which `buildExpenseForm`
-                computed and nothing rendered. Shown here, inside the held
-                section and under its own heading, so it can only be read as
-                "not in the total above" — never added to `draftTotalPence`,
-                which is the figure a return would carry. There is deliberately
-                no combined number (see `ExpenseForm.heldTotalPence`). Zero
-                earns no line: it means nothing held is quantifiable yet, and
-                "£0.00 still being checked" reads as a decided nil. */}
-            {/* ONLY when the section above did not already show it. The figure
-                spans both statuses, so rendering it twice would read as two
-                different held totals. */}
-            {form.heldTotalPence > 0 && yourCards.length === 0 ? (
-              <p className="text-sm">
-                Held so far:{" "}
-                <span className="font-semibold tabular-nums">
-                  {formatPence(form.heldTotalPence)}
-                </span>
-              </p>
-            ) : null}
-          </div>
-          {heldCards.map((card) => (
-            <Collapsible key={card.id}>
-              {/* AFFORDANCES, not decoration. This trigger shipped carrying
-                  layout classes only — no hover, no cursor, no focus ring, no
-                  chevron — while the EXCLUDED collapsible below it had an
-                  underline. The one bucket needing no action looked more
-                  interactive than the ones that did. */}
-              <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <span>{card.title}</span>
-                <span className="shrink-0 text-muted-foreground tabular-nums">
-                  {card.possiblePence !== null
-                    ? formatPence(card.possiblePence)
-                    : FORM_COPY.savedForChecking}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="pt-2">
-                <ExpenseCardView
-                  card={card}
-                  values={valuesFor(card)}
-                  onChange={(fieldId, value) =>
-                    handleChange(card, fieldId, value)
-                  }
-                  onSave={(draft) => {
-                    void handleSave(draft);
-                  }}
-                  onSavePair={(confirm, amount) => {
-                    void handleSavePair(confirm, amount);
-                  }}
-                  ledgerRows={ledgerRows}
-                  ownership={ownership}
-                />
-              </CollapsibleContent>
-            </Collapsible>
-          ))}
-        </section>
-      ) : null}
+      {/* ONE GROUP PER CATEGORY, in the builder's own order. Each group owns
+          its open state and seeds it ONCE per mount (CategoryCardGroup), so a
+          card whose status flips under a save neither moves nor collapses. */}
+      <div ref={cardsRef} className="flex flex-col gap-4">
+        {categories.map(([category, cards]) => (
+          <CategoryCardGroup
+            key={category}
+            title={CARD_TITLES[category]}
+            cards={cards}
+            valuesFor={valuesFor}
+            onChange={handleChange}
+            onSave={(draft) => {
+              void handleSave(draft);
+            }}
+            onSavePair={(confirm, amount) => {
+              void handleSavePair(confirm, amount);
+            }}
+            ledgerRows={ledgerRows}
+            ownership={ownership}
+          />
+        ))}
+      </div>
 
       {/* Task 14 — spec §6.1's own order: "Anything else?" sits LAST of the
-          answerable cards, immediately before the excluded section, never
-          folded into `openCards` where it used to render first. Still always
-          open (`isAlwaysOpen`, unchanged) — see that function's own doc for
-          why: this is a REORDER, never a change to whether the card is
-          collapsible. */}
+          answerable cards, immediately before the excluded section, and never
+          inside a category group (it is cross-category by definition). Still
+          always open (`isAlwaysOpen`, unchanged) — see that function's own doc
+          for why: a collapsed one makes an hours answer write-once. */}
       {anythingElseCard !== null ? (
         <>
           <Separator />
@@ -771,39 +677,56 @@ export function ExpenseFormPage({
             // turns the same information (count + highlighted cards) into an
             // action instead.
             router.refresh();
-            setPressedWithOutstanding(yourCards.length > 0);
-            // The first card's ACTUAL question control — never its first
-            // focusable element. `ExpenseCardView` renders `GroupLines`
-            // (a "See the N payments" disclosure `<button>`) BEFORE the
-            // field controls, and a production group always has at least
-            // one line (`GroupLines`'s own invariant), so an unscoped
+            setPressedWithOutstanding(outstandingCards.length > 0);
+            // THE FIRST CARD STILL OWED, BY ITS ID — not "the first card on
+            // the page". There is no longer a section holding only the
+            // outstanding cards (they sit in their categories, beside answered
+            // siblings), so the target has to be named rather than positional.
+            // Matched by reading `data-card-id` instead of building a selector
+            // from it: a card id is a merchant key and can carry spaces and
+            // quotes, which would need escaping in a selector string.
+            //
+            // Then its ACTUAL question control — never its first focusable
+            // element. `ExpenseCardView` renders a "See the N payments"
+            // disclosure `<button>` BEFORE the field controls, and a
+            // production group always has at least one line, so an unscoped
             // selector lands there on every real card, not on anything the
-            // customer can answer. Scoping to the first card, then to a
-            // `data-slot="field"` wrapper (only `FieldRow`'s own `<Field>`
-            // carries it — `GroupLines` and its `StatementLink` button do
-            // not), reaches past that disclosure. `[role="radio"]` is
-            // required because Base UI's radio puts that role on a `<span>`,
-            // never on the hidden native `<input>`. `focus()` rather than
-            // `scrollIntoView()`: it scrolls too, and unlike a scroll it also
-            // works for someone using a keyboard or a screen reader, who get
-            // nothing from a scroll alone.
-            yourQuestionsRef.current
-              ?.querySelector<HTMLElement>('[data-slot="expense-card"]')
-              ?.querySelector<HTMLElement>(
-                '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
-              )
-              ?.focus();
+            // customer can answer. `data-slot="field"` is carried only by
+            // `FieldRow`'s own `<Field>`, so it reaches past that disclosure.
+            // `[role="radio"]` is required because Base UI's radio puts that
+            // role on a `<span>`, never on the hidden native `<input>`.
+            // `focus()` rather than `scrollIntoView()`: it scrolls too, and
+            // unlike a scroll it also works for someone using a keyboard or a
+            // screen reader, who get nothing from a scroll alone.
+            //
+            // Finds nothing when that card's category has been collapsed by
+            // hand, which is the honest outcome: nothing is focusable inside a
+            // panel Base UI has unmounted.
+            if (firstOutstandingCard !== null) {
+              const cards =
+                cardsRef.current?.querySelectorAll<HTMLElement>(
+                  "[data-card-id]",
+                ) ?? [];
+              for (const el of cards) {
+                if (el.getAttribute("data-card-id") !== firstOutstandingCard.id)
+                  continue;
+                el.querySelector<HTMLElement>(
+                  '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
+                )?.focus();
+                break;
+              }
+            }
           }}
         >
           {FORM_COPY.confirm}
         </Button>
         {showOutstanding ? (
           <p role="status" className="text-sm font-medium">
-            {yourCards.length === 1
+            {outstandingCards.length === 1
               ? FORM_COPY.stillOutstandingOne
               : FORM_COPY.stillOutstandingOther.replace(
                   "{count}",
-                  String(yourCards.length),
+                  String(outstandingCards.length),
                 )}
           </p>
         ) : null}

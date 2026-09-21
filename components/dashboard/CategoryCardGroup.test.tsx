@@ -264,6 +264,47 @@ describe("CategoryCardGroup", () => {
     expect(closedTrigger.hasAttribute("data-panel-open")).toBe(false);
   });
 
+  it("says the category name ONCE, not again on every card inside it", async () => {
+    const cards = twoSameCategoryCards();
+    // The premise: `build.ts` titles each card at the CATEGORY level, so both
+    // of these carry the very words the group trigger carries.
+    expect(cards.every((card) => card.title === "Tools & materials")).toBe(
+      true,
+    );
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: /Tools & materials/,
+    });
+    if (trigger.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(trigger);
+    }
+    // The cards really are mounted (so this is not the absence of a panel)...
+    expect(
+      document.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(2);
+    // ...and the heading appears exactly once, on the trigger.
+    expect(screen.getAllByText("Tools & materials")).toHaveLength(1);
+  });
+
+  it("keeps a card's title where it says something the group heading does not", async () => {
+    // A vehicle card titles itself "Van costs" (`vehicleCardTitle`) under a
+    // generic "Vehicle costs" group — the one case where suppressing the
+    // card's title would delete information rather than a duplicate.
+    const van = specimenCards().filter(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van).toHaveLength(1);
+    expect(van[0].title).toBe("Van costs");
+    renderGroup(van, "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /Vehicle costs/ });
+    if (trigger.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(trigger);
+    }
+    expect(screen.getByText("Van costs")).toBeTruthy();
+  });
+
   it("totals the group's statement amount on the trigger", () => {
     const cards = twoSameCategoryCards();
     const total = cards.reduce(

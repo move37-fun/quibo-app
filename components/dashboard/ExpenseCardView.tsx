@@ -125,6 +125,19 @@ export interface ExpenseCardViewProps {
    * 404/409 the moment it tries to save.
    */
   ownership?: CaseOwnership;
+  /**
+   * Suppress this card's own `<CardTitle>`.
+   *
+   * ⚠️ PURELY DE-DUPLICATION, and OPTIONAL so every existing mounter keeps
+   * rendering exactly what it renders today. `card.title` is a CATEGORY-level
+   * string (`CARD_TITLES[presentationCategory]`), so once `CategoryCardGroup`
+   * puts three merchants' cards under one category trigger the same words
+   * appear four times in a column. The group passes this only where the card's
+   * title genuinely repeats the group's — never blindly — because a vehicle
+   * card titles itself "Van costs" against a "Vehicle costs" group and that
+   * difference is information, not noise.
+   */
+  hideTitle?: boolean;
 }
 
 /**
@@ -1767,6 +1780,7 @@ export function ExpenseCardView({
   onSavePair,
   ledgerRows = [],
   ownership,
+  hideTitle = false,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
   // Computed once for the card, from the SAME draft map `visibleCardFields`
@@ -1784,7 +1798,10 @@ export function ExpenseCardView({
       <CardHeader>
         <div className="flex items-baseline justify-between gap-4">
           <div className="flex items-center gap-2">
-            <CardTitle>{card.title}</CardTitle>
+            {/* Default is unchanged: every caller that passes nothing still
+                gets the title. Only a grouped mount suppresses it, and only
+                when the group heading already says the same words. */}
+            {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
             {outstanding ? (
               <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
             ) : null}

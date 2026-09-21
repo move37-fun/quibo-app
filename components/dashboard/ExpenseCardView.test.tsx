@@ -378,6 +378,48 @@ function Harness({
   );
 }
 
+/**
+ * `hideTitle` is OPTIONAL and additive: `CategoryCardGroup` suppresses a
+ * card's title only where the group heading already says the same words.
+ * Every other mounter passes nothing and must be unaffected, which is the
+ * half a "the grouped path hides it" test cannot prove on its own.
+ */
+describe("ExpenseCardView — the optional title suppression", () => {
+  it("renders the card's own title when nothing is passed", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(card.title)).toBeTruthy();
+  });
+
+  it("drops it, and only it, when the caller asks", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        hideTitle
+      />,
+    );
+    expect(screen.queryByText(card.title)).toBeNull();
+    // ⚠️ THE CARD ITSELF IS UNTOUCHED — the amount and the fields still
+    // render. A `hideTitle` that swallowed the header would pass an assertion
+    // that only looks for the absence of the title.
+    expect(document.querySelector('[data-slot="expense-card"]')).toBeTruthy();
+    expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+  });
+});
+
 describe("ExpenseCardView", () => {
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.

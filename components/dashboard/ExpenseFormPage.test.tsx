@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asProposal } from "@/lib/expense-categorize/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
@@ -58,6 +58,24 @@ function form() {
     taxYear: "2025/26",
     isSpecimen: true,
   });
+}
+
+/**
+ * Open a category group, the way a subbie would.
+ *
+ * ⚠️ NEEDED BY EVERY FIXTURE WHOSE CARDS ARE ALREADY ANSWERED.
+ * `CategoryCardGroup` seeds itself open only while something in the category
+ * still needs an answer, and Base UI's `Collapsible.Panel` does not mount a
+ * closed panel at all — so a `ready_for_draft` card's fields are genuinely
+ * absent from the DOM until its trigger is clicked. Idempotent: a group that
+ * is already open is left alone, so a test can call this without asserting
+ * anything about the (separately tested) default.
+ */
+async function openCategory(title: RegExp) {
+  const trigger = screen.getByRole("button", { name: title });
+  if (!trigger.hasAttribute("data-panel-open")) {
+    await userEvent.click(trigger);
+  }
 }
 
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use plain
@@ -188,6 +206,9 @@ describe("ExpenseFormPage", () => {
         form={form()}
       />,
     );
+    // The materials card is `ready_for_draft` in the specimen, so its category
+    // starts collapsed — open it before querying its fields.
+    await openCategory(/Tools & materials/);
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
     // Scoped to this field's own radio group — CHOICE_OPTIONS.toolsBusinessUse
     // (and its "Some for work" option) is shared with the "other" category's
@@ -210,11 +231,16 @@ describe("ExpenseFormPage", () => {
     );
     // ⚠️ NO LONGER UNIQUE, and that is the fix rather than a regression. The
     // van's identical "What percentage was for work?" field used to be
-    // collapsed inside "Still being checked"; it is `needs_answer`, so it now
-    // renders OPEN under the subbie's own heading. Both fields are on screen,
-    // so this picks the phone card's by its card rather than by page-wide
-    // uniqueness — which was only ever true because the other one was hidden.
-    const phoneCard = screen.getByText("Phone").closest("[data-card-id]");
+    // collapsed inside "Still being checked"; it is `needs_answer`, so its
+    // category opens by default. Both fields are on screen, so this picks the
+    // phone card's by its card rather than by page-wide uniqueness — which was
+    // only ever true because the other one was hidden.
+    await openCategory(/Phone/);
+    // BY CARD ID, not by the title text. The phone card's own title is now
+    // suppressed inside its group (it repeated the group heading word for
+    // word), so `getByText("Phone")` would find the group trigger and
+    // `.closest("[data-card-id]")` would walk up past every card to null.
+    const phoneCard = document.querySelector('[data-card-id="phone"]');
     if (!(phoneCard instanceof HTMLElement)) throw new Error("no phone card");
     const percent = within(phoneCard).getByLabelText(
       "What percentage was for work?",
@@ -237,21 +263,21 @@ describe("ExpenseFormPage", () => {
     // `needs_answer` — waiting on the SUBBIE — and in production that is the
     // only held status that occurs, since no caller supplies `reviewReasons`.
     // Calling it "still being checked" told people to wait for their own
-    // homework, so the heading now counts what they have to do.
-    expect(screen.getByText("3 things to check")).toBeTruthy();
+    // homework, and there is no status-headed section left to say it in.
     expect(screen.queryByText("Still being checked")).toBeNull();
-    // BOTH totals are on screen now — the held one was computed by
+    // BOTH totals are on screen — the held one was computed by
     // `buildExpenseForm` and rendered nowhere, so the spec's "two totals
     // displayed separately" was half met.
     expect(screen.getByText("£10,519.20")).toBeTruthy();
+    // ⚠️ THE HELD FIGURE NOW SITS AT THE TOP, beside the draft total, because
+    // it spans every category and so cannot live inside a category group. It
+    // must not simply disappear with the section that used to hold it:
+    // `/dashboard/questions` renders no `ClaimSummaryBanner`, so this line is
+    // the only place that screen states it.
     expect(screen.getByText("Held so far:")).toBeTruthy();
-    // ONCE now, where it used to be twice. The van is the only quantifiable
-    // held card in this fixture, and its figure used to appear both on its
-    // COLLAPSED SUMMARY ROW and in the held total. That summary row existed
-    // only because the card was collapsed; `needs_answer` cards now render open,
-    // so the figure is the held total alone. Fewer duplicates of the same number
-    // on screen is an improvement, not a loss of coverage — the held total is
-    // still asserted directly above.
+    // ONCE. The van is the only quantifiable held card in this fixture, so
+    // its possible figure IS the held total, and one statement of a number is
+    // what stops two of them reading as two different totals.
     expect(screen.getAllByText("£1,488.00")).toHaveLength(1);
     // ⚠️ £10,519.20 + £1,488 must appear NOWHERE. A combined total is the number
     // someone would put on a return, and it would be wrong.
@@ -284,7 +310,7 @@ describe("ExpenseFormPage", () => {
       ).toBeTruthy();
     });
 
-    it("counts them in the heading", () => {
+    it("counts them on each category, so a collapsed one still says it holds work", () => {
       render(
         <ExpenseFormPage
           ownership={{ kind: "session", leadId: "lead-1" }}
@@ -294,7 +320,23 @@ describe("ExpenseFormPage", () => {
 
       // A count is what makes it a task list rather than a status. "Some
       // things" moves nobody.
-      expect(screen.getByText("3 things to check")).toBeTruthy();
+      //
+      // ⚠️ THE COUNT MOVED, IT DID NOT GO. Cards bucket by category now, so
+      // there is no single section holding exactly the outstanding cards to
+      // head with "3 things to check" — a count over a category group is the
+      // only one that stays true as a card inside it is answered. The
+      // PAGE-level count still exists in the confirm message, asserted in its
+      // own describe block below.
+      // `\s*`, not a literal space: the trigger's title and its count live in
+      // two sibling spans with no whitespace between them, so the accessible
+      // name concatenates to "Boots & clothing1 to answer · £372.00".
+      for (const category of [
+        /Boots & clothing\s*1 to answer/,
+        /Accountant\s*1 to answer/,
+        /Vehicle costs\s*1 to answer/,
+      ]) {
+        expect(screen.getByRole("button", { name: category })).toBeTruthy();
+      }
     });
 
     it("never files them under copy about our own processing", () => {
@@ -360,10 +402,13 @@ describe("ExpenseFormPage", () => {
         />,
       );
 
-      // Counted — the heading is the subbie's own section, not the collapsed
-      // excluded list.
-      expect(screen.getByText("1 thing to check")).toBeTruthy();
-      const card = screen.getByText("Tesco").closest("[data-card-id]");
+      // Counted — on its own category group, not silently in the collapsed
+      // excluded list, which carries no count at all.
+      expect(screen.getByRole("button", { name: /1 to answer/ })).toBeTruthy();
+      expect(
+        document.querySelector('[data-slot="excluded-expenses"]'),
+      ).toBeNull();
+      const card = document.querySelector('[data-card-id="tesco"]');
       if (!(card instanceof HTMLElement)) throw new Error("no tesco card");
       // Badged, and carrying the control that actually answers it.
       expect(within(card).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
@@ -888,6 +933,9 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
         form={toolsForm([storedAll])}
       />,
     );
+    // `ready_for_draft` from the stored confirmation, so its category starts
+    // collapsed and the panel is not mounted until it is opened.
+    await openCategory(/Tools & materials/);
     // The premise: a confirmation with no amount reads back as ALL, so this is
     // a group whose key the server genuinely has an answer for.
     expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
@@ -920,7 +968,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
-  it("lets the server win over a draft nobody has touched since it was saved", () => {
+  it("lets the server win over a draft nobody has touched since it was saved", async () => {
     // The property the merge must NOT lose. This draft is seeded from stored
     // answers and untouched in this render — genuinely stale — so whatever the
     // server's next rebuild says for that key wins, and takes the revealed
@@ -943,6 +991,11 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
         form={toolsForm([confirm, amount])}
       />,
     );
+    // `ready_for_draft` from the stored pair, so open its category first. The
+    // group stays open across the rerender below — `CategoryCardGroup` seeds
+    // its open state once per mount and never re-derives it from `cards`,
+    // which is what keeps an answered card from collapsing under the subbie.
+    await openCategory(/Tools & materials/);
     // Confirmation PLUS an amount is what `priorAnswersForGroup` reads back as
     // SOME — the seeded draft this test then leaves alone.
     expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
@@ -972,7 +1025,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
    * to re-post against the new scope. The form's own rule is that a suggestion
    * is never preselected as a fact.
    */
-  it("drops a demoted answer's draft rather than showing it as a value again", () => {
+  it("drops a demoted answer's draft rather than showing it as a value again", async () => {
     const line = {
       date: "2026-01-01",
       description: "TRAVIS PERKINS",
@@ -1046,6 +1099,9 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
         form={applied}
       />,
     );
+    // `ready_for_draft` from the applied answers, so its category is collapsed
+    // on mount; it stays open across the rerender below.
+    await openCategory(/Tools & materials/);
     expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -1269,9 +1325,10 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
       screen.getByRole("button", { name: FORM_COPY.confirm }),
     );
 
-    const first = document.querySelector(
-      '[data-slot="your-questions"] [data-slot="expense-card"]',
-    );
+    // BY ID, not "the first card in the outstanding section" — there is no
+    // such section now that cards bucket by category, and the button names
+    // its target card instead of taking a positional one.
+    const first = document.querySelector('[data-card-id="merchant-0"]');
     if (!first) throw new Error("expected the first outstanding card");
     expect(first.contains(document.activeElement)).toBe(true);
     // ⚠️ THE ASSERTION THAT DISTINGUISHES THIS FROM THE ROUND-1 BUG. With a
@@ -1299,5 +1356,231 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
 
     const button = screen.getByRole("button", { name: FORM_COPY.confirm });
     expect(button.hasAttribute("disabled")).toBe(false);
+  });
+});
+
+/**
+ * ⛔ THE JUMP. Cards used to bucket by `card.status`, so saving an answer moved
+ * the card between two rendered sections: `router.refresh()` handed down a
+ * form where the card was `ready_for_draft` instead of `needs_answer`, it left
+ * the "things to check" section, reappeared in the open list further up the
+ * page, and the control the subbie had just used was somewhere else entirely.
+ * Bucketing by `presentationCategory` fixes it at the cause: the classifier
+ * decides a card's category and no answer can change it.
+ */
+describe("ExpenseFormPage — answering a card does not move it", () => {
+  /**
+   * Two builders' merchants that both title as "Tools & materials" —
+   * `presentationCategoryFor` maps "materials" and "tools_and_equipment" onto
+   * the same presentation category. Rich's specimen holds no two same-category
+   * groups, so this is a small hand-built pair (the same fixture shape
+   * `CategoryCardGroup.test.tsx` uses) rather than a slice of it.
+   */
+  function twoMaterialsProposals(): readonly Proposal[] {
+    return [
+      asProposal({
+        group: {
+          merchantKey: "travis-perkins",
+          exampleDescription: "TRAVIS PERKINS",
+          lines: [
+            {
+              date: "2026-01-05",
+              description: "TRAVIS PERKINS",
+              moneyOutPence: 50_000,
+            },
+          ],
+          totalPence: 50_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Builders' merchant.",
+        },
+      }),
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "SCREWFIX",
+          lines: [
+            {
+              date: "2026-01-12",
+              description: "SCREWFIX",
+              moneyOutPence: 12_000,
+            },
+          ],
+          totalPence: 12_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Tool supplier.",
+        },
+      }),
+    ];
+  }
+
+  function materialsForm(answers: readonly Answer[]) {
+    return buildExpenseForm({
+      proposals: twoMaterialsProposals(),
+      answers,
+      taxYear: "2025/26",
+    });
+  }
+
+  /**
+   * Screwfix confirmed. Neither category needs customer apportionment, so the
+   * confirmation alone mints a claim and takes the card to `ready_for_draft` —
+   * the exact status flip a save produces in production.
+   */
+  const SCREWFIX_CONFIRMED: Answer = {
+    questionId: "confirm_batch:screwfix",
+    kind: "confirm_batch",
+    accepted: true,
+    category: "tools_and_equipment",
+  };
+
+  function statusOf(form: ReturnType<typeof materialsForm>, id: string) {
+    return form.cards.find((card) => card.id === id)?.status;
+  }
+
+  it("keeps an answered card under the SAME category group node across the refresh", () => {
+    const before = materialsForm([]);
+    const after = materialsForm([SCREWFIX_CONFIRMED]);
+    // Both premises checked, or this test proves nothing: the save really does
+    // flip the status, and it really does leave the category alone.
+    expect(statusOf(before, "screwfix")).toBe("needs_answer");
+    expect(statusOf(after, "screwfix")).toBe("ready_for_draft");
+    expect(
+      after.cards.find((card) => card.id === "screwfix")?.presentationCategory,
+    ).toBe(
+      before.cards.find((card) => card.id === "screwfix")?.presentationCategory,
+    );
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+
+    const groupBefore = document
+      .querySelector('[data-card-id="screwfix"]')
+      ?.closest('[data-slot="category-group"]');
+    expect(groupBefore).toBeTruthy();
+
+    // The fresh server prop `router.refresh()` produces.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    const groupAfter = document
+      .querySelector('[data-card-id="screwfix"]')
+      ?.closest('[data-slot="category-group"]');
+
+    // ⚠️ `toBe`, NOT `toEqual`. The defect is that the card changes DOM
+    // PARENT, and two structurally identical sections are exactly what a
+    // status-bucketed page would produce here — only node identity can tell
+    // "it stayed put" from "an equivalent section was rendered elsewhere".
+    expect(groupAfter).toBe(groupBefore);
+  });
+
+  it("renders at most one group per category, and never one for the cross-category slots", () => {
+    const f = form();
+    render(
+      <ExpenseFormPage ownership={{ kind: "token", token: "tok" }} form={f} />,
+    );
+
+    const groups = document.querySelectorAll('[data-slot="category-group"]');
+    const categories = new Set(
+      f.cards
+        .filter(
+          (card) =>
+            card.status !== "excluded" && card.id !== "additional_expenses",
+        )
+        .map((card) => card.presentationCategory),
+    );
+    expect(groups.length).toBe(categories.size);
+    expect(groups.length).toBeGreaterThan(0);
+
+    // "Anything else?" keeps its own slot OUTSIDE every group: it is any cost
+    // the statements missed, so filing it under one category would say
+    // something untrue about it.
+    const anythingElse = document.querySelector(
+      '[data-card-id="additional_expenses"]',
+    );
+    expect(anythingElse).toBeTruthy();
+    expect(anythingElse?.closest('[data-slot="category-group"]')).toBeNull();
+  });
+
+  /**
+   * ⛔ REGRESSION GUARDS FOR THE TWO BRANCHES THIS WORK MUST NOT TOUCH. Both
+   * return before the `cards` render, and neither has the jump: the sweep is a
+   * one-card wizard and the interview is the single "Anything else?" card, so
+   * grouping either would wrap one card in a collapsible for nothing.
+   */
+  it("leaves the sweep presentation ungrouped", () => {
+    // MEDIUM confidence, or `statementSweepCards` returns nothing and this
+    // asserts the absence of a group on an empty render.
+    const swept = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "small",
+            exampleDescription: "SMALL SHOP",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SMALL SHOP",
+                moneyOutPence: 1_000,
+              },
+            ],
+            totalPence: 1_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "medium",
+            reason: "Shop.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    expect(statementSweepCards(swept)).toHaveLength(1);
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={swept}
+        presentation="sweep"
+      />,
+    );
+
+    // The branch really rendered its card...
+    expect(document.querySelector("[data-card-id]")).toBeTruthy();
+    // ...and wrapped it in nothing.
+    expect(document.querySelector('[data-slot="category-group"]')).toBeNull();
+  });
+
+  it("leaves the interview presentation ungrouped", () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="interview"
+      />,
+    );
+
+    // The one card this branch exists to show, and no wrapper around it.
+    expect(
+      document.querySelector('[data-card-id="additional_expenses"]'),
+    ).toBeTruthy();
+    expect(document.querySelector('[data-slot="category-group"]')).toBeNull();
   });
 });

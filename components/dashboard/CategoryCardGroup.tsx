@@ -80,6 +80,13 @@ export function CategoryCardGroup({
       onSavePair={onSavePair}
       ledgerRows={ledgerRows}
       ownership={ownership}
+      // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
+      // category title (`CARD_TITLES[presentationCategory]`), so repeating it
+      // under this group's own trigger is pure noise — but a VEHICLE card
+      // titles itself "Van costs" or "Car costs" (`vehicleCardTitle`) against
+      // a generic "Vehicle costs" group, and hiding that would delete the one
+      // word telling a subbie which vehicle they are looking at.
+      hideTitle={card.title === title}
     />
   );
 
