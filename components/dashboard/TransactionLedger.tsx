@@ -747,10 +747,15 @@ function EditCell({
             a ledger with no single owning card (`AuthorizationSummary`'s,
             which groups by tax category and can span several merchant
             groups, even several different cards, in one mount). The other is
-            an `askedBelow` card, whose outstanding question has no field on
-            it at all — `ExpenseCardView` withholds `ownerCardId` there. The
-            rule itself is unchanged; this only makes the refusal act on
-            something real when there is one. */}
+            a card with no focusable field at all: `ExpenseCardView`
+            withholds `ownerCardId` there. That is narrower than "an
+            `askedBelow` card": `askedBelow` also goes true on a card that DOES
+            carry an answerable field for a different outstanding question
+            (e.g. a rescued personal-spend card with one visible
+            `personal_category` control), and such a card still gets an
+            `ownerCardId`, so this pointer is not suppressed on it. The rule
+            itself is unchanged; this only makes the refusal act on something
+            real when there is one. */}
         {reason === "decided_as_a_whole" && ownerCardId ? (
           <>
             {" "}
@@ -777,13 +782,17 @@ function EditCell({
                 // ledger is a descendant of that very card, so reading the
                 // sentence above means every ancestor is already open. What
                 // can genuinely yield nothing is a card with no answerable
-                // `[data-slot="field"]` control, and that case no longer
-                // reaches here — `ExpenseCardView` passes no `ownerCardId`
-                // for an `askedBelow` card, so the control is not rendered
-                // at all rather than rendered dead. The href below therefore
-                // always resolves too. Anything left is defensive: the walk
-                // simply finds no control and the sentence above has already
-                // told the subbie what to do instead.
+                // `[data-slot="field"]` control at all: `ExpenseCardView`
+                // passes no `ownerCardId` for a card with zero VISIBLE
+                // fields, so the control is not rendered at all rather than
+                // rendered dead. That gate is `visible.length === 0`, not
+                // `askedBelow`: a card can be `askedBelow` (its OTHER
+                // outstanding question has no field here) while still
+                // carrying a visible field for THIS one, and such a card
+                // does get an `ownerCardId`. The href below therefore always
+                // resolves too. Anything left is defensive: the walk simply
+                // finds no control and the sentence above has already told
+                // the subbie what to do instead.
                 const cards =
                   document.querySelectorAll<HTMLElement>("[data-card-id]");
                 for (const el of cards) {

@@ -399,11 +399,14 @@ describe("ExpenseFormPage", () => {
       // the title and count spans ran together into "Boots & clothing1 to
       // answer" — a real defect in what a screen reader announces, which the
       // test was accommodating instead of catching. The trigger now carries an
-      // explicit `aria-label`, so the name is exactly this.
+      // explicit `aria-label`, so the name is exactly this. The outstanding
+      // badge itself is non-numeric (`FORM_COPY.needsAnswerBadge`), since a
+      // per-card count reads against the merchant count on the same line:
+      // see `CategoryCardGroup.test.tsx` for the wording's own coverage.
       for (const name of [
-        "Boots & clothing, 1 merchant, 1 to answer, £372.00",
-        "Accountant, 1 merchant, 1 to answer, £540.00",
-        "Vehicle costs, 1 merchant, 1 to answer, £1,860.00",
+        `Boots & clothing, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £372.00`,
+        `Accountant, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £540.00`,
+        `Vehicle costs, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £1,860.00`,
       ]) {
         expect(screen.getByRole("button", { name })).toBeTruthy();
       }
@@ -424,9 +427,16 @@ describe("ExpenseFormPage", () => {
       );
 
       // Materials is `ready_for_draft` in the specimen: nothing to answer.
+      // ⚠️ A LOOSE NAME REGEX, not the full literal: this test is about
+      // panel/chevron state surviving a non-empty trigger, not the exact
+      // wording: that is pinned structurally, per branch, by
+      // `CategoryCardGroup.test.tsx`, and duplicating it here just made this
+      // test fail every time that wording changed for an unrelated reason.
       const trigger = screen.getByRole("button", {
-        name: "Tools & materials, 1 merchant, All answered, £10,200.00",
+        name: /Tools & materials/,
       });
+      // Not a bare total: the trigger still carries a merchant-count prefix.
+      expect(trigger.getAttribute("aria-label")).toMatch(/merchant/);
       expect(trigger).toBeTruthy();
       // Closed, which is the state the wording has to survive.
       expect(trigger.hasAttribute("data-panel-open")).toBe(false);
@@ -501,8 +511,11 @@ describe("ExpenseFormPage", () => {
         />,
       );
 
+      // ⚠️ A LOOSE NAME REGEX: this test is about the chevron rotating with
+      // panel state, not about the trigger's exact wording: see the
+      // matching comment on the earlier "not a bare total" test above.
       const trigger = screen.getByRole("button", {
-        name: "Tools & materials, 1 merchant, All answered, £10,200.00",
+        name: /Tools & materials/,
       });
       const chevron = trigger.querySelector("svg");
       expect(chevron).toBeTruthy();
@@ -587,10 +600,14 @@ describe("ExpenseFormPage", () => {
         />,
       );
 
-      // Counted — on its own category group, not silently in the collapsed
-      // excluded list, which carries no count at all.
+      // Counted, on its own category group, not silently in the collapsed
+      // excluded list, which carries no count at all. The badge is
+      // non-numeric (`FORM_COPY.needsAnswerBadge`), so this matches on the
+      // copy constant rather than a hard-coded "1 to answer".
       expect(
-        screen.getByRole("button", { name: /, 1 to answer,/ }),
+        screen.getByRole("button", {
+          name: new RegExp(`, ${FORM_COPY.needsAnswerBadge},`),
+        }),
       ).toBeTruthy();
       expect(
         document.querySelector('[data-slot="excluded-expenses"]'),

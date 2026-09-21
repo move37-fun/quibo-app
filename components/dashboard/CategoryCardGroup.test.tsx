@@ -497,13 +497,52 @@ describe("CategoryCardGroup", () => {
     // Left: a merchant count, which stays a number.
     expect(parts[0]).toMatch(/merchants?$/);
     expect(parts[0]).toMatch(/\d/);
-    // Middle: the settled phrase, with NO digit at all.
+    // Middle: the settled phrase, with NO digit at all: "All answered" has
+    // none, so a separate `not.toMatch(/\d/)` here would be dead, nothing
+    // that fails `toBe` could still pass it.
     expect(parts[1]).toBe("All answered");
-    expect(parts[1]).not.toMatch(/\d/);
     // Right: the money, untouched.
     expect(parts[2]?.startsWith("£")).toBe(true);
     // And the accessible name says the same thing, since that is what a
     // screen-reader user hears instead of the spans.
     expect(trigger.getAttribute("aria-label")).toContain(", All answered, ");
+  });
+
+  /**
+   * ⛔ THE OUTSTANDING SIDE CARRIED THE SAME LIE AND WAS MISSED FIRST TIME.
+   * `${outstanding} answer` counted CARDS too, so this exact multi-merchant
+   * vehicle fixture (one card, still `needs_answer`) used to render
+   * "3 merchants · 1 to answer · £372.00", which reads as two of three
+   * merchants already done when NONE of the aggregated spend has been
+   * answered yet. That is the worse direction (it UNDER-states outstanding
+   * work): a card can never leave this branch on its own, so nobody would
+   * catch the miscount the way the settled-side fix "usually right" its way
+   * out of the same bug.
+   */
+  it("states the outstanding side without a number to read against the merchant count", () => {
+    const van = multiMerchantVehicleCard();
+    // The premise: one CARD, several MERCHANTS, still outstanding. Without
+    // this the test would pass on a single-merchant fixture whatever the
+    // implementation, the same gap the settled-side test guards against.
+    expect(van.merchants.length).toBeGreaterThan(1);
+    expect(van.status).toBe("needs_answer");
+    renderGroup([van], "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
+    const summary = trigger.querySelector(":scope > span:last-of-type");
+    const parts = (summary?.textContent ?? "").split(" · ");
+    expect(parts).toHaveLength(3);
+    // Left: the merchant count, which stays a number.
+    expect(parts[0]).toMatch(/merchants?$/);
+    expect(parts[0]).toMatch(/\d/);
+    // Middle: the outstanding phrase, reusing the card's own badge wording,
+    // with NO digit: never a card count masquerading as a merchant count.
+    expect(parts[1]).toBe(FORM_COPY.needsAnswerBadge);
+    // Right: the money, untouched.
+    expect(parts[2]?.startsWith("£")).toBe(true);
+    // And the accessible name says the same thing.
+    expect(trigger.getAttribute("aria-label")).toContain(
+      `, ${FORM_COPY.needsAnswerBadge}, `,
+    );
   });
 });

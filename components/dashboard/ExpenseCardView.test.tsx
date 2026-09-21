@@ -2620,19 +2620,33 @@ function groupDecidedLedgerRows(card: ExpenseCard): readonly LedgerRow[] {
 /**
  * ⛔ THE POINTER MUST NOT BE DEAD. A `decided_as_a_whole` row tells the subbie
  * to change their answer about the merchant instead, and offers a control that
- * scrolls to and focuses the owning card's first question. On an `askedBelow`
- * card there IS no question on the card — the runner below the form asks it —
- * so the control would scroll to the card the subbie is already inside and
- * focus nothing. The two sets overlap exactly (see the call site's comment in
- * `ExpenseCardView`), so this is the common case, not a corner.
+ * scrolls to and focuses the owning card's first question.
+ *
+ * ⚠️ THE REAL GATE IS "does this card render a focusable field?", NOT
+ * `askedBelow`. The two sets overlap but are not equal: `askedBelow` is
+ * `.some()` over the card's outstanding question ids, so it goes true the
+ * moment ANY one of them has no field here, even when the card also carries
+ * an answerable field for a DIFFERENT outstanding question. `rescuedCardWithLines`
+ * below is exactly that counter-example: `askedBelow` is `true` (its
+ * apportionment question has no field on this card) while it still renders one
+ * visible `personal_category` control, so the pointer DOES resolve to
+ * something real there. A genuinely dead pointer needs a card with ZERO
+ * visible fields, which `cashWithdrawalCard` (defined near the top of this
+ * file) provides.
  */
 describe("the ledger's go-to-that-question pointer", () => {
-  it("offers no pointer on a card whose question is asked BELOW the form", () => {
+  it("still offers the pointer on an askedBelow card that DOES carry a visible field", () => {
     const card = rescuedCardWithLines();
     const rows = groupDecidedLedgerRows(card);
-    // Both premises asserted, because either one failing would make this test
-    // pass against the unconditional `ownerCardId` it exists to forbid.
+    // Both premises asserted: `askedBelow` is true (proving this is the
+    // narrower-than-`askedBelow` case, not merely a card with no outstanding
+    // question at all) AND the card renders a real field the pointer can
+    // resolve to, which is what makes suppressing it here a bug rather than
+    // the intended refusal.
     expect(card.askedBelow).toBe(true);
+    expect(card.fields.some((field) => field.id === "personal_category")).toBe(
+      true,
+    );
     expect(
       rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
     ).toBe(true);
@@ -2651,9 +2665,42 @@ describe("the ledger's go-to-that-question pointer", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /see the 2 payments/i }),
     );
+    const pointers = screen.getAllByRole("link", {
+      name: "Go to that question",
+    });
+    expect(pointers.length).toBe(2);
+    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+  });
+
+  it("offers no pointer on a card with no focusable field at all", () => {
+    // `cashWithdrawalCard` carries NO card field (`fieldsFor` gives cash
+    // withdrawal nothing: its category is named through the still-mounted
+    // question runner instead), so `visible` is empty and the pointer would
+    // resolve to nothing. This, not `askedBelow` alone, is the case the
+    // suppression exists for.
+    const card = cashWithdrawalCard();
+    const rows = groupDecidedLedgerRows(card);
+    expect(card.askedBelow).toBe(true);
+    expect(card.fields.length).toBe(0);
+    expect(
+      rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /see the 1 payment/i }));
     // The refusal sentence still shows: suppressing the control must not
     // suppress the explanation.
-    expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(2);
+    expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(1);
     expect(
       screen.queryByRole("link", { name: "Go to that question" }),
     ).toBeNull();

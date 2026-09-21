@@ -171,9 +171,10 @@ function GroupLedgerDisclosure({
   // a vehicle-aggregated card whose id is the vehicle's, not this group's
   // own merchant key.
   //
-  // `undefined` where that card has nothing to point at: an `askedBelow`
-  // card's outstanding question has no field on it, so a pointer aimed here
-  // would land on a card carrying no control. See the call site.
+  // `undefined` where that card has nothing to point at: a card with zero
+  // VISIBLE fields (not merely an `askedBelow` card, see the call site's
+  // comment for why those two are not the same set) has no control for a
+  // pointer aimed here to land on.
   ownerCardId: string | undefined;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
@@ -1840,23 +1841,23 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
-            // ⛔ SUPPRESSED ON AN `askedBelow` CARD, and the two sets overlap
-            // exactly. A `decided_as_a_whole` row's pointer promises "change
-            // your answer about the merchant instead", but `askedBelow` means
-            // the outstanding question has NO field on this card — the runner
-            // below the form asks it — so the pointer's focus walk finds
-            // nothing to focus and its href scrolls to the card the subbie is
-            // already reading. The same chain produces both: an unattributed
-            // motor group, a mileage-lock refusal, a declined group and a
-            // use-of-home refusal all skip `noteLineEditable`
-            // (lib/live-questions/apply.ts), an absent key resolves to exactly
-            // `decided_as_a_whole` (lib/dispositions/resolve.ts), and a
-            // vehicle card carries nothing for `motor_method` or
-            // `vehicle_attribution`, which IS `askedBelow` on that same card.
-            // Undefined is already the documented "no card to point at"
-            // contract (`AuthorizationSummary`'s ledger uses it), so this
-            // reuses a refusal rather than inventing one.
-            ownerCardId={card.askedBelow ? undefined : card.id}
+            // ⛔ SUPPRESSED WHEN THE CARD HAS NO FOCUSABLE FIELD, NOT WHENEVER
+            // `askedBelow` IS TRUE. The two sets overlap but are not equal:
+            // `askedBelow` is `.some()` over the card's outstanding question
+            // ids (lib/expense-form/build.ts `askedBelowFrom`) and goes true
+            // the moment ANY one of them has no field here, even when the
+            // card also carries an answerable field for a DIFFERENT question:
+            // a rescued personal-spend card is the concrete counter-example
+            // (`askedBelow: true` with one visible `personal_category` field,
+            // confirmed by direct execution, not just reading). Gating on
+            // `askedBelow` there suppressed a working "go to that question"
+            // pointer for a field that was right there on the card. `visible`
+            // (computed above, from the same draft map `visibleCardFields`
+            // reads) is the faithful proxy for "no `[data-slot="field"]`
+            // element will render on this card", which is exactly what the
+            // focus walk below queries for, so zero visible fields, not the
+            // broader `askedBelow`, is the real "nothing to focus" condition.
+            ownerCardId={visible.length === 0 ? undefined : card.id}
           />
         ))}
         {/* The two exclusion reasons with no field at all (see the function's

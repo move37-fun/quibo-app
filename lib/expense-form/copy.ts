@@ -34,6 +34,11 @@ export const FORM_COPY = {
   // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
   // counts (and the one card excluded from it).
   needsAnswerBadge: "Needs your answer",
+  // The settled side of `CategoryCardGroup`'s trigger line: reused rather
+  // than a hard-coded literal there, which is what the category-group's own
+  // comment argues against elsewhere on this regulated screen. See that
+  // component's doc for why this carries no digit.
+  allAnswered: "All answered",
   // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
   // is RECORD-ONLY in this release: the items are stored on the case and read by
   // a human, and nothing wires them into `lib/recompute` — a free-text,
