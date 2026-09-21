@@ -400,7 +400,11 @@ describe("ExpenseFormPage", () => {
       expect(chevron?.getAttribute("class")).toContain(
         "group-data-[panel-open]:rotate-180",
       );
-      expect(trigger.getAttribute("class")).toContain("group");
+      // `classList.contains`, not a substring of the class attribute: a
+      // substring test starts passing the moment anyone adds `group/category`
+      // or any other `*group*` utility, which would NOT establish the
+      // coupling the line above depends on.
+      expect(trigger.classList.contains("group")).toBe(true);
 
       // And the attribute the rotation keys off really does appear on open.
       await userEvent.click(trigger);
@@ -1663,22 +1667,24 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
    */
   it("does not remount the sibling when the other merchant in its category is excluded", () => {
     const before = materialsForm([]);
-    // Screwfix declined: `applyAnswers` pushes it to `excluded`.
+    // ⚠️ THE FIRST CARD IS THE ONE DECLINED, deliberately. `applyAnswers`
+    // pushes travis-perkins to `excluded`, so the SURVIVOR shifts from index 1
+    // to index 0 — which is what also makes this test kill a `key={i}`
+    // implementation. Declining the second card leaves the survivor at index 0
+    // either way, and index keys would sail through.
     const after = materialsForm([
       {
-        questionId: "confirm_batch:screwfix",
+        questionId: "confirm_batch:travis-perkins",
         kind: "confirm_batch",
         accepted: false,
-        category: "tools_and_equipment",
+        category: "materials",
       },
     ]);
-    // Premises: the decline really excludes screwfix, and travis-perkins is
+    // Premises: the decline really excludes travis-perkins, and screwfix is
     // genuinely untouched by it.
-    expect(statusOf(before, "screwfix")).toBe("needs_answer");
-    expect(statusOf(after, "screwfix")).toBe("excluded");
-    expect(statusOf(after, "travis-perkins")).toBe(
-      statusOf(before, "travis-perkins"),
-    );
+    expect(statusOf(before, "travis-perkins")).toBe("needs_answer");
+    expect(statusOf(after, "travis-perkins")).toBe("excluded");
+    expect(statusOf(after, "screwfix")).toBe(statusOf(before, "screwfix"));
 
     const { rerender } = render(
       <ExpenseFormPage
@@ -1686,11 +1692,11 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
         form={before}
       />,
     );
-    const siblingBefore = document.querySelector(
-      '[data-card-id="travis-perkins"]',
-    );
+    const siblingBefore = document.querySelector('[data-card-id="screwfix"]');
     const groupBefore = siblingBefore?.closest('[data-slot="category-group"]');
     expect(siblingBefore).toBeTruthy();
+    // Or the identity assertions below could both pass on `undefined`.
+    expect(groupBefore).toBeTruthy();
 
     rerender(
       <ExpenseFormPage
@@ -1699,9 +1705,7 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       />,
     );
 
-    const siblingAfter = document.querySelector(
-      '[data-card-id="travis-perkins"]',
-    );
+    const siblingAfter = document.querySelector('[data-card-id="screwfix"]');
 
     // ⚠️ THE CARD'S OWN NODE, and this is the assertion that bites. Its
     // `closest('[data-slot="category-group"]')` is asserted below too, because
@@ -1714,6 +1718,66 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     expect(siblingAfter).toBe(siblingBefore);
     expect(siblingAfter?.closest('[data-slot="category-group"]')).toBe(
       groupBefore,
+    );
+  });
+
+  /**
+   * ⛔ AND THE SAME THING IN THE OTHER DIRECTION, which is reachable and was
+   * left live for a round. `applyAnswers` is last-write-wins, so re-answering
+   * the same `confirm_batch` with `accepted: true` un-excludes the group and
+   * returns it to its category. A one-card category then GAINS a second, and
+   * any implementation where the wrapper's element type depends on the count
+   * rebuilds the card that was already there.
+   */
+  it("does not remount the existing card when its category gains a merchant", () => {
+    const declined = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: false,
+      category: "tools_and_equipment",
+    } as const;
+    // ONE card in the category (screwfix sits in the excluded slot)...
+    const before = materialsForm([declined]);
+    // ...then the customer puts that decline right, and it comes back.
+    const after = materialsForm([{ ...declined, accepted: true }]);
+    expect(statusOf(before, "screwfix")).toBe("excluded");
+    expect(statusOf(after, "screwfix")).not.toBe("excluded");
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+    // The premise that makes this the GAIN case: exactly one card in the
+    // group beforehand, so it is the flattened shape.
+    const existingBefore = document.querySelector(
+      '[data-card-id="travis-perkins"]',
+    );
+    expect(existingBefore).toBeTruthy();
+    const group = existingBefore?.closest('[data-slot="category-group"]');
+    expect(group).toBeTruthy();
+    expect(group?.querySelectorAll('[data-slot="expense-card"]')).toHaveLength(
+      1,
+    );
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    // Two merchants now, so the category really did gain one and the row is
+    // no longer the flattened shape. ⚠️ Counted as SECTIONS, not as cards:
+    // the returning merchant is `ready_for_draft`, so its own section seeds
+    // closed and Base UI does not mount its card — which is correct, and
+    // would make a card count read 1 against a working implementation.
+    expect(
+      group?.querySelectorAll('[data-slot="merchant-section"]'),
+    ).toHaveLength(2);
+    expect(document.querySelector('[data-card-id="travis-perkins"]')).toBe(
+      existingBefore,
     );
   });
 

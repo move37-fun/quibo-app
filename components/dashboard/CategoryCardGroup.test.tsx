@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { buildExpenseForm } from "@/lib/expense-form/build";
-import { formatPence } from "@/lib/expense-form/copy";
+import { FORM_COPY } from "@/lib/expense-form/copy";
 import {
   SPECIMEN_VAN,
   specimenAnswers,
@@ -191,18 +191,33 @@ describe("CategoryCardGroup", () => {
     }
   });
 
-  it("flattens straight to the card when a category holds exactly one merchant", () => {
+  it("costs no second click when a category holds exactly one merchant", () => {
     const cards = twoSameCategoryCards().slice(0, 1);
     expect(cards).toHaveLength(1);
     const { container } = renderGroup(cards);
 
-    // No MerchantSection wrapper: querying by role/name here would also
-    // match ExpenseCardView's own unrelated "See the N payments from
-    // <merchant>" statement-opener button, so assert on this component's
-    // own data-slot instead of on any button naming the merchant.
+    // ⚠️ AMENDED IN ROUND 2, and the requirement is narrower than the
+    // assertion it replaces. This used to demand that no
+    // `[data-slot="merchant-section"]` NODE existed. That node now always
+    // exists, on purpose: a category's card count moves in both directions
+    // while mounted, and a wrapper that appears and disappears rebuilds the
+    // card inside it (see `MerchantSection`'s own doc). The user-facing rule
+    // was never "no DOM node", it was "no second click" — so what is asserted
+    // is that the merchant level contributes no TRIGGER.
+    const section = container.querySelector('[data-slot="merchant-section"]');
+    expect(section).toBeTruthy();
+    // ⚠️ `:scope >`, a DIRECT child. An unscoped `[data-slot=
+    // "collapsible-trigger"]` also matches `ExpenseCardView`'s own "See the N
+    // payments" disclosure deeper inside the panel, so it would fail against
+    // a correct implementation.
     expect(
-      container.querySelector('[data-slot="merchant-section"]'),
+      section?.querySelector(':scope > [data-slot="collapsible-trigger"]'),
     ).toBeNull();
+    // And the panel really is open, so the card is reachable with no click at
+    // all — a suppressed trigger over a CLOSED panel would hide it for ever.
+    expect(
+      container.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(1);
   });
 
   it("opens by default when a card in the category still needs an answer", () => {
@@ -303,6 +318,61 @@ describe("CategoryCardGroup", () => {
       await userEvent.click(trigger);
     }
     expect(screen.getByText("Van costs")).toBeTruthy();
+  });
+
+  /**
+   * ⛔ THE BADGE HAD NO TEST IN EITHER STATE. The only `needsAnswerBadge`
+   * assertions in the suite were scoped INSIDE a card, so deleting this badge,
+   * making it unconditional, or inverting it all passed the whole suite — the
+   * requirement lived in a commit message and nowhere executable.
+   *
+   * ⚠️ BOTH HALVES MATTER. The presence check alone would pass an
+   * unconditional badge; the page-wide count is what pins "only while closed",
+   * because an open row's card renders its own and two of them on screen is
+   * the thing the conditional exists to prevent.
+   */
+  it("badges a needs-answer merchant row only while it is CLOSED", async () => {
+    const cards = mixedStatusCards();
+    const needsAnswer = cards.find((card) => card.status === "needs_answer");
+    expect(needsAnswer).toBeDefined();
+    if (!needsAnswer) return;
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(`^${needsAnswer.merchants[0]}`),
+    });
+
+    // OPEN, seeded from its own status. The card inside carries the badge, so
+    // the row must not repeat it: exactly one on the page, and not in the row.
+    expect(trigger.hasAttribute("data-panel-open")).toBe(true);
+    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+
+    // CLOSED: Base UI unmounts the panel, taking the card's own badge with it,
+    // so the row has to say it itself — and still only once.
+    await userEvent.click(trigger);
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    expect(within(trigger).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+  });
+
+  it("says an answered merchant row is answered, rather than leaving it a bare amount", () => {
+    const cards = mixedStatusCards();
+    const answered = cards.find((card) => card.status === "ready_for_draft");
+    expect(answered).toBeDefined();
+    if (!answered) return;
+    renderGroup(cards);
+
+    // Closed, because nothing on it needs answering — the state in which the
+    // row used to read as chevron, name and amount with nothing to say what
+    // it was.
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(`^${answered.merchants[0]}`),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    expect(within(trigger).getByText("Answered")).toBeTruthy();
+    // Never the other word: this row is not asking for anything.
+    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
   });
 
   it("totals the group's statement amount on the trigger", () => {

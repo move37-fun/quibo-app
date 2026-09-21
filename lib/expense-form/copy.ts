@@ -54,10 +54,13 @@ export const FORM_COPY = {
    * reachable would otherwise need new regulated copy written under time
    * pressure. Do not delete them as unused.
    *
-   * ⚠️ `needs_review` currently has NO presentation of its own in the grouped
-   * view — such a card renders inside its category like any other, and the
-   * group trigger counts it as "answered". Whoever makes that status reachable
-   * owns giving it a third phrase there as well as re-mounting these.
+   * TODO(needs_review): that status currently has NO presentation of its own
+   * in the grouped view — such a card renders inside its category like any
+   * other, and the group trigger counts it as "answered". Whoever makes it
+   * reachable owns giving `CategoryCardGroup`'s `statusSummary` a third phrase
+   * as well as re-mounting these two strings. Grep `TODO(needs_review)` for
+   * the full set: here, components/dashboard/CategoryCardGroup.tsx and
+   * lib/expense-form/status.ts.
    */
   heldHeading: "Still being checked",
   heldHelp:
