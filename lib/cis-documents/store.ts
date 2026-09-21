@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_STATEMENT_FILES, UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { kickOffCisStatementPipeline } from "@/lib/cis-documents/pipeline-kickoff";
 import {
   isNonEmptyText,
   isValidDob,
@@ -1038,7 +1039,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       alreadyConsentAt = null;
     }
 
-    return this.appendStatementFiles({
+    const result = await this.appendStatementFiles({
       leadId: input.leadId,
       token,
       consentAt: input.consentAt,
@@ -1047,6 +1048,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       alreadyReceivedAt,
       alreadyConsentAt,
     });
+    if (result.ok) await this.kickoffForToken(token);
+    return result;
   }
 
   /**
@@ -1112,9 +1115,39 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         | null,
       alreadyConsentAt: (rows?.[0]?.consent_at ?? null) as string | null,
     });
+    if (written.ok) await this.kickoffForToken(input.token);
     // The lead id rides back ONLY on success, so a failed write cannot hand a caller
     // an id to act on. See RecordStatementsByTokenResult for why it is returned at all.
     return written.ok ? { ...written, leadId } : written;
+  }
+
+  private async kickoffForToken(token: string): Promise<void> {
+    const query = this.client
+      .from("cis_documents")
+      .select("id")
+      .eq("upload_token", token) as unknown as {
+      maybeSingle?: () => Promise<{
+        data: { id?: string } | null;
+        error: { message: string } | null;
+      }>;
+      limit?: (count: number) => Promise<{
+        data: { id?: string }[] | null;
+        error: { message: string } | null;
+      }>;
+    };
+    const result = query.maybeSingle
+      ? await query.maybeSingle()
+      : query.limit
+        ? await query.limit(1)
+        : null;
+    if (!result) return;
+    const data = Array.isArray(result.data) ? result.data[0] : result.data;
+    const error = result.error;
+    if (error || !data?.id) {
+      console.error("[cis] automatic parse kickoff lookup failed");
+      return;
+    }
+    await kickOffCisStatementPipeline(String(data.id));
   }
 
   /**

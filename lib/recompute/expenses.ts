@@ -60,6 +60,13 @@ export function computeExpenseComponents(
   const confirmedClaimsPence = sumPence(
     applied.confirmed.map((c) => c.claimablePence),
   );
+  const confirmedCisMaterialsPence = sumPence(
+    caseAnswers(answers, "cis_materials_declared").flatMap((answer) =>
+      answer.kind === "cis_materials_declared" && answer.claimAsExpense
+        ? [answer.materialsPence]
+        : [],
+    ),
+  );
 
   // The method chosen for each vehicle this year. PER VEHICLE since the lock was
   // re-keyed — a person may run mileage on one van and actual costs on another.
@@ -194,6 +201,7 @@ export function computeExpenseComponents(
 
   const totalPence =
     confirmedClaimsPence +
+    confirmedCisMaterialsPence +
     missingVehiclePence +
     (mileagePence ?? 0) +
     (useOfHomePence ?? 0);

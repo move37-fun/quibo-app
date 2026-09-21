@@ -58,6 +58,11 @@ export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
  */
 export const PIPELINE_SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
 
+export const CIS_PIPELINE_STEP_PATH =
+  "/api/internal/cis-statement-pipeline/step";
+export const CIS_PIPELINE_SWEEP_PATH =
+  "/api/internal/cis-statement-pipeline/sweep";
+
 /**
  * How many hops one CHAIN may run before it stops and leaves the rest to the cron.
  *

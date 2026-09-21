@@ -32,6 +32,7 @@ import { SA103S_SHORT_FORM_TURNOVER_LIMIT } from "@/config/hmrc-boxes";
 import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -133,6 +134,26 @@ export async function POST(request: Request) {
     // route will. Per CASE, so lead-scoped like the answers.
     getDispositionStore().listDispositions(leadId),
   ]);
+
+  const cisDraft = await getCisReviewDraft(leadId);
+  if (cisDraft.status === "unavailable") {
+    return NextResponse.json(
+      { error: "cis_review_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (cisDraft.status === "waiting") {
+    return NextResponse.json(
+      { error: "cis_statements_awaiting_review" },
+      { status: 409 },
+    );
+  }
+  if (cisDraft.status === "ready" && !cisDraft.confirmed) {
+    return NextResponse.json(
+      { error: "cis_review_outstanding" },
+      { status: 409 },
+    );
+  }
 
   // A figure computed with no proposals omits every bank-derived expense, which RAISES taxable
   // profit and LOWERS the refund — and the subbie cannot see that anything is missing. Refusing

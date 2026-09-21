@@ -51,6 +51,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -421,6 +422,7 @@ export default async function TokenQuestionsPage({
           <LoadFailureNotice />
         ) : (
           <>
+            <CisTaxReview token={token} />
             <MissingMerchantsNotice
               missingMerchantKeys={
                 loaded.kind === "ready" ? loaded.missingMerchantKeys : []

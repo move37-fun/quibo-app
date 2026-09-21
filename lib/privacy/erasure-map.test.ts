@@ -46,6 +46,8 @@ const KNOWN_LEAD_LINKED_STORES = [
   "payments",
   "leads",
   "whatsapp_consent_events",
+  "cis_statement_pipeline_steps",
+  "cis_review_confirmations",
 ] as const;
 
 describe("the erasure map", () => {

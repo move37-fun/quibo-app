@@ -69,6 +69,13 @@ export interface ErasureTarget {
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   // ---- Removed by the cascade -------------------------------------------
   {
+    name: "cis_review_confirmations",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Customer confirmation of CIS-derived tax inputs and expense claims; delete with the lead and its parsed CIS evidence.",
+  },
+  {
     name: "cis_documents",
     kind: "table",
     linkedBy: "lead_id",
@@ -141,6 +148,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
     why: "EVERY FIGURE OFF THEIR CIS STATEMENTS: gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
+  },
+  {
+    name: "cis_statement_pipeline_steps",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Automatic CIS parse lease and terminal evidence. It contains operational file identity and must be erased with the lead's derived document records.",
   },
   {
     name: "categorize_proposals",
