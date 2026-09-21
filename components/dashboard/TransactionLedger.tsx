@@ -741,13 +741,16 @@ function EditCell({
             merchant-level question genuinely exists for it (server-enforced
             by `POST /api/dashboard/dispositions`'s own group-decided
             refusal), so the control points somewhere real. `not_classified`
-            gets none — there is nothing yet to point at. A mount with no
-            single owning card (e.g. `AuthorizationSummary`'s ledger, which
-            groups by tax category and can span several merchant groups,
-            even several different cards, in one mount) gets none either:
-            per fix round 1 (Gabriel), a control that resolves to nothing is
-            worse than no control. The rule itself is unchanged; this only
-            makes the refusal act on something real when there is one. */}
+            gets none — there is nothing yet to point at. Two kinds of mount
+            get none either, on the same principle (fix round 1, Gabriel): a
+            control that resolves to nothing is worse than no control. One is
+            a ledger with no single owning card (`AuthorizationSummary`'s,
+            which groups by tax category and can span several merchant
+            groups, even several different cards, in one mount). The other is
+            an `askedBelow` card, whose outstanding question has no field on
+            it at all — `ExpenseCardView` withholds `ownerCardId` there. The
+            rule itself is unchanged; this only makes the refusal act on
+            something real when there is one. */}
         {reason === "decided_as_a_whole" && ownerCardId ? (
           <>
             {" "}
@@ -766,11 +769,21 @@ function EditCell({
                 // row inside it would have targeted a card that does not
                 // exist — dead exactly on the apportioned groups that
                 // produce this refusal in the first place (fix round 1,
-                // Gabriel). If that card isn't currently mounted (its
-                // category or merchant section is collapsed), this is a
-                // deliberate no-op — the href below still gives the browser
-                // its own fragment-navigation attempt, and the sentence
-                // above has already told the subbie what to do instead.
+                // Gabriel).
+                //
+                // ⚠️ THE CARD IS ALWAYS MOUNTED WHEN THIS RUNS, so "its
+                // category is collapsed" is NOT the no-op to worry about
+                // (an earlier version of this comment said it was): this
+                // ledger is a descendant of that very card, so reading the
+                // sentence above means every ancestor is already open. What
+                // can genuinely yield nothing is a card with no answerable
+                // `[data-slot="field"]` control, and that case no longer
+                // reaches here — `ExpenseCardView` passes no `ownerCardId`
+                // for an `askedBelow` card, so the control is not rendered
+                // at all rather than rendered dead. The href below therefore
+                // always resolves too. Anything left is defensive: the walk
+                // simply finds no control and the sentence above has already
+                // told the subbie what to do instead.
                 const cards =
                   document.querySelectorAll<HTMLElement>("[data-card-id]");
                 for (const el of cards) {

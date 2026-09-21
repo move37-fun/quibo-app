@@ -170,7 +170,11 @@ function GroupLedgerDisclosure({
   // `ownerCardId` doc comment. Always the card this group lives on, even for
   // a vehicle-aggregated card whose id is the vehicle's, not this group's
   // own merchant key.
-  ownerCardId: string;
+  //
+  // `undefined` where that card has nothing to point at: an `askedBelow`
+  // card's outstanding question has no field on it, so a pointer aimed here
+  // would land on a card carrying no control. See the call site.
+  ownerCardId: string | undefined;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -1836,7 +1840,23 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
-            ownerCardId={card.id}
+            // ⛔ SUPPRESSED ON AN `askedBelow` CARD, and the two sets overlap
+            // exactly. A `decided_as_a_whole` row's pointer promises "change
+            // your answer about the merchant instead", but `askedBelow` means
+            // the outstanding question has NO field on this card — the runner
+            // below the form asks it — so the pointer's focus walk finds
+            // nothing to focus and its href scrolls to the card the subbie is
+            // already reading. The same chain produces both: an unattributed
+            // motor group, a mileage-lock refusal, a declined group and a
+            // use-of-home refusal all skip `noteLineEditable`
+            // (lib/live-questions/apply.ts), an absent key resolves to exactly
+            // `decided_as_a_whole` (lib/dispositions/resolve.ts), and a
+            // vehicle card carries nothing for `motor_method` or
+            // `vehicle_attribution`, which IS `askedBelow` on that same card.
+            // Undefined is already the documented "no card to point at"
+            // contract (`AuthorizationSummary`'s ledger uses it), so this
+            // reuses a refusal rather than inventing one.
+            ownerCardId={card.askedBelow ? undefined : card.id}
           />
         ))}
         {/* The two exclusion reasons with no field at all (see the function's

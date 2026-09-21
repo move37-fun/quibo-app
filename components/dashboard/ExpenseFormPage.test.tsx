@@ -259,8 +259,8 @@ describe("ExpenseFormPage", () => {
     ).toBeTruthy();
     // ON THE CARD, which is what this test is about — so open its category
     // first. The group trigger also names the figure, but as one run of text
-    // with the merchant and status counts ("1 merchant · 1 answered ·
-    // £10,200.00"), and asserting there would pass even if the card itself
+    // with the merchant count and the status summary ("1 merchant · All
+    // answered · £10,200.00"), and asserting there would pass even if the card
     // stopped showing the amount found.
     await openCategory(/Tools & materials/);
     expect(screen.getByText("£10,200.00")).toBeTruthy();
@@ -425,7 +425,7 @@ describe("ExpenseFormPage", () => {
 
       // Materials is `ready_for_draft` in the specimen: nothing to answer.
       const trigger = screen.getByRole("button", {
-        name: "Tools & materials, 1 merchant, 1 answered, £10,200.00",
+        name: "Tools & materials, 1 merchant, All answered, £10,200.00",
       });
       expect(trigger).toBeTruthy();
       // Closed, which is the state the wording has to survive.
@@ -502,7 +502,7 @@ describe("ExpenseFormPage", () => {
       );
 
       const trigger = screen.getByRole("button", {
-        name: "Tools & materials, 1 merchant, 1 answered, £10,200.00",
+        name: "Tools & materials, 1 merchant, All answered, £10,200.00",
       });
       const chevron = trigger.querySelector("svg");
       expect(chevron).toBeTruthy();
@@ -617,6 +617,143 @@ describe("ExpenseFormPage", () => {
       );
 
       expect(screen.getByText("Held so far:")).toBeTruthy();
+    });
+
+    /**
+     * ⛔ ONE SCREEN, ONE STATE, TWO DESCRIPTIONS. On
+     * /upload/[token]/questions the sticky `ClaimSummaryBanner` sits directly
+     * above this form, and it already words a zero-but-unquantifiable hold as
+     * "Depends on your answers". This form suppressed the held line entirely
+     * in the same state, so the two rendered together and contradicted each
+     * other: one said something was held pending answers, the other showed no
+     * held line at all.
+     *
+     * Fixture built through the real `buildExpenseForm` — a van on record and
+     * no motor spend on any statement gives a held card with a null
+     * `possiblePence`, so the total really is zero while the hold is real.
+     */
+    it("words a zero-but-unquantifiable hold the way the banner does", () => {
+      const heldButUnsized = buildExpenseForm({
+        proposals: [],
+        answers: [],
+        knownVehicles: [SPECIMEN_VAN],
+        taxYear: "2025/26",
+      });
+      // The premises. Without them this passes for the wrong reason: a
+      // non-zero total would take the figure branch, and a false flag would
+      // take the silent one.
+      expect(heldButUnsized.heldTotalPence).toBe(0);
+      expect(heldButUnsized.hasUnquantifiedHold).toBe(true);
+
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={heldButUnsized}
+        />,
+      );
+
+      expect(screen.getByText("Held so far:")).toBeTruthy();
+      // The SAME copy key the banner reads, not a second hand-kept string.
+      expect(screen.getByText(FORM_COPY.heldNotYetQuantified)).toBeTruthy();
+      // ⛔ AND NO £0.00 ON THAT LINE. The whole point is that the digits read
+      // as a decided nil, so printing them beside the words would undo it.
+      const heldLine = screen.getByText("Held so far:").closest("p");
+      expect(heldLine?.textContent).not.toContain("£");
+    });
+
+    it("still says nothing at all for a true nil", () => {
+      // The other direction, and the one the suppression was right about:
+      // "Anything else?" is always present, always outstanding and always
+      // unquantifiable, so a form holding only that is a genuine nothing and
+      // must not grow a held line saying otherwise.
+      const trueNil = buildExpenseForm({
+        proposals: [],
+        answers: [],
+        taxYear: "2025/26",
+      });
+      expect(trueNil.heldTotalPence).toBe(0);
+      expect(trueNil.hasUnquantifiedHold).toBe(false);
+
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={trueNil}
+        />,
+      );
+
+      expect(screen.queryByText("Held so far:")).toBeNull();
+      expect(screen.queryByText(FORM_COPY.heldNotYetQuantified)).toBeNull();
+    });
+  });
+
+  /**
+   * ⛔ THE COUNT USED TO NEED A BUTTON PRESS TO EXIST. Bucketing by category
+   * deleted the section heading that carried it, leaving `stillOutstanding*`
+   * below the confirm button as the only aggregate on the page — and that
+   * renders only once the button has been pressed. `/dashboard/questions`
+   * mounts no `ClaimSummaryBanner`, so until then that screen said nothing at
+   * all about how much work was left.
+   */
+  describe("the always-visible outstanding count", () => {
+    it("names how much is left before anything is pressed", () => {
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      // The specimen holds three outstanding cards — the same three the
+      // confirm message counts, which is the point of sharing one derivation.
+      expect(screen.getByText("3 things to check")).toBeTruthy();
+      // Not the post-press message, which must still wait for the press.
+      expect(
+        screen.queryByText(
+          "3 questions still to answer. They’re in the list above.",
+        ),
+      ).toBeNull();
+    });
+
+    it("says nothing when nothing is outstanding", () => {
+      // "0 things to check" over a page of answered categories adds nothing
+      // the categories do not already say. Same all-answered fixture the
+      // regulated-qualifier test uses: both merchants confirmed, so every
+      // card but the always-open one is settled.
+      const allAnswered = buildExpenseForm({
+        proposals: twoMaterialsProposals(),
+        answers: [
+          {
+            questionId: "confirm_batch:travis-perkins",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+          {
+            questionId: "confirm_batch:screwfix",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "tools_and_equipment",
+          },
+        ],
+        taxYear: "2025/26",
+      });
+      // The premise: nothing outstanding except the always-open card, which
+      // `outstandingCardsOf` excludes by id and which is never a task.
+      expect(
+        allAnswered.cards.filter(
+          (card) =>
+            card.id !== "additional_expenses" && card.status === "needs_answer",
+        ),
+      ).toHaveLength(0);
+
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={allAnswered}
+        />,
+      );
+
+      expect(screen.queryByText(/things? to check$/)).toBeNull();
     });
   });
 

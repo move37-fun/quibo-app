@@ -120,15 +120,22 @@ export const FORM_COPY = {
    * that no customer-facing copy here promises a filing. `{count}` is
    * substituted at the call site.
    *
-   * ⛔ ORPHANED, NOT DEAD, along with `yoursHelp` below. Bucketing by category
-   * removed the one section that held exactly the outstanding cards, so there
-   * is nothing left for a page-level count to head; each category group counts
-   * its own ("N to answer"), and the page-level count survives in
-   * `stillOutstanding*`. Kept for the same reason as `heldHeading` above: the
-   * wording is signed off and a future outstanding-only view would need it
-   * back. Do not delete them as unused. ⚠️ Note the scan reads them either
-   * way, so an unread key here is neither protected by that test nor costly to
-   * keep — the reason is the sign-off, not the test.
+   * ✅ NO LONGER ORPHANED. Bucketing by category removed the section these
+   * used to head, and for a while nothing read them; the count came back as a
+   * PAGE-LEVEL line above the category groups (`ExpenseFormPage`), because
+   * `/dashboard/questions` renders no `ClaimSummaryBanner` and so had no
+   * aggregate count of remaining work until the confirm button was pressed.
+   * They are read again rather than replaced, which is the point: the wording
+   * is signed off, and inventing a second string for the same fact would have
+   * put unapproved copy on a regulated screen to avoid touching this comment.
+   *
+   * ⚠️ `yoursHelp` below is STILL orphaned and stays, for the same reason as
+   * `heldHeading` above. Do not delete it as unused; the scan in copy.test.ts
+   * reads a key either way, so the reason is the sign-off, not the test.
+   *
+   * ⚠️ COUNTS CARDS, NOT RUNNER QUESTIONS, at that one call site. The token
+   * page's banner shows "Left N" from `surface.questions` — the runner
+   * remainder — and the two are deliberately different numbers.
    */
   yoursHeadingOne: "1 thing to check",
   yoursHeadingOther: "{count} things to check",

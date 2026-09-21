@@ -604,14 +604,56 @@ export function ExpenseFormPage({
           entirely. Here it reads as what it is: a second, separate figure.
           ⛔ STILL NEVER ADDED TO `draftTotalPence`. A combined number is the
           one someone would put on a return, and it would be wrong while
-          anything is held. Zero earns no line: it means nothing held is
-          quantifiable yet, and "£0.00" reads as a decided nil. */}
+          anything is held.
+          ⚠️ THREE STATES, NOT TWO, BECAUSE A ZERO IS AMBIGUOUS. A held card
+          whose amount we cannot state yet contributes `null` to the sum, so
+          `heldTotalPence === 0` can mean either "nothing held" or "held, and
+          not quantifiable yet" — `hasUnquantifiedHold` is the only thing that
+          tells them apart (see its doc in lib/expense-form/types.ts). A bare
+          "£0.00" reads as a decided nil, so the second case gets WORDS, and
+          deliberately the SAME words `ClaimSummaryBanner` uses: on
+          /upload/[token]/questions that banner sits directly above this form
+          and can render "Depends on your answers" while this line said
+          nothing at all, so one screen described one state two ways. A true
+          nil still earns no line at all. */}
       {form.heldTotalPence > 0 ? (
         <p className="text-sm">
           Held so far:{" "}
           <span className="font-semibold tabular-nums">
             {formatPence(form.heldTotalPence)}
           </span>
+        </p>
+      ) : form.hasUnquantifiedHold ? (
+        <p className="text-sm">
+          Held so far:{" "}
+          {/* Not `tabular-nums`: this branch renders words, not a figure. */}
+          <span className="font-semibold">
+            {FORM_COPY.heldNotYetQuantified}
+          </span>
+        </p>
+      ) : null}
+
+      {/* ⚠️ ALWAYS VISIBLE, NOT ONLY AFTER A PRESS. Bucketing by category
+          removed the one section that held exactly the outstanding cards, and
+          with it the only aggregate count this screen had. What was left
+          (`stillOutstanding*`, below the confirm button) appears only once the
+          button has been pressed, so `/dashboard/questions` — which renders no
+          `ClaimSummaryBanner` — told a subbie how much work was left only if
+          they guessed to press something first. The banner's "Left N" on the
+          token page is NOT the same number: that is the runner remainder,
+          questions with no field on any card.
+          Counts CARDS, from the same `outstandingCardsOf` set the confirm
+          button's own message and focus target use, so the two counts on this
+          page cannot disagree. Silent at zero: "0 things to check" beside a
+          page of answered categories says nothing the categories do not. */}
+      {outstandingCards.length > 0 ? (
+        <p className="font-medium text-sm">
+          {outstandingCards.length === 1
+            ? FORM_COPY.yoursHeadingOne
+            : FORM_COPY.yoursHeadingOther.replace(
+                "{count}",
+                String(outstandingCards.length),
+              )}
         </p>
       ) : null}
 

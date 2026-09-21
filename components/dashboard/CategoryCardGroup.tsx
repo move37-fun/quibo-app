@@ -100,7 +100,19 @@ export function CategoryCardGroup({
   // reads as a static summary line rather than a control, which is what the
   // all-answered screen shipped as. Every state says something.
   //
-  // TODO(needs_review): "N answered" is safe only because that status is
+  // ⛔ NO DIGIT ON THE SETTLED SIDE, DELIBERATELY, AND DO NOT "RESTORE" ONE.
+  // This used to read `${cards.length} answered`, which put a CARD count
+  // beside a MERCHANT count in the same line: a vehicle category read
+  // "3 merchants · 1 answered · £372.00", from which a subbie can only
+  // conclude that two of three merchants are still outstanding when the truth
+  // is one card, fully answered. Counting merchants here instead would be a
+  // different lie, because merchants inside an aggregated vehicle card are
+  // not individually answerable. So the false ratio goes rather than being
+  // re-based: "All answered" states the fact with nothing to divide.
+  // The outstanding side keeps its number because it counts WORK rather than
+  // a share of the merchants, so there is no ratio to misread.
+  //
+  // TODO(needs_review): "All answered" is safe only because that status is
   // unreachable in production (no caller supplies `reviewReasons`,
   // lib/expense-form/status.ts), so `outstanding === 0` really does mean every
   // card here is done. Making it reachable needs a THIRD phrase here, because
@@ -108,7 +120,7 @@ export function CategoryCardGroup({
   // subbie's screen. Same marker in lib/expense-form/copy.ts and
   // lib/expense-form/status.ts.
   const statusSummary =
-    outstanding > 0 ? `${outstanding} to answer` : `${cards.length} answered`;
+    outstanding > 0 ? `${outstanding} to answer` : "All answered";
   // ⚠️ NOT `cards.length`. One card USUALLY holds one merchant group, but a
   // VEHICLE card aggregates several — fuel, garage, insurer and DVLA all
   // categorise as `motor_and_fuel` and arrive separately (see `ExpenseCard`'s

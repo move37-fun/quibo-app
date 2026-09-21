@@ -8,8 +8,10 @@ import { describe, expect, it } from "vitest";
  * the failure a source-level check catches and a render test does not: each
  * page looks fine alone.
  *
- * Asserts the BODY shell only. Heroes are deliberately wider (max-w-3xl) and
- * are not covered here.
+ * Asserts the BODY shell only. Heroes are NOT covered here — and they are no
+ * longer a different width either: the standardisation put both on max-w-3xl,
+ * so the filter below tells them apart STRUCTURALLY (`w-full` without
+ * `text-center`) rather than by value. See the comment inside the test.
  */
 const PAGES = [
   "app/upload/[token]/bank/page.tsx",

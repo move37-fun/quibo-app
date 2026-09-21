@@ -464,4 +464,46 @@ describe("CategoryCardGroup", () => {
     // fixture is £500.00 (Travis Perkins) + £120.00 (Screwfix).
     expect(trigger.textContent).toContain("£620.00");
   });
+
+  /**
+   * ⛔ ONE LINE, TWO DENOMINATORS, AND THE SUBBIE CAN ONLY READ THEM AS A
+   * RATIO. The settled side used to say `${cards.length} answered` while the
+   * left-hand side counts MERCHANTS, so a vehicle category read
+   * "3 merchants · 1 answered · £372.00" — two of three still to do, on a
+   * screen where the truth is one card, fully answered. Re-basing the count on
+   * merchants would be a different lie (merchants inside an aggregated vehicle
+   * card are not individually answerable), so the digit goes.
+   *
+   * Asserted STRUCTURALLY, on the three parts of the summary rather than one
+   * string: a literal check on "All answered" would pass again the moment
+   * someone put a count back anywhere else in that half.
+   */
+  it("states the settled side without a number to read against the merchant count", () => {
+    const [answered] = mixedStatusCards().filter(
+      (card) => card.status === "ready_for_draft",
+    );
+    // The premise, because a group with something outstanding takes the other
+    // branch entirely and would prove nothing here.
+    expect(answered).toBeDefined();
+    if (!answered) return;
+    renderGroup([answered]);
+
+    const trigger = screen.getByRole("button", { name: /Tools & materials/ });
+    // `:scope >`, because the title lives in a nested span that would
+    // otherwise win `span:last-of-type` on document order.
+    const summary = trigger.querySelector(":scope > span:last-of-type");
+    const parts = (summary?.textContent ?? "").split(" · ");
+    expect(parts).toHaveLength(3);
+    // Left: a merchant count, which stays a number.
+    expect(parts[0]).toMatch(/merchants?$/);
+    expect(parts[0]).toMatch(/\d/);
+    // Middle: the settled phrase, with NO digit at all.
+    expect(parts[1]).toBe("All answered");
+    expect(parts[1]).not.toMatch(/\d/);
+    // Right: the money, untouched.
+    expect(parts[2]?.startsWith("£")).toBe(true);
+    // And the accessible name says the same thing, since that is what a
+    // screen-reader user hears instead of the spans.
+    expect(trigger.getAttribute("aria-label")).toContain(", All answered, ");
+  });
 });
