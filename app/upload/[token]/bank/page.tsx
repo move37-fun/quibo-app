@@ -171,7 +171,9 @@ export default async function BankUploadPage({
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+      {/* max-w-2xl: one measure across every step of this journey. The steps
+          drifted to xl/2xl/3xl across separate PRs, each fine on its own. */}
+      <section className="mx-auto w-full max-w-2xl px-5 py-10 sm:py-14">
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />

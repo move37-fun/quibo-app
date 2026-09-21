@@ -1,0 +1,41 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * The four stepped-journey pages must agree on body width. They drifted to
+ * three different values (xl, 2xl, 3xl) across separate PRs, which is exactly
+ * the failure a source-level check catches and a render test does not: each
+ * page looks fine alone.
+ *
+ * Asserts the BODY shell only. Heroes are deliberately wider (max-w-3xl) and
+ * are not covered here.
+ */
+const PAGES = [
+  "app/upload/[token]/bank/page.tsx",
+  "app/upload/[token]/review/page.tsx",
+  "app/upload/[token]/questions/page.tsx",
+  "app/upload/[token]/return/page.tsx",
+];
+
+describe("stepped journey body width", () => {
+  it.each(PAGES)("%s uses max-w-2xl for its body shell", (page) => {
+    const src = readFileSync(join(process.cwd(), page), "utf8");
+    // The body shell is the mx-auto container that is NOT the hero. A
+    // value-based filter (excluding literal "3xl") is vacuous here: it
+    // yields zero matches on questions/page.tsx, whose (pre-fix) body shell
+    // is ITSELF 3xl with no separate hero to distinguish it from, and it
+    // still lets the hero <h1>/<p> on the other three pages leak through as
+    // false shells. Heroes in this flow are structurally distinct instead:
+    // every hero container pairs `w-full` with `text-center`, and no body
+    // shell ever does, so filtering on that combination isolates the real
+    // body shell regardless of its current width value.
+    const shells = [...src.matchAll(/"([^"]*mx-auto[^"]*max-w-(\w+)[^"]*)"/g)]
+      .filter((m) => m[1].includes("w-full") && !m[1].includes("text-center"))
+      .map((m) => m[2]);
+    expect(shells.length).toBeGreaterThan(0);
+    for (const width of shells) {
+      expect(width).toBe("2xl");
+    }
+  });
+});
