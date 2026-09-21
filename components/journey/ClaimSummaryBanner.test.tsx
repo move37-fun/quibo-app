@@ -51,16 +51,28 @@ describe("ClaimSummaryBanner", () => {
   // Pins ExpenseForm.heldTotalPence's invariant: the two figures sit side by
   // side, never summed — a combined total is the number someone would put on
   // a return, and it would be wrong while anything is still held.
-  it("never renders a combined total", () => {
-    render(
+  //
+  // ⚠️ Structural, not a banned-string check: an earlier version of this
+  // test only asserted `queryByText("£7,197.00")` was absent, which a
+  // reworded, reformatted, or split-across-elements combined total (a
+  // fourth cell reading "719700", say) would sail past while still
+  // violating the invariant. Asserting the exact cell count AND content
+  // closes that gap — proven by inserting a real fourth cell into the
+  // component and confirming this test fails before reverting.
+  it("renders exactly three figure cells, never a combined fourth", () => {
+    const { container } = render(
       <ClaimSummaryBanner
         draftTotalPence={630700}
         heldTotalPence={89000}
         questionsLeft={13}
       />,
     );
-    // 630700 + 89000 = 719700
-    expect(screen.queryByText("£7,197.00")).toBeNull();
+    const cells = container.querySelectorAll("strong");
+    expect(Array.from(cells, (cell) => cell.textContent)).toEqual([
+      "£6,307.00",
+      "£890.00",
+      "13",
+    ]);
   });
 
   it("counts questions left", () => {

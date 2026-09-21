@@ -55,11 +55,31 @@ export const FORM_COPY = {
    * `possiblePence` over held cards, and an unquantifiable hold contributes
    * `null`, deliberately, rather than inventing a figure — the fabrication
    * Rich forbids. A zero MEANS "we cannot put a figure on this yet", but a
-   * bare £0.00 reads as "we worked it out and it's nothing". One key, read
-   * by the banner, so the two surfaces cannot describe the same state
-   * differently.
+   * bare £0.00 reads as "we worked it out and it's nothing".
+   *
+   * "Depends on your answers", not "still working this out" or "nothing we
+   * can total yet": the former wrongly claims WE are the ones processing,
+   * when what is actually missing is an answer only the subbie can give
+   * (an apportionment percentage, a confirmation); the latter reintroduces
+   * the exact "we worked it out and it's nothing" misreading this key
+   * exists to kill, just spelled in words instead of digits. Deliberately
+   * without "below" — `ClaimSummaryBanner` is a generic component, so a
+   * spatial claim would silently go false the day it is mounted anywhere
+   * its figures don't sit below this line.
+   *
+   * ⚠️ Today this key has exactly ONE reader, `ClaimSummaryBanner`
+   * (`components/journey/ClaimSummaryBanner.tsx`), mounted only on the
+   * token questions page. `ExpenseFormPage` — the dashboard's equivalent
+   * surface — faces the identical zero-ambiguity and resolves it
+   * differently: it suppresses the "Held so far" line entirely rather than
+   * explaining it (`form.heldTotalPence > 0 ? (...) : null`), so the two
+   * surfaces do NOT currently describe this state the same way. If
+   * `ClaimSummaryBanner` (or this key) is ever mounted on a second surface,
+   * that mount must read this SAME key rather than a second hand-kept
+   * string — that is what this comment is guarding, not a shared
+   * abstraction that already exists.
    */
-  heldNotYetQuantified: "Still working this out",
+  heldNotYetQuantified: "Depends on your answers",
 
   /**
    * ⚠️ TWO BUCKETS, TWO OWNERS — and this split is a bug fix, not a polish.
