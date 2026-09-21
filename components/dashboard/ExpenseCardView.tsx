@@ -1802,9 +1802,10 @@ export function ExpenseCardView({
       data-slot="expense-card"
       data-card-id={card.id}
       // Real DOM id, not just the `data-card-id` marker: this is what lets
-      // a same-page `href="#merchantKey"` (the ledger's "go to that
-      // question" pointer, `TransactionLedger.tsx`) fragment-navigate here
-      // when the card happens to already be mounted.
+      // a same-page `href="#${ownerCardId}"` (the ledger's "go to that
+      // question" pointer, `TransactionLedger.tsx`, targeting THIS card's
+      // own id) fragment-navigate here when the card happens to already be
+      // mounted.
       id={card.id}
       className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
     >
