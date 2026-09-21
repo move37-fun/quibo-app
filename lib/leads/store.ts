@@ -433,12 +433,18 @@ export interface LeadStore {
    * Store a freshly minted code, REPLACING any outstanding one and resetting
    * the attempt count to 0. Minting is also what clears a burned code, which
    * is why the customer is told to request a new one rather than try again.
+   *
+   * Returns whether the write succeeded. The mint route MUST check this and
+   * refuse before texting the code on `false` — a code that arrives but was
+   * never saved leaves the customer with a number the authorise tap can never
+   * accept, and "ask for a new code" only repeats the same failure. A caller
+   * that ignores the return value reintroduces that loop.
    */
   saveAuthorizeCode(
     leadId: string,
     hash: string,
     expiresAt: string,
-  ): Promise<void>;
+  ): Promise<boolean>;
   /**
    * Record one wrong guess, but only if the stored count still equals `from`.
    * Returns whether the caller won the update. Optimistic concurrency, not
@@ -629,8 +635,9 @@ class MemoryLeadStore implements LeadStore {
     leadId: string,
     hash: string,
     expiresAt: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.authorizeCodes.set(leadId, { hash, expiresAt, attempts: 0 });
+    return true;
   }
 
   async countAuthorizeCodeAttempt(
@@ -1105,7 +1112,7 @@ export class SupabaseLeadStore implements LeadStore {
     leadId: string,
     hash: string,
     expiresAt: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { error } = await this.client
       .from("leads")
       .update({
@@ -1114,8 +1121,11 @@ export class SupabaseLeadStore implements LeadStore {
         authorize_code_attempts: 0,
       })
       .eq("id", leadId);
-    if (error)
+    if (error) {
       console.error("[leads] authorise code save failed", error.message);
+      return false;
+    }
+    return true;
   }
 
   async countAuthorizeCodeAttempt(

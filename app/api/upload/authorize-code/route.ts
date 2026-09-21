@@ -30,6 +30,15 @@
  * cannot get accepted. Stamping the throttle up front would let a failed
  * send still burn the resend window and report success.
  *
+ * ⛔ A FAILED SAVE MUST REFUSE BEFORE THE TEXT GOES OUT. `saveAuthorizeCode`
+ * reports whether its write actually succeeded, and this route checks it: a
+ * database blip that fails the write must not still text a real code, or the
+ * customer receives a number that is on file nowhere. Left unchecked, that
+ * customer would hit `code_expired` at the authorise tap, be told to request
+ * a new one, and repeat the same failure indefinitely — an unbounded loop on
+ * the one screen in the product that takes money. Refusing here fails
+ * closed: nobody is charged, but nobody is silently stranded either.
+ *
  * ⛔ NEVER CONSULTS `whatsapp_opt_in`. This is a transactional security
  * message, not marketing, and the main consent statement already covers
  * "phone, text or email" — refusing to send it because a WhatsApp opt-in
@@ -104,11 +113,22 @@ export async function POST(request: Request) {
   const code = generateAuthorizeCode();
   // Stored BEFORE the text goes out: a code that arrives and is not on file
   // strands the customer, while one on file that never arrives merely expires.
-  await getLeadStore().saveAuthorizeCode(
+  const saved = await getLeadStore().saveAuthorizeCode(
     leadId,
     await hashAuthorizeCode(leadId, code),
     authorizeCodeExpiryFrom(Date.now()),
   );
+  if (!saved) {
+    // Refuse before texting: sending a code we know is not on file would
+    // strand the customer in the "ask for a new code" loop this guards
+    // against. Lead id only in the log, matching the send-failure branch
+    // below — this route never logs the code or the destination number.
+    console.error("[upload] authorise code save failed", { lead: leadId });
+    return NextResponse.json(
+      { ok: false, error: "save_failed" },
+      { status: 500 },
+    );
+  }
 
   const sent = await sendSmsMessage(dialable, authorizeCodeBody(code));
   if (!sent.ok) {

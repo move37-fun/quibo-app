@@ -732,17 +732,15 @@ describe("SupabaseLeadStore authorise code", () => {
     await expect(store.authorizeCodeFor("lead-1")).resolves.toBeNull();
   });
 
-  it("saves a freshly minted code, resetting attempts to zero", async () => {
+  it("saves a freshly minted code, resetting attempts to zero, and reports success", async () => {
     const spy: { updateArg?: Record<string, unknown> } = {};
     const store = new SupabaseLeadStore(
       authorizeClient({ data: null, error: null }, null, spy),
     );
 
-    await store.saveAuthorizeCode(
-      "lead-1",
-      "hash-1",
-      "2026-09-17T12:10:00.000Z",
-    );
+    await expect(
+      store.saveAuthorizeCode("lead-1", "hash-1", "2026-09-17T12:10:00.000Z"),
+    ).resolves.toBe(true);
 
     expect(spy.updateArg).toEqual({
       authorize_code_hash: "hash-1",
@@ -751,7 +749,10 @@ describe("SupabaseLeadStore authorise code", () => {
     });
   });
 
-  it("swallows a save failure instead of throwing", async () => {
+  // The mint route refuses and never texts a code on this `false`, which is
+  // what stops a database blip stranding the customer with a code that is
+  // on file nowhere — see app/api/upload/authorize-code/route.ts.
+  it("reports failure rather than throwing on a save error", async () => {
     const store = new SupabaseLeadStore(
       authorizeClient(
         { data: null, error: null },
@@ -761,7 +762,7 @@ describe("SupabaseLeadStore authorise code", () => {
 
     await expect(
       store.saveAuthorizeCode("lead-1", "hash-1", "2026-09-17T12:10:00.000Z"),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
   });
 
   it("burns the code by nulling only the hash", async () => {
@@ -960,7 +961,7 @@ describe("memoryLeadStore authorise code", () => {
     });
   });
 
-  it("stores a freshly minted code with attempts reset to zero", async () => {
+  it("stores a freshly minted code with attempts reset to zero, and reports success", async () => {
     const saved = await memoryLeadStore.save({
       ...lead,
       email: "authorize-save@example.com",
@@ -968,11 +969,13 @@ describe("memoryLeadStore authorise code", () => {
     });
     const leadId = saved.id as string;
 
-    await memoryLeadStore.saveAuthorizeCode(
-      leadId,
-      "hash-1",
-      "2026-09-17T12:10:00.000Z",
-    );
+    await expect(
+      memoryLeadStore.saveAuthorizeCode(
+        leadId,
+        "hash-1",
+        "2026-09-17T12:10:00.000Z",
+      ),
+    ).resolves.toBe(true);
 
     expect(await memoryLeadStore.authorizeCodeFor(leadId)).toEqual({
       hash: "hash-1",
