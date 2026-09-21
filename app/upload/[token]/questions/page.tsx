@@ -46,6 +46,7 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { ClaimSummaryBanner } from "@/components/journey/ClaimSummaryBanner";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -63,7 +64,6 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
-import { formatPence } from "@/lib/expense-form/copy";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
@@ -473,26 +473,11 @@ export default async function TokenQuestionsPage({
               affordance simply absent.
             */}
             <StatementOpenerProvider leadId={leadId} batchId={null}>
-              <div className="border-border bg-card sticky top-2 z-10 grid grid-cols-3 gap-2 rounded-xl border p-3 text-center shadow-sm">
-                <p className="text-xs text-muted-foreground">
-                  Ready to claim
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {formatPence(surface.expenseForm.draftTotalPence)}
-                  </strong>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Waiting on you
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {formatPence(surface.expenseForm.heldTotalPence)}
-                  </strong>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Left
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {surface.questions.length}
-                  </strong>
-                </p>
-              </div>
+              <ClaimSummaryBanner
+                draftTotalPence={surface.expenseForm.draftTotalPence}
+                heldTotalPence={surface.expenseForm.heldTotalPence}
+                questionsLeft={surface.questions.length}
+              />
 
               {surface.questions.length === 0 ? (
                 <section

@@ -48,6 +48,18 @@ export const FORM_COPY = {
   heldHeading: "Still being checked",
   heldHelp:
     "We've found these but can't include them yet. They're not in the total above.",
+  /**
+   * Shown INSTEAD of a bare £0.00 held total while questions are still open.
+   *
+   * ⚠️ £0.00 is arithmetically correct here, not a bug: `heldTotalPence` sums
+   * `possiblePence` over held cards, and an unquantifiable hold contributes
+   * `null`, deliberately, rather than inventing a figure — the fabrication
+   * Rich forbids. A zero MEANS "we cannot put a figure on this yet", but a
+   * bare £0.00 reads as "we worked it out and it's nothing". One key, read
+   * by the banner, so the two surfaces cannot describe the same state
+   * differently.
+   */
+  heldNotYetQuantified: "Still working this out",
 
   /**
    * ⚠️ TWO BUCKETS, TWO OWNERS — and this split is a bug fix, not a polish.

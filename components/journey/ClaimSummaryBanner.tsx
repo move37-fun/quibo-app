@@ -1,0 +1,67 @@
+// components/journey/ClaimSummaryBanner.tsx
+/**
+ * The sticky three-figure summary on a questions/review screen: ready to
+ * claim, waiting on the subbie, and how many questions are left.
+ *
+ * ⛔ THREE FIGURES, NEVER FOUR. Do not add a combined "ready + held" total:
+ * that would be the number a subbie would put on their return, and it would
+ * be wrong while anything is still held. See `ExpenseForm.heldTotalPence`'s
+ * own doc comment in lib/expense-form/types.ts.
+ *
+ * Extracted from the token questions page so the zero-hold branch below can
+ * be tested on its own; it was previously inline JSX with no test of its
+ * own.
+ */
+import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+
+export interface ClaimSummaryBannerProps {
+  /** Σ `claimablePence` over `ready_for_draft` cards. The figure claimed today. */
+  draftTotalPence: number;
+  /** Σ `possiblePence` over held cards. Zero can mean "not quantifiable yet", not "nothing held". */
+  heldTotalPence: number;
+  /** Outstanding questions, from the review surface. Never a money figure. */
+  questionsLeft: number;
+}
+
+export function ClaimSummaryBanner({
+  draftTotalPence,
+  heldTotalPence,
+  questionsLeft,
+}: ClaimSummaryBannerProps) {
+  // A zero hold is ambiguous and its two readings need different words.
+  // With questions still open it means "not quantifiable yet" (held cards
+  // whose possiblePence is null contribute nothing to the sum); with none
+  // open it is a true nil and £0.00 is the honest answer.
+  const holdIsUnquantified = heldTotalPence === 0 && questionsLeft > 0;
+
+  return (
+    <div className="border-border bg-card sticky top-2 z-10 grid grid-cols-3 gap-2 rounded-xl border p-3 text-center shadow-sm">
+      <p className="text-xs text-muted-foreground">
+        Ready to claim
+        <strong className="mt-1 block text-sm text-foreground tabular-nums">
+          {formatPence(draftTotalPence)}
+        </strong>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Waiting on you
+        {holdIsUnquantified ? (
+          // Not `tabular-nums`: this branch renders words, not a figure, and
+          // numeric alignment would be a lie about what it is.
+          <strong className="mt-1 block text-sm text-foreground">
+            {FORM_COPY.heldNotYetQuantified}
+          </strong>
+        ) : (
+          <strong className="mt-1 block text-sm text-foreground tabular-nums">
+            {formatPence(heldTotalPence)}
+          </strong>
+        )}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Left
+        <strong className="mt-1 block text-sm text-foreground tabular-nums">
+          {questionsLeft}
+        </strong>
+      </p>
+    </div>
+  );
+}
