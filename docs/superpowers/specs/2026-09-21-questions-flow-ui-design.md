@@ -257,10 +257,14 @@ across refreshes.
   and add a control that scrolls to, and opens, the merchant-level question that
   *does* change this figure. The rule is unchanged and still server-enforced;
   the subbie is simply pointed at the thing that works.
-- "See N payments" becomes a `CollapsibleTrigger` over the line list rather than
-  a bespoke button, matching the accordion pattern used at the other two levels.
-- "Change this" stays a button (it opens an inline editor, not a disclosure) but
-  adopts the same trigger affordances as the rest of the page.
+- **"See the N payments" needs no work.** It is already a shadcn `Collapsible`
+  with a `CollapsibleTrigger`, in both `components/dashboard/GroupLines.tsx:72-85`
+  and `components/dashboard/ExpenseCardView.tsx:162-172`, and it already carries
+  a merchant-naming `aria-label` against the visible merchant-agnostic text. The
+  brief asked for it to be converted from a custom button; it is not one.
+- "Change this" stays a plain `Button`, correctly: it opens an inline editor
+  rather than disclosing existing content, so a `CollapsibleTrigger` would be the
+  wrong semantic. Left as is.
 
 ## Out of scope
 
