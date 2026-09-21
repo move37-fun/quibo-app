@@ -83,6 +83,62 @@ async function openCategory(title: RegExp) {
   expect(trigger.hasAttribute("data-panel-open")).toBe(true);
 }
 
+/**
+ * Two builders' merchants that both title as "Tools & materials" —
+ * `presentationCategoryFor` maps "materials" and "tools_and_equipment" onto
+ * the same presentation category. Rich's specimen holds no two same-category
+ * groups, so this is a small hand-built pair (the same fixture shape
+ * `CategoryCardGroup.test.tsx` uses) rather than a slice of it.
+ *
+ * At module scope because two unrelated describe blocks need it: the
+ * all-answered qualifier test wants a form where EVERY category collapses,
+ * which the specimen cannot give.
+ */
+function twoMaterialsProposals(): readonly Proposal[] {
+  return [
+    asProposal({
+      group: {
+        merchantKey: "travis-perkins",
+        exampleDescription: "TRAVIS PERKINS",
+        lines: [
+          {
+            date: "2026-01-05",
+            description: "TRAVIS PERKINS",
+            moneyOutPence: 50_000,
+          },
+        ],
+        totalPence: 50_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Builders' merchant.",
+      },
+    }),
+    asProposal({
+      group: {
+        merchantKey: "screwfix",
+        exampleDescription: "SCREWFIX",
+        lines: [
+          {
+            date: "2026-01-12",
+            description: "SCREWFIX",
+            moneyOutPence: 12_000,
+          },
+        ],
+        totalPence: 12_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "tools_and_equipment",
+        confidence: "high",
+        reason: "Tool supplier.",
+      },
+    }),
+  ];
+}
+
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use plain
 // `.toBeTruthy()` (getBy* throws otherwise, so this just documents intent)
 // and `.toBeNull()` for a queryBy* that must find nothing — see
@@ -374,6 +430,63 @@ describe("ExpenseFormPage", () => {
       expect(trigger).toBeTruthy();
       // Closed, which is the state the wording has to survive.
       expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    });
+
+    it("keeps the regulated qualifier on screen with EVERY category collapsed", () => {
+      // ⛔ REGULATED. `lib/expense-form/copy.ts` says an amount shown is
+      // spending found, not an approved deduction, and `amountMeaning` is the
+      // sentence that discharges it. Its only renderer used to be
+      // `ExpenseCardView`'s description, which Base UI does not mount while a
+      // panel is closed — so the ALL-ANSWERED screen (the default state of the
+      // token review step and of the dashboard correction form) showed several
+      // money figures, each beside the word "Answered", with the qualifier
+      // nowhere on the page: an approved deduction, and a signed-off report.
+      const allAnswered = buildExpenseForm({
+        proposals: twoMaterialsProposals(),
+        answers: [
+          {
+            questionId: "confirm_batch:travis-perkins",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+          {
+            questionId: "confirm_batch:screwfix",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "tools_and_equipment",
+          },
+        ],
+        taxYear: "2025/26",
+      });
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={allAnswered}
+        />,
+      );
+
+      // The premise: EVERY category group is collapsed, and each still shows
+      // money. Without this the test says nothing about the state it is for.
+      const groups = Array.from(
+        document.querySelectorAll('[data-slot="category-group"]'),
+      );
+      expect(groups.length).toBeGreaterThan(0);
+      for (const group of groups) {
+        expect(group.querySelector('[data-slot="expense-card"]')).toBeNull();
+        expect(group.textContent).toMatch(/£/);
+      }
+
+      // ⚠️ OUTSIDE ANY CARD, and that is the whole assertion. "Anything else?"
+      // renders unconditionally in its own slot and IS an `ExpenseCardView`,
+      // so it carries a copy of this sentence whatever else happens — a bare
+      // `getByText` would pass with the page-level line deleted. What has to
+      // be true is that the qualifier covers the CATEGORY TOTALS, not that it
+      // appears somewhere under a £0.00 optional card.
+      const outsideACard = screen
+        .getAllByText(FORM_COPY.amountMeaning)
+        .filter((el) => el.closest('[data-slot="expense-card"]') === null);
+      expect(outsideACard.length).toBeGreaterThan(0);
     });
 
     it("gives every category row a chevron that turns with the panel", async () => {
@@ -1506,6 +1619,39 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     expect(document.activeElement?.getAttribute("role")).toBe("radio");
   });
 
+  it("falls back to the category row when the outstanding card is collapsed away", async () => {
+    // ⚠️ A SUBBIE CAN COLLAPSE THE CATEGORY, and Base UI then unmounts the
+    // card, so there is nothing inside it to focus. The press would do
+    // visibly nothing, which is the dead-button report this focus move exists
+    // to answer.
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    const categoryRow = screen.getByRole("button", {
+      name: /^Tools & materials/,
+    });
+    expect(categoryRow.hasAttribute("data-panel-open")).toBe(true);
+    await userEvent.click(categoryRow);
+    expect(categoryRow.hasAttribute("data-panel-open")).toBe(false);
+    // The premise: no card is mounted INSIDE ANY GROUP now. Scoped, because
+    // "Anything else?" renders in its own slot and is always on the page.
+    expect(
+      document.querySelector('[data-slot="category-group"] [data-card-id]'),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+
+    // One keystroke from the work, and it scrolls there — rather than focus
+    // staying on a button that appears to have done nothing.
+    expect(document.activeElement).toBe(categoryRow);
+  });
+
   it("keeps the button enabled with work still outstanding", async () => {
     // Rich's customer asked whether the button should be disabled instead.
     // It must stay enabled — see the button's own comment for why — so a
@@ -1532,61 +1678,47 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
  * decides a card's category and no answer can change it.
  */
 describe("ExpenseFormPage — answering a card does not move it", () => {
-  /**
-   * Two builders' merchants that both title as "Tools & materials" —
-   * `presentationCategoryFor` maps "materials" and "tools_and_equipment" onto
-   * the same presentation category. Rich's specimen holds no two same-category
-   * groups, so this is a small hand-built pair (the same fixture shape
-   * `CategoryCardGroup.test.tsx` uses) rather than a slice of it.
-   */
-  function twoMaterialsProposals(): readonly Proposal[] {
-    return [
-      asProposal({
-        group: {
-          merchantKey: "travis-perkins",
-          exampleDescription: "TRAVIS PERKINS",
-          lines: [
-            {
-              date: "2026-01-05",
-              description: "TRAVIS PERKINS",
-              moneyOutPence: 50_000,
-            },
-          ],
-          totalPence: 50_000,
-        },
-        outcome: {
-          kind: "proposed",
-          category: "materials",
-          confidence: "high",
-          reason: "Builders' merchant.",
-        },
-      }),
-      asProposal({
-        group: {
-          merchantKey: "screwfix",
-          exampleDescription: "SCREWFIX",
-          lines: [
-            {
-              date: "2026-01-12",
-              description: "SCREWFIX",
-              moneyOutPence: 12_000,
-            },
-          ],
-          totalPence: 12_000,
-        },
-        outcome: {
-          kind: "proposed",
-          category: "tools_and_equipment",
-          confidence: "high",
-          reason: "Tool supplier.",
-        },
-      }),
-    ];
-  }
-
   function materialsForm(answers: readonly Answer[]) {
     return buildExpenseForm({
       proposals: twoMaterialsProposals(),
+      answers,
+      taxYear: "2025/26",
+    });
+  }
+
+  /**
+   * The two tools merchants with a CLOTHING one BETWEEN them, which is what
+   * `build.ts` does in real life: it emits cards in proposal order, so
+   * categories interleave. Ordering the groups by their first surviving card
+   * is only detectable on a fixture shaped like this.
+   */
+  function interleavedForm(answers: readonly Answer[]) {
+    const [travis, screwfix] = twoMaterialsProposals();
+    return buildExpenseForm({
+      proposals: [
+        screwfix,
+        asProposal({
+          group: {
+            merchantKey: "arco",
+            exampleDescription: "ARCO",
+            lines: [
+              {
+                date: "2026-01-08",
+                description: "ARCO",
+                moneyOutPence: 9_000,
+              },
+            ],
+            totalPence: 9_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "protective_clothing",
+            confidence: "high",
+            reason: "Safety workwear.",
+          },
+        }),
+        travis,
+      ],
       answers,
       taxYear: "2025/26",
     });
@@ -1779,6 +1911,165 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     expect(document.querySelector('[data-card-id="travis-perkins"]')).toBe(
       existingBefore,
     );
+  });
+
+  /**
+   * ⛔ THE TWO HALVES OF THE FLATTEN OPEN-STATE GUARD, each on a fixture that
+   * can actually tell them apart. Every other flattening fixture in this file
+   * uses a `needs_answer` card, so `flatten || card.status === "needs_answer"`
+   * is true through its second disjunct and BOTH mutations stay green. These
+   * two use a `ready_for_draft` card, where the status disjunct is false and
+   * only the `flatten` half can hold the panel open.
+   */
+  it("keeps a flattened survivor on screen when its category drops to one card", () => {
+    // Travis Perkins is `needs_answer`; Screwfix is confirmed, so ITS merchant
+    // section seeds CLOSED and its card is not mounted at first.
+    const confirmed = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "tools_and_equipment",
+    } as const;
+    const before = materialsForm([confirmed]);
+    const after = materialsForm([
+      confirmed,
+      {
+        questionId: "confirm_batch:travis-perkins",
+        kind: "confirm_batch",
+        accepted: false,
+        category: "materials",
+      },
+    ]);
+    expect(statusOf(before, "screwfix")).toBe("ready_for_draft");
+    expect(statusOf(after, "travis-perkins")).toBe("excluded");
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+    // The premise: it starts UNMOUNTED, behind its own closed merchant row.
+    expect(document.querySelector('[data-card-id="screwfix"]')).toBeNull();
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    // ⛔ PRESENCE, not identity. Flattening removes the merchant trigger, so
+    // with `open={open}` instead of `open={flatten || open}` this card sits
+    // behind a closed panel with nothing left able to open it: permanently
+    // unreachable, and invisible to any `toBe` check because there is no node
+    // to compare.
+    expect(document.querySelector('[data-card-id="screwfix"]')).not.toBeNull();
+  });
+
+  it("keeps a flattened card on screen when its category gains a second merchant", async () => {
+    // ONE card in tools_materials, already confirmed, so `needs_answer` is
+    // false and only `flatten` can be seeding its panel open.
+    const declined = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: false,
+      category: "tools_and_equipment",
+    } as const;
+    const confirmedTravis = {
+      questionId: "confirm_batch:travis-perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    } as const;
+    const before = materialsForm([declined, confirmedTravis]);
+    const after = materialsForm([
+      { ...declined, accepted: true },
+      confirmedTravis,
+    ]);
+    expect(statusOf(before, "travis-perkins")).toBe("ready_for_draft");
+    expect(statusOf(before, "screwfix")).toBe("excluded");
+    expect(statusOf(after, "screwfix")).not.toBe("excluded");
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+    // Nothing in the category needs answering, so the CATEGORY seeds closed
+    // too. Open it the way a subbie reviewing their own work would; the
+    // merchant level below it is what this test is about.
+    await openCategory(/Tools & materials/);
+    // Mounted DESPITE being answered, which is the flatten seed doing its job:
+    // its own status disjunct is false, so only `flatten` can be holding the
+    // merchant panel open.
+    const existing = document.querySelector('[data-card-id="travis-perkins"]');
+    expect(existing).not.toBeNull();
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    // With the seed as `card.status === "needs_answer"` alone, this answered
+    // card's `open` would be false, so the moment a trigger appears the panel
+    // slams shut and the card the subbie was reading disappears.
+    expect(document.querySelector('[data-card-id="travis-perkins"]')).toBe(
+      existing,
+    );
+  });
+
+  /**
+   * ⛔ ONE LEVEL UP FROM THE CARD JUMP, AND THE REMOUNT TESTS CANNOT SEE IT.
+   * React reorders keyed children by MOVING nodes, so every `toBe` above
+   * survives while the page visibly re-sorts. `build.ts` interleaves
+   * categories, so ordering the groups by their first SURVIVING card let a
+   * decline lift a category the subbie never touched above one they did.
+   */
+  it("does not re-order the categories when a card is declined", () => {
+    const declined = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: false,
+      category: "tools_and_equipment",
+    } as const;
+    const before = interleavedForm([]);
+    const after = interleavedForm([declined]);
+    // The premise: the declined card is the FIRST of its category and the
+    // FIRST card overall, so its category leads the page until it goes.
+    expect(before.cards[0]?.id).toBe("screwfix");
+    expect(statusOf(after, "screwfix")).toBe("excluded");
+    // And its category survives, through the later Travis Perkins card — or
+    // the group would legitimately disappear and prove nothing.
+    expect(statusOf(after, "travis-perkins")).not.toBe("excluded");
+
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={before}
+      />,
+    );
+    const namesBefore = Array.from(
+      document.querySelectorAll('[data-slot="category-group"]'),
+    ).map((el) => el.querySelector("span")?.textContent);
+    expect(namesBefore.length).toBeGreaterThan(1);
+
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={after}
+      />,
+    );
+
+    const namesAfter = Array.from(
+      document.querySelectorAll('[data-slot="category-group"]'),
+    ).map((el) => el.querySelector("span")?.textContent);
+    // ⚠️ THE SEQUENCE, read off the rendered headings. Node identity is blind
+    // here: React moves the same nodes into a new order.
+    expect(namesAfter).toEqual(namesBefore);
   });
 
   it("renders at most one group per category, and never one for the cross-category slots", () => {

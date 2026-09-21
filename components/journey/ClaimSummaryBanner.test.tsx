@@ -48,6 +48,46 @@ describe("ClaimSummaryBanner", () => {
     expect(screen.queryByText(FORM_COPY.heldNotYetQuantified)).toBeNull();
   });
 
+  /**
+   * ⛔ THE BRANCH WAS GATED ON THE WRONG FACT, and the two come apart on real
+   * cases. `questionsLeft` is `surface.questions.length`, the RUNNER
+   * remainder: questions with no field on any card. A card held on a question
+   * the card ITSELF carries (Arco's clothing-type choice) contributes nothing
+   * to that count, so a case whose runner is empty and whose only hold is
+   * unquantifiable showed a bare "£0.00" — read as "we worked it out and it
+   * is nothing", which is the misreading this branch exists to prevent.
+   */
+  it("explains a zero hold that the runner remainder cannot see", () => {
+    render(
+      <ClaimSummaryBanner
+        draftTotalPence={630700}
+        heldTotalPence={0}
+        // Nothing left in the runner...
+        questionsLeft={0}
+        // ...but a card is held on its own question and cannot be sized yet.
+        hasUnquantifiedHold
+      />,
+    );
+    expect(screen.getByText(FORM_COPY.heldNotYetQuantified)).toBeTruthy();
+    expect(screen.queryByText("£0.00")).toBeNull();
+  });
+
+  it("still shows £0.00 for a true nil, whatever the runner says", () => {
+    render(
+      <ClaimSummaryBanner
+        draftTotalPence={630700}
+        heldTotalPence={0}
+        // ⚠️ THE OTHER DIRECTION, which the old gate got wrong too: runner
+        // questions outstanding but NOTHING held. Inferring the branch from
+        // the count printed "Depends on your answers" over a genuine nil.
+        questionsLeft={6}
+        hasUnquantifiedHold={false}
+      />,
+    );
+    expect(screen.getByText("£0.00")).toBeTruthy();
+    expect(screen.queryByText(FORM_COPY.heldNotYetQuantified)).toBeNull();
+  });
+
   // Pins ExpenseForm.heldTotalPence's invariant: the two figures sit side by
   // side, never summed — a combined total is the number someone would put on
   // a return, and it would be wrong while anything is still held.

@@ -405,23 +405,51 @@ export function ExpenseFormPage({
   // module doc for the jump this removes. `presentationCategory` is decided by
   // the classifier and no answer can change it, so a card saved here stays in
   // the group it was saved from, under the same DOM parent.
+  //
+  // ⛔ TWO PASSES, AND THE SPLIT IS THE WHOLE POINT. The ORDER pass runs over
+  // every card, INCLUDING excluded ones; only the FILL pass skips them. Doing
+  // both at once ordered the categories by their first SURVIVING card, and
+  // because `build.ts` interleaves categories, declining one card could
+  // re-sort the page: `[Screwfix(tools), Arco(clothing), Travis(tools)]`
+  // yields `[tools, clothing]`, but decline Screwfix and it yields
+  // `[clothing, tools]` — a category the subbie never touched jumps above one
+  // they did, taking every card in it. That is this task's own defect one
+  // level up, and the remount tests cannot see it: React reorders keyed
+  // children by MOVING nodes, so identity survives while the page visibly
+  // re-sorts. `presentationCategory` is build-time and stable, so ordering on
+  // it is immune to answers.
+  //
+  // ⚠️ NOT a hardcoded `PresentationCategory` list. `build.ts`'s emission
+  // order encodes a deliberate value ordering, and a constant here would
+  // throw it away and need keeping in step by hand.
+  const order: PresentationCategory[] = [];
   const grouped = new Map<PresentationCategory, ExpenseCard[]>();
   for (const card of form.cards) {
-    // ⛔ BOTH KEEP THEIR OWN SLOTS BELOW. They are cross-category — "Anything
-    // else?" is any cost the statements missed, and the excluded list spans
-    // every category at once — so filing either under one category's heading
-    // would state something untrue about it. `isAlwaysOpen` still decides
-    // whether "Anything else?" renders open (see its own doc: a collapsed one
-    // makes an hours answer write-once), and that is unchanged here.
-    if (card.status === "excluded" || isAlwaysOpen(card)) continue;
-    const bucket = grouped.get(card.presentationCategory);
-    if (bucket) bucket.push(card);
-    else grouped.set(card.presentationCategory, [card]);
+    // ⛔ "Anything else?" KEEPS ITS OWN SLOT BELOW, and is left out of the
+    // ordering too: it is cross-category by definition (any cost the
+    // statements missed), so filing it under one category's heading would
+    // state something untrue about it. `isAlwaysOpen` still decides whether it
+    // renders open (see its own doc: a collapsed one makes an hours answer
+    // write-once), and that is unchanged here.
+    if (isAlwaysOpen(card)) continue;
+    if (!grouped.has(card.presentationCategory)) {
+      order.push(card.presentationCategory);
+      grouped.set(card.presentationCategory, []);
+    }
+    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
+    // category's PLACE without appearing in it — it renders in the excluded
+    // slot, which spans every category at once.
+    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
+    // category's PLACE without appearing in it — it renders in the excluded
+    // slot, which spans every category at once.
+    if (card.status === "excluded") continue;
+    grouped.get(card.presentationCategory)?.push(card);
   }
-  // Insertion order is `build.ts`'s own emission order, so the page's ordering
-  // stays server-derived rather than re-sorted client-side — a client sort
-  // would be a second ordering rule to keep in step with the builder's.
-  const categories = [...grouped.entries()];
+  // Empties dropped: a category whose every card is excluded has nothing to
+  // show, and an empty group would render a trigger onto nothing.
+  const categories = order
+    .map((category) => [category, grouped.get(category) ?? []] as const)
+    .filter(([, cards]) => cards.length > 0);
 
   const excludedCards = form.cards.filter((c) => c.status === "excluded");
   // Task 14's reorder, unchanged: the one always-open card sits last of the
@@ -589,6 +617,23 @@ export function ExpenseFormPage({
         </p>
       ) : null}
 
+      {/* ⛔ THE REGULATED QUALIFIER, AT PAGE LEVEL, AND IT HAS TO BE HERE.
+          `lib/expense-form/copy.ts` is regulated on exactly this point: an
+          amount shown is spending found, not an approved deduction. Until now
+          `FORM_COPY.amountMeaning` had ONE renderer, `ExpenseCardView`'s
+          `<CardDescription>`, which Base UI does not mount while a panel is
+          closed. A category seeds open only when something in it is
+          `needs_answer`, so on the ALL-ANSWERED screen — the default state of
+          the token review step and of `/dashboard/questions`' correction form
+          — every category is collapsed and the page carried several money
+          figures, each beside the word "Answered", with the qualifier nowhere
+          on it. That reads as an approved deduction, and as an already
+          signed-off report.
+          ⚠️ The card keeps its own copy: this is a second renderer, not a
+          move. A subbie who opens one card must still see it against that
+          card's figure. */}
+      <p className="text-muted-foreground text-sm">{FORM_COPY.amountMeaning}</p>
+
       {/* ONE GROUP PER CATEGORY, in the builder's own order. Each group owns
           its open state and seeds it ONCE per mount (CategoryCardGroup), so a
           card whose status flips under a save neither moves nor collapses. */}
@@ -712,21 +757,44 @@ export function ExpenseFormPage({
             // unlike a scroll it also works for someone using a keyboard or a
             // screen reader, who get nothing from a scroll alone.
             //
-            // Finds nothing when that card's category has been collapsed by
-            // hand, which is the honest outcome: nothing is focusable inside a
-            // panel Base UI has unmounted.
             if (firstOutstandingCard !== null) {
+              const root = cardsRef.current;
               const cards =
-                cardsRef.current?.querySelectorAll<HTMLElement>(
-                  "[data-card-id]",
-                ) ?? [];
+                root?.querySelectorAll<HTMLElement>("[data-card-id]") ?? [];
+              let focused = false;
               for (const el of cards) {
                 if (el.getAttribute("data-card-id") !== firstOutstandingCard.id)
                   continue;
-                el.querySelector<HTMLElement>(
+                const control = el.querySelector<HTMLElement>(
                   '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
-                )?.focus();
+                );
+                if (control) {
+                  control.focus();
+                  focused = true;
+                }
                 break;
+              }
+              // ⚠️ THE CARD IS NOT ALWAYS ON SCREEN. A subbie can collapse the
+              // category by hand, and Base UI then unmounts the card, so there
+              // is nothing inside it to focus — the press would do visibly
+              // nothing, which is the dead-button report this focus move
+              // exists to answer. Fall back to that category's own trigger:
+              // one keystroke from the work, and it scrolls there.
+              // Positional, but over the list this component just rendered in
+              // this order into this container, so the index is exact.
+              if (!focused) {
+                const index = categories.findIndex(
+                  ([category]) =>
+                    category === firstOutstandingCard.presentationCategory,
+                );
+                root
+                  ?.querySelectorAll<HTMLElement>(
+                    '[data-slot="category-group"]',
+                  )
+                  [index]?.querySelector<HTMLElement>(
+                    ':scope > [data-slot="collapsible-trigger"]',
+                  )
+                  ?.focus();
               }
             }
           }}

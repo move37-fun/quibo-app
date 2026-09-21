@@ -375,6 +375,78 @@ describe("CategoryCardGroup", () => {
     expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
   });
 
+  /**
+   * ⚠️ A VEHICLE CARD IS THE EXCEPTION TO "one card, one merchant". It
+   * aggregates fuel, garage, insurer and DVLA — all `motor_and_fuel`, all
+   * arriving as separate groups (`ExpenseCard.groups`' own doc) — so counting
+   * cards told a subbie with Shell and a garage "Vehicle costs, 1 merchant",
+   * and naming the row `merchants[0]` labelled the whole set "Shell".
+   */
+  /** One vehicle card aggregating THREE motor groups, as a real case does. */
+  function multiMerchantVehicleCard(): ExpenseCard {
+    const motor = (key: string, name: string, pence: number) =>
+      asProposal({
+        group: {
+          merchantKey: key,
+          exampleDescription: name,
+          lines: [
+            { date: "2026-01-03", description: name, moneyOutPence: pence },
+          ],
+          totalPence: pence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "motor_and_fuel",
+          confidence: "high",
+          reason: "Vehicle running cost.",
+        },
+      });
+    const built = buildExpenseForm({
+      proposals: [
+        motor("shell", "SHELL", 30_000),
+        motor("kwik-fit", "KWIK FIT", 18_000),
+        motor("dvla", "DVLA", 12_000),
+      ],
+      answers: [],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = built.cards.find((c) => c.presentationCategory === "vehicle");
+    if (!card) throw new Error("fixture produced no vehicle card");
+    return card;
+  }
+
+  it("counts the merchants a vehicle card aggregates, not the one card", () => {
+    const van = multiMerchantVehicleCard();
+    // The premise: ONE card, several merchant groups. Without this the test
+    // would pass on a single-merchant fixture whatever the implementation.
+    expect(van.merchants.length).toBeGreaterThan(1);
+    renderGroup([van], "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
+    const expected = `${van.merchants.length} merchants`;
+    expect(trigger.getAttribute("aria-label")).toContain(expected);
+    expect(trigger.textContent).toContain(expected);
+    // Never the card count, which is what it used to say.
+    expect(trigger.textContent).not.toContain("1 merchant,");
+  });
+
+  it("names a multi-merchant row by its title, never by one arbitrary merchant", () => {
+    // A second card so the merchant level is not flattened away.
+    const van = multiMerchantVehicleCard();
+    const other = twoSameCategoryCards()[0];
+    renderGroup([van, other], "Vehicle costs");
+
+    // `merchants[0]` would label a row covering several suppliers with just
+    // one of their names, in the visible text AND in the accessible name.
+    const row = screen.getByRole("button", {
+      name: new RegExp(`^${van.title}`),
+    });
+    expect(row).toBeTruthy();
+    expect(row.getAttribute("aria-label")).not.toContain(van.merchants[0]);
+    expect(within(row).getByText(van.title)).toBeTruthy();
+  });
+
   it("totals the group's statement amount on the trigger", () => {
     const cards = twoSameCategoryCards();
     renderGroup(cards);

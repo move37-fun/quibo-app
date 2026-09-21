@@ -148,7 +148,9 @@ export function cardStatusFor(input: StatusInput): StatusResult {
   // counts it under "N answered", which would be a false statement about a
   // card WE are holding. `FORM_COPY.heldHeading` / `heldHelp` are kept,
   // unmounted, for whoever makes this reachable; they also owe that trigger a
-  // third phrase. See both comments in lib/expense-form/copy.ts.
+  // third phrase. Grep `TODO(needs_review)` for the full set: here, both
+  // comments in lib/expense-form/copy.ts, and the `statusSummary` that would
+  // need that phrase in components/dashboard/CategoryCardGroup.tsx.
   if (input.reviewReasons.length > 0) {
     return {
       status: "needs_review",

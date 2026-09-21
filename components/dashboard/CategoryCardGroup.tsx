@@ -109,9 +109,18 @@ export function CategoryCardGroup({
   // lib/expense-form/status.ts.
   const statusSummary =
     outstanding > 0 ? `${outstanding} to answer` : `${cards.length} answered`;
-  // One card per merchant group, so the card count IS the merchant count.
+  // ⚠️ NOT `cards.length`. One card USUALLY holds one merchant group, but a
+  // VEHICLE card aggregates several — fuel, garage, insurer and DVLA all
+  // categorise as `motor_and_fuel` and arrive separately (see `ExpenseCard`'s
+  // own doc). A subbie with Shell, a garage and the DVLA was being told
+  // "Vehicle costs, 1 merchant". `Math.max(1, …)` because a card with no
+  // named merchant (the fixtures' bare groups) is still one thing to look at.
+  const merchantCount = cards.reduce(
+    (n, card) => n + Math.max(1, card.merchants.length),
+    0,
+  );
   const merchantSummary =
-    cards.length === 1 ? "1 merchant" : `${cards.length} merchants`;
+    merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
 
   const view = (card: ExpenseCard) => (
     <ExpenseCardView
@@ -204,7 +213,12 @@ function MerchantSection({
   const [open, setOpen] = useState(
     () => flatten || card.status === "needs_answer",
   );
-  const name = card.merchants[0] ?? card.title;
+  // ⚠️ THE FIRST MERCHANT NAMES THE ROW ONLY WHEN IT IS THE ONLY ONE. A
+  // vehicle card aggregates several groups, so `merchants[0]` would label a
+  // row covering Shell, a garage and the DVLA as "Shell" — in the visible
+  // text AND in the accessible name. Its `title` ("Van costs") is the honest
+  // label for the set.
+  const name = card.merchants.length === 1 ? card.merchants[0] : card.title;
   // "Anything else?" never reaches a group (it has its own slot), so the
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
