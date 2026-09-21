@@ -473,30 +473,16 @@ export default async function TokenQuestionsPage({
               affordance simply absent.
             */}
             <StatementOpenerProvider leadId={leadId} batchId={null}>
-              {/* ⚠️ `hasUnquantifiedHold` is derived from the CARDS, not from
-                  `questionsLeft`: a card held on a question it carries itself
-                  (Arco's clothing type) is invisible to the runner remainder,
-                  so inferring the zero branch from that count showed a bare
-                  "£0.00" on exactly the cases it is meant to explain. See the
-                  prop's own doc. */}
+              {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
+                  re-derived here. `buildExpenseForm` owns it, next to the two
+                  totals it qualifies, and excludes the always-open card by id
+                  — see its own doc for why filtering on `statementTotalPence`
+                  instead is wrong in the direction that matters. */}
               <ClaimSummaryBanner
                 draftTotalPence={surface.expenseForm.draftTotalPence}
                 heldTotalPence={surface.expenseForm.heldTotalPence}
                 questionsLeft={surface.questions.length}
-                hasUnquantifiedHold={surface.expenseForm.cards.some(
-                  (card) =>
-                    card.status !== "ready_for_draft" &&
-                    card.status !== "excluded" &&
-                    card.possiblePence === null &&
-                    // ⚠️ `statementTotalPence > 0`, which is doing real work
-                    // and not just tidiness: it is what keeps "Anything else?"
-                    // out. That card is ALWAYS present, always `needs_answer`
-                    // and always `possiblePence: null`, so without this the
-                    // flag would be permanently true. Spending we FOUND but
-                    // cannot yet size is the thing the words describe; a card
-                    // with nothing found is not a hold.
-                    card.statementTotalPence > 0,
-                )}
+                hasUnquantifiedHold={surface.expenseForm.hasUnquantifiedHold}
               />
 
               {surface.questions.length === 0 ? (

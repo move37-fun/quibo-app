@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
+import { SPECIMEN_VAN } from "@/lib/expense-form/specimen-fixture";
+import { ALWAYS_OPEN_CARD_ID } from "@/lib/expense-form/types";
 import { ClaimSummaryBanner } from "./ClaimSummaryBanner";
 
 afterEach(cleanup);
@@ -13,21 +16,23 @@ describe("ClaimSummaryBanner", () => {
         draftTotalPence={630700}
         heldTotalPence={89000}
         questionsLeft={13}
+        hasUnquantifiedHold={false}
       />,
     );
     expect(screen.getByText("£890.00")).toBeTruthy();
     expect(screen.queryByText(FORM_COPY.heldNotYetQuantified)).toBeNull();
   });
 
-  // THE DEFECT this task exists to fix: £0.00 while 13 questions are still
-  // open reads as "we worked it out and it's nothing", when the true state
-  // is "nothing quantifiable has been held yet".
+  // THE DEFECT this task exists to fix: £0.00 while something is held but not
+  // yet quantifiable reads as "we worked it out and it's nothing", when the
+  // true state is "nothing quantifiable has been held yet".
   it("explains a zero hold instead of showing a bare £0.00", () => {
     render(
       <ClaimSummaryBanner
         draftTotalPence={630700}
         heldTotalPence={0}
         questionsLeft={6}
+        hasUnquantifiedHold
       />,
     );
     expect(screen.getByText(FORM_COPY.heldNotYetQuantified)).toBeTruthy();
@@ -42,6 +47,7 @@ describe("ClaimSummaryBanner", () => {
         draftTotalPence={630700}
         heldTotalPence={0}
         questionsLeft={0}
+        hasUnquantifiedHold={false}
       />,
     );
     expect(screen.getByText("£0.00")).toBeTruthy();
@@ -70,6 +76,70 @@ describe("ClaimSummaryBanner", () => {
     );
     expect(screen.getByText(FORM_COPY.heldNotYetQuantified)).toBeTruthy();
     expect(screen.queryByText("£0.00")).toBeNull();
+  });
+
+  /**
+   * ⛔ THE FLAG MUST NOT BE RE-DERIVED BY AMOUNT, and this is the card that
+   * proves it. An earlier version of the derivation excluded "Anything else?"
+   * with `statementTotalPence > 0` — but that is not the fact it meant, and
+   * one other card shape shares it: `hasVehicleEvidence` returns true on a
+   * KNOWN VEHICLE ALONE, so a subbie with a van on record and no motor
+   * spending yet gets a vehicle card with a zero statement total, a null
+   * `possiblePence` and a real question outstanding. Filtering on the amount
+   * dropped exactly that card and printed a bare "£0.00" over it.
+   *
+   * Built through the real `buildExpenseForm`, so it pins the derivation
+   * rather than a hand-set boolean.
+   */
+  it("flags a vehicle held with nothing found on any statement", () => {
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const vehicle = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    // The premises, each of which the wrong filter relied on: the card
+    // exists, it is held, it cannot be sized, and it found nothing.
+    expect(vehicle).toBeDefined();
+    expect(vehicle?.status).toBe("needs_answer");
+    expect(vehicle?.possiblePence).toBeNull();
+    expect(vehicle?.statementTotalPence).toBe(0);
+    expect(form.heldTotalPence).toBe(0);
+    // ...so the form must say so, and the banner must use the words.
+    expect(form.hasUnquantifiedHold).toBe(true);
+
+    const { container } = render(
+      <ClaimSummaryBanner
+        draftTotalPence={form.draftTotalPence}
+        heldTotalPence={form.heldTotalPence}
+        questionsLeft={0}
+        hasUnquantifiedHold={form.hasUnquantifiedHold}
+      />,
+    );
+    // ⚠️ THE MIDDLE CELL, not a page-wide `queryByText`. This fixture has no
+    // proposals, so "Ready to claim" is legitimately £0.00 and a page-wide
+    // absence check would fail against a CORRECT implementation.
+    const cells = container.querySelectorAll("strong");
+    expect(cells[1]?.textContent).toBe(FORM_COPY.heldNotYetQuantified);
+  });
+
+  it("does not flag a hold on the always-open card alone", () => {
+    // The other half of the same rule: "Anything else?" is ALWAYS present,
+    // always `needs_answer` and always unquantifiable, so a form with nothing
+    // else on it must still read as a true nil. Excluded by id, which is what
+    // lets the vehicle card above through.
+    const bare = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    expect(bare.cards.some((card) => card.id === ALWAYS_OPEN_CARD_ID)).toBe(
+      true,
+    );
+    expect(bare.hasUnquantifiedHold).toBe(false);
   });
 
   it("still shows £0.00 for a true nil, whatever the runner says", () => {
@@ -111,6 +181,7 @@ describe("ClaimSummaryBanner", () => {
         draftTotalPence={630700}
         heldTotalPence={89000}
         questionsLeft={13}
+        hasUnquantifiedHold={false}
       />,
     );
     const cells = container.querySelectorAll("strong");
@@ -131,6 +202,7 @@ describe("ClaimSummaryBanner", () => {
         draftTotalPence={0}
         heldTotalPence={0}
         questionsLeft={13}
+        hasUnquantifiedHold={false}
       />,
     );
     expect(screen.getByText("13")).toBeTruthy();

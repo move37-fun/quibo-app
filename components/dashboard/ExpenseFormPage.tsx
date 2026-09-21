@@ -57,11 +57,12 @@ import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
-import type {
-  CardAnswerValue,
-  ExpenseCard,
-  ExpenseForm,
-  PresentationCategory,
+import {
+  ALWAYS_OPEN_CARD_ID,
+  type CardAnswerValue,
+  type ExpenseCard,
+  type ExpenseForm,
+  type PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
@@ -217,7 +218,7 @@ function outstandingCardsOf(form: ExpenseForm): readonly ExpenseCard[] {
  * bottom unconditionally.
  */
 function isAlwaysOpen(card: ExpenseCard): boolean {
-  return card.id === "additional_expenses";
+  return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
 export function ExpenseFormPage({
@@ -439,9 +440,6 @@ export function ExpenseFormPage({
     // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
     // category's PLACE without appearing in it — it renders in the excluded
     // slot, which spans every category at once.
-    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
-    // category's PLACE without appearing in it — it renders in the excluded
-    // slot, which spans every category at once.
     if (card.status === "excluded") continue;
     grouped.get(card.presentationCategory)?.push(card);
   }
@@ -617,27 +615,31 @@ export function ExpenseFormPage({
         </p>
       ) : null}
 
-      {/* ⛔ THE REGULATED QUALIFIER, AT PAGE LEVEL, AND IT HAS TO BE HERE.
-          `lib/expense-form/copy.ts` is regulated on exactly this point: an
-          amount shown is spending found, not an approved deduction. Until now
-          `FORM_COPY.amountMeaning` had ONE renderer, `ExpenseCardView`'s
-          `<CardDescription>`, which Base UI does not mount while a panel is
-          closed. A category seeds open only when something in it is
-          `needs_answer`, so on the ALL-ANSWERED screen — the default state of
-          the token review step and of `/dashboard/questions`' correction form
-          — every category is collapsed and the page carried several money
-          figures, each beside the word "Answered", with the qualifier nowhere
-          on it. That reads as an approved deduction, and as an already
-          signed-off report.
-          ⚠️ The card keeps its own copy: this is a second renderer, not a
-          move. A subbie who opens one card must still see it against that
-          card's figure. */}
-      <p className="text-muted-foreground text-sm">{FORM_COPY.amountMeaning}</p>
-
       {/* ONE GROUP PER CATEGORY, in the builder's own order. Each group owns
           its open state and seeds it ONCE per mount (CategoryCardGroup), so a
           card whose status flips under a save neither moves nor collapses. */}
       <div ref={cardsRef} className="flex flex-col gap-4">
+        {/* ⛔ THE REGULATED QUALIFIER, AT PAGE LEVEL, AND IT HAS TO BE HERE.
+            `lib/expense-form/copy.ts` is regulated on exactly this point: an
+            amount shown is spending found, not an approved deduction. Its
+            only other renderer is `ExpenseCardView`'s `<CardDescription>`,
+            which Base UI does not mount while a panel is closed. A category
+            seeds open only when something in it is `needs_answer`, so on the
+            ALL-ANSWERED screen — the default state of the token review step
+            and of `/dashboard/questions`' correction form — every category is
+            collapsed and every figure on the page sits beside the word
+            "Answered" with nothing qualifying it. That reads as an approved
+            deduction, and as an already signed-off report.
+            ⚠️ INSIDE THIS WRAPPER, not up with the two totals: its subject is
+            the CATEGORY totals below it, and a line sitting under "Held so
+            far" reads as belonging to that figure instead.
+            ⚠️ The card keeps its own copy: this is a second renderer, not a
+            move. A subbie who opens one card must still see it against that
+            card's own figure. Regulated copy, so this was REPOSITIONED and
+            not reworded. */}
+        <p className="text-muted-foreground text-sm">
+          {FORM_COPY.amountMeaning}
+        </p>
         {categories.map(([category, cards]) => (
           <CategoryCardGroup
             key={category}
@@ -774,12 +776,17 @@ export function ExpenseFormPage({
                 }
                 break;
               }
-              // ⚠️ THE CARD IS NOT ALWAYS ON SCREEN. A subbie can collapse the
-              // category by hand, and Base UI then unmounts the card, so there
-              // is nothing inside it to focus — the press would do visibly
-              // nothing, which is the dead-button report this focus move
-              // exists to answer. Fall back to that category's own trigger:
-              // one keystroke from the work, and it scrolls there.
+              // ⚠️ TWO WAYS THE CARD YIELDS NO CONTROL, and this covers both.
+              // A subbie can collapse the category by hand, and Base UI then
+              // unmounts the card entirely; OR the card is mounted and simply
+              // has no answerable field, which is what `askedBelow` marks — a
+              // rescued group whose apportionment the RUNNER asks, below this
+              // component. Either way the press would do visibly nothing,
+              // which is the dead-button report this focus move exists to
+              // answer, so the test is "did we actually focus a control",
+              // never "is the card in the DOM". Fall back to that category's
+              // own trigger: one keystroke from the work, and it scrolls
+              // there.
               // Positional, but over the list this component just rendered in
               // this order into this container, so the index is exact.
               if (!focused) {

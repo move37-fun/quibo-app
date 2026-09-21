@@ -427,8 +427,11 @@ describe("CategoryCardGroup", () => {
     const expected = `${van.merchants.length} merchants`;
     expect(trigger.getAttribute("aria-label")).toContain(expected);
     expect(trigger.textContent).toContain(expected);
-    // Never the card count, which is what it used to say.
-    expect(trigger.textContent).not.toContain("1 merchant,");
+    // Never the card count, which is what it used to say. ⚠️ Asserted against
+    // the `aria-label`, NOT `textContent`: the visible spans join on " · " and
+    // never on ", ", so a `textContent` check for "1 merchant," could not fail
+    // under any implementation.
+    expect(trigger.getAttribute("aria-label")).not.toContain("1 merchant,");
   });
 
   it("names a multi-merchant row by its title, never by one arbitrary merchant", () => {

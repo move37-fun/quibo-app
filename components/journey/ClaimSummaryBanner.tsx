@@ -22,21 +22,24 @@ export interface ClaimSummaryBannerProps {
   /** Outstanding questions, from the review surface. Never a money figure. */
   questionsLeft: number;
   /**
-   * Whether anything is held whose amount we cannot state yet.
+   * `ExpenseForm.hasUnquantifiedHold` — whether anything is held whose amount
+   * we cannot state yet.
    *
-   * ⛔ DERIVED FROM THE CARDS, NEVER FROM `questionsLeft`. This banner used to
-   * infer it from `questionsLeft > 0`, and that is a different fact:
-   * `questionsLeft` is the RUNNER remainder (`surface.questions.length`) —
-   * questions with no field on any card. A card held on a question the card
-   * ITSELF carries (Arco's clothing-type choice) contributes nothing to it, so
-   * a case whose runner is empty and whose only hold is unquantifiable showed
-   * a bare "£0.00" — read as "we worked it out and it is nothing", which is
-   * precisely the misreading this component's zero branch exists to kill.
+   * ⛔ REQUIRED, AND NEVER RE-DERIVED HERE. This banner used to infer it from
+   * `questionsLeft > 0`, and that is a different fact: `questionsLeft` is the
+   * RUNNER remainder (`surface.questions.length`), questions with no field on
+   * any card. A card held on a question the card ITSELF carries (Arco's
+   * clothing-type choice) contributes nothing to it, so a case whose runner
+   * was empty and whose only hold was unquantifiable showed a bare "£0.00" —
+   * read as "we worked it out and it is nothing", which is precisely the
+   * misreading this component's zero branch exists to kill.
    *
-   * Optional, defaulting to the old inference, so any caller not yet passing
-   * it behaves exactly as before rather than silently losing the branch.
+   * ⚠️ NOT OPTIONAL, deliberately. An optional prop defaulting to the old
+   * inference protects nobody — there is exactly one caller, and
+   * `/dashboard/questions` renders no banner at all — while preserving the
+   * bug for whoever mounts this next. The type error is the reminder.
    */
-  hasUnquantifiedHold?: boolean;
+  hasUnquantifiedHold: boolean;
 }
 
 export function ClaimSummaryBanner({
@@ -49,8 +52,7 @@ export function ClaimSummaryBanner({
   // cards whose `possiblePence` is null contribute nothing to the sum, so zero
   // WITH such a card means "not quantifiable yet"; zero with none is a true
   // nil and £0.00 is the honest answer.
-  const holdIsUnquantified =
-    heldTotalPence === 0 && (hasUnquantifiedHold ?? questionsLeft > 0);
+  const holdIsUnquantified = heldTotalPence === 0 && hasUnquantifiedHold;
 
   return (
     <div className="border-border bg-card sticky top-2 z-10 grid grid-cols-3 gap-2 rounded-xl border p-3 text-center shadow-sm">

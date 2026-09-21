@@ -2055,7 +2055,15 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     const namesBefore = Array.from(
       document.querySelectorAll('[data-slot="category-group"]'),
     ).map((el) => el.querySelector("span")?.textContent);
+    // ⚠️ THE NAMES MUST BE REAL AND DISTINCT, or the comparison below is
+    // vacuous: `[undefined, undefined]` equals `[undefined, undefined]`, and
+    // so does `["Tools & materials", "Tools & materials"]` in either order.
     expect(namesBefore.length).toBeGreaterThan(1);
+    expect(new Set(namesBefore).size).toBe(namesBefore.length);
+    for (const name of namesBefore) {
+      expect(typeof name).toBe("string");
+      expect(name).not.toBe("");
+    }
 
     rerender(
       <ExpenseFormPage
