@@ -409,6 +409,12 @@ export default async function TokenQuestionsPage({
             token={token}
             nextHref={null}
             showBlocked={false}
+            // The coverage bar answers "how many months did you actually
+            // read?", which is the question the cards below are built on.
+            // ParseProgressList gates it on this prop alone, so omitting it
+            // silently dropped the card from this step while the Documents
+            // step kept it.
+            taxYear={taxYear}
             // COLLAPSED HERE AND NOWHERE ELSE (Gabriel, staging, 21 Sep 2026).
             // This step's subject is the questions below, not the documents:
             // by the time a subbie reaches it they have already watched these
