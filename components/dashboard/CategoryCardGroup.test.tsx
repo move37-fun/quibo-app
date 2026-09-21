@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asProposal } from "@/lib/expense-categorize/types";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { formatPence } from "@/lib/expense-form/copy";
 import {
@@ -11,6 +11,7 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
+import type { Answer } from "@/lib/live-questions/types";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 
 // A stub proof of case ownership — the group only threads this straight
@@ -46,51 +47,83 @@ beforeEach(() => {
  * its six proposal-producing groups maps to a distinct presentation
  * category), so this is a small hand-built fixture rather than a slice of it.
  */
+function twoSameCategoryProposals(): readonly Proposal[] {
+  return [
+    asProposal({
+      group: {
+        merchantKey: "travis-perkins",
+        exampleDescription: "TRAVIS PERKINS",
+        lines: [
+          {
+            date: "2026-01-05",
+            description: "TRAVIS PERKINS",
+            moneyOutPence: 50_000,
+          },
+        ],
+        totalPence: 50_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Builders' merchant.",
+      },
+    }),
+    asProposal({
+      group: {
+        merchantKey: "screwfix",
+        exampleDescription: "SCREWFIX",
+        lines: [
+          {
+            date: "2026-01-12",
+            description: "SCREWFIX",
+            moneyOutPence: 12_000,
+          },
+        ],
+        totalPence: 12_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "tools_and_equipment",
+        confidence: "high",
+        reason: "Tool supplier.",
+      },
+    }),
+  ];
+}
+
 function twoSameCategoryCards(): readonly ExpenseCard[] {
   const built = buildExpenseForm({
-    proposals: [
-      asProposal({
-        group: {
-          merchantKey: "travis-perkins",
-          exampleDescription: "TRAVIS PERKINS",
-          lines: [
-            {
-              date: "2026-01-05",
-              description: "TRAVIS PERKINS",
-              moneyOutPence: 50_000,
-            },
-          ],
-          totalPence: 50_000,
-        },
-        outcome: {
-          kind: "proposed",
-          category: "materials",
-          confidence: "high",
-          reason: "Builders' merchant.",
-        },
-      }),
-      asProposal({
-        group: {
-          merchantKey: "screwfix",
-          exampleDescription: "SCREWFIX",
-          lines: [
-            {
-              date: "2026-01-12",
-              description: "SCREWFIX",
-              moneyOutPence: 12_000,
-            },
-          ],
-          totalPence: 12_000,
-        },
-        outcome: {
-          kind: "proposed",
-          category: "tools_and_equipment",
-          confidence: "high",
-          reason: "Tool supplier.",
-        },
-      }),
-    ],
+    proposals: twoSameCategoryProposals(),
     answers: [],
+    taxYear: "2025/26",
+  }).cards;
+  return built.filter(
+    (card) => card.presentationCategory === "tools_materials",
+  );
+}
+
+/**
+ * The same two same-category groups as `twoSameCategoryCards`, but with
+ * Travis Perkins' `confirm_batch` accepted (high confidence -> "confirm_batch",
+ * per `decidingAnswer`) and nothing answered for Screwfix. Neither category
+ * needs customer apportionment (`config/expense-categories.ts`), so accepting
+ * the confirm alone is enough to mint a claim and reach `ready_for_draft` —
+ * no hand-written `ExpenseCard`, built through the real
+ * `buildExpenseForm`/`asProposal` path like every other fixture here.
+ */
+function mixedStatusCards(): readonly ExpenseCard[] {
+  const answers: readonly Answer[] = [
+    {
+      questionId: "confirm_batch:travis-perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    },
+  ];
+  const built = buildExpenseForm({
+    proposals: twoSameCategoryProposals(),
+    answers,
     taxYear: "2025/26",
   }).cards;
   return built.filter(
@@ -198,6 +231,37 @@ describe("CategoryCardGroup", () => {
       name: new RegExp(cards[0].title),
     });
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+  });
+
+  it("seeds each merchant's own open state from ITS card, not the category's", () => {
+    // Fix round 1, Task 4 review: `MerchantSection`'s own initialiser
+    // (CategoryCardGroup.tsx) had no test exercising it — the two-merchant
+    // test above only asserts the trigger EXISTS, which CollapsibleTrigger
+    // always renders regardless of open/closed, and `twoSameCategoryCards`
+    // gives both cards the same status so no fixture could tell an open
+    // merchant from a closed one. This fixture has one of each.
+    const cards = mixedStatusCards();
+    expect(cards).toHaveLength(2);
+    const needsAnswer = cards.find((card) => card.status === "needs_answer");
+    const readyForDraft = cards.find(
+      (card) => card.status === "ready_for_draft",
+    );
+    expect(needsAnswer).toBeDefined();
+    expect(readyForDraft).toBeDefined();
+    if (!needsAnswer || !readyForDraft) return;
+
+    renderGroup(cards);
+
+    // The category itself opens (one card still needs an answer), so both
+    // merchant panels are mounted to query against.
+    const openTrigger = screen.getByRole("button", {
+      name: new RegExp(`^${needsAnswer.merchants[0]}`),
+    });
+    const closedTrigger = screen.getByRole("button", {
+      name: new RegExp(`^${readyForDraft.merchants[0]}`),
+    });
+    expect(openTrigger.hasAttribute("data-panel-open")).toBe(true);
+    expect(closedTrigger.hasAttribute("data-panel-open")).toBe(false);
   });
 
   it("totals the group's statement amount on the trigger", () => {
