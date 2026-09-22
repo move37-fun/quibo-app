@@ -15,6 +15,16 @@ export type CisReviewDraft = {
   failedFiles: number;
   evidenceVersion: string | null;
   confirmed: boolean;
+  /**
+   * Whether the saved confirmation claimed the materials as an expense.
+   *
+   * ⛔ ONLY EVER TRUE ALONGSIDE `confirmed`, and that pairing is the point. A
+   * claim belongs to the evidence it was made about: when new CIS statements
+   * land, `evidenceVersion` moves, `confirmed` goes false, and this goes with
+   * it. Carrying the old tick forward would re-assert "I personally paid
+   * these materials" about figures the subbie has never seen.
+   */
+  claimMaterials: boolean;
 };
 
 /** Rebuild the customer-reviewable draft from durable reconciled evidence only. */
@@ -32,6 +42,7 @@ export async function getCisReviewDraft(
       failedFiles: 0,
       evidenceVersion: null,
       confirmed: false,
+      claimMaterials: false,
     };
   const { data, error } = await svc
     .from("cis_documents")
@@ -48,6 +59,7 @@ export async function getCisReviewDraft(
       failedFiles: 0,
       evidenceVersion: null,
       confirmed: false,
+      claimMaterials: false,
     };
   if (!data?.length)
     return {
@@ -59,6 +71,7 @@ export async function getCisReviewDraft(
       failedFiles: 0,
       evidenceVersion: null,
       confirmed: false,
+      claimMaterials: false,
     };
 
   let grossPence = 0;
@@ -82,6 +95,7 @@ export async function getCisReviewDraft(
         reconciledFiles: 0,
         failedFiles: 0,
         evidenceVersion: null,
+        claimMaterials: false,
         confirmed: false,
       };
     const statuses = summarizeCisFiles(
@@ -115,10 +129,11 @@ export async function getCisReviewDraft(
     }
   }
   let confirmed = false;
+  let claimMaterials = false;
   if (!waiting && evidenceVersion) {
     const { data: confirmation, error: confirmationError } = await svc
       .from("cis_review_confirmations")
-      .select("evidence_version")
+      .select("evidence_version, claim_materials")
       .eq("lead_id", leadId)
       .order("confirmed_at", { ascending: false })
       .limit(1)
@@ -132,9 +147,15 @@ export async function getCisReviewDraft(
         reconciledFiles: 0,
         failedFiles: 0,
         evidenceVersion: null,
+        claimMaterials: false,
         confirmed: false,
       };
     confirmed = confirmation?.evidence_version === evidenceVersion;
+    // ⛔ GATED ON `confirmed`, never read on its own. A stored tick against a
+    // SUPERSEDED evidence version is a claim about figures the subbie has not
+    // seen, and surfacing it would re-assert their declaration on their
+    // behalf.
+    claimMaterials = confirmed && confirmation?.claim_materials === true;
   }
   return {
     status: waiting ? "waiting" : "ready",
@@ -145,5 +166,6 @@ export async function getCisReviewDraft(
     failedFiles,
     evidenceVersion,
     confirmed,
+    claimMaterials,
   };
 }

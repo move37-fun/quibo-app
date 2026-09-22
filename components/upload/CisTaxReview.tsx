@@ -14,6 +14,7 @@ type Draft = {
   reconciledFiles: number;
   failedFiles: number;
   confirmed: boolean;
+  claimMaterials: boolean;
 };
 
 export function CisTaxReview({ token }: { token: string }) {
@@ -51,6 +52,11 @@ export function CisTaxReview({ token }: { token: string }) {
         setDeducted(String(body.draft.deductedPence));
         setMaterials(String(body.draft.materialsPence));
         setSaved(body.draft.confirmed);
+        // ⛔ SEEDED FROM THE SERVER, not left false. Without this the lock
+        // below would last until the page was reloaded and no longer: a
+        // subbie who came back would find the claim they made silently
+        // unticked, which reads as us having dropped it.
+        setClaimMaterials(body.draft.claimMaterials);
       }
     };
     void load();
@@ -156,9 +162,25 @@ export function CisTaxReview({ token }: { token: string }) {
           matters most on the one control that turns CIS materials into a
           claim. */}
       <div className="mt-3 flex items-start gap-2">
+        {/* ⛔ LOCKED ONCE CONFIRMED (Gabriel, 22 Sep 2026), and the lock is
+            real: there is no untick and no reopen for this one control. The
+            figures above stay editable, but the DECLARATION does not, because
+            it is a statement the subbie made about what they personally paid
+            and we may be asked to stand behind it.
+
+            ⚠️ WHICH MAKES THE WARNING BELOW LOAD-BEARING, not decoration. A
+            control that cannot be undone has to say so BEFORE it is used, or
+            it is a trap: the same trap the deleted `cis_skipped_at` fell into,
+            where one press left a subbie with no way back.
+
+            THE ONE THING THAT UNLOCKS IT is new evidence. A fresh CIS
+            statement moves `evidenceVersion`, which makes `confirmed` false
+            and clears the stored tick, because the declaration was about the
+            figures they saw and those figures have changed. */}
         <Checkbox
           id={claimMaterialsId}
           checked={claimMaterials}
+          disabled={saved && claimMaterials}
           onCheckedChange={(v) => setClaimMaterials(v === true)}
         />
         <Label
@@ -174,6 +196,22 @@ export function CisTaxReview({ token }: { token: string }) {
         reach your return only when you explicitly confirm they were personally
         paid and claimed.
       </p>
+      {/* Two sentences, and which one shows depends on whether the tick can
+          still be taken back. Telling somebody it is final AFTER it is final
+          is no use to them. */}
+      {saved && claimMaterials ? (
+        <p className="text-muted-foreground mt-1 text-xs" role="status">
+          You have confirmed this, so it cannot be unticked. Your figures above
+          can still be changed until you authorise.
+        </p>
+      ) : (
+        claimMaterials && (
+          <p className="text-muted-foreground mt-1 text-xs">
+            Once you confirm below, this tick is final: it can only change if
+            you send another CIS statement.
+          </p>
+        )
+      )}
       {!saved ? (
         <Button className="mt-4" onClick={() => void submit()}>
           Confirm CIS figures
