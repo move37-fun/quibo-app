@@ -2494,8 +2494,10 @@ describe("ExpenseCardView payment disclosure", () => {
       screen.getByRole("button", { name: /see the 7 payments/i }),
     );
     // The read-only list (`GroupLines`) had no per-row control at all. One
-    // editable control per row is the fix.
-    expect(screen.getAllByRole("button", { name: "Change this" })).toHaveLength(
+    // editable control per row is the fix. Counted on the category picker
+    // itself since the "Change this" button that used to reveal it was
+    // removed (22 Sep 2026): the controls are now always on the row.
+    expect(screen.getAllByLabelText("What was this payment for?")).toHaveLength(
       7,
     );
   });

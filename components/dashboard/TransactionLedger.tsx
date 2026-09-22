@@ -194,8 +194,11 @@ export function TransactionLedger({
    */
   const [pending, setPending] = useState<readonly LedgerEdit[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  /** Which row has its controls open. One at a time: this is a correction, not a form. */
-  const [editing, setEditing] = useState<string | null>(null);
+  /* ⛔ NO "WHICH ROW IS OPEN" STATE ANY MORE (22 Sep 2026). Every correctable
+     row carries its own controls, so there is nothing to open and nothing to
+     close. What made one-at-a-time right was that opening was a click; now
+     that it is not, the state it needed would only be a way for two rows to
+     disagree about which of them was editable. */
 
   /** Line keys the subbie has ticked for a bulk "Set all" action. */
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -329,7 +332,6 @@ export function TransactionLedger({
 
   const save = (edit: LedgerEdit) => {
     setFailed(null);
-    setEditing(null);
     // A second correction while one is still waiting: send the first
     // immediately rather than dropping it, so two edits in quick succession
     // both land and land in order. Re-editing the SAME row while its own
@@ -462,6 +464,75 @@ export function TransactionLedger({
       return next;
     });
     setSelected(new Set());
+    setPending(edits);
+  };
+
+  /**
+   * How many correctable payments each merchant has in view. Drives whether a
+   * row gets an "Apply to all" control at all: with one, there is nothing to
+   * apply it to, and a control that resolves to nothing is worse than none.
+   *
+   * Counted over `visibleRows`, not `rows`, so a ledger filtered to one month
+   * offers to change the payments the subbie can actually see. Applying a
+   * change to rows scrolled off a filter would be a change they never
+   * reviewed.
+   */
+  const correctableByMerchant = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of visibleRows) {
+      if (row.notEditableReason !== null) continue;
+      counts.set(row.merchantKey, (counts.get(row.merchantKey) ?? 0) + 1);
+    }
+    return counts;
+  }, [visibleRows]);
+
+  /**
+   * Put one row's category and work share onto every correctable payment from
+   * the same merchant.
+   *
+   * ⚠️ IT IS THE BULK PATH, not a third write path beside it. Same
+   * `LedgerEdit` shape, same optimistic overlay, same single request when the
+   * same six-second undo window closes, and the same rule that any batch still
+   * waiting gets sent now rather than dropped. See the module doc's
+   * "MULTI-SELECT" section: two parallel pending-edit mechanisms would be free
+   * to drift, and this component already carries enough state.
+   *
+   * ⚠️ ROWS THAT ALREADY AGREE ARE SKIPPED, which is not an optimisation. Every
+   * row this writes is stamped `decidedBy: "line"`, and that tag exempts the
+   * row from `reconcileGroupLines`' group-share cap — so sweeping up a row
+   * that already reads the same would change nothing visible while quietly
+   * lifting the cap off it.
+   */
+  const applyToMerchant = (source: LedgerEdit) => {
+    setFailed(null);
+    const targets = visibleRows.filter(
+      (r) =>
+        r.merchantKey === source.merchantKey &&
+        r.notEditableReason === null &&
+        (r.category !== source.category ||
+          r.workUsePercent !== source.workUsePercent),
+    );
+    if (targets.length === 0) return;
+
+    const edits: LedgerEdit[] = targets.map((row) => ({
+      lineKey: row.lineKey,
+      merchantKey: row.merchantKey,
+      category: source.category,
+      workUsePercent: source.workUsePercent,
+    }));
+
+    const outstanding = pendingRef.current;
+    if (outstanding) {
+      setPending(null);
+      void flush(outstanding);
+    }
+    onUnsettledChange?.(1);
+
+    setApplied((prev) => {
+      const next = new Map(prev);
+      for (const e of edits) next.set(e.lineKey, e);
+      return next;
+    });
     setPending(edits);
   };
 
@@ -639,7 +710,10 @@ export function TransactionLedger({
                 <span className="tabular-nums">
                   {formatPence(row.amountPence)}
                 </span>
-                <span className="shrink-0 text-muted-foreground">
+                <span
+                  data-testid="ledger-row-category"
+                  className="shrink-0 text-muted-foreground"
+                >
                   {row.category === null
                     ? "Not yet classified"
                     : (expenseCategoryById(row.category)?.label ??
@@ -654,24 +728,26 @@ export function TransactionLedger({
                 {row.workUsePercent !== 100 ? (
                   <span>{row.workUsePercent}% for work</span>
                 ) : null}
-                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key.
-                  `EditCell` seeds its draft from the row once, and closing the
-                  control does not unmount it, so without this a subbie who
-                  corrects a payment and reopens it would be shown the values
-                  from BEFORE their own change, and an Undo would leave the
-                  stale draft in place too. Remounting on a value change reseeds
-                  the draft from what is actually on screen. */}
+                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key,
+                  and MORE load-bearing now the controls never close.
+                  `EditCell` seeds its draft from the row once, so without this
+                  a row corrected by an "Apply to all" on a sibling, or put
+                  back by Undo, would keep showing the draft it was seeded with
+                  and disagree with the value printed beside it. Remounting on
+                  a value change reseeds from what the row actually says. */}
                 <EditCell
                   key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
                   row={row}
                   editable={editable}
-                  open={editing === row.lineKey}
-                  onOpen={() => {
-                    setFailed(null);
-                    setEditing(row.lineKey);
-                  }}
-                  onCancel={() => setEditing(null)}
                   onSave={save}
+                  onApplyToMerchant={
+                    (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                      ? applyToMerchant
+                      : undefined
+                  }
+                  merchantPaymentCount={
+                    correctableByMerchant.get(row.merchantKey) ?? 0
+                  }
                   ownerCardId={ownerCardId}
                 />
               </div>
@@ -699,44 +775,64 @@ const NOT_EDITABLE_COPY: Record<NotEditableReason, string> = {
 };
 
 /**
- * One payment's "Change this" control: a category picker and a work share.
+ * One payment's own controls: a category picker, a work share, and a way to
+ * push both onto every payment from the same merchant.
+ *
+ * ⛔ NO "CHANGE THIS" BUTTON ANY MORE (22 Sep 2026, Gabriel). The controls used
+ * to sit behind a disclosure, one row at a time. Correcting six payments meant
+ * six open-change-save cycles, and on a screen whose whole purpose is
+ * correcting the AI, the commonest action was three clicks deep. They are now
+ * always on the row.
+ *
+ * ⛔ THAT MAKES "DID THIS CHANGE?" LOAD-BEARING, and it is checked before
+ * anything is sent. A visible control is blurred by tabbing past it, and every
+ * write here is stamped `decidedBy: "line"`, which means "an explicit, later,
+ * narrower statement by the customer about this one payment" and EXEMPTS the
+ * row from `reconcileGroupLines`' group-share cap. A no-op commit would
+ * therefore relabel the AI's own suggestion as the customer's decision and
+ * lift the cap off it. `unchanged` below is what stops that, and it is the
+ * same trap the old control avoided by only existing once opened.
  *
  * ⛔ IT DECLINES RATHER THAN DOING NOTHING. A group whose claim ignores
  * per-line decisions (`LedgerRow.notEditableReason` non-null, ultimately from
  * `applyAnswers`' own `lineEditableMerchantKeys`) gets a sentence saying so
- * instead of a button, because a control that writes a row nothing reads is
- * worse than no control at all: the subbie would click, watch the row change,
- * and find their refund unmoved with nothing to explain it.
+ * instead of controls, because a control that writes a row nothing reads is
+ * worse than no control at all: the subbie would change it, watch the row
+ * change, and find their refund unmoved with nothing to explain it.
  * `POST /api/dashboard/dispositions` refuses the same lines from the same call,
  * so this is a disclosure of a real rule rather than the rule itself.
  */
 function EditCell({
   row,
   editable,
-  open,
-  onOpen,
-  onCancel,
   onSave,
+  onApplyToMerchant,
+  merchantPaymentCount,
   ownerCardId,
 }: {
   row: LedgerRow;
   editable: boolean;
-  open: boolean;
-  onOpen: () => void;
-  onCancel: () => void;
   onSave: (edit: LedgerEdit) => void;
+  /**
+   * Push this row's category and share onto every correctable payment from the
+   * same merchant. Absent when there is nothing to push it onto, so the
+   * control is not rendered at all rather than rendered dead.
+   */
+  onApplyToMerchant?: (edit: LedgerEdit) => void;
+  /** How many correctable payments this merchant has in view, for the label. */
+  merchantPaymentCount: number;
   ownerCardId?: string;
 }) {
   // `NOT_BUSINESS` is the sentinel for "not for the business"; a real category
-  // shows as itself. Seeded from what the row currently says, so opening the
-  // control and saving with no change is a no-op the customer can see is one.
+  // shows as itself. Seeded from what the row currently says, so the control
+  // opens agreeing with the row beside it.
   //
-  // ⛔ THAT SENTENCE WAS FALSE FOR THE SHARE UNTIL `buildLedger` RECONCILED IT,
+  // ⛔ THAT SEEDING WAS FALSE FOR THE SHARE UNTIL `buildLedger` RECONCILED IT,
   // and the gap was an over-claim rather than a cosmetic one. `row.workUsePercent`
   // used to be the raw stored value — an invented 100 for a line with no
   // disposition row — while the claim path gave that same line the group's own
-  // share. Saving without touching anything therefore posted the 100 back as a
-  // `"line"` row, which `reconcileGroupLines` deliberately EXEMPTS from the
+  // share. Committing without touching anything therefore posted the 100 back as
+  // a `"line"` row, which `reconcileGroupLines` deliberately EXEMPTS from the
   // group-share cap: six £100 payments under a 40%-private apportionment became
   // £400 against the group path's £360. `buildLedger` now passes both fields
   // through `reconciledWorkUsePercent`, the same function the claim uses, so
@@ -837,22 +933,44 @@ function EditCell({
     );
   }
 
-  if (!open) {
-    return (
-      <span className="shrink-0">
-        <Button type="button" variant="subtle-link" size="xs" onClick={onOpen}>
-          Change this
-        </Button>
-      </span>
-    );
-  }
-
   const notBusiness = choice === NOT_BUSINESS;
   const share = Number.parseInt(shareText, 10);
   // Refused rather than coerced: a blank or out-of-range share is a question
   // about what the customer meant, and guessing at it puts a figure they never
   // gave onto their return. The route refuses the same values.
   const shareValid = Number.isInteger(share) && share >= 0 && share <= 100;
+
+  /**
+   * What the controls currently say, or `null` when they say something we
+   * refuse to write: an invalid share, or a state identical to the row's.
+   *
+   * The second case is the one worth knowing about. It is not an optimisation:
+   * see the `unchanged` paragraph in this component's doc for why committing a
+   * no-op would relabel the AI's suggestion as the customer's own decision.
+   */
+  const edit = (): LedgerEdit | null => {
+    if (!notBusiness && !shareValid) return null;
+    const category = notBusiness ? null : (choice as ExpenseCategoryId);
+    // ⚠️ 0, NOT the typed share, for a line the customer has just said was not
+    // for the business. Carrying a stale 100 across would record "not for the
+    // business, fully work-use", which reads as a contradiction in the
+    // evidence pack even though it claims nothing.
+    const workUsePercent = notBusiness ? 0 : share;
+    const unchanged =
+      category === row.category && workUsePercent === row.workUsePercent;
+    if (unchanged) return null;
+    return {
+      lineKey: row.lineKey,
+      merchantKey: row.merchantKey,
+      category,
+      workUsePercent,
+    };
+  };
+
+  const commit = () => {
+    const next = edit();
+    if (next) onSave(next);
+  };
 
   return (
     <span className="flex w-full flex-wrap items-center gap-2">
@@ -863,13 +981,35 @@ function EditCell({
         id={`cat-${row.lineKey}`}
         className={cn(CATEGORY_SELECT_CLASS, "max-w-56")}
         value={choice}
-        onChange={(e) => setChoice(e.target.value)}
+        // ⚠️ COMMITTED ON CHANGE, not on a later blur. A `<select>` is a
+        // deliberate act with no half-finished state, and the undo bar is
+        // already the way back. The share input below is the opposite case: it
+        // is half-finished on every keystroke, so it waits for blur.
+        onChange={(e) => {
+          const next = e.target.value;
+          setChoice(next);
+          const nb = next === NOT_BUSINESS;
+          if (!nb && !shareValid) return;
+          const category = nb ? null : (next as ExpenseCategoryId);
+          const workUsePercent = nb ? 0 : share;
+          if (
+            category === row.category &&
+            workUsePercent === row.workUsePercent
+          )
+            return;
+          onSave({
+            lineKey: row.lineKey,
+            merchantKey: row.merchantKey,
+            category,
+            workUsePercent,
+          });
+        }}
       >
         <CategoryOptions notBusinessLabel="Not for the business" />
       </select>
       {/* Hidden for "not for the business": such a line claims nothing, so a
           work share for it is a figure with no meaning. The saved value is 0,
-          set below, never whatever was last typed here. */}
+          never whatever was last typed here. */}
       {notBusiness ? null : (
         <>
           <label className="sr-only" htmlFor={`share-${row.lineKey}`}>
@@ -885,33 +1025,54 @@ function EditCell({
             value={shareText}
             aria-invalid={shareValid ? undefined : true}
             onChange={(e) => setShareText(e.target.value)}
+            // Blur AND Enter: a number field on a phone is dismissed by
+            // tapping elsewhere, and on a keyboard by pressing Enter, and a
+            // correction that only lands one of those ways is a correction
+            // half the audience loses.
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              commit();
+            }}
           />
           <span>% for work</span>
         </>
       )}
-      <Button
-        type="button"
-        variant="secondary"
-        size="xs"
-        disabled={!notBusiness && !shareValid}
-        onClick={() =>
-          onSave({
-            lineKey: row.lineKey,
-            merchantKey: row.merchantKey,
-            category: notBusiness ? null : (choice as ExpenseCategoryId),
-            // ⚠️ 0, NOT the typed share, for a line the customer has just said
-            // was not for the business. Carrying a stale 100 across would
-            // record "not for the business, fully work-use", which reads as a
-            // contradiction in the evidence pack even though it claims nothing.
-            workUsePercent: notBusiness ? 0 : share,
-          })
-        }
-      >
-        Save
-      </Button>
-      <Button type="button" variant="subtle-link" size="xs" onClick={onCancel}>
-        Cancel
-      </Button>
+      {/* ⛔ RENDERED ONLY WHERE IT HAS SOMEWHERE TO GO. `onApplyToMerchant` is
+          withheld when this merchant has one correctable payment in view, so
+          there is no button rather than a button that changes the row it sits
+          on and nothing else. Same rule as the "Go to that question" pointer
+          above and `StatementCell` below. */}
+      {onApplyToMerchant ? (
+        <Button
+          type="button"
+          variant="subtle-link"
+          size="xs"
+          disabled={!notBusiness && !shareValid}
+          // The visible text is merchant-agnostic, because a ledger row is
+          // already crowded and the merchant is what the surrounding rows say.
+          // The accessible name names both the count and the merchant, the
+          // same split `GroupLines`' disclosure trigger uses.
+          aria-label={`Apply this category and work share to all ${merchantPaymentCount} payments from ${row.merchantKey}`}
+          onClick={() => {
+            // ⚠️ NOT `edit()`. That returns null for a row identical to
+            // itself, which is exactly the case this button exists for: the
+            // subbie has already corrected THIS payment, and now wants the
+            // other five to match it. What it pushes is the controls' current
+            // state, and the parent skips the rows that already agree.
+            if (!notBusiness && !shareValid) return;
+            onApplyToMerchant({
+              lineKey: row.lineKey,
+              merchantKey: row.merchantKey,
+              category: notBusiness ? null : (choice as ExpenseCategoryId),
+              workUsePercent: notBusiness ? 0 : share,
+            });
+          }}
+        >
+          Apply to all
+        </Button>
+      ) : null}
     </span>
   );
 }
