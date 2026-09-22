@@ -1,11 +1,13 @@
-import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import {
-  type JourneyRailModel,
-  type JourneyStationNav,
-  type JourneyStationState,
-  journeyCaption,
-} from "@/lib/journey/stations";
-import { cn } from "@/lib/utils";
+  Stepper,
+  StepperIndicator,
+  StepperItem,
+  StepperNav,
+  StepperSeparator,
+  StepperTitle,
+} from "@/components/ui/stepper";
+import { CASE_RESPONSE_TIME } from "@/config/case-status";
+import { type JourneyRailModel, journeyCaption } from "@/lib/journey/stations";
 
 /**
  * The journey rail: where a subbie is, and how much is left.
@@ -13,6 +15,14 @@ import { cn } from "@/lib/utils";
  * Replaced the three-stage `CaseProgress` panel on 2026-09-14. That panel
  * reported where OUR work stood; this reports where the SUBBIE is, which is the
  * question James could not answer on the done screen while the panel was on it.
+ *
+ * Restyled on 2026-09-22 to the shadcn/studio `stepper-02` look, composing the
+ * stateless `Stepper` primitive rather than the bar-and-label markup it
+ * replaces. See docs/superpowers/specs/2026-09-21-journey-rail-stepper-design.md
+ * for why the supplied stepper-02 component itself could not be adopted
+ * unmodified (client-only state, a `<button>` that cannot satisfy the
+ * document-navigation requirement below, and tablist semantics that would
+ * claim a panel exists when the next station is a separate route).
  *
  * NO FIGURES. Reachable from a link with no account behind it, so it says where
  * the case is and never what it is worth.
@@ -24,56 +34,45 @@ import { cn } from "@/lib/utils";
  * `test/no-function-props-from-server-components.test.ts`.
  */
 /**
- * A station label that can be opened.
+ * One station: its indicator and title, wrapped in an anchor when it can be
+ * opened.
  *
- * ⛔ A PLAIN ANCHOR, NEVER A `<Link>` OR A `router.push`. Every destination
- * here is under /upload, whose paths ARE credentials
+ * A PLAIN ANCHOR, NEVER A `<Link>` OR A `router.push`. Every destination is
+ * under /upload, whose paths ARE credentials
  * (CONSENT.CREDENTIAL_ROUTE_PREFIXES): a soft navigation would carry a resident
- * fbevents.js onto one, which is exactly what
+ * fbevents.js onto one, which is what
  * test/no-soft-nav-into-internal-routes.test.ts exists to prevent. An anchor is
  * a document navigation.
  *
- * There was a second shape: a form POST to /upload/resume, for a rail drawn on
- * the calculator where the token was deliberately absent. Stage 1 removed the
- * lead id it posted, and the route it posted to, so every rail now draws on a
- * page that already holds the token.
+ * THE ANCHOR WRAPS BOTH the indicator and the title, where the old markup
+ * linked the label alone. A 32px target beside an already-underlined word is
+ * the easier thing to hit on a phone, and the accessible name is unchanged
+ * because the indicator's tick is `aria-hidden` and its number is part of the
+ * step's own name either way.
  */
-function StationLabel({
-  nav,
-  label,
-  className,
+function StationBody({
+  entry,
+  position,
 }: {
-  nav: JourneyStationNav | undefined;
-  label: string;
-  className: string;
+  entry: JourneyRailModel;
+  position: number;
 }) {
-  return (
-    <span data-slot="journey-label" className={className}>
-      {nav ? (
-        <a href={nav.href} className="underline underline-offset-2">
-          {label}
-        </a>
-      ) : (
-        label
-      )}
-    </span>
+  const inner = (
+    <>
+      <StepperIndicator state={entry.state}>{position}</StepperIndicator>
+      <StepperTitle state={entry.state}>{entry.label}</StepperTitle>
+    </>
   );
-}
 
-function StationMarker({ state }: { state: JourneyStationState }) {
+  if (!entry.nav) return inner;
+
   return (
-    <span
-      aria-hidden
-      data-slot="journey-marker"
-      data-state={state}
-      className={cn(
-        "h-1.5 flex-1 rounded-full border border-transparent",
-        state === "done" && "bg-primary",
-        state === "current" &&
-          "bg-primary ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
-        state === "upcoming" && "bg-border",
-      )}
-    />
+    <a
+      href={entry.nav.href}
+      className="flex flex-col items-start gap-2.5 underline-offset-2 hover:underline"
+    >
+      {inner}
+    </a>
   );
 }
 
@@ -87,34 +86,27 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
       aria-label="Your progress"
       className="w-full"
     >
-      <ol className="flex items-start gap-1.5">
-        {stations.map((entry) => {
-          return (
-            <li
+      {/* Horizontal at every width, deliberately. The primitive supports a
+          CSS-only vertical mode, but five stations stacked adds roughly 240px
+          above the fold, and this page has already had that complaint: see the
+          note on ParseProgressList's `familiesDefaultOpen={false}` mount. */}
+      <Stepper orientation="horizontal">
+        <StepperNav className="gap-1.5">
+          {stations.map((entry, index) => (
+            <StepperItem
               key={entry.station}
+              state={entry.state}
+              current={entry.state === "current"}
               data-station={entry.station}
-              data-state={entry.state}
-              aria-current={entry.state === "current" ? "step" : undefined}
-              className="flex flex-1 flex-col gap-1.5"
             >
-              {/* Every station owns exactly one marker and one label. */}
-              <StationMarker state={entry.state} />
-              <StationLabel
-                nav={entry.nav}
-                label={entry.label}
-                className={cn(
-                  "text-[11px] leading-tight sm:text-xs",
-                  entry.state === "current" && "font-semibold",
-                  entry.state !== "current" && "font-medium",
-                  entry.state === "upcoming"
-                    ? "text-muted-foreground"
-                    : "text-foreground",
-                )}
-              />
-            </li>
-          );
-        })}
-      </ol>
+              <StationBody entry={entry} position={index + 1} />
+              {index < stations.length - 1 ? (
+                <StepperSeparator state={entry.state} />
+              ) : null}
+            </StepperItem>
+          ))}
+        </StepperNav>
+      </Stepper>
 
       {current && (
         <p className="text-muted-foreground mt-3 text-sm leading-relaxed">

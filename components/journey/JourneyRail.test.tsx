@@ -90,45 +90,43 @@ describe("JourneyRail", () => {
     ).toBe(null);
   });
 
-  it("gives every step one identical marker and label structure", () => {
+  it("gives every step one indicator and one title", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
     const items = container.querySelectorAll(
-      '[data-slot="journey-rail"] > ol > li',
+      '[data-slot="journey-rail"] li[data-slot="stepper-item"]',
     );
     expect(items).toHaveLength(5);
     for (const item of items) {
-      expect(item.children).toHaveLength(2);
-      expect(item.children[0]?.getAttribute("data-slot")).toBe(
-        "journey-marker",
+      expect(
+        item.querySelectorAll('[data-slot="stepper-indicator"]'),
+      ).toHaveLength(1);
+      expect(item.querySelectorAll('[data-slot="stepper-title"]')).toHaveLength(
+        1,
       );
-      expect(item.children[1]?.getAttribute("data-slot")).toBe("journey-label");
     }
+    // Still a negative guard: the rail has three states and this is not one.
     expect(
       container.querySelector('[data-state="passed_without_sending"]'),
     ).toBeNull();
   });
 
-  it("distinguishes the current station by shape and typography", () => {
+  // Each state must be separately identifiable in the markup, so a future
+  // restyle cannot collapse two of them into one appearance without failing.
+  it("distinguishes the three states on the indicator", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
-    const currentBar = container.querySelector(
-      '[data-state="current"] span:first-child',
-    );
-    const currentLabel = container.querySelector(
-      '[data-state="current"] span:last-child',
-    );
-    const doneBar = container.querySelector(
-      '[data-state="done"] span:first-child',
-    );
-    const doneLabel = container.querySelector(
-      '[data-state="done"] span:last-child',
-    );
-    // Current has a ring, done does not.
-    expect(currentBar?.className).toContain("ring-2");
-    expect(doneBar?.className).not.toContain("ring-2");
-    // Current label is semibold, done label is medium.
-    expect(currentLabel?.className).toContain("font-semibold");
-    expect(doneLabel?.className).toContain("font-medium");
-    expect(doneLabel?.className).not.toContain("font-semibold");
+    const at = (state: string) =>
+      container.querySelector(
+        `[data-slot="stepper-indicator"][data-state="${state}"]`,
+      );
+    expect(at("done")).toBeTruthy();
+    expect(at("current")).toBeTruthy();
+    expect(at("upcoming")).toBeTruthy();
+    // Current carries the ring, done does not. Not colour alone.
+    expect(at("current")?.className).toContain("ring-2");
+    expect(at("done")?.className).not.toContain("ring-2");
+    // Done is ticked rather than numbered, so it survives greyscale.
+    expect(at("done")?.querySelector("svg")).toBeTruthy();
+    expect(at("upcoming")?.querySelector("svg")).toBeNull();
   });
 
   it("renders nothing when there are no stations", () => {
