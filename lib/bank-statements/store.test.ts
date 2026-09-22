@@ -89,7 +89,7 @@ describe("memoryBankStatementStore.submitStatements (validation)", () => {
       input({ files: [pdf({ type: "application/zip" })] }),
     );
     expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/PDF, JPG or PNG/i);
+    expect(res.error).toMatch(/must be a PDF/i);
   });
 
   it("accepts a full tax year (MAX_BANK_STATEMENT_FILES statements)", async () => {

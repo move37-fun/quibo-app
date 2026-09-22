@@ -88,9 +88,17 @@ describe("validateStatementFiles", () => {
     expect(
       validateStatementFiles([
         file(),
-        file({ name: "two.jpg", type: "image/jpeg" }),
+        file({ name: "two.pdf", type: "application/pdf" }),
       ]),
     ).toBeNull();
+  });
+  // Intake narrowed to PDF on 22 Sep 2026. This set used to pass with a JPEG in it,
+  // so the assertion is inverted rather than reworded: the old shape would go on
+  // passing against an intake list that still accepted photos.
+  it("rejects a photo now that intake is PDF only", () => {
+    expect(
+      validateStatementFiles([file({ name: "two.jpg", type: "image/jpeg" })]),
+    ).toMatch(/must be a PDF/i);
   });
   it("rejects too many files", () => {
     const many = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => file());
@@ -109,7 +117,7 @@ describe("validateStatementFiles", () => {
   });
   it("rejects a disallowed mime type", () => {
     expect(validateStatementFiles([file({ type: "application/zip" })])).toMatch(
-      /PDF, JPG or PNG/i,
+      /must be a PDF/i,
     );
   });
   it("rejects an oversized single file", () => {

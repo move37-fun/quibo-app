@@ -11,6 +11,7 @@ import {
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
+  STATEMENT_PERIOD_LABEL,
 } from "@/config/uploads";
 import {
   addFiles,
@@ -339,7 +340,13 @@ export function DocumentUploadCard({
       </div>
 
       <p className="text-muted-foreground mt-3 text-xs">
-        PDF or photo, up to {MAX_STATEMENT_FILE_MB}MB per file.
+        {/* Restated here as well as in the page hero above, deliberately: the
+            card's "Send more statements" control reopens all three zones after
+            a send, and by then the subbie has scrolled well past the hero. The
+            tax-year window is the one rule that decides whether a document is
+            any use to us, so it is worth saying twice. */}
+        PDF only, up to {MAX_STATEMENT_FILE_MB}MB per file. Your documents must
+        cover {STATEMENT_PERIOD_LABEL}.
       </p>
 
       {serverError && (

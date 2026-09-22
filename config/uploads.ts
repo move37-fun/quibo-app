@@ -7,6 +7,11 @@
  * so the two can never drift.
  */
 
+import {
+  SA103S_TAX_YEAR_END,
+  SA103S_TAX_YEAR_START,
+} from "@/config/hmrc-boxes";
+
 /** Link validity window — how long a minted upload link stays usable. */
 // 2026-07-20: widened 72h → 336h (14 days) so First-20 WhatsApp links survive a slow reply cycle.
 // 2026-08-28: widened 336h → 2160h (90 days) for the Facebook lead-form automation, where
@@ -40,8 +45,35 @@ export const CIS_MAX_AGE_YEARS = 100;
 /** Per-file size cap, in megabytes. */
 export const MAX_STATEMENT_FILE_MB = 15;
 
-/** CIS statements are a PDF or a phone photo — nothing else is accepted. */
-export const ALLOWED_STATEMENT_MIME = [
+/**
+ * What a NEW upload may be. PDF only — nothing else is accepted.
+ *
+ * ⚠️ NARROWED FROM PDF-OR-PHOTO ON 22 SEP 2026 (Gabriel: "Remove all references to
+ * accepting photo uploads. Accept PDF documents only."). Every uploader's `accept`
+ * attribute and the server-side re-validation in lib/uploads/files.ts both read this
+ * one list, so the client hint and the server's refusal cannot drift.
+ *
+ * ⛔ THIS IS NOT THE LIST THE PARSER USES — see PARSABLE_STATEMENT_MIME below. Photos
+ * uploaded before this narrowing are still sitting in the buckets, and a subbie who
+ * sent one is entitled to have it read.
+ */
+export const ALLOWED_STATEMENT_MIME = ["application/pdf"] as const;
+
+/**
+ * What the parse transport can still READ, which is deliberately wider than what we
+ * will now ACCEPT.
+ *
+ * ⛔ THE TWO LISTS MUST NOT BE COLLAPSED BACK INTO ONE. Narrowing intake is a decision
+ * about the next upload; it says nothing about the documents already in
+ * `cis-statements` and `bank-statements`. Pointing lib/anthropic/document-block.ts at
+ * the intake list would make every photo a subbie already sent unparseable — the file
+ * stays in the bucket, the pipeline refuses it as an unsupported type, and the failure
+ * reads as "we could not read your document" for a document that was fine when it
+ * arrived and that we asked them for.
+ *
+ * Drop a media type from here only once nothing stored carries it.
+ */
+export const PARSABLE_STATEMENT_MIME = [
   "application/pdf",
   "image/jpeg",
   "image/png",
@@ -140,3 +172,50 @@ export const MAX_ACCOUNTS_PER_SUBMISSION = 3;
  * which both call validateCombinedTotalSize in addition to the per-family calls.
  */
 export const MAX_STATEMENT_TOTAL_MB = 90;
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Render an ISO date as the long UK form a subbie reads: "6 April 2025". */
+function ukLongDate(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+/**
+ * The tax-year window every uploaded document must cover, as customer-facing copy.
+ *
+ * ⛔ DERIVED, NOT TYPED OUT, FOR THE SAME REASON AS UPLOAD_TOKEN_TTL_DAYS ABOVE. This
+ * sentence was hand-written in three separate components before 22 Sep 2026
+ * (StatementUploadForm, CisStatementUploadForm, and twice in PrepareReturnForm), so
+ * the form year could move in config/hmrc-boxes.ts while three screens went on naming
+ * the old one. Reading SA103S_TAX_YEAR_START/END means the next form-year bump carries
+ * the copy with it.
+ *
+ * ⚠️ An EN dash would be wrong here and a hyphen is not a range: this is prose, so it
+ * reads "to". Use STATEMENT_PERIOD_RANGE below for a compact heading, which is the one
+ * place a range mark is right.
+ */
+export const STATEMENT_PERIOD_LABEL = `${ukLongDate(SA103S_TAX_YEAR_START)} to ${ukLongDate(SA103S_TAX_YEAR_END)}`;
+
+/**
+ * The same window as a compact RANGE, for a heading rather than a sentence.
+ *
+ * ⚠️ EN DASH (–), NOT AN EM DASH AND NOT A HYPHEN. A date range takes an en dash; the
+ * repo's `check:no-em-dash` guard deliberately leaves it alone for exactly this case.
+ * Two constants rather than one because the two renderings are genuinely different
+ * typography for one fact, and both must still move when the form year does.
+ */
+export const STATEMENT_PERIOD_RANGE = `${ukLongDate(SA103S_TAX_YEAR_START)} – ${ukLongDate(SA103S_TAX_YEAR_END)}`;
