@@ -70,26 +70,11 @@ async function readCaseArtefacts(
     // this count is monotone like the other three.
     counted("live_question_answers").eq("lead_id", leadId),
     counted("return_declarations").eq("lead_id", leadId),
-    // A sixth count, not a call to `CisDocumentStore.cisSkippedAt`: that method
-    // opens a second client outside this batch for a value this same query can
-    // read in the one parallel round trip everything else here already takes.
-    // A `cis_skipped_at` on ANY of a lead's rows is enough — same "any row will
-    // do" reading `cisDocumentsReceived` above already uses.
-    counted("cis_documents")
-      .eq("lead_id", leadId)
-      .not("cis_skipped_at", "is", null),
     counted("statement_review_completions").eq("lead_id", leadId),
   ]);
 
-  const [
-    cis,
-    batches,
-    proposals,
-    answers,
-    declarations,
-    skipped,
-    reviewComplete,
-  ] = counts;
+  const [cis, batches, proposals, answers, declarations, reviewComplete] =
+    counts;
 
   if (
     cis.error ||
@@ -97,7 +82,6 @@ async function readCaseArtefacts(
     proposals.error ||
     answers.error ||
     declarations.error ||
-    skipped.error ||
     reviewComplete.error
   ) {
     // Messages only — never the lead id, and never a row.
@@ -108,7 +92,6 @@ async function readCaseArtefacts(
         proposals.error?.message ??
         answers.error?.message ??
         declarations.error?.message ??
-        skipped.error?.message ??
         reviewComplete.error?.message,
     );
     return null;
@@ -120,11 +103,6 @@ async function readCaseArtefacts(
     proposalCount: proposals.count ?? 0,
     answerCount: answers.count ?? 0,
     declarationCount: declarations.count ?? 0,
-    // A failed read must leave this false, matching every other count above: a
-    // defaulted-true skip would assert a decision we could not actually see, and
-    // an unreadable count already sends the whole read to `null` before this
-    // line is ever reached.
-    cisSkipped: (skipped.count ?? 0) > 0,
     statementReviewCompleted: (reviewComplete.count ?? 0) > 0,
   };
 }

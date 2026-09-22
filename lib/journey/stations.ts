@@ -82,14 +82,6 @@ export interface JourneyArtifacts {
   statementReviewCompleted?: boolean;
   answerCount: number;
   declarationCount: number;
-  /**
-   * The subbie said they have no CIS statements to send.
-   *
-   * This remains upload-domain state so the optional CIS zone stays skipped on
-   * later visits. It deliberately does not complete or advance Documents;
-   * required bank statements are the progress signal for that station.
-   */
-  cisSkipped: boolean;
 }
 
 /**

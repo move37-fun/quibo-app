@@ -17,7 +17,6 @@ import {
 function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
   return {
     cisDocumentsReceived: false,
-    cisSkipped: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
@@ -91,7 +90,7 @@ describe("journeyStationsFrom", () => {
 
   it("completes Documents only after the required bank statement arrives", () => {
     const cisOnly = journeyStationsFrom(
-      known({ cisDocumentsReceived: true, cisSkipped: true }),
+      known({ cisDocumentsReceived: true }),
       "documents",
       OPEN,
     );
@@ -144,9 +143,7 @@ describe("positionFromArtifacts", () => {
   it("starts at Documents once a lead exists", () => {
     expect(positionFromArtifacts(artifacts())).toBe("documents");
     expect(
-      positionFromArtifacts(
-        artifacts({ cisDocumentsReceived: true, cisSkipped: true }),
-      ),
+      positionFromArtifacts(artifacts({ cisDocumentsReceived: true })),
     ).toBe("documents");
   });
 
