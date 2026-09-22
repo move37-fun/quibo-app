@@ -19,7 +19,8 @@ export type LineSource = "suggested" | "bulk" | "line";
  * sit inside that branch and `continue` before the lines are ever consulted: an
  * unattributed motor group, a mileage-lock refusal, a group the customer
  * DECLINED, and a use-of-home refusal. For each of those the ledger offered
- * "Change this", the route accepted, and a row was written that nothing read.
+ * its correction controls, the route accepted, and a row was written that
+ * nothing read.
  *
  * So the real answer comes from `applyAnswers` itself, as
  * `AppliedAnswers.lineEditableMerchantKeys` — built at the exact points its own
@@ -71,7 +72,7 @@ export interface ResolvedLine {
  * ⛔ ONE DEFINITION, TWO READERS, AND THAT IS THE WHOLE POINT OF IT BEING HERE.
  * `reconcileGroupLines` (lib/live-questions/apply.ts) applies it to decide what
  * a line CLAIMS; `buildLedger` applies it to decide what the ledger SHOWS, and
- * therefore what the "Change this" control is seeded with. Those two used to
+ * therefore what a row's controls are seeded with. Those two used to
  * have separate answers, and the gap between them was a live over-claim rather
  * than a cosmetic mismatch:
  *
