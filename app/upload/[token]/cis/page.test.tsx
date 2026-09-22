@@ -81,7 +81,11 @@ vi.mock("@/lib/upload/statement-presence", () => ({
 }));
 
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxYearFor: async () => "2025/26" }),
+  // `nameFor` is read by the journey header this page now renders above the rail.
+  getLeadStore: () => ({
+    taxYearFor: async () => "2025/26",
+    nameFor: async () => "Dave Smith",
+  }),
 }));
 
 vi.mock("@/lib/events/station-visit", () => ({

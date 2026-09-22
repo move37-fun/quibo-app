@@ -9,6 +9,7 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { loadJourneyHeader } from "@/lib/journey/header";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -72,6 +73,11 @@ export default async function UploadPage({
   const bankStatementsReceived = progressLeadId
     ? await hasPersistedBankStatements(getBankStatementStore(), progressLeadId)
     : false;
+  // Null without a lead (an expired token), which is the one case where there is
+  // nobody to greet and no figure to quote.
+  const header = progressLeadId
+    ? await loadJourneyHeader(progressLeadId)
+    : null;
 
   // ⛔ THE REDIRECTOR IS THE WHOLE POINT OF THE STEPPED JOURNEY. Every link we
   // have ever sent points at /upload/<token>: the estimate page's onward button,
@@ -190,6 +196,7 @@ export default async function UploadPage({
         token={token}
         status={result.status}
         stations={stations}
+        header={header}
         statementBatchReceived={bankStatementsReceived}
         taxYear={taxYear}
         // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH: one definition of

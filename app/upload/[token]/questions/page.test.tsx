@@ -114,7 +114,8 @@ const taxYearFor = vi.hoisted(() =>
   vi.fn(async (_leadId: string) => null as string | null),
 );
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxYearFor }),
+  // `nameFor` is read by the journey header this page now renders above the rail.
+  getLeadStore: () => ({ taxYearFor, nameFor: async () => "Dave Smith" }),
 }));
 
 // The station-visit door: records that a lead opened this page, independent of

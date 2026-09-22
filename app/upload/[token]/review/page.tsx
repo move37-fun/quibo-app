@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -12,6 +13,7 @@ import { normalizeE164 } from "@/lib/admin/phone";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { loadJourneyHeader } from "@/lib/journey/header";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -73,6 +75,11 @@ export default async function ReviewStepPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+  // Null without a lead (an expired token): nobody to greet, no figure to quote.
+  const header = progressLeadId
+    ? await loadJourneyHeader(progressLeadId)
+    : null;
+
   let canTextWhenReady = false;
   if (progressLeadId) {
     try {
@@ -184,6 +191,8 @@ export default async function ReviewStepPage({
           PAGE_SHELL in app/upload/[token]/questions/page.tsx) — not a free
           choice, so don't narrow this again without checking that floor. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-10 sm:py-14">
+        {header && <JourneyHeader {...header} />}
+
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />

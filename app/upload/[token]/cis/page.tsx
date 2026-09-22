@@ -9,6 +9,7 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { loadJourneyHeader } from "@/lib/journey/header";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -75,6 +76,11 @@ export default async function CisStepPage({
   const taxYear = progressLeadId
     ? await getLeadStore().taxYearFor(progressLeadId)
     : null;
+  // Null without a lead (an expired token), which is the one case where there is
+  // nobody to greet and no figure to quote.
+  const header = progressLeadId
+    ? await loadJourneyHeader(progressLeadId)
+    : null;
   const bankStatementsReceived = progressLeadId
     ? await hasPersistedBankStatements(getBankStatementStore(), progressLeadId)
     : false;
@@ -135,6 +141,7 @@ export default async function CisStepPage({
         token={token}
         status={result.status}
         stations={stations}
+        header={header}
         statementBatchReceived={bankStatementsReceived}
         taxYear={taxYear}
         reviewHref={
