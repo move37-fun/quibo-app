@@ -18,11 +18,13 @@
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
+import { estimateLinkFor } from "@/lib/estimate/link";
 import { looksLikeEmail } from "@/lib/leads/email";
 import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
 import { provisionCapturedLead } from "@/lib/leads/provision";
 import { sendReturnLink } from "@/lib/leads/return-link";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
+import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -254,6 +256,55 @@ export async function POST(request: Request) {
           name: lead.name,
         }).catch(() => undefined)
       : undefined;
+
+  // WHATSAPP THE JOURNEY LINK, ONCE, AS SOON AS WE HAVE A MOBILE (Gabriel, 22 Sep
+  // 2026). Until now a web-captured subbie was shown their link on the done screen and
+  // never sent one: closing the tab lost it, and the only way back was a staff-minted
+  // link or the sign-in link they had to ask for.
+  //
+  // ⛔ THE SHARED SENDER, NEVER A LOCAL COPY. lib/whatsapp/intake-send.ts owns the
+  // three consent gates (a template exists, the wording named the channel, they have
+  // not withdrawn). Inlining them here is how one of the two doors quietly stops
+  // honouring a STOP.
+  //
+  // `whatsappNamedInConsent: true` is the same fact `whatsappOptIn: true` above rests
+  // on and is justified in the same place: WEB_CONSENT_STATEMENT names WhatsApp as one
+  // of the channels, and `consent` is already required true to get here. It is passed
+  // explicitly rather than defaulted so that changing that statement to drop the
+  // channel is a visible edit at this line.
+  //
+  // ⚠️ NOT ON THE RETURNING BRANCH, which returned long before this line. A returning
+  // subbie is re-texted their existing link over SMS by lib/leads/return-link.ts, on
+  // its own ten-minute throttle; that channel choice is a deliberate product decision
+  // recorded there, and the returning branch is explicitly not a conversion.
+  //
+  // NEVER FATAL, exactly like the provisioning above: `sendIntakeLink` never throws
+  // and reports failure in its result, and the `.catch()` is belt-and-braces on the
+  // promise. A saved lead is a 201 whatever Twilio does.
+  if (provisioned?.token) {
+    // The estimate page when they declared a figure, the upload page otherwise, and
+    // both fall back to the upload link. Mirrors lib/lead-form/intake.ts's choice so
+    // the two doors send people to the same kind of page; `estimateLinkFor` returns
+    // null only when BASE_URL is unset, which the mint above would already have failed
+    // on.
+    const link =
+      lead.declaredMonthlyPay !== undefined
+        ? (estimateLinkFor(provisioned.token) ?? provisioned.link)
+        : provisioned.link;
+
+    if (link) {
+      await sendIntakeLink({
+        leadId: result.id as string,
+        mobile: lead.mobile,
+        name: lead.name,
+        // "" means "declared nothing", which routes to the figure-free template.
+        declaredMonthlyPay: String(lead.declaredMonthlyPay ?? ""),
+        link,
+        whatsappNamedInConsent: true,
+        source: "web_capture",
+      }).catch(() => undefined);
+    }
+  }
 
   // The token goes to the browser that just captured, so it can offer the upload
   // door immediately. It is the CREDENTIAL — it must never be logged from here.

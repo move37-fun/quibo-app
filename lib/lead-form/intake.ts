@@ -24,26 +24,17 @@
  */
 
 import "server-only";
-import { estimateTemplateSid, intakeTemplateSid } from "@/config/lead-form";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
-import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
-import { intakeTemplateFor } from "@/lib/lead-form/intake-template";
 import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
 import { getLeadStore } from "@/lib/leads/store";
-import { getServiceSupabase } from "@/lib/supabase/server";
-import { whatsAppSendAllowed } from "@/lib/whatsapp/opt-in";
-import { whatsAppOptInFor } from "@/lib/whatsapp/opt-in-lookup";
-import {
-  type SendResult,
-  senderE164,
-  sendWhatsAppTemplate,
-} from "@/lib/whatsapp/send";
+// The template routing, the consent gates and the outbound record all moved to this
+// one module on 22 Sep 2026 so web capture could reuse them rather than copy them.
+import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 export interface LeadFormIntakeInput {
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
@@ -134,105 +125,6 @@ export type LeadFormIntakeResult =
        */
       retryable: boolean;
     };
-
-/**
- * Record a DELIVERED outbound template in `whatsapp_messages`, mirroring what
- * POST /api/admin/whatsapp/send writes for a staff-composed message.
- *
- * WHY THIS EXISTS: without it Twilio delivers a real message to a real person and
- * nothing in the database says so. The admin lead page reads this table filtered on
- * `lead_id`, so the WhatsApp/SMS card renders empty; `isWindowOpen` is measured over
- * these same rows, so staff cannot even reply; and /api/twilio/status only ever UPDATEs
- * a row matched on `twilio_sid`, so every delivery receipt for the message matches
- * nothing and is silently discarded. The visible symptom is a thread that begins with
- * the subbie's REPLY, because the inbound webhook does write its row.
- *
- * ONLY EVER CALLED FOR A SUCCESSFUL SEND, which is why it reads `sent` without
- * re-checking `ok`. A failed send has no SID for a status callback to key on, and an
- * outbound row would both display a message that never arrived and open the 24-hour
- * reply window off a delivery that never happened. A failure is already reported to the
- * caller and written to the sheet for a human to send by hand.
- *
- * Returns nothing on purpose — see the call site for why a failed insert must not
- * change what the caller is told.
- */
-async function recordOutboundTemplate(input: {
-  leadId: string;
-  to: string;
-  contentSid: string;
-  sent: SendResult;
-}): Promise<void> {
-  const { leadId, to, contentSid, sent } = input;
-  const twilioSid = sent.sid ?? null;
-  // Twilio returns the RENDERED text for a ContentSid send, and that is the only place
-  // we can get it: the template's wording lives in Twilio's Console and this app holds
-  // no local copy to render from (lib/whatsapp/templates.ts fetches them over the API).
-  // A null body therefore means Twilio omitted it, not that the message was empty — and
-  // the audit row's `templateSid` is the durable pointer back to the copy either way.
-  const body = sent.body ?? null;
-
-  const svc = getServiceSupabase();
-  const written = svc
-    ? await svc
-        .from("whatsapp_messages")
-        .insert({
-          lead_id: leadId,
-          direction: "outbound",
-          channel: "whatsapp",
-          from_number: senderE164(),
-          to_number: to,
-          body,
-          twilio_sid: twilioSid,
-          status: sent.status ?? "queued",
-          sent_at: new Date().toISOString(),
-        })
-        .select("id")
-        .single()
-    : { data: null, error: { message: "Supabase is not configured." } };
-
-  const persisted = !written.error;
-  if (written.error) {
-    console.error(
-      "[lead-form] message sent but the row could not be persisted",
-      { lead: leadId, sid: twilioSid, error: written.error.message },
-    );
-  }
-
-  // The audit row is the backstop: it records that this person WAS contacted even when
-  // the message row above failed, which is the same reason the admin route writes one.
-  // NOT fail-closed, unlike the link mint earlier in this file — there is no credential
-  // left to withhold, because the message has already been delivered.
-  const recorded = await logAdminAction({
-    action: "message_sent",
-    // No human actor: this is the automation. `via` names it so the trail never implies
-    // a member of staff sent the message, matching upload_link_generated above.
-    actor: null,
-    subjectType: "message",
-    subjectId: persisted ? String(written.data?.id) : twilioSid,
-    leadId,
-    metadata: {
-      ...sendAuditMetadata({
-        channel: "whatsapp",
-        to,
-        // Length only, never the text — it already lives in the row above.
-        body: body ?? "",
-        persisted,
-        twilioSid,
-      }),
-      templateSid: contentSid,
-      via: "lead_form_automation",
-    },
-  });
-
-  if (!persisted && !recorded) {
-    // Both writes failed: a real person was messaged and nothing in the database says
-    // so. The Worker log is the last surviving record, as in the admin route.
-    console.error(
-      "[lead-form] message sent but neither the message row nor the audit row persisted",
-      { lead: leadId, sid: twilioSid },
-    );
-  }
-}
 
 export async function runLeadFormIntake(
   input: LeadFormIntakeInput,
@@ -392,158 +284,25 @@ export async function runLeadFormIntake(
     return { status: "refused", reason: "audit_unavailable", retryable: false };
   }
 
-  // `|| input.name` rather than `??`: a one-word name splits to itself, but a leading
-  // space would otherwise greet the subbie with an empty string.
-  const firstName = input.name.trim().split(/\s+/)[0] || input.name;
-
-  // WHICH TEMPLATE — and it is a choice about the MESSAGE, not just a variable.
-  //
-  // The estimate template quotes a refund range in its own placeholder, and Twilio
-  // substitutes a variable's SAMPLE when that variable is undefined at send time. So
-  // sending it with no figure would deliver the sample range to a subbie we never
-  // calculated anything for. `declaredEstimateFrom` is the ONE door to the arithmetic
-  // — the same function /estimate/[token] renders from, so the message and the page
-  // cannot quote different numbers — and four of the five outcomes it can return have
-  // no figure to put in the placeholder. intakeTemplateFor routes those to the
-  // figure-free wording instead; see that module for the full reasoning.
-  //
-  // Decided BEFORE the two consent gates below because it is pure and cheap, and
-  // because an unconfigured template should be reported the same cheap way it always
-  // was, rather than after two Supabase reads.
-  const template = intakeTemplateFor(
-    declaredEstimateFrom(String(input.declaredMonthlyPay ?? "")),
-    {
-      firstName,
-      link,
-      estimateSid: estimateTemplateSid(),
-      fallbackSid: intakeTemplateSid(),
-    },
-  );
-
-  // A missing template is not a reason to lose a captured lead either: report it the
-  // same way a failed send is reported, and let a human send by hand. Null here means
-  // the branch we chose had no SID configured — in practice LEAD_FORM_TEMPLATE_SID
-  // being unset, since every figure-free outcome needs it.
-  if (!template) {
-    console.error("[lead-form] no WhatsApp intake template is configured", {
-      lead: saved.id,
-    });
-    return {
-      status: "created",
-      leadId: saved.id,
-      link,
-      messageSent: false,
-    };
-  }
-
-  // NEVER SEND ON A CONSENT THAT NEVER NAMED THE CHANNEL. This is the POSITIVE half of
-  // the rule, and it is a different question from the decline lookup below:
-  //
-  //   "Did the wording they agreed to name WhatsApp at all?"  -> this check
-  //   "Has this person since withdrawn?"                      -> whatsAppSendAllowed
-  //
-  // Both must pass. `whatsappOptIn` is deliberately three-state, and `null` (never
-  // asked) is deliberately ALLOWED by whatsAppSendAllowed — that is right for the
-  // imported cohorts and every pre-opt-in lead, who arrived through a different door.
-  // It is wrong here: a Facebook form whose consent wording never mentioned WhatsApp
-  // gives us no permission to open that channel at all, so a gate resting on the
-  // decline lookup alone would message every lead in such a batch. The column records
-  // the state correctly and this is what acts on it.
-  //
-  // It lives HERE, attached to the sender, for the same reason the decline check does:
-  // the invariant travels with the send, so the next caller of this function inherits
-  // it rather than having to remember it. It is also cheap — refusing before the
-  // lookup saves a Supabase read that could not change the outcome.
-  if (!input.whatsappNamedInConsent) {
-    // Logged DISTINCTLY from a decline (different message, different key) so the two
-    // are tellable apart in the Worker log: a batch-wide "wording never named the
-    // channel" is an operator problem to fix in the next form, while a decline is one
-    // person exercising a right and must never be "fixed".
-    console.error(
-      "[lead-form] send withheld: form consent never named WhatsApp",
-      {
-        lead: saved.id,
-        batch: input.batchId,
-      },
-    );
-    // Exactly the decline path's shape: the lead and the link survive, and a human can
-    // follow up on a channel the wording DID cover.
-    return {
-      status: "created",
-      leadId: saved.id,
-      link,
-      messageSent: false,
-    };
-  }
-
-  // NEVER SEND TO SOMEONE WHO HAS DECLINED. Every other outbound WhatsApp path goes
-  // through this rule (app/api/admin/whatsapp/send), and this is the only UNATTENDED
-  // sender in the app, so it is the one that most needs it: nobody is watching a screen
-  // when it fires. The check lives HERE, attached to the sender, rather than in the
-  // calling route — "never to someone who declined" is an invariant of SENDING, so the
-  // next caller of this function must inherit it rather than remember it.
-  //
-  // Latent today (nothing writes `false` until STOP handling ships) and deliberately
-  // built anyway: the asymmetry is that wrongly refusing costs a visible unsent message
-  // a human can chase, while wrongly messaging someone who declined is unrecoverable.
-  //
-  // Same shape as the admin composer — every row matching the lead id OR the normalised
-  // number, a decline on ANY of them winning — through the SHARED lookup, so the two
-  // senders cannot drift apart on a compliance rule. A missing environment or a failed
-  // query FAILS OPEN (state `undefined`), which is the rule's own documented behaviour:
-  // we cannot refuse on the strength of a record we failed to read.
-  const svc = getServiceSupabase();
-  const optIn = svc
-    ? await whatsAppOptInFor(svc, saved.id, input.mobile)
-    : { state: undefined, matchedLeadId: null, lookupFailed: true };
-  if (!whatsAppSendAllowed(optIn.state).allowed) {
-    // Reported exactly like a Twilio failure: the lead and the link must still survive.
-    // A WhatsApp decline is not a refusal of the service — it withdraws ONE channel,
-    // and staff can still reach this subbie by SMS, phone or email.
-    console.error("[lead-form] send withheld: WhatsApp opt-in declined", {
-      lead: saved.id,
-      declinedOn: optIn.matchedLeadId,
-    });
-    return {
-      status: "created",
-      leadId: saved.id,
-      link,
-      messageSent: false,
-    };
-  }
-
-  // Both the template and its variables were decided above, together — the placeholder
-  // values belong to the template that declares them, and a two-variable payload sent
-  // against the three-variable template would render the link into the amount.
-  const sent = await sendWhatsAppTemplate(
-    input.mobile,
-    template.contentSid,
-    template.variables,
-  );
-  if (!sent.ok) {
-    console.error("[lead-form] template send failed", {
-      lead: saved.id,
-      error: sent.error,
-    });
-  }
-
-  // Persist the message so the admin dashboard shows it, staff can reply within the
-  // 24-hour window, and Twilio's delivery receipts have a row to land on. Its outcome
-  // deliberately does NOT reach the return value: `messageSent` describes what TWILIO
-  // did, never what the database did. Reporting false after a real delivery would make
-  // n8n mark the sheet row for manual send, and a human would then message the same
-  // subbie a second time.
-  if (sent.ok) {
-    await recordOutboundTemplate({
-      leadId: saved.id,
-      to: input.mobile,
-      // The template that ACTUALLY went out, not the configured default — with two
-      // possible templates the audit row's `templateSid` is the only durable pointer
-      // back to which wording (and so whether a figure) this subbie was sent.
-      contentSid: template.contentSid,
-      sent,
-    });
-  }
+  // THE SEND IS lib/whatsapp/intake-send.ts, SHARED WITH WEB CAPTURE SINCE 22 SEP 2026.
+  // The three consent gates that used to sit inline here moved there unchanged, along
+  // with recordOutboundTemplate, so this door and POST /api/leads cannot drift apart on
+  // a compliance rule. That was this block's own stated reason for holding them
+  // ("attached to the sender, so the next caller inherits it rather than having to
+  // remember it"); web capture became that next caller.
+  const { messageSent } = await sendIntakeLink({
+    leadId: saved.id,
+    mobile: input.mobile,
+    name: input.name,
+    // String-coerced here rather than in the sender: the lead form's field is a number
+    // or absent, and "" is what declaredEstimateFrom reads as "they declared nothing".
+    declaredMonthlyPay: String(input.declaredMonthlyPay ?? ""),
+    // The estimate page when the form declared a monthly figure, the upload page
+    // otherwise. Chosen above, and the template routing agrees with it by construction.
+    link,
+    whatsappNamedInConsent: input.whatsappNamedInConsent,
+    source: "lead_form",
+  });
 
   // A failed send must NEVER roll back a captured lead or a minted link. The caller
   // reports it, n8n writes it to the sheet, and a human sends by hand.
@@ -551,6 +310,6 @@ export async function runLeadFormIntake(
     status: "created",
     leadId: saved.id,
     link,
-    messageSent: sent.ok,
+    messageSent,
   };
 }

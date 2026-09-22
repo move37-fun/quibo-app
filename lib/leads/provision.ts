@@ -49,6 +49,20 @@ export interface ProvisionResult {
    * real path; do not read the stub as licence to relax it.
    */
   token?: string;
+  /**
+   * The absolute `https://<base>/upload/<token>` link, when one was minted.
+   *
+   * ⚠️ ALSO THE CREDENTIAL, and under exactly the same prohibition as `token` above:
+   * it embeds it. Surfaced since 22 Sep 2026 only because the caller now WhatsApps it,
+   * and `createUploadLink` already builds it. Four places in this repo hand-build
+   * `${base}/upload/${token}` from a token; returning the one the store already made
+   * is what stops this becoming a fifth, each free to disagree about trailing slashes
+   * and encoding.
+   *
+   * Absent when minting failed, and also when BASE_URL is unset (the store declines to
+   * invent a localhost link for something destined for a real phone).
+   */
+  link?: string;
 }
 
 // Both dependency calls are individually caught: neither is documented as
@@ -72,7 +86,7 @@ export async function provisionCapturedLead(input: {
   // try/catch around the call (rather than chaining `.catch()` off it) is what
   // catches both that synchronous throw and an async rejection from
   // createUploadLink.
-  let minted: { ok: boolean; token?: string };
+  let minted: { ok: boolean; token?: string; link?: string };
   try {
     minted = await getCisDocumentStore().createUploadLink(input.leadId);
   } catch {
@@ -82,5 +96,6 @@ export async function provisionCapturedLead(input: {
   return {
     account: account.ok,
     token: minted.ok ? minted.token : undefined,
+    link: minted.ok ? minted.link : undefined,
   };
 }
