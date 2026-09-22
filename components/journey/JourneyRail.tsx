@@ -69,7 +69,7 @@ function StationBody({
   return (
     <a
       href={entry.nav.href}
-      className="flex flex-col items-start gap-2.5 underline-offset-2 hover:underline"
+      className="flex flex-col items-start gap-2.5 underline underline-offset-2"
     >
       {inner}
     </a>

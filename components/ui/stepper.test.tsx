@@ -74,6 +74,30 @@ describe("Stepper", () => {
     expect(upcoming?.textContent).toContain("3");
   });
 
+  // `data-state` alone is not the contract: a consumer styles off the classes
+  // it drives. Pinning class-level differences here, on the primitive's own
+  // suite, is what stops a future edit dropping the state-conditional
+  // branches while leaving `data-state` stamped (caught by review: that
+  // mutation left this file green when it only checked the attribute).
+  it("carries the state-conditional classes, not just the attribute", () => {
+    const { container } = threeSteps();
+    const indicator = (state: string) =>
+      container.querySelector(
+        `[data-slot="stepper-indicator"][data-state="${state}"]`,
+      );
+    expect(indicator("current")?.className).toContain("ring-2");
+    expect(indicator("done")?.className).not.toContain("ring-2");
+    expect(indicator("upcoming")?.className).toContain("bg-muted");
+
+    const title = (state: string) =>
+      container.querySelector(
+        `[data-slot="stepper-title"][data-state="${state}"]`,
+      );
+    expect(title("current")?.className).toContain("font-semibold");
+    expect(title("done")?.className).not.toContain("font-semibold");
+    expect(title("upcoming")?.className).toContain("text-muted-foreground");
+  });
+
   // Orientation is CSS only: no matchMedia, no state, no hydration guess.
   it("switches orientation by class, not by JavaScript", () => {
     const h = threeSteps("horizontal");

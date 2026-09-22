@@ -110,9 +110,30 @@ describe("JourneyRail", () => {
     ).toBeNull();
   });
 
+  // The subbie's own position ("step 3 of 5") is the one piece of
+  // information the rail adds over a plain list; nothing else pins that the
+  // indicator's number matches the station's actual position. Done stations
+  // show a tick, not a number, so only the current and upcoming ones are
+  // assertable here.
+  it("numbers each upcoming and current station by its position", () => {
+    const { container } = render(<JourneyRail stations={RAIL} />);
+    const at = (state: string) =>
+      container.querySelector(
+        `[data-slot="stepper-indicator"][data-state="${state}"]`,
+      );
+    expect(at("current")?.textContent).toBe("3");
+    const upcoming = container.querySelectorAll(
+      '[data-slot="stepper-indicator"][data-state="upcoming"]',
+    );
+    expect(Array.from(upcoming).map((el) => el.textContent)).toEqual([
+      "4",
+      "5",
+    ]);
+  });
+
   // Each state must be separately identifiable in the markup, so a future
   // restyle cannot collapse two of them into one appearance without failing.
-  it("distinguishes the three states on the indicator", () => {
+  it("distinguishes the three states on the indicator and the title", () => {
     const { container } = render(<JourneyRail stations={RAIL} />);
     const at = (state: string) =>
       container.querySelector(
@@ -127,6 +148,17 @@ describe("JourneyRail", () => {
     // Done is ticked rather than numbered, so it survives greyscale.
     expect(at("done")?.querySelector("svg")).toBeTruthy();
     expect(at("upcoming")?.querySelector("svg")).toBeNull();
+
+    // The title beneath must carry its own state distinction too: this is the
+    // half a review caught missing after the restyle. Colour and weight both
+    // matter, not just the indicator's fill.
+    const title = (state: string) =>
+      container.querySelector(
+        `[data-slot="stepper-title"][data-state="${state}"]`,
+      );
+    expect(title("current")?.className).toContain("font-semibold");
+    expect(title("done")?.className).not.toContain("font-semibold");
+    expect(title("upcoming")?.className).toContain("text-muted-foreground");
   });
 
   it("renders nothing when there are no stations", () => {
@@ -152,6 +184,24 @@ describe("JourneyRail — navigable stations", () => {
     const link = container.querySelector('a[href="/upload/tok-1/bank"]');
     expect(link).toBeTruthy();
     expect(link?.textContent).toContain("Documents");
+  });
+
+  // A resting affordance, not a hover-only one: this rail's primary device is
+  // the touch screen a texted upload link opens on, which has no hover state
+  // to reveal one. Caught by review after the restyle briefly dropped it.
+  it("underlines a navigable station at rest, not only on hover", () => {
+    const rail = RAIL.map((entry) =>
+      entry.station === "documents"
+        ? {
+            ...entry,
+            nav: { kind: "href" as const, href: "/upload/tok-1/bank" },
+          }
+        : entry,
+    );
+    const { container } = render(<JourneyRail stations={rail} />);
+    const link = container.querySelector('a[href="/upload/tok-1/bank"]');
+    expect(link?.className).toContain("underline");
+    expect(link?.className).not.toContain("hover:underline");
   });
 
   it("leaves a station with no destination as plain text", () => {
