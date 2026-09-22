@@ -71,8 +71,47 @@ function form() {
  * is already open is left alone, so a test can call this without asserting
  * anything about the (separately tested) default.
  */
+/**
+ * Move to the step a category now lives on.
+ *
+ * ⚠️ SCOPED TO THE NAV, because the step's own title appears twice on screen
+ * once it is active: on the panel button and on the category's collapsible
+ * trigger. An unscoped role query matches both and throws.
+ */
+/**
+ * A category's own collapsible trigger, excluding the navigation panel's
+ * button of the same name. Does NOT navigate: callers that need the step
+ * active call `goToStep` first.
+ */
+function categoryTrigger(title: RegExp): HTMLElement {
+  const nav = screen.queryByRole("navigation", { name: "Your questions" });
+  const found = screen
+    .getAllByRole("button", { name: title })
+    .find((el) => !nav?.contains(el));
+  if (!found) throw new Error(`no category trigger for ${title}`);
+  return found;
+}
+
+async function goToStep(title: RegExp) {
+  // ⚠️ ABSENT ON A ONE-CATEGORY FORM, deliberately: `QuestionSteps` renders no
+  // panel and no back/next when there is only one step, since both would be
+  // controls that go nowhere. Many fixtures below are exactly that shape, so
+  // a missing nav is "already there" rather than a failure.
+  const nav = screen.queryByRole("navigation", { name: "Your questions" });
+  if (!nav) return;
+  await userEvent.click(within(nav).getByRole("button", { name: title }));
+}
+
 async function openCategory(title: RegExp) {
-  const trigger = screen.getByRole("button", { name: title });
+  // ⚠️ NAVIGATE FIRST (22 Sep 2026). Categories are steps now, and an
+  // inactive step is `hidden`, so its trigger is out of the accessibility
+  // tree entirely and `getByRole` cannot see it.
+  await goToStep(title);
+  const nav = screen.queryByRole("navigation", { name: "Your questions" });
+  const trigger = screen
+    .getAllByRole("button", { name: title })
+    .find((el) => !nav?.contains(el));
+  if (!trigger) throw new Error(`no category trigger for ${title}`);
   if (!trigger.hasAttribute("data-panel-open")) {
     await userEvent.click(trigger);
   }
@@ -377,7 +416,7 @@ describe("ExpenseFormPage", () => {
       ).toBeTruthy();
     });
 
-    it("counts them on each category, so a collapsed one still says it holds work", () => {
+    it("counts them on each category, so a collapsed one still says it holds work", async () => {
       render(
         <ExpenseFormPage
           ownership={{ kind: "session", leadId: "lead-1" }}
@@ -403,16 +442,79 @@ describe("ExpenseFormPage", () => {
       // badge itself is non-numeric (`FORM_COPY.needsAnswerBadge`), since a
       // per-card count reads against the merchant count on the same line:
       // see `CategoryCardGroup.test.tsx` for the wording's own coverage.
-      for (const name of [
-        `Boots & clothing, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £372.00`,
-        `Accountant, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £540.00`,
-        `Vehicle costs, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £1,860.00`,
-      ]) {
-        expect(screen.getByRole("button", { name })).toBeTruthy();
+      // ⚠️ ONE STEP AT A TIME (22 Sep 2026). Categories are steps now, so an
+      // inactive one is `hidden` and out of the accessibility tree. The
+      // property under test is unchanged — each category's own row states
+      // its count — it just cannot be read off one screen any more.
+      for (const [step, name] of [
+        [
+          /Boots & clothing/,
+          `Boots & clothing, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £372.00`,
+        ],
+        [
+          /Accountant/,
+          `Accountant, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £540.00`,
+        ],
+        [
+          /Vehicle costs/,
+          `Vehicle costs, 1 merchant, ${FORM_COPY.needsAnswerBadge}, £1,860.00`,
+        ],
+      ] as const) {
+        await goToStep(step);
+        expect(categoryTrigger(new RegExp(`^${name}$`))).toBeTruthy();
       }
     });
 
-    it("says what an ALL-ANSWERED category holds, so its row is not a bare total", () => {
+    it("says on the PANEL how much each step has left, so the work is findable without opening one", async () => {
+      // ⛔ THE COUNT IS WHY THE PANEL EXISTS. Without it a subbie can see
+      // which steps are unfinished but not which one holds the work, and the
+      // page is back to being a hunt. Asserted on the accessible name, since
+      // a bare "1" beside a heading says nothing to a screen reader.
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      const nav = within(
+        screen.getByRole("navigation", { name: "Your questions" }),
+      );
+      expect(
+        nav.getByRole("button", { name: /Accountant.*1 left to answer/ }),
+      ).toBeTruthy();
+      // An all-answered step is marked done rather than given a zero.
+      expect(
+        nav.getByRole("button", { name: /Tools & materials.*done/ }),
+      ).toBeTruthy();
+    });
+
+    it("jumps straight to a step, and keeps the one behind it answered", async () => {
+      // ⛔ "PRESERVE SAVED ANSWERS WHILE NAVIGATING" IS THE REQUIREMENT, and
+      // the way it is met is that an inactive step is hidden rather than
+      // unmounted — `CategoryCardGroup` seeds its open state once per mount,
+      // so a remount would silently collapse a card the subbie had opened.
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          form={form()}
+        />,
+      );
+
+      await openCategory(/Boots & clothing/);
+      const opened = categoryTrigger(/Boots & clothing/);
+      expect(opened.hasAttribute("data-panel-open")).toBe(true);
+
+      await goToStep(/Accountant/);
+      await goToStep(/Boots & clothing/);
+
+      // Still open on return: the same element, never a fresh mount.
+      expect(
+        categoryTrigger(/Boots & clothing/).hasAttribute("data-panel-open"),
+      ).toBe(true);
+    });
+
+    it("says what an ALL-ANSWERED category holds, so its row is not a bare total", async () => {
       // ⛔ THE ALL-ANSWERED SCREEN. Both the token review step and
       // `/dashboard/questions`' correction form render this component with
       // nothing outstanding, and every category then seeds closed. The old
@@ -432,9 +534,8 @@ describe("ExpenseFormPage", () => {
       // wording: that is pinned structurally, per branch, by
       // `CategoryCardGroup.test.tsx`, and duplicating it here just made this
       // test fail every time that wording changed for an unrelated reason.
-      const trigger = screen.getByRole("button", {
-        name: /Tools & materials/,
-      });
+      await goToStep(/Tools & materials/);
+      const trigger = categoryTrigger(/Tools & materials/);
       // Not a bare total: the trigger still carries a merchant-count prefix.
       expect(trigger.getAttribute("aria-label")).toMatch(/merchant/);
       expect(trigger).toBeTruthy();
@@ -514,9 +615,8 @@ describe("ExpenseFormPage", () => {
       // ⚠️ A LOOSE NAME REGEX: this test is about the chevron rotating with
       // panel state, not about the trigger's exact wording: see the
       // matching comment on the earlier "not a bare total" test above.
-      const trigger = screen.getByRole("button", {
-        name: /Tools & materials/,
-      });
+      await goToStep(/Tools & materials/);
+      const trigger = categoryTrigger(/Tools & materials/);
       const chevron = trigger.querySelector("svg");
       expect(chevron).toBeTruthy();
       // ⚠️ `group-data-`, NOT `data-`. Base UI stamps `data-panel-open` on the

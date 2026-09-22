@@ -68,6 +68,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 
 export interface ExpenseFormPageProps {
   /**
@@ -239,6 +240,16 @@ export function ExpenseFormPage({
   const [revisitingLast, setRevisitingLast] = useState(false);
   /** The category groups, so the confirm button can move focus into one. */
   const cardsRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * Which step the subbie is on.
+   *
+   * ⚠️ NULL MEANS "NOT CHOSEN YET", never step zero. The default below is the
+   * first step with work outstanding, which cannot be computed here (the
+   * form is not grouped yet) and must not be recomputed on every render
+   * either: landing an answer clears that step's count, and a derived default
+   * would then jump the subbie forward off the card they had just answered.
+   */
+  const [activeStepId, setActiveStepId] = useState<string | null>(null);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -455,6 +466,15 @@ export function ExpenseFormPage({
   // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
   const outstandingCards = outstandingCardsOf(form);
+  /**
+   * How many cards in a set still need an answer.
+   *
+   * ⚠️ THE SAME PREDICATE THE CONFIRM BUTTON COUNTS ON (`outstandingCardsOf`),
+   * applied per step rather than per page, so the panel's counts and the
+   * button's total cannot disagree about what "left to answer" means.
+   */
+  const outstandingIn = (cards: readonly ExpenseCard[]) =>
+    cards.filter((c) => !isAlwaysOpen(c) && c.status === "needs_answer").length;
   // DERIVED, not stored. The flag records only that the button was pressed
   // while something was outstanding; the message shows while that is true AND
   // work is genuinely still outstanding, so an answer landing (which shrinks
@@ -574,6 +594,56 @@ export function ExpenseFormPage({
     );
   }
 
+  /**
+   * The steps, in the builder's own order: one per category, then the
+   * always-open "Anything else?" card, then the excluded section.
+   *
+   * ⚠️ THE ORDER IS SPEC §6.1's AND IS NOT THE PANEL'S TO CHANGE. "Anything
+   * else?" is cross-category by definition, so it sits last of the answerable
+   * steps rather than under a category heading; the excluded section spans
+   * every category at once and sits after it. Both were already in this order
+   * down the page, and turning the page into steps must not reorder what a
+   * subbie is asked.
+   *
+   * ⛔ THE EXCLUDED STEP NEVER COUNTS AS OUTSTANDING. Nothing in it needs an
+   * answer: it exists so a wrong exclusion can be put right. Giving it a count
+   * would send a subbie hunting for work that is not there.
+   */
+  const steps: QuestionStep[] = categories.map(([category, cards]) => ({
+    id: `category:${category}`,
+    title: CARD_TITLES[category],
+    outstanding: outstandingIn(cards),
+    body: (
+      <CategoryCardGroup
+        key={category}
+        title={CARD_TITLES[category]}
+        cards={cards}
+        valuesFor={valuesFor}
+        onChange={handleChange}
+        onSave={(draft) => {
+          void handleSave(draft);
+        }}
+        onSavePair={(confirm, amount) => {
+          void handleSavePair(confirm, amount);
+        }}
+        ledgerRows={ledgerRows}
+        ownership={ownership}
+      />
+    ),
+  }));
+
+  /**
+   * The step a subbie lands on: the first with work outstanding, or the first
+   * of all when everything is answered.
+   *
+   * ⚠️ A FALLBACK, NOT A CONTROLLER. It is read only while `activeStepId` is
+   * null, so it cannot move somebody off the step they are working on when
+   * their answer lands and clears that step's count. That jump is the exact
+   * failure a derived-every-render "current step" would produce.
+   */
+  const defaultStepId =
+    steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
+
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -657,9 +727,11 @@ export function ExpenseFormPage({
         </p>
       ) : null}
 
-      {/* ONE GROUP PER CATEGORY, in the builder's own order. Each group owns
-          its open state and seeds it ONCE per mount (CategoryCardGroup), so a
-          card whose status flips under a save neither moves nor collapses. */}
+      {/* ONE STEP PER CATEGORY, in the builder's own order. Each group still
+          owns its open state and seeds it ONCE per mount (CategoryCardGroup),
+          which is exactly why `QuestionSteps` hides an inactive step rather
+          than unmounting it: a remount would re-seed and collapse a card the
+          subbie had opened. */}
       <div ref={cardsRef} className="flex flex-col gap-4">
         {/* ⛔ THE REGULATED QUALIFIER, AT PAGE LEVEL, AND IT HAS TO BE HERE.
             `lib/expense-form/copy.ts` is regulated on exactly this point: an
@@ -682,23 +754,11 @@ export function ExpenseFormPage({
         <p className="text-muted-foreground text-sm">
           {FORM_COPY.amountMeaning}
         </p>
-        {categories.map(([category, cards]) => (
-          <CategoryCardGroup
-            key={category}
-            title={CARD_TITLES[category]}
-            cards={cards}
-            valuesFor={valuesFor}
-            onChange={handleChange}
-            onSave={(draft) => {
-              void handleSave(draft);
-            }}
-            onSavePair={(confirm, amount) => {
-              void handleSavePair(confirm, amount);
-            }}
-            ledgerRows={ledgerRows}
-            ownership={ownership}
-          />
-        ))}
+        <QuestionSteps
+          steps={steps}
+          activeId={activeStepId ?? defaultStepId}
+          onSelect={setActiveStepId}
+        />
       </div>
 
       {/* Task 14 — spec §6.1's own order: "Anything else?" sits LAST of the
