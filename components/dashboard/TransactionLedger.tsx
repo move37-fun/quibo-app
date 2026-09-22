@@ -1,8 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   type ExpenseCategoryId,
   expenseCategoryById,
@@ -388,6 +397,12 @@ export function TransactionLedger({
     selectableLineKeys.length > 0 &&
     selectableLineKeys.every((k) => selected.has(k));
 
+  // Explicit id so the "Select all" text is a real label target. Base UI's
+  // Checkbox renders a `<button role="checkbox">`, and a `<label>` WRAPPING a
+  // button forwards no click, so the htmlFor pairing is what keeps the words
+  // clickable — the one behaviour the native input gave us for free.
+  const selectAllId = useId();
+
   const toggleSelected = (lineKey: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -491,23 +506,29 @@ export function TransactionLedger({
         </p>
       ) : null}
       {/* ⚠️ ONLY RENDERED WHEN THERE IS AT LEAST ONE SELECTABLE ROW — an empty
-          "Select all" is a dead control. Native checkbox + a plain button-and-
-          list menu, deliberately NOT Base UI's Select: that component needs a
-          pointerDown/pointerUp/click sequence to open and choose in jsdom (see
-          `.claude/rules/design-system.md`), where a plain click must work. */}
+          "Select all" is a dead control. The bulk menu below is a plain
+          button-and-list, deliberately NOT Base UI's Select: that component
+          needs a pointerDown/pointerUp/click sequence to open and choose in
+          jsdom (see `.claude/rules/design-system.md`), where a plain click
+          must work. The CHECKBOXES carry no such constraint — Base UI's
+          Checkbox toggles on a plain click, which this file's own suite
+          proves — so they use the design system's component rather than a
+          bare native input. */}
       {editable && selectableLineKeys.length > 0 ? (
         <div className="mb-2 flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
+          <Label
+            htmlFor={selectAllId}
+            className="flex items-center gap-1.5 font-normal"
+          >
+            <Checkbox
+              id={selectAllId}
               data-testid="ledger-select-all"
               aria-label="Select every correctable payment"
               checked={allSelected}
-              onChange={toggleSelectAll}
-              className="size-4"
+              onCheckedChange={toggleSelectAll}
             />
             Select all
-          </label>
+          </Label>
           {selected.size > 0 ? (
             <div
               data-testid="ledger-bulk-bar"
@@ -584,13 +605,16 @@ export function TransactionLedger({
                 already declined, so a batch can never gather a line the route
                 would refuse (see the module doc's C2 note). */}
             {editable && row.notEditableReason === null ? (
-              <input
-                type="checkbox"
+              // No paired `<Label>`: the row's own description is already the
+              // accessible name via `aria-label`, and the visible text beside
+              // it is the payment itself, which must stay clickable as a
+              // disclosure rather than toggling the selection.
+              <Checkbox
                 data-testid={`ledger-select-${row.lineKey}`}
                 aria-label={`Select ${row.description}`}
                 checked={selected.has(row.lineKey)}
-                onChange={() => toggleSelected(row.lineKey)}
-                className="mt-1.5 size-4 shrink-0"
+                onCheckedChange={() => toggleSelected(row.lineKey)}
+                className="mt-1.5 shrink-0"
               />
             ) : null}
             <div className="flex min-w-0 flex-1 flex-col gap-1">
