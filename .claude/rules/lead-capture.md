@@ -50,6 +50,33 @@ Four properties, each of which a change here can quietly break:
   shared with staff `/login`, so a busy hour of captures would lock staff out; a link
   minted at capture would also be dead within the hour. The link is minted on demand by
   [app/api/upload/sign-in-link](../../app/api/upload/sign-in-link/route.ts) instead.
+- **A WHATSAPP MESSAGE *IS* SENT HERE, since 22 Sep 2026** — and it is not mail, so the
+  cap above is untouched. The route calls `sendIntakeLink`
+  ([lib/whatsapp/intake-send.ts](../../lib/whatsapp/intake-send.ts)) after a successful
+  provision that produced a token. Before this, a web-captured subbie was shown their
+  link on the done screen and never sent one: closing the tab lost it, and the only way
+  back was a staff-minted link or a sign-in link they had to ask for.
+  - ⛔ **IT IS THE SAME SENDER AS THE FACEBOOK PATH, NOT A SECOND COPY.** The template
+    routing, the three consent gates and `recordOutboundTemplate` were extracted out of
+    [lib/lead-form/intake.ts](../../lib/lead-form/intake.ts) unchanged so the two doors
+    cannot drift on a compliance rule. That file's own comments had already said the
+    gates belong "attached to the sender, so the next caller inherits it rather than
+    having to remember it"; web capture became that next caller. Re-inlining either
+    caller's copy is how one door quietly stops honouring a STOP.
+  - **It is a TEMPLATE send, necessarily.** A freshly captured subbie has not messaged
+    us, so Meta's 24-hour free-form window is closed — the same constraint that keeps
+    the *returning* link on SMS. The difference is that an approved template already
+    exists for this message (`LEAD_FORM_TEMPLATE_SID`, and
+    `LEAD_FORM_ESTIMATE_TEMPLATE_SID` when there is a figure to quote), which is exactly
+    what the return link still lacks.
+  - **`whatsappNamedInConsent: true` is passed explicitly**, resting on the same fact as
+    `whatsapp_opt_in: true`: `WEB_CONSENT_STATEMENT` names WhatsApp. It is a required
+    parameter rather than a default so that dropping the channel from that statement is
+    a visible edit at the call site.
+  - **Never fatal, exactly like provisioning.** An unconfigured template, a decline or a
+    Twilio outage all degrade to an unsent message; the lead is still a 201.
+  - ⚠️ **NOT on the returning branch**, which returns long before this line. See the
+    trap below on why that link goes by SMS.
 
 ⚠️ **The token is the CREDENTIAL.** It is returned to the browser that captured and must
 never be logged or put in audit metadata from the route. (The in-memory dev stub in

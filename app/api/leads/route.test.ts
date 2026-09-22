@@ -91,9 +91,14 @@ vi.mock("@/lib/leads/return-link", () => ({
  */
 const provisioning = vi.hoisted(() => ({
   calls: [] as { leadId: string; email: string; name: string }[],
-  result: { account: true, token: "tok_1" } as {
+  result: {
+    account: true,
+    token: "tok_1",
+    link: "https://quibo.test/upload/tok_1",
+  } as {
     account: boolean;
     token?: string;
+    link?: string;
   },
   throws: false,
 }));
@@ -108,6 +113,37 @@ vi.mock("@/lib/leads/provision", () => ({
     if (provisioning.throws) throw new Error("provisioning exploded");
     return provisioning.result;
   },
+}));
+
+/**
+ * The WhatsApp send is mocked at the `sendIntakeLink` seam, not at Twilio: the three
+ * consent gates inside it are lib/whatsapp/intake-send.ts's own contract and are
+ * already exercised through the lead-form path. What THIS route owns is whether it
+ * calls the shared sender at all, on which branch, and with what.
+ */
+const intakeSend = vi.hoisted(() => ({
+  calls: [] as {
+    leadId: string;
+    mobile: string;
+    name: string;
+    declaredMonthlyPay: string;
+    link: string;
+    whatsappNamedInConsent: boolean;
+    source: string;
+  }[],
+  throws: false,
+}));
+
+vi.mock("@/lib/whatsapp/intake-send", () => ({
+  sendIntakeLink: async (input: (typeof intakeSend.calls)[number]) => {
+    intakeSend.calls.push(input);
+    if (intakeSend.throws) throw new Error("twilio exploded");
+    return { messageSent: true };
+  },
+}));
+
+vi.mock("@/lib/estimate/link", () => ({
+  estimateLinkFor: (token: string) => `https://quibo.test/estimate/${token}`,
 }));
 
 import { POST } from "./route";
@@ -144,6 +180,13 @@ beforeEach(() => {
   lookup.existing = null;
   returnLink.calls = [];
   returnLink.result = { sent: true, maskedMobile: "•••123" };
+  intakeSend.calls = [];
+  intakeSend.throws = false;
+  provisioning.result = {
+    account: true,
+    token: "tok_1",
+    link: "https://quibo.test/upload/tok_1",
+  };
 });
 
 describe("POST /api/leads — the tax year is mandatory", () => {
@@ -601,5 +644,93 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     await POST(post(body({ email: "Dave@Example.com" })));
 
     expect(lookup.emails).toEqual(["Dave@Example.com"]);
+  });
+});
+
+/**
+ * The WhatsApp send at capture (Gabriel, 22 Sep 2026).
+ *
+ * Asserted at the `sendIntakeLink` seam: the three consent gates inside it belong to
+ * lib/whatsapp/intake-send.ts and are exercised through the lead-form path. What this
+ * route owns is WHICH branch sends, what link it sends, and that a failure cannot cost
+ * us the lead.
+ */
+describe("POST /api/leads — WhatsApps the journey link at capture", () => {
+  it("sends once on a new capture, through the shared sender", async () => {
+    const res = await POST(post(body({ monthlyPay: "3,000" })));
+
+    expect(res.status).toBe(201);
+    expect(intakeSend.calls).toHaveLength(1);
+    expect(intakeSend.calls[0].source).toBe("web_capture");
+    expect(intakeSend.calls[0].mobile).toBe("07700 900123");
+    expect(intakeSend.calls[0].name).toBe("Dave Smith");
+  });
+
+  it("asserts the consent wording named the channel", async () => {
+    // Not a formality: the sender REFUSES on false, and web capture's whole right to
+    // open this channel rests on WEB_CONSENT_STATEMENT naming it. A route that passed
+    // false here would silently never message anyone.
+    await POST(post(body({ monthlyPay: "3,000" })));
+
+    expect(intakeSend.calls[0].whatsappNamedInConsent).toBe(true);
+  });
+
+  it("points at the estimate page when a monthly figure was declared", async () => {
+    await POST(post(body({ monthlyPay: "3,000" })));
+
+    expect(intakeSend.calls[0].link).toBe("https://quibo.test/estimate/tok_1");
+    // Passed as a string so declaredEstimateFrom can route to the figure-quoting
+    // template; a number would not reach the same branch.
+    expect(intakeSend.calls[0].declaredMonthlyPay).toBe("3000");
+  });
+
+  it("falls back to the upload page when no figure was declared", async () => {
+    // ⛔ THE DISTINCTION IS LOAD-BEARING. Twilio substitutes a variable's SAMPLE when
+    // it is undefined, so routing a figure-less lead to the estimate template would
+    // deliver a made-up refund range to someone we calculated nothing for. An empty
+    // string is what intakeTemplateFor reads as "no figure".
+    await POST(post(body()));
+
+    expect(intakeSend.calls[0].link).toBe("https://quibo.test/upload/tok_1");
+    expect(intakeSend.calls[0].declaredMonthlyPay).toBe("");
+  });
+
+  it("does not send on the returning branch", async () => {
+    // A returning subbie is re-texted over SMS by lib/leads/return-link.ts on its own
+    // throttle. WhatsApping them too would be a second message about the same journey,
+    // and the returning branch is deliberately not a conversion.
+    lookup.existing = {
+      id: "lead_existing",
+      mobile: "07700 900999",
+      declaredMonthlyPay: 2000,
+    };
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(200);
+    expect(intakeSend.calls).toEqual([]);
+    expect(returnLink.calls).toHaveLength(1);
+  });
+
+  it("does not send when no token was minted", async () => {
+    // Nothing to link to. Sending the figure-free template with no link would deliver
+    // the template's SAMPLE link, which points at neither this subbie nor anything.
+    provisioning.result = { account: true, token: undefined, link: undefined };
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(201);
+    expect(intakeSend.calls).toEqual([]);
+  });
+
+  it("still captures the lead when the send throws", async () => {
+    // sendIntakeLink documents that it never throws; this asserts the route does not
+    // depend on that, because a 500 here would lose a lead the campaign paid for.
+    intakeSend.throws = true;
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(201);
+    expect(saved.leads).toHaveLength(1);
   });
 });
