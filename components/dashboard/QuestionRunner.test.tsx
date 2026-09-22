@@ -488,12 +488,22 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("records the motor method choice immediately when actuals is picked, with no miles asked", () => {
+  it("records actuals with no choice and no miles, since mileage is withdrawn", () => {
+    // ⛔ REWRITTEN, NOT RELAXED (Rich, 22 Sep 2026). This used to assert that
+    // picking "actual costs" from a two-way choice recorded the answer. An
+    // unlocked vehicle has no choice any more: actual costs are the only
+    // method, so the screen says so and records it on Continue.
     const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
     );
-    fireEvent.click(screen.getByText(/^actual costs/i));
+
+    // The withdrawn option is not merely unselected, it is absent, and there
+    // is no miles field to reach.
+    expect(screen.queryByText(/^mileage/i)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+
+    fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: `motor_method:${VAN.id}`,
       kind: "motor_method",
@@ -503,18 +513,21 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("asks for business miles only after mileage is picked, and reports the parsed figure", () => {
+  it("STILL asks a mileage-locked vehicle for its miles, because it cannot switch", () => {
+    // ⛔ THE HALF THE WITHDRAWAL MUST NOT TAKE WITH IT. gov.uk: "Once you use
+    // the flat rates for a vehicle, you must continue to do so as long as you
+    // use that vehicle for your business." Losing this question would leave a
+    // locked vehicle silently claiming actual costs instead, which breaks the
+    // rule and moves the subbie's refund in the same step.
     const onAnswer = vi.fn(async () => true);
     render(
-      <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
+      <QuestionRunner
+        questions={[{ ...motorMethodQuestion, locked: "mileage" }]}
+        onAnswer={onAnswer}
+      />,
     );
-    // No miles question until the method is chosen.
-    expect(screen.queryByRole("spinbutton")).toBeNull();
 
-    fireEvent.click(screen.getByText(/^mileage/i));
     const milesInput = screen.getByRole("spinbutton") as HTMLInputElement;
-    expect(milesInput.value).toBe("");
-
     fireEvent.change(milesInput, { target: { value: "8200" } });
     fireEvent.click(screen.getByText("Continue"));
 

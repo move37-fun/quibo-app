@@ -638,12 +638,16 @@ describe("POST /api/dashboard/answers", () => {
   });
 
   it("also persists a method lock, keyed on the VEHICLE, when the answer is motor_method", async () => {
+    // ⚠️ ACTUALS, not mileage (22 Sep 2026). This used to write a NEW mileage
+    // lock, which is precisely what the withdrawal now refuses; the property
+    // it proves — that a lock is written, owned by the profile and keyed on
+    // the vehicle — is unchanged and holds on either method.
     const motorAnswer = {
       questionId: `motor_method:${OWNED_VEHICLE.id}`,
       kind: "motor_method",
       vehicleId: OWNED_VEHICLE.id,
-      method: "mileage",
-      businessMiles: 1200,
+      method: "actuals",
+      businessMiles: null,
     };
     await POST(post({ leadId: "lead-1", answer: motorAnswer }));
 
@@ -658,8 +662,61 @@ describe("POST /api/dashboard/answers", () => {
     // The vehicle is what HMRC's rule turns on — a lock without it binds the
     // person, which is the rule Aaron superseded on 2026-08-10.
     expect(lock.vehicleId).toBe(OWNED_VEHICLE.id);
-    expect(lock.method).toBe("mileage");
+    expect(lock.method).toBe("actuals");
     expect(lock.firstTaxYear).toBe("2025/26");
+  });
+
+  it("REFUSES to put a vehicle on mileage for the first time", async () => {
+    // ⛔ REFUSED SERVER-SIDE, not merely hidden on screen, because this answer
+    // WRITES A LOCK: a crafted request would bind the vehicle to mileage for
+    // as long as the subbie uses it, and gov.uk gives us no way back out.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
+          kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
+          method: "mileage",
+          businessMiles: 1200,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "mileage_withdrawn" });
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("STILL accepts mileage for a vehicle already locked to it", async () => {
+    // ⛔ THE HALF THE WITHDRAWAL MUST NOT TAKE WITH IT. gov.uk: "Once you use
+    // the flat rates for a vehicle, you must continue to do so as long as you
+    // use that vehicle for your business." Refusing this would strand a
+    // locked subbie with no answerable question, and the only way past it
+    // would be an actuals answer that breaks the rule.
+    state.locks = [
+      {
+        vehicleId: OWNED_VEHICLE.id,
+        method: "mileage",
+        firstTaxYear: "2024/25",
+        chosenAt: "2024-06-01T00:00:00Z",
+      },
+    ];
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
+          kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
+          method: "mileage",
+          businessMiles: 1200,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
   });
 
   it("REFUSES a method that contradicts the vehicle's existing lock", async () => {
@@ -1259,6 +1316,18 @@ describe("POST /api/dashboard/answers", () => {
     );
     expect(fractionalHours.status).toBe(201);
 
+    // ⚠️ NEEDS A LOCK IN PLACE (22 Sep 2026). This test is about the
+    // VALIDATOR accepting a fractional count, not about the method, but
+    // mileage is the only kind that carries miles at all — so the vehicle has
+    // to be one that may still answer mileage.
+    state.locks = [
+      {
+        vehicleId: OWNED_VEHICLE.id,
+        method: "mileage",
+        firstTaxYear: "2024/25",
+        chosenAt: "2024-06-01T00:00:00Z",
+      },
+    ];
     const fractionalMiles = await POST(
       post({
         leadId: "lead-1",
