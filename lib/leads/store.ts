@@ -290,6 +290,30 @@ export interface LeadStore {
    */
   emailFor(leadId: string): Promise<string | null>;
   /**
+   * The lead's name as captured, or null when the lead is unknown.
+   *
+   * Narrow for exactly the reason `emailFor` and `cohortFor` are: the journey header
+   * needs this one column to greet the subbie, and a general `get(id)` would hand it
+   * their mobile, email and consent record as well.
+   *
+   * ⚠️ THIS IS THE FIRST READER THAT PUTS A NAME ON A PRE-SIGN-IN PAGE, and that was
+   * previously an absolute. Added 22 Sep 2026 for the journey header (Gabriel: "display
+   * a friendly greeting using the user's full name"), which renders on the tokenised
+   * `/upload/[token]/*` steps. Weigh that before adding a caller:
+   *
+   * - Those URLs are already CREDENTIALS. The claim behind them holds a UTR, an NI
+   *   number, parsed bank statements and bank details, so a forwarded link discloses
+   *   far more than a first name. That is what makes the greeting proportionate, NOT a
+   *   judgement that names are unimportant.
+   * - ⛔ IT IS NOT PROPORTIONATE EVERYWHERE. `fillPreviewReturnPdf` strips identity
+   *   twice on purpose and renders no name at all; that surface must stay nameless, and
+   *   the absence of a name reader is no longer what protects it.
+   *
+   * A read failure returns null, and the header simply drops the greeting rather than
+   * greeting nobody.
+   */
+  nameFor(leadId: string): Promise<string | null>;
+  /**
    * The tax year this lead was captured for, or null when the lead is unknown.
    *
    * Narrow for the same reason as `emailFor` and `cohortFor`: the token-proved
@@ -515,6 +539,10 @@ class MemoryLeadStore implements LeadStore {
 
   async emailFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.email ?? null;
+  }
+
+  async nameFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.name ?? null;
   }
 
   async taxYearFor(leadId: string): Promise<string | null> {
@@ -825,6 +853,29 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.email as string | null) ?? null;
+  }
+
+  /**
+   * The lead's name, for the journey header's greeting. A read failure returns
+   * null and the header drops the greeting rather than greeting nobody.
+   *
+   * ⚠️ Never logged: unlike the email lookup above, which logs only the error
+   * message, there is nothing here worth logging beyond the failure itself, and
+   * a name in a Worker log is PII sitting outside every store we account for in
+   * lib/privacy/erasure-map.ts.
+   */
+  async nameFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("name")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] name lookup failed", error.message);
+      return null;
+    }
+    return (data?.name as string | null) ?? null;
   }
 
   /**

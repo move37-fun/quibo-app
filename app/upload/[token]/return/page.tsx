@@ -76,6 +76,7 @@
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -93,6 +94,7 @@ import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -223,6 +225,10 @@ export default async function ReturnStepPage({
   // this call exists to produce the drop-off metric that would corrupt — in the
   // direction that looks like success.
   if (leadId) await recordStationVisit(leadId, "form");
+
+  // Null without a lead: nobody to greet. The range this carries is deliberately
+  // discarded at the mount below, see the note there.
+  const header = leadId ? await loadJourneyHeader(leadId) : null;
 
   const knowledge: JourneyKnowledge = leadId
     ? artifacts
@@ -435,6 +441,18 @@ export default async function ReturnStepPage({
       </section>
 
       <section className={PAGE_SHELL}>
+        {/* ⚠️ THE HEADER'S FIGURE IS THE ESTIMATE, AND THE PAGE BELOW STATES THE
+            AUTHORISED ONE. They are different numbers by design: the estimate is
+            the single-pass figure from one declared month, the body's is the
+            recomputed return. Keeping the estimate here would invite a subbie to
+            read the smaller of the two as a reduction, so this step passes the
+            greeting and the WhatsApp note and DROPS the range. */}
+        <JourneyHeader
+          firstName={header?.firstName ?? null}
+          refundRange={null}
+          whatsappSent={header?.whatsappSent ?? false}
+        />
+
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />

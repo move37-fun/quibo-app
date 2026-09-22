@@ -47,6 +47,7 @@ import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsN
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { ClaimSummaryBanner } from "@/components/journey/ClaimSummaryBanner";
+import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -66,6 +67,7 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
+import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -189,6 +191,10 @@ export default async function TokenQuestionsPage({
   // inflating the drop-off metric this call exists to produce in the
   // direction that looks like success.
   if (leadId) await recordStationVisit(leadId, "questions");
+
+  // Unconditional, unlike the other steps: `leadId` is guaranteed non-null by the
+  // notFound() above, so there is no expired-token branch to guard against here.
+  const header = await loadJourneyHeader(leadId);
 
   // `leadId` is guaranteed non-null here (the notFound() above already
   // refused a missing one), so knowledge is always `known` or `unreadable`,
@@ -361,6 +367,8 @@ export default async function TokenQuestionsPage({
       <Navbar />
 
       <section className={PAGE_SHELL}>
+        <JourneyHeader {...header} />
+
         {/* Above the heading: this is the answer to "where is my case?", and it
             takes priority over what the heading itself says. Absent entirely
             when the stations could not be established. */}

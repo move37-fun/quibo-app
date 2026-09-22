@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Badge } from "@/components/ui/badge";
 import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
@@ -8,6 +9,9 @@ import {
   UPLOAD_TOKEN_TTL_DAYS,
 } from "@/config/uploads";
 import type { ResolveTokenResult } from "@/lib/cis-documents/store";
+// `import type` only: lib/journey/header.ts carries `server-only`, and a type import is
+// erased at compile time so it never reaches the client bundle.
+import type { JourneyHeaderModel } from "@/lib/journey/header";
 import type { JourneyRailModel } from "@/lib/journey/stations";
 
 // Friendly, reassuring panel for an expired or already-used link (not a 404 — the link
@@ -81,10 +85,19 @@ export function CisStepBody({
   reviewHref,
   nextHref,
   documentUploadHref,
+  header = null,
 }: {
   token: string;
   status: ResolveTokenResult["status"];
   stations: JourneyRailModel[] | null;
+  /**
+   * The greeting, the estimate and the WhatsApp reassurance, or null when there is no
+   * lead to build them from (an expired token).
+   *
+   * Passed in rather than loaded here: this component renders on two routes and must
+   * stay free of data access, exactly as `stations` is.
+   */
+  header?: JourneyHeaderModel | null;
   /**
    * ⚠️ `cisDocumentsReceived` AND `cisSkipped` BOTH WENT ON 21 SEP 2026, and
    * only ever fed the skip control this step no longer has. Neither told the
@@ -121,6 +134,11 @@ export function CisStepBody({
       </section>
 
       <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+        {/* ABOVE the rail: the money and the greeting are why the subbie is
+            here, the rail is only where they are. The header renders nothing
+            when it has nothing to say, so no wrapper spacing is needed. */}
+        {header && <JourneyHeader {...header} />}
+
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />

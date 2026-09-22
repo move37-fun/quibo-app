@@ -85,6 +85,9 @@ vi.mock("@/lib/leads/store", () => ({
       if (state.mobileThrows) throw new Error("mobile lookup unavailable");
       return state.mobile;
     },
+    // Read by the journey header (lib/journey/header.ts), which this page renders
+    // above the rail. A name is all it takes from the store.
+    nameFor: async () => "Dave Smith",
   }),
 }));
 
