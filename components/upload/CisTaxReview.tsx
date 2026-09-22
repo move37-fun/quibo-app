@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
 
 type Draft = {
@@ -22,6 +24,9 @@ export function CisTaxReview({ token }: { token: string }) {
   const [claimMaterials, setClaimMaterials] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Declared with the other hooks, above this component's four early returns:
+  // a `useId` below them would not run on the `not_required`/`waiting` paths.
+  const claimMaterialsId = useId();
 
   useEffect(() => {
     let aborted = false;
@@ -145,15 +150,25 @@ export function CisTaxReview({ token }: { token: string }) {
           />
         </label>
       </div>
-      <label className="mt-3 flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
+      {/* htmlFor rather than a wrapping `<label>`: Base UI's Checkbox renders
+          a `<button role="checkbox">`, which a wrapping label cannot forward a
+          click to. Pairing by id keeps the sentence itself clickable, which
+          matters most on the one control that turns CIS materials into a
+          claim. */}
+      <div className="mt-3 flex items-start gap-2">
+        <Checkbox
+          id={claimMaterialsId}
           checked={claimMaterials}
-          onChange={(event) => setClaimMaterials(event.target.checked)}
-        />{" "}
-        I personally paid these materials and want to claim them as an expense.
-        I can provide proof if asked.
-      </label>
+          onCheckedChange={(v) => setClaimMaterials(v === true)}
+        />
+        <Label
+          htmlFor={claimMaterialsId}
+          className="items-start font-normal leading-snug"
+        >
+          I personally paid these materials and want to claim them as an
+          expense. I can provide proof if asked.
+        </Label>
+      </div>
       <p className="text-muted-foreground mt-2 text-xs">
         Materials shown on a CIS statement are not a claim by themselves. They
         reach your return only when you explicitly confirm they were personally
