@@ -1,8 +1,6 @@
 import { Check } from "lucide-react";
-import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
@@ -44,34 +42,46 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
 }
 
 /**
- * Everything the CIS step renders below the navbar.
+ * Everything the Documents step renders below the navbar.
  *
  * EXTRACTED FROM `app/upload/[token]/page.tsx` ON 15 SEP 2026 so both the
- * flag-off index page (still the CIS station while `TOKEN_JOURNEY_STEPPED` is
- * off) and the flag-on `/upload/[token]/cis` route mount ONE definition rather
+ * flag-off index page (still the Documents station while `TOKEN_JOURNEY_STEPPED`
+ * is off) and the flag-on `/upload/[token]/cis` route mount ONE definition rather
  * than two copies that drift. The caller keeps token resolution, the artefact
  * read and the rail construction, and hands the results down: this component
  * is pure presentation.
  *
- * `stepped` chooses between the two whole layouts below: the consolidated
- * three-zone `DocumentUploadCard`, or the flag-off index page's CIS-only form.
- * It used to be described as gating "only the skip control", which was already
- * wrong when #585 gave the stepped branch its own card and became misleading
- * once that skip control went (21 Sep 2026).
+ * ⚠️ `stepped` IS GONE (22 Sep 2026) AND THERE IS NOW ONE LAYOUT, NOT TWO. The
+ * flag used to choose between the consolidated three-zone `DocumentUploadCard`
+ * and a CIS-only form that sent the subbie on to a separate bank page, so the
+ * two worlds disagreed about how many pages the Documents station has and about
+ * whether all three file families can be handed over at once. Production now
+ * renders exactly what staging renders. What the two worlds still differ about
+ * is only where the page points afterwards, and that is passed in by the caller
+ * — which is where the flag actually lives — rather than re-derived here:
+ *
+ *   - `reviewHref` navigates away on a successful send. Supplied only where
+ *     `/upload/[token]/review` exists, so the card stays put in production.
+ *   - `nextHref` is `ParseProgressList`'s step gate, the ONE onward control on
+ *     this screen. See that component's own prop doc for its three states.
+ *
+ * Deriving either from a `stepped` boolean here would put a second copy of the
+ * journey's shape in a presentation component, which is exactly what
+ * `stepPathFor` exists to prevent.
  */
 export function CisStepBody({
   token,
   status,
   stations,
-  stepped,
   statementBatchReceived = false,
   taxYear = null,
   reviewHref,
+  nextHref,
+  documentUploadHref,
 }: {
   token: string;
   status: ResolveTokenResult["status"];
   stations: JourneyRailModel[] | null;
-  stepped: boolean;
   /**
    * ⚠️ `cisDocumentsReceived` AND `cisSkipped` BOTH WENT ON 21 SEP 2026, and
    * only ever fed the skip control this step no longer has. Neither told the
@@ -81,72 +91,9 @@ export function CisStepBody({
   statementBatchReceived?: boolean;
   taxYear?: string | null;
   reviewHref?: string;
+  nextHref?: string | null;
+  documentUploadHref?: string;
 }) {
-  if (stepped) {
-    return (
-      <>
-        <section className="relative">
-          <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-            <Badge
-              variant="outline"
-              className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-            >
-              Secure upload
-            </Badge>
-            <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-              Send us your paperwork
-            </h1>
-            <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-              Send what you have for the tax year. Photos are welcome as well as
-              PDFs, and every file helps us find the costs that count.
-            </p>
-            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
-              Nothing is lost if you stop. Come back to this link any time.
-            </p>
-          </div>
-        </section>
-
-        <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
-          {stations && (
-            <div className="mb-10">
-              <JourneyRail stations={stations} />
-            </div>
-          )}
-
-          {status !== "expired" && (
-            <div className="mb-10">
-              <ParseProgressList
-                token={token}
-                taxYear={taxYear}
-                documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
-              />
-            </div>
-          )}
-
-          {status === "expired" ? (
-            <MessagePanel
-              title="This link has expired"
-              body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
-            />
-          ) : (
-            <div id="bank-statements" className="scroll-mt-4">
-              <DocumentUploadCard
-                token={token}
-                reviewHref={reviewHref}
-                bankStatementsReceived={statementBatchReceived}
-              />
-            </div>
-          )}
-
-          <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
-            Your details are encrypted and only used to check your CIS refund.
-            Never share this link with anyone else.
-          </p>
-        </section>
-      </>
-    );
-  }
-
   return (
     <>
       <section className="relative">
@@ -158,172 +105,59 @@ export function CisStepBody({
             Secure upload
           </Badge>
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Send us your CIS documents
+            Send us your paperwork
           </h1>
-          {/* ONE FAMILY PER PAGE since 14 Sep 2026. The bank statements moved to
-              /upload/[token]/bank so the rail's two document stations each have
-              a page of their own; the link itself is unchanged and still
-              repeatable for the bank half. */}
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            This is your own private link. Start with your CIS statements: we
-            ask for your bank statements on the next step.
+            Send what you have for the tax year. Photos are welcome as well as
+            PDFs, and every file helps us find the costs that count.
+          </p>
+          <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
+            Nothing is lost if you stop. Come back to this link any time.
           </p>
         </div>
       </section>
 
       <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
-        {/* Above the forms on purpose: someone returning to this link is here to
-            find out where their case stands, not to upload again. Absent
-            entirely when the stations could not be established — see the null
-            handling above. */}
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />
           </div>
         )}
 
-        {/*
-          The per-file detail under the coarse stage: which statements we have read,
-          how many payments we found, and how many merchants they grouped into. It is
-          also where a subbie is told an AI does that reading and that the check is
-          theirs — the upload consent line says only "store and check", so this
-          screen carries the disclosure.
-
-          GATED EXACTLY LIKE THE BANK-STATEMENT SECTION BELOW (`!== "expired"`), and
-          NOT on `valid` alone. `resolveToken` reports `used` once the CIS submission
-          is claimed, and that subbie — the one who has already handed over their
-          identity and statements — is the likeliest person to be watching this. The
-          route behind it resolves the lead through `findLeadForUnexpiredToken`,
-          which deliberately ignores `submitted_at`, so it answers for a `used`
-          token; gating the list on `valid` would have hidden it from precisely the
-          person it was built for.
-
-          It renders nothing at all until it has something true to say — including
-          when no batch has been uploaded yet — so it needs no second state check.
-
-          NO `nextHref`, DELIBERATELY: this mount is a panel, not a step. The rail's
-          own "CIS documents" link and the "Next: send your bank statements" button
-          below are this page's own onward routes, and the auto-advance effect
-          `ParseProgressList` used to run on mount (removed 15 Sep 2026 — both
-          production mounters already passed `autoAdvance={false}`, so its removal
-          changed nothing live) would have bounced straight back out to /questions
-          before either was ever seen.
-        */}
+        {/* THE ONE ONWARD CONTROL ON THIS SCREEN, and which of its three
+              states applies is the caller's to decide (see `nextHref` on this
+              component and the fuller note on `ParseProgressNext`). While the
+              stepped journey is on, the card below navigates to /review on a
+              successful send and this stays the default anchor; while it is
+              off, /review 404s, so the caller passes the questions step and
+              this gated Next becomes the only route onward — exactly the
+              posture /upload/[token]/bank had before it folded into this
+              page. */}
         {status !== "expired" && (
           <div className="mb-10">
-            <ParseProgressList token={token} />
+            <ParseProgressList
+              token={token}
+              taxYear={taxYear}
+              nextHref={nextHref}
+              documentUploadHref={documentUploadHref}
+            />
           </div>
         )}
 
-        {/*
-          ⚠️ THE IDENTITY FORM IS GONE FROM HERE — 10 Sep 2026, and this is the change
-          the whole redirect depends on. This page used to LEAD with
-          `CisUploadForm`: UTR, NI number, date of birth, address. Every captured subbie
-          now lands here immediately after giving their name and phone, so that form
-          would have put the highest-friction question in the product at the highest-
-          intent moment of the journey — and a subbie rarely has their UTR to hand.
-
-          Identity is not deleted, it MOVED, and it moved to where the dashboard path
-          already asks it: prepare-return, AFTER payment. Gabriel, 10 Sep 2026: "Save
-          the UTR and National Insurance form for last to help convert users."
-
-          ⛔ `CisUploadForm` ITSELF IS NOT DELETED. It is still the identity-bearing
-          submission reached from the lead-form/WhatsApp journey, and it is the only
-          thing that claims the token. Check its other call sites before touching it.
-        */}
-        {status === "valid" ? (
-          <>
-            {/* Files only, proved by the token: no identity, and the token is NOT
-                spent, so this link keeps working and the subbie can come back to
-                it.
-                ⛔ NO `onDone`/`onSkip` — AND NOT BECAUSE THEY WOULD DO NOTHING.
-                This file is a Server Component, and passing ANY function to a
-                Client Component prop throws at render: "Event handlers cannot be
-                passed to Client Component props". A no-op arrow is still a
-                function, so `onDone={() => {}}` — exactly what used to sit here —
-                500ed this page on every load, reaching the browser as the
-                deliberately masked React error #441. It type-checks, and the jsdom
-                tests render the form directly rather than across an RSC boundary,
-                so neither tsc nor the suite could see it.
-
-                Both props are optional for this reason. One page, so there is no
-                next step to advance to and nothing to skip past: the form shows
-                its own "Statements received" acknowledgement instead, and renders
-                no skip control.
-
-                `doneHref` is a STRING (never a callback) for the same RSC
-                reason, so it crosses this boundary safely where `onDone`
-                cannot. Only the stepped journey has a next step to advance
-                to: the flag-off index page keeps the acknowledgement panel,
-                because its own "Next" button below is the only way onward
-                and navigating away from it would skip the page's own
-                control. */}
-            <CisStatementUploadForm
-              ownership={{ kind: "token", token }}
-              doneHref={
-                stepped
-                  ? `/upload/${encodeURIComponent(token)}/bank`
-                  : undefined
-              }
-            />
-            {/* ⛔ NO SKIP CONTROL, ON EITHER BRANCH (21 Sep 2026). A
-                `CisSkipButton` used to sit here behind `stepped &&` — inside
-                the NON-stepped return, which `if (stepped)` above has already
-                taken, so it could never render and was dead from the day #585
-                moved the stepped branch onto `DocumentUploadCard`. Declining
-                is now pressing send with nothing in the CIS zone, everywhere:
-                see `DocumentUploadCard`'s own note for why a recorded skip was
-                the wrong shape. The unconditional "Next" button below is what
-                keeps this page from trapping a subbie with no CIS statements,
-                and always was. */}
-          </>
-        ) : status === "expired" ? (
+        {status === "expired" ? (
           <MessagePanel
             title="This link has expired"
             body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
         ) : (
-          <MessagePanel
-            title="Thanks. We've already got your documents"
-            body="This link has already been used. If you think something is missing, tell us and we will take another look."
-          />
-        )}
-
-        {/* ⚠️ ALWAYS PRESENT, NEVER GATED ON A SUCCESSFUL UPLOAD. A subbie with
-            no CIS statements to hand still has to reach the bank step, and this
-            is what makes "I submitted and there was no way onward" (James, 14
-            Sep 2026) unreachable rather than merely fixed — not merely because
-            this button renders unconditionally. Both upload routes now belong
-            to one Documents station: the legacy /bank URL remains usable while
-            the stepped journey redirects it to this consolidated page, so the
-            control cannot create a second progress step or an ahead-of-position
-            bounce.
-
-            Withheld only on an expired link, where the next page would refuse
-            them too.
-
-            A plain anchor through Base UI's `render` prop, never a <Link>:
-            /upload paths are credentials and only a document navigation drops a
-            resident fbevents.js. */}
-        {status !== "expired" && (
-          <div className="mt-10 text-center">
-            <Button
-              className="w-full sm:w-auto"
-              render={<a href={`/upload/${encodeURIComponent(token)}/bank`} />}
-            >
-              Next: send your bank statements
-            </Button>
+          <div id="bank-statements" className="scroll-mt-4">
+            <DocumentUploadCard
+              token={token}
+              reviewHref={reviewHref}
+              bankStatementsReceived={statementBatchReceived}
+            />
           </div>
         )}
-
-        {/*
-          REMOVED (28 Aug 2026): the footnote sign-in line that used to sit here.
-          It offered to "follow your claim without this link" via a /signup link
-          — friction (typing an address we already hold) and, once a successful
-          CIS upload renders NextStepsPanel above with its own one-tap sign-in
-          button, a second, competing prompt on the same page. Two routes onward
-          is worse than one; NextStepsPanel is now the only door.
-        */}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
           Your details are encrypted and only used to check your CIS refund.

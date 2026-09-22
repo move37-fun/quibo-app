@@ -95,6 +95,26 @@ export function DocumentUploadCard({
     bank: number;
     credit_card: number;
   } | null>(null);
+  /**
+   * Whether a statement batch has landed from THIS card at any point, as opposed
+   * to the batch whose counts are currently on screen.
+   *
+   * Separate from `sentStatementCounts` only because "send more" clears those
+   * counts to reopen the zones. Folding the two would re-close the send button
+   * behind `bankReady` straight after a successful send, telling a subbie who
+   * had just handed over twelve bank statements that they still had to add one.
+   */
+  const [statementBatchSent, setStatementBatchSent] = useState(false);
+  /**
+   * Files accepted by the CIS door, or null while none have been.
+   *
+   * ⛔ ITS OWN MARKER, NEVER FOLDED INTO `sentStatementCounts`. The two doors are
+   * separate endpoints and a send can succeed at one and fail at the other, so a
+   * single marker would either re-post an already-stored batch on the retry or
+   * refuse to retry the half that failed. Per-door markers are what make
+   * "pressing send again retries only what did not land" true here.
+   */
+  const [sentCisCount, setSentCisCount] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<DocumentFamily, string | null>>({
@@ -181,9 +201,10 @@ export function DocumentUploadCard({
         bank: bank.length,
         credit_card: card.length,
       });
+      setStatementBatchSent(true);
     }
 
-    if (cis.length > 0) {
+    if (sentCisCount === null && cis.length > 0) {
       const body = new FormData();
       body.set("token", _token);
       body.set("consent", consent ? "true" : "false");
@@ -199,17 +220,47 @@ export function DocumentUploadCard({
         setSending(false);
         return;
       }
+      setSentCisCount(cis.length);
     }
 
     setSending(false);
     if (_reviewHref) window.location.assign(_reviewHref);
   }
 
+  /**
+   * Reopen all three zones for a further batch, keeping what has already been
+   * stored exactly where it is.
+   *
+   * ⚠️ THIS IS WHAT REPLACES `StatementUploadForm`'s "Add another account" ON THE
+   * PAGE THAT NO LONGER RENDERS THAT FORM. Without it the only way to send a
+   * second bank account from this card is to reload the page, which is an
+   * affordance nothing on screen tells anyone about — and the sent panels below
+   * otherwise read as a terminal state for a step that is explicitly repeatable.
+   *
+   * Consent is re-asked rather than carried over: it is given per batch, which is
+   * the same posture the form this replaces takes on its own reset.
+   */
+  function sendMore() {
+    setDocuments([]);
+    setSentStatementCounts(null);
+    setSentCisCount(null);
+    setServerError(null);
+    setConsent(false);
+    setErrors({ bank: null, cis: null, credit_card: null });
+  }
+
   function zone(family: DocumentFamily, optional: boolean) {
     const files = filesFor(family);
     const label = LABELS[family];
-    if (sentStatementCounts && family !== "cis") {
-      const sentCount = sentStatementCounts[family];
+    // A door that has accepted a batch shows what it took instead of a zone, so
+    // the files cannot be posted twice by a second press of the send button. CIS
+    // is included since 22 Sep 2026: while this card always navigated away on
+    // success its zone could not be pressed again, but the production page it now
+    // renders on is terminal, so leaving CIS files selected there would have sent
+    // the same statements a second time and paid to parse them twice.
+    const sentCount =
+      family === "cis" ? sentCisCount : (sentStatementCounts?.[family] ?? null);
+    if (sentCount !== null) {
       return (
         <section className="border-border border-t pt-5" role="status">
           <p className="font-semibold">
@@ -246,10 +297,18 @@ export function DocumentUploadCard({
     );
   }
 
+  // `statementBatchSent` rather than `sentStatementCounts !== null`, so that
+  // "send more" reopening the zones does not also re-impose the bank requirement
+  // on someone who has already sent their bank statements from this very card.
   const bankReady =
-    bankStatementsReceived ||
-    sentStatementCounts !== null ||
-    filesFor("bank").length > 0;
+    bankStatementsReceived || statementBatchSent || filesFor("bank").length > 0;
+
+  // Every zone has been replaced by a sent panel, so there is nothing left for
+  // the send button to post and "send more" is the only action that does
+  // anything. ONE PRIMARY ACTION AT A TIME, never both: while any zone is still
+  // open, the send button already covers adding to it, and a second control
+  // beside it saying "send more" would be two ways to do the same thing.
+  const everyZoneSent = sentStatementCounts !== null && sentCisCount !== null;
 
   return (
     <fieldset
@@ -289,21 +348,32 @@ export function DocumentUploadCard({
         </p>
       )}
 
-      <Button
-        type="button"
-        className="mt-5 w-full"
-        disabled={sending || !consent || !bankReady}
-        onClick={() => void submitDocuments(documents)}
-      >
-        {sending ? (
-          <>
-            <Spinner />
-            Sending…
-          </>
-        ) : (
-          "That's everything I've got"
-        )}
-      </Button>
+      {everyZoneSent ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-5 w-full"
+          onClick={sendMore}
+        >
+          Send more statements
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          className="mt-5 w-full"
+          disabled={sending || !consent || !bankReady}
+          onClick={() => void submitDocuments(documents)}
+        >
+          {sending ? (
+            <>
+              <Spinner />
+              Sending…
+            </>
+          ) : (
+            "That's everything I've got"
+          )}
+        </Button>
+      )}
     </fieldset>
   );
 }

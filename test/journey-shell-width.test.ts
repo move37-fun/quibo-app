@@ -13,8 +13,16 @@ import { describe, expect, it } from "vitest";
  * so the filter below tells them apart STRUCTURALLY (`w-full` without
  * `text-center`) rather than by value. See the comment inside the test.
  */
+/**
+ * ⚠️ `/upload/[token]/bank` LEFT THIS LIST ON 22 SEP 2026 BECAUSE IT NO LONGER
+ * HAS A BODY SHELL, not because its width stopped mattering. It is a pure
+ * forwarder to the one Documents page now, so it renders no container at all and
+ * the `shells.length > 0` assertion below would fail on an empty file rather than
+ * on a drift. The Documents step's own shell lives in `components/upload/
+ * CisStepBody.tsx`, which both remaining Documents routes mount, so there is one
+ * container there rather than a per-page one for this check to compare.
+ */
 const PAGES = [
-  "app/upload/[token]/bank/page.tsx",
   "app/upload/[token]/review/page.tsx",
   "app/upload/[token]/questions/page.tsx",
   "app/upload/[token]/return/page.tsx",

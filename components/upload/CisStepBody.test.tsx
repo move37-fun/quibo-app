@@ -50,7 +50,6 @@ const base = {
   token: "tok",
   status: "valid" as const,
   stations: null,
-  stepped: true,
   reviewHref: "/upload/tok/review",
 };
 
@@ -74,19 +73,56 @@ describe("CisStepBody", () => {
   });
 
   /**
-   * ⛔ THE REGRESSION THIS PINS IS A RESURRECTED SKIP CONTROL, ON EITHER
-   * BRANCH. The old `CisSkipButton` mount sat inside the NON-stepped return
-   * behind `stepped &&`, so it could never render and no test caught that it
-   * had become dead — which is also why this asserts both branches rather than
-   * only the one staging runs.
+   * ⛔ THE REGRESSION THIS PINS IS A RESURRECTED SKIP CONTROL. The old
+   * `CisSkipButton` mount sat inside a `stepped &&` branch that could never
+   * render, so no test caught that it had become dead. There is one layout
+   * now, so there is one place for such a control to come back.
    */
-  it.each([true, false])(
-    "offers no CIS skip control (stepped: %s)",
-    (stepped) => {
-      render(<CisStepBody {...base} stepped={stepped} />);
-      expect(screen.queryByRole("button", { name: /no CIS statements/i })).toBe(
-        null,
-      );
-    },
-  );
+  it("offers no CIS skip control", () => {
+    render(<CisStepBody {...base} />);
+    expect(screen.queryByRole("button", { name: /no CIS statements/i })).toBe(
+      null,
+    );
+  });
+
+  /**
+   * ⛔ THE UN-STEPPED WORLD GETS THE SAME CARD, WHICH IS THE WHOLE POINT OF
+   * dropping `stepped` from this component. It used to render a CIS-only form
+   * here and send the subbie to a separate bank page, so production could not
+   * take bank or credit card statements on this screen at all. The mutant to
+   * beat is a reintroduced branch keyed on any flag: with no `reviewHref` and
+   * no `nextHref` — exactly what the flag-off index page passes — the card must
+   * still be the thing on screen.
+   */
+  it("renders the consolidated card with no onward hrefs, as production passes", () => {
+    render(
+      <CisStepBody
+        token="tok"
+        status="valid"
+        stations={null}
+        nextHref={null}
+      />,
+    );
+    expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
+  });
+
+  /**
+   * A `used` token has spent the identity-bearing CIS submission, but bank and
+   * CIS statements are both explicitly repeatable, so the card must still be
+   * offered. Before consolidation this branch showed a "we've already got your
+   * documents" panel INSTEAD of any upload control, which on the one page that
+   * now carries all three families would have shut a returning subbie out of
+   * sending a second bank account.
+   */
+  it("still offers the card for a token whose CIS submission is already used", () => {
+    render(<CisStepBody {...base} status="used" />);
+    expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
+  });
+
+  /** An expired link can accept nothing, so the card must not render at all. */
+  it("withholds the card on an expired link", () => {
+    render(<CisStepBody {...base} status="expired" />);
+    expect(screen.queryByRole("group", { name: "Document upload" })).toBeNull();
+    expect(screen.getByText(/link has expired/i)).toBeTruthy();
+  });
 });
