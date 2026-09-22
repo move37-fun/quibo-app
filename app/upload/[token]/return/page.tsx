@@ -78,6 +78,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
@@ -116,13 +117,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * The shell every branch below renders inside. max-w-3xl: one measure across
- * every step of this journey, set by the questions step's GroupLines
- * five-column row (see the comment on PAGE_SHELL in
- * app/upload/[token]/questions/page.tsx) — not a free choice on this page
- * either, even though it renders no GroupLines row itself.
+ * The shell every branch below renders inside. Aliased rather than used inline
+ * because this file references it in several branches; the reasoning for the
+ * measure lives on the constant itself.
  */
-const PAGE_SHELL = "mx-auto w-full max-w-3xl px-5 py-10 sm:py-14";
+const PAGE_SHELL = JOURNEY_PAGE_SHELL;
 
 /**
  * SA103S box 1 on the identity form.

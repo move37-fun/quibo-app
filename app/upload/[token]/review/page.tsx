@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
@@ -186,11 +187,9 @@ export default async function ReviewStepPage({
         </div>
       </section>
 
-      {/* max-w-3xl: one measure across every step of this journey, set by the
-          questions step's GroupLines five-column row (see the comment on
-          PAGE_SHELL in app/upload/[token]/questions/page.tsx) — not a free
-          choice, so don't narrow this again without checking that floor. */}
-      <section className="mx-auto w-full max-w-3xl px-5 py-10 sm:py-14">
+      {/* One measure across every step of this journey; the reasoning for the
+          value lives on the constant. */}
+      <section className={JOURNEY_PAGE_SHELL}>
         {header && <JourneyHeader {...header} />}
 
         {stations && (
