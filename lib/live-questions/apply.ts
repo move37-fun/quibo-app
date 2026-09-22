@@ -444,8 +444,8 @@ function reconcileGroupLines(
   return lines.map((line) => {
     // ⛔ THE SHARE ITSELF COMES FROM `reconciledWorkUsePercent`
     // (lib/dispositions/resolve.ts), NOT FROM ARITHMETIC WRITTEN OUT HERE. The
-    // ledger has to seed its "Change this" control with the share the claim
-    // will actually use, and while the two were computed separately they
+    // ledger has to seed a row's controls with the share the claim will
+    // actually use, and while the two were computed separately they
     // disagreed: the screen showed an undecided line as 100% while this
     // function claimed it at the group's own share, so a Save that changed
     // nothing posted the invented 100 back as a cap-exempt `"line"` row. One
@@ -524,8 +524,8 @@ export function applyAnswers(
    * with the work share its group-level answers imply.
    *
    * ⛔ ONE CALL, TWO FACTS, DELIBERATELY INSEPARABLE. A group the ledger may
-   * offer a "Change this" control for is exactly a group whose seed value has to
-   * be the share the claim will use — offering the control while the seed says
+   * offer correction controls for is exactly a group whose seed value has to
+   * be the share the claim will use — offering the controls while the seed says
    * something else is what turned a no-change Save into an over-claim. Writing
    * the two as separate statements at each of the three sites below would let a
    * fourth site add one and forget the other, which is the same class of drift
