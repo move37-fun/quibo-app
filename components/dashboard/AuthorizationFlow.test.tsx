@@ -776,8 +776,12 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     vi.useFakeTimers();
 
     fireEvent.click(screen.getByRole("button", { name: /materials/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Change this" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // ⚠️ ONE GESTURE NOW, NOT THREE. The row's controls are always open
+    // (22 Sep 2026), so changing the category IS the correction: there is no
+    // "Change this" to reveal it and no "Save" to commit it.
+    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
+      target: { value: "other" },
+    });
 
     expect(
       screen.queryByRole("button", { name: /I've checked these/i }),

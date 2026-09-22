@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
@@ -146,7 +152,228 @@ describe("TransactionLedger", () => {
 
   it("offers no correction control at all without a proof of ownership", () => {
     render(<TransactionLedger rows={[row()]} />);
-    expect(screen.queryByRole("button", { name: "Change this" })).toBeNull();
+    // ⚠️ NAMES THE CONTROL THAT EXISTS (22 Sep 2026). This used to assert the
+    // absence of a "Change this" button, and once that button was deleted the
+    // test passed against a ledger handing every control to a reader with no
+    // proof of ownership at all.
+    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
+    expect(screen.queryByLabelText("How much of it was for work?")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Apply this category/ }),
+    ).toBeNull();
+  });
+});
+
+/**
+ * "Apply to all": take what one row now says and put it on every other payment
+ * from the same merchant.
+ *
+ * WHY IT IS NOT JUST THE MULTI-SELECT AGAIN. Ticking six checkboxes and using
+ * "Set all" sets a CATEGORY across a hand-picked selection; this carries the
+ * category AND the work share, and picks its targets by the fact the subbie is
+ * actually reasoning about ("everything from this shop"). Both land in the same
+ * pending/undo batch, which is the point: one write path, two doors.
+ */
+describe("TransactionLedger — apply to all from one merchant", () => {
+  const chooseCategory = (index: number, value: string) => {
+    fireEvent.change(
+      screen.getAllByLabelText("What was this payment for?")[index],
+      { target: { value } },
+    );
+  };
+
+  const typeShare = (index: number, value: string) => {
+    const input = screen.getAllByLabelText("How much of it was for work?")[
+      index
+    ];
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+  };
+
+  /**
+   * ⚠️ QUERIED ON THE ACCESSIBLE NAME, not the visible text. The button
+   * carries an `aria-label` naming the merchant and the count, and an
+   * `aria-label` REPLACES the text for a role query, so `name: "Apply to
+   * all"` matches nothing.
+   */
+  const applyToAll = (index: number) => {
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /^Apply this category/ })[index],
+    );
+  };
+
+  const twoShops = [
+    row({ lineKey: "a", merchantKey: "screwfix", description: "SCREWFIX 1" }),
+    row({ lineKey: "b", merchantKey: "screwfix", description: "SCREWFIX 2" }),
+    row({ lineKey: "c", merchantKey: "shell", description: "SHELL" }),
+  ];
+
+  it("offers no control on a merchant with one payment in view", () => {
+    // ⛔ THE DEAD-CONTROL RULE. A button whose only target is the row it sits
+    // on changes nothing, and this repo's standing ruling is that such a
+    // control is worse than none.
+    render(
+      <TransactionLedger
+        rows={[row({ lineKey: "c", merchantKey: "shell" })]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: /^Apply this category/ }),
+    ).toBeNull();
+  });
+
+  it("puts one row's category AND share on every payment from the same merchant, in one request", async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn(async (_edits: readonly unknown[]) => true);
+    render(
+      <TransactionLedger
+        rows={twoShops}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+      />,
+    );
+
+    chooseCategory(0, "tools_and_equipment");
+    typeShare(0, "40");
+    applyToAll(0);
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    // The LAST request is the apply-to-all batch; the row's own two edits
+    // were flushed ahead of it, which is the same rule a second single-row
+    // correction already follows.
+    const last = onSave.mock.calls.at(-1)?.[0] as readonly {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+    }[];
+    expect(last.map((e) => e.lineKey)).toEqual(["b"]);
+    expect(last[0].category).toBe("tools_and_equipment");
+    expect(last[0].workUsePercent).toBe(40);
+  });
+
+  it("leaves other merchants alone", () => {
+    vi.useFakeTimers();
+    render(
+      <TransactionLedger
+        rows={twoShops}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+
+    chooseCategory(0, "tools_and_equipment");
+    applyToAll(0);
+
+    // ⛔ SHELL IS NOT SCREWFIX. Sweeping up a different merchant would change
+    // a claim the subbie was not looking at.
+    expect(
+      screen.getAllByTestId("ledger-row-category").map((el) => el.textContent),
+    ).toEqual(["Tools & equipment", "Tools & equipment", "Materials"]);
+  });
+
+  it("skips the rows that already agree, rather than restamping them", async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn(async (_edits: readonly unknown[]) => true);
+    render(
+      <TransactionLedger
+        rows={[
+          row({ lineKey: "a", merchantKey: "screwfix" }),
+          // Already reads exactly what row "a" is about to push.
+          row({ lineKey: "b", merchantKey: "screwfix", category: "other" }),
+          row({ lineKey: "c", merchantKey: "screwfix" }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+      />,
+    );
+
+    chooseCategory(0, "other");
+    applyToAll(0);
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    // ⛔ NOT AN OPTIMISATION. Every row this writes is stamped
+    // `decidedBy: "line"`, which exempts it from `reconcileGroupLines`'
+    // group-share cap — so restamping a row that already agrees would change
+    // nothing visible and lift the cap off it.
+    const last = onSave.mock.calls.at(-1)?.[0] as readonly {
+      lineKey: string;
+    }[];
+    expect(last.map((e) => e.lineKey)).toEqual(["c"]);
+  });
+
+  it("acts on the payments in view, never on rows a filter is hiding", () => {
+    vi.useFakeTimers();
+    render(
+      <TransactionLedger
+        rows={twoShops}
+        initialFilter={{ lineKeys: ["a", "c"] }}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+
+    // "b" is a Screwfix payment, but it is filtered out, so this merchant has
+    // one payment in view and there is nothing to apply anything to. Applying
+    // a change to rows the subbie cannot see would be a change they never
+    // reviewed.
+    expect(
+      screen.queryByRole("button", { name: /^Apply this category/ }),
+    ).toBeNull();
+  });
+
+  it("names the merchant and the count in its accessible name", () => {
+    render(
+      <TransactionLedger
+        rows={twoShops}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+    // The visible text is merchant-agnostic on a crowded row; the accessible
+    // name is what tells a screen-reader user which of several identical
+    // buttons this is, the same split `GroupLines`' disclosure trigger uses.
+    expect(
+      screen.getAllByRole("button", {
+        name: "Apply this category and work share to all 2 payments from screwfix",
+      }),
+    ).toHaveLength(2);
+  });
+
+  it("gives a row the case decided as a whole no way in, even through a sibling", () => {
+    vi.useFakeTimers();
+    render(
+      <TransactionLedger
+        rows={[
+          row({ lineKey: "a", merchantKey: "screwfix" }),
+          row({ lineKey: "b", merchantKey: "screwfix" }),
+          row({
+            lineKey: "c",
+            merchantKey: "screwfix",
+            notEditableReason: "decided_as_a_whole",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={vi.fn(async () => true)}
+      />,
+    );
+
+    chooseCategory(0, "other");
+    applyToAll(0);
+
+    // ⛔ THE ROUTE 409s A BATCH CONTAINING ONE, so a control that swept it in
+    // would fail the whole write, including the rows that were fine. Same
+    // rule "select all" already follows by never offering it a checkbox.
+    expect(
+      screen.getAllByTestId("ledger-row-category").map((el) => el.textContent),
+    ).toEqual(["Other", "Other", "Materials"]);
   });
 });
 
@@ -156,8 +383,34 @@ describe("TransactionLedger", () => {
  * the payload the route would have received.
  */
 describe("TransactionLedger — correcting one payment", () => {
-  const open = () => {
-    fireEvent.click(screen.getByRole("button", { name: "Change this" }));
+  /**
+   * ⚠️ THERE IS NOTHING TO OPEN ANY MORE (22 Sep 2026). Every correctable row
+   * carries its own controls, so changing one IS the gesture: the old
+   * `open()` / change / `Save` sequence has collapsed into these two helpers,
+   * and `index` picks the row rather than a preceding click doing it.
+   */
+  const chooseCategory = (index: number, value: string) => {
+    fireEvent.change(
+      screen.getAllByLabelText("What was this payment for?")[index],
+      { target: { value } },
+    );
+  };
+
+  /**
+   * What one row PRINTS as its category. Queried by testid rather than text:
+   * every row now carries a full `<option>` list, so the bare label appears
+   * many times over and `getByText("Materials")` is ambiguous.
+   */
+  const categoryOn = (index: number) =>
+    screen.getAllByTestId("ledger-row-category")[index].textContent;
+
+  /** Type a share and commit it the way a subbie does: by leaving the field. */
+  const typeShare = (index: number, value: string) => {
+    const input = screen.getAllByLabelText("How much of it was for work?")[
+      index
+    ];
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
   };
 
   it("posts ONE edit for the row the subbie changed, carrying its own line key", async () => {
@@ -174,11 +427,7 @@ describe("TransactionLedger — correcting one payment", () => {
       />,
     );
     // The SECOND row's control, so a payload keyed on the first would fail.
-    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(1, "other");
 
     // ⛔ NOTHING IS SENT INSIDE THE UNDO WINDOW. The row changes at once; the
     // write is what the window defers.
@@ -207,14 +456,11 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "tools_and_equipment" },
-    });
-    fireEvent.change(screen.getByLabelText("How much of it was for work?"), {
-      target: { value: "30" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // Two gestures on one row: the category commits on change, the share on
+    // blur, and the second overwrites the first inside the same undo window
+    // rather than queuing a second request.
+    chooseCategory(0, "tools_and_equipment");
+    typeShare(0, "30");
 
     expect(onSave).not.toHaveBeenCalled();
     await act(async () => {
@@ -239,19 +485,16 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => true)}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByText("Other")).toBeTruthy();
+    chooseCategory(0, "other");
+    // The row reads the new category before anything has been sent.
+    expect(categoryOn(0)).toBe("Other");
     // And it says so in the customer's own words: this is now their decision.
     expect(screen.getByText("You changed this")).toBeTruthy();
   });
 
   /**
-   * ⛔ SAVE WITH NOTHING CHANGED MUST POST WHAT THE ROW SAYS, AND THE ROW MUST
-   * SAY WHAT THE CLAIM USES.
+   * ⛔ THE SHARE ON THE WIRE MUST BE THE ROW'S OWN, AND THE ROW'S OWN MUST BE
+   * WHAT THE CLAIM USES.
    *
    * This is the seam that shipped an over-claim. `resolveGroupLines` gives an
    * undecided line `workUsePercent: 100`, meaning "we have no row" — not "the
@@ -263,8 +506,9 @@ describe("TransactionLedger — correcting one payment", () => {
    * group path's £360.
    *
    * The fix is upstream, in `buildLedger`: `LedgerRow.workUsePercent` is now the
-   * RECONCILED share, so seeding from the row is safe. This test pins the
-   * component half — that Save sends the row's own figure and invents nothing.
+   * RECONCILED share, so seeding from the row is safe. This pins the component
+   * half — that changing ONE control carries the row's own figure for the
+   * other and invents nothing.
    *
    * ⚠️ SAY PLAINLY WHAT THIS DOES AND DOES NOT CATCH. It would have PASSED
    * against the broken build, because the component always seeded from the row;
@@ -277,7 +521,7 @@ describe("TransactionLedger — correcting one payment", () => {
    * inversion, so it would pass against an implementation that had the two the
    * wrong way round.
    */
-  it("posts the row's OWN share when the subbie saves without changing anything", async () => {
+  it("carries the row's OWN share when only the category is changed", async () => {
     vi.useFakeTimers();
     // Typed `readonly unknown[]` because `LedgerEdit` is deliberately
     // module-private to TransactionLedger.tsx; the payload is asserted on
@@ -299,9 +543,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    // No change to either control — the exact gesture that used to over-claim.
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
@@ -313,7 +555,57 @@ describe("TransactionLedger — correcting one payment", () => {
     }[];
     expect(edits).toHaveLength(1);
     expect(edits[0].workUsePercent).toBe(60);
-    expect(edits[0].category).toBe("phone_and_internet");
+    expect(edits[0].category).toBe("other");
+  });
+
+  /**
+   * ⛔ THE OTHER HALF OF THE SAME OVER-CLAIM, AND THE ONE THE ALWAYS-OPEN
+   * CONTROLS CREATED (22 Sep 2026).
+   *
+   * The old control could only write after a subbie chose to open it, so a
+   * no-op write took a deliberate Open-then-Save. Now the controls are always
+   * on the row, and a `<select>` is focused and blurred by tabbing past it —
+   * so a write with nothing changed is one stray keystroke away, on every row
+   * of a four-hundred-row ledger at once.
+   *
+   * That write would not be harmless. Every row this component sends is
+   * stamped `decidedBy: "line"`, which means "an explicit, later, narrower
+   * statement by the customer about this one payment" and EXEMPTS the row from
+   * `reconcileGroupLines`' group-share cap. A no-op commit would therefore
+   * relabel the AI's own suggestion as the customer's decision and lift the
+   * cap off it, changing nothing a subbie can see and everything the claim
+   * does.
+   */
+  it("writes NOTHING when the controls are touched but left saying the same thing", async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn(async () => true);
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            lineKey: "a",
+            category: "phone_and_internet",
+            workUsePercent: 60,
+            source: "suggested",
+          }),
+        ]}
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+      />,
+    );
+
+    // Re-pick the category it already has, and re-type the share it already
+    // shows: the exact gesture a subbie makes by tabbing through the row.
+    chooseCategory(0, "phone_and_internet");
+    typeShare(0, "60");
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    // And nothing claims otherwise on screen.
+    expect(screen.queryByTestId("ledger-undo")).toBeNull();
+    expect(screen.getByText("We suggested this")).toBeTruthy();
   });
 
   /**
@@ -332,11 +624,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     await act(async () => {
@@ -344,7 +632,7 @@ describe("TransactionLedger — correcting one payment", () => {
     });
     expect(onSave).not.toHaveBeenCalled();
     // And the row is back to what the server said.
-    expect(screen.getByText("Materials")).toBeTruthy();
+    expect(categoryOn(0)).toBe("Materials");
     expect(screen.getByText("We suggested this")).toBeTruthy();
   });
 
@@ -364,8 +652,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByTestId("ledger-undo").textContent).not.toMatch(/saved/i);
   });
@@ -383,8 +670,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onUnsettledChange={onUnsettledChange}
       />,
     );
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     expect(onUnsettledChange).toHaveBeenCalledWith(1);
 
     await act(async () => {
@@ -414,8 +700,7 @@ describe("TransactionLedger — correcting one payment", () => {
     window.dispatchEvent(before);
     expect(before.defaultPrevented).toBe(false);
 
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     const during = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(during);
     expect(during.defaultPrevented).toBe(true);
@@ -439,8 +724,7 @@ describe("TransactionLedger — correcting one payment", () => {
     // Nothing to undo before a change, and no dialog in the way of making one.
     expect(screen.queryByTestId("ledger-undo")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     expect(screen.getByTestId("ledger-undo")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -459,16 +743,12 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => false)}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(screen.getByTestId("ledger-save-error")).toBeTruthy();
-    expect(screen.getByText("Materials")).toBeTruthy();
+    expect(categoryOn(0)).toBe("Materials");
   });
 
   it("records a not-for-the-business line as claiming nothing, never as fully work-use", async () => {
@@ -481,13 +761,9 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "not_business" },
-    });
+    chooseCategory(0, "not_business");
     // The share control goes with it: a line claiming nothing has no share.
     expect(screen.queryByLabelText("How much of it was for work?")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
@@ -498,19 +774,31 @@ describe("TransactionLedger — correcting one payment", () => {
 
   it("refuses to save a share outside 0..100 rather than coercing one", () => {
     vi.useFakeTimers();
+    const onSave = vi.fn(async () => true);
     render(
       <TransactionLedger
         rows={[row({ lineKey: "a" })]}
         ownership={TOKEN_OWNERSHIP}
-        onSave={vi.fn(async () => true)}
+        onSave={onSave}
       />,
     );
-    open();
-    fireEvent.change(screen.getByLabelText("How much of it was for work?"), {
-      target: { value: "500" },
-    });
+    // ⚠️ THE REFUSAL MOVED WITH THE CONTROL. There is no Save button left to
+    // disable: committing is what leaving the field does, so the proof is
+    // that leaving it wrote nothing at all.
+    typeShare(0, "500");
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("ledger-undo")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+      screen
+        .getByLabelText("How much of it was for work?")
+        .getAttribute("aria-invalid"),
+    ).toBe("true");
+    // And "Apply to all" cannot launder it onto the rest of the merchant.
+    expect(
+      screen
+        .queryByRole("button", { name: /^Apply this category/ })
+        ?.hasAttribute("disabled") ?? true,
     ).toBe(true);
   });
 
@@ -528,7 +816,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => true)}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Change this" })).toBeNull();
+    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
     expect(screen.getByTestId("ledger-row-not-editable").textContent).toContain(
       "as a whole",
     );
@@ -548,7 +836,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => true)}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Change this" })).toBeNull();
+    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
     const said = screen.getByTestId("ledger-row-not-editable").textContent;
     expect(said).toContain("sorted this merchant out yet");
     expect(said).not.toContain("as a whole");
@@ -721,13 +1009,10 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    // ⚠️ Index 1: saving row a closes its control, so row a's "Change this"
-    // is back at index 0 and row b's is the second one. Re-editing the SAME
-    // row would not exercise the flush at all.
-    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
+    // ⚠️ A DIFFERENT ROW. Re-editing the same one overwrites its own pending
+    // entry rather than flushing it, which would not exercise this at all.
+    chooseCategory(1, "other");
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
@@ -752,8 +1037,7 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={onSave}
       />,
     );
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(0, "other");
     expect(onSave).not.toHaveBeenCalled();
     await act(async () => {
       view.unmount();
@@ -834,13 +1118,37 @@ describe("TransactionLedger bulk edit", () => {
     }
   };
 
+  /**
+   * Pick a category from the "Set all" menu.
+   *
+   * ⚠️ SCOPED TO THE BULK BAR, and it has to be (22 Sep 2026): every row now
+   * carries an always-open `<select>`, whose `<option>`s have the implicit
+   * `option` role, so a document-wide `getByRole("option", …)` matches one per
+   * row as well as the menu's.
+   */
+  const chooseBulkCategory = (name: string) => {
+    fireEvent.click(
+      within(screen.getByTestId("ledger-bulk-bar")).getByRole("option", {
+        name,
+      }),
+    );
+  };
+
+  /** Change one row's own category, the way the per-row tests above do. */
+  const chooseCategory = (index: number, value: string) => {
+    fireEvent.change(
+      screen.getAllByLabelText("What was this payment for?")[index],
+      { target: { value } },
+    );
+  };
+
   it("sets several rows to one category in ONE request, once its undo window closes", async () => {
     vi.useFakeTimers();
     const fetchMock = stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "c");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
 
     // ⛔ NOTHING IS SENT INSIDE THE UNDO WINDOW — same rule as a single-row
     // edit, now that a bulk change shares its machinery.
@@ -862,7 +1170,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
     await act(async () => {
       vi.advanceTimersByTime(6000);
     });
@@ -896,7 +1204,7 @@ describe("TransactionLedger bulk edit", () => {
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
     expect(screen.getByText(/2 selected/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
 
     // Same rule as a single-row edit closing its control on Save: the
     // selection bar is replaced by the undo bar AT ONCE, well before the
@@ -911,7 +1219,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
 
     // ⛔ IT MUST NOT SAY "SAVED" — same rule Task 11 pinned for a single row.
     // Nothing has been written yet: the write is what the undo window defers.
@@ -926,7 +1234,7 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     await act(async () => {
@@ -943,10 +1251,18 @@ describe("TransactionLedger bulk edit", () => {
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
     selectRows("a", "b");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
 
-    // The optimistic change is visible at once...
-    expect(screen.getAllByText("Phone & internet")).toHaveLength(2);
+    // The optimistic change is visible at once. Read off the rows' own
+    // category cells, not the bare label: every row now renders the whole
+    // option list, so the text alone appears on all three.
+    const categories = () =>
+      screen.getAllByTestId("ledger-row-category").map((el) => el.textContent);
+    expect(categories()).toEqual([
+      "Phone & internet",
+      "Phone & internet",
+      "Materials",
+    ]);
     await act(async () => {
       vi.advanceTimersByTime(6000);
     });
@@ -955,7 +1271,7 @@ describe("TransactionLedger bulk edit", () => {
     expect(screen.getByTestId("ledger-save-error").textContent).toMatch(
       /couldn't save/i,
     );
-    expect(screen.queryByText("Phone & internet")).toBeNull();
+    expect(categories()).toEqual(["Materials", "Materials", "Materials"]);
     expect(screen.getAllByText("We suggested this")).toHaveLength(3);
   });
 
@@ -984,7 +1300,7 @@ describe("TransactionLedger bulk edit", () => {
 
     fireEvent.click(screen.getByTestId("ledger-select-all"));
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
     await act(async () => {
       vi.advanceTimersByTime(6000);
     });
@@ -1009,17 +1325,13 @@ describe("TransactionLedger bulk edit", () => {
     const fetchMock = stubFetch(true);
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(1, "other");
     // Still inside its own undo window: nothing sent yet.
     expect(fetchMock).not.toHaveBeenCalled();
 
     selectRows("a", "c");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
 
     // Starting the bulk batch flushes "b" IMMEDIATELY (its window is
     // cancelled), before the bulk batch's own window has even started
@@ -1054,18 +1366,14 @@ describe("TransactionLedger bulk edit", () => {
     const { fetchMock, resolveNext } = controllableFetch();
     render(<TransactionLedger rows={threeRows} ownership={TOKEN_OWNERSHIP} />);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Change this" })[1]);
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    chooseCategory(1, "other");
 
     // Bulk-set "a" and "c" before b's window closes: this flushes "b"
     // immediately (cancelling its window) and starts a NEW window for the
     // bulk batch — "b"'s request is already in flight at this point.
     selectRows("a", "c");
     fireEvent.click(screen.getByRole("button", { name: /set all/i }));
-    fireEvent.click(screen.getByRole("option", { name: "Phone & internet" }));
+    chooseBulkCategory("Phone & internet");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     // Resolve "b"'s request as a failure and let its revert land FIRST —
