@@ -1,29 +1,13 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { JourneyRail } from "@/components/journey/JourneyRail";
-import { Footer } from "@/components/site/Footer";
-import { Navbar } from "@/components/site/Navbar";
-import { Badge } from "@/components/ui/badge";
-import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
-import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
-import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { recordStationVisit } from "@/lib/events/station-visit";
-import {
-  furthestPosition,
-  journeyStationsFrom,
-  positionFromArtifacts,
-  stepPathFor,
-} from "@/lib/journey/stations";
 
 // Per-token live state (validity / expiry) — must never be cached.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Send us your bank statements | Quibo",
+  title: "Send us your paperwork | Quibo",
   description:
     "Securely send Quibo the bank and credit card statements behind your CIS refund.",
   // No public or shared link should be indexed.
@@ -31,38 +15,33 @@ export const metadata: Metadata = {
 };
 
 /**
- * The bank documents station of the tokenised journey.
+ * A COMPATIBILITY DOOR, NOT A STEP — and since 22 Sep 2026 that is true in BOTH
+ * worlds rather than only the stepped one.
  *
- * SPLIT OUT OF /upload/[token] ON 14 SEP 2026. That page carried both document
- * families at once while the rail modelled them as two stations, so the rail
- * was wrong about where a subbie stood and the CIS half ended with no route
- * onward. One page per station is what makes the rail literally true.
+ * This URL was a real page from 14 Sep 2026, when bank statements were split out
+ * of /upload/[token] so the rail's two document stations each had a page. Both
+ * halves of that premise have since gone: the five-station rail (#586) collapsed
+ * them into ONE `documents` station, and the consolidated `DocumentUploadCard`
+ * takes all three file families at once. So there is one Documents page again,
+ * and this path now only forwards to it — keeping old texts, bookmarks and open
+ * tabs working, which is the entire reason the route still exists.
  *
- * ⚠️ ONE ONWARD CONTROL PER WORLD, AND WHICH COMPONENT OWNS IT DIFFERS.
- * The next station, `ai_review`, is a wait rather than a task, so the route
- * onward is a link rather than a form action. Two components can draw it:
- * `ParseProgressList`'s own step gate, and (since 16 Sep 2026)
- * `StatementUploadForm`'s sent panel, which before that ended in "Add another
- * account" and nothing else — a subbie who had finished could reach the review
- * step only by reloading, which correctly re-serves this page and so disagreed
- * with a rail that had already moved on (reported as a wrong page title, not a
- * wrong page).
+ * ⚠️ THE TARGET DIFFERS BY FLAG, BECAUSE THE PAGES DO. With `TOKEN_JOURNEY_STEPPED`
+ * on, the Documents station is /upload/[token]/cis and /upload/[token] is a
+ * redirector; with it off, /upload/[token] IS the Documents page and /cis 404s.
+ * Sending the flag-off world to /cis would 404 a subbie who followed a link we
+ * texted them.
  *
- * ⛔ THEY DO NOT SIT ON DIFFERENT STATES OF THE SCREEN. An earlier version of
- * this comment claimed they did (still parsing vs. just finished sending); they
- * do not, because the list renders as soon as the poll returns the new batch's
- * files as `waiting`, which is the same moment the sent panel appears. So on
- * the stepped journey the form owns the control and the list is passed `null`
- * to say it is terminal, and while the flag is off the form's own `nextHref` is
- * withheld (/review 404s there) and the list keeps the gated Next it has today.
- * Either way exactly one control renders. Both destinations come from
- * `stepPathFor`, never a hand-built path.
+ * ⛔ TOKEN VALIDATION STAYS ABOVE THE REDIRECT. A guessed credential must look
+ * like a page that does not exist, and a redirect is itself an answer: bouncing
+ * an unknown token onward would confirm the route while telling the guesser the
+ * shape of the journey.
  *
- * ⚠️ RENDERS FOR `used` AS WELL AS `valid`. Single use is a property of the CIS
- * submission, which carries UTR, NI number and date of birth and is claimed
- * atomically. Bank statements are explicitly repeatable, one batch per account,
- * and most people reaching this page have already spent the CIS half. Expiry is
- * what bounds this, and it closes both halves.
+ * ⛔ AND NO `recordStationVisit` HERE. `redirect()` throws, so a visit recorded
+ * on this line would count a request that never rendered anything, inflating the
+ * Documents drop-off metric in the direction that looks like success — the same
+ * fix already applied to this file on 15 Sep 2026 and to the index page. The page
+ * this forwards to records the visit it actually serves.
  *
  * This route needs no addition to CONSENT.CREDENTIAL_ROUTE_PREFIXES: that list
  * matches on the `/upload` prefix, so analytics suppression is inherited.
@@ -78,212 +57,8 @@ export default async function BankUploadPage({
   // A guessed token should look like a page that does not exist.
   if (result.status === "not_found") notFound();
 
-  // Stage 4 consolidates all paperwork on the CIS route. Keep this URL as a
-  // compatibility door for old texts, bookmarks and open tabs, but serve only
-  // the one current upload page in the stepped journey. Token validation stays
-  // before the redirect so a guessed credential still reveals nothing.
-  if (TOKEN_JOURNEY_STEPPED) {
-    redirect(`/upload/${encodeURIComponent(token)}/cis`);
-  }
-
-  // Resolved through `findLeadForUnexpiredToken`, which deliberately ignores
-  // `submitted_at`: the subbie most in need of the rail is the one whose CIS
-  // half resolveToken already reports as `used`.
-  const progressLeadId =
-    result.status === "expired"
-      ? null
-      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
-
-  const artifacts = progressLeadId
-    ? await loadCaseArtefacts(progressLeadId)
-    : null;
-
-  // Records that the step was opened, which no artefact can show. BELOW the
-  // redirect check on purpose (FIX 2, 15 Sep 2026): `redirect()` throws, so
-  // recording here first would still have written a Documents visit
-  // for a request the guard immediately bounced away — inflating the
-  // drop-off metric this call exists to produce, in the direction that looks
-  // like success. Reached only for a request this page actually serves.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "documents");
-
-  const knowledge = progressLeadId
-    ? artifacts
-      ? ({ kind: "known", artifacts } as const)
-      : ({ kind: "unreadable" } as const)
-    : ({ kind: "no_lead" } as const);
-  // THE PAGE PARTICIPATES, exactly as the calculator's rail already does.
-  // Artefacts alone can leave the rail on Documents while the subbie stands on
-  // this legacy page; `furthestPosition` takes the later of the two, so
-  // being here is enough to light this station and the rail still never walks
-  // backwards.
-  const stations = artifacts
-    ? journeyStationsFrom(
-        knowledge,
-        furthestPosition("documents", positionFromArtifacts(artifacts)),
-        {
-          formReachable: PAPER_POST_FLOW_ENABLED,
-          stepped: TOKEN_JOURNEY_STEPPED,
-          // The page you are ON. The position above stays the furthest the case
-          // has reached, so the rail is still monotone; this is what stops it
-          // lighting a station you are not standing on.
-          //
-          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
-          // PASS IT UNCONDITIONALLY. This page has NO flag gate: it is the only
-          // document station that renders in the un-stepped production world
-          // too, where there is no one-page-per-station journey and the
-          // artefacts are the only honest answer to "where am I". Pinning the
-          // marker here would tell a production subbie who had already sent
-          // everything that they were back at the bank step. `/upload/[token]`
-          // omits `here` entirely for the same reason, and `/questions` is
-          // conditional exactly like this one.
-          here: TOKEN_JOURNEY_STEPPED ? "documents" : undefined,
-          nav: { kind: "token", token, here: "documents" },
-        },
-      )
-    : null;
-
-  return (
-    <main className="relative min-h-dvh overflow-hidden">
-      {/* Signature glow, anchored to the very top, behind the navbar. */}
-      <div
-        aria-hidden
-        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
-      />
-
-      <Navbar />
-
-      <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-          >
-            Secure upload
-          </Badge>
-          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Send us your bank statements
-          </h1>
-          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            Still your own private link. Add your bank statements, and your
-            credit card statements if you use one for work, and we&apos;ll find
-            what counts towards your refund.
-          </p>
-        </div>
-      </section>
-
-      {/* max-w-3xl: one measure across every step of this journey, set by the
-          questions step's GroupLines five-column row (see the comment on
-          PAGE_SHELL in app/upload/[token]/questions/page.tsx) — not a free
-          choice, so don't narrow this again without checking that floor. */}
-      <section className="mx-auto w-full max-w-3xl px-5 py-10 sm:py-14">
-        {stations && (
-          <div className="mb-10">
-            <JourneyRail stations={stations} />
-          </div>
-        )}
-
-        {/* Gated exactly like the form below, and NOT on `valid` alone: the
-            route behind it resolves the lead through
-            `findLeadForUnexpiredToken`, which answers for a `used` token, and a
-            subbie who has already sent their CIS documents is the likeliest
-            person watching this. It renders nothing until it has something true
-            to say, so it needs no second state check. */}
-        {result.status !== "expired" && (
-          // ⛔ TERMINAL ON THE STEPPED JOURNEY, BECAUSE THE FORM OWNS THE
-          // ONWARD CONTROL THERE — "ONE ONWARD CONTROL, NEVER TWO THAT
-          // DISAGREE", ParseProgressList's own rule by name. Its sent panel's
-          // "Next: see what we found" appears the moment a send finishes,
-          // which is the SAME moment this list first has something to report
-          // (the poll returns the new batch's files as `waiting`), so a step
-          // gate here would be a second control on the same screen. `null`
-          // rather than omitting the prop: omitting re-enables the legacy
-          // "Check what we found" anchor, which points at /questions and would
-          // jump a subbie straight past the review step they are meant to see
-          // next. A returning subbie who sends nothing still has a route — the
-          // rail links the `ai_review` station, /upload/<token>/review while
-          // the flag is on.
-          //
-          // ⚠️ AND THE UN-STEPPED WORLD IS LEFT EXACTLY AS IT IS. The
-          // duplication above cannot happen there: the form's own `nextHref`
-          // is withheld while the flag is off, since /review 404s. So
-          // production keeps the gated Next it has today, pointing at
-          // /questions, and this fix changes only the screen that has the
-          // defect. `stepPathFor` rather than a hand-built path, for the same
-          // reason as the form's prop below: one definition of where a subbie
-          // is sent.
-          //
-          // Safe to hand over at all because the auto-advance effect that used
-          // to navigate on mount is gone (removed 15 Sep 2026 — both
-          // production mounters already passed `autoAdvance={false}`, so
-          // removing it changed nothing live; see ParseProgressList.tsx).
-          <div className="mb-10">
-            <ParseProgressList
-              token={token}
-              nextHref={
-                TOKEN_JOURNEY_STEPPED
-                  ? null
-                  : stepPathFor("questions", token, {
-                      stepped: TOKEN_JOURNEY_STEPPED,
-                      formReachable: PAPER_POST_FLOW_ENABLED,
-                    })
-              }
-              // Gabriel, staging, 15 Sep 2026: "please hide the CIS
-              // statements that were sent in the previous step" — the
-              // subbie completed that station one page ago, and this page's
-              // own form is what they came here to use. Every other mount
-              // (review, questions) keeps the default, because those are the
-              // steps where the subbie is looking at everything we hold.
-              showCis={false}
-            />
-          </div>
-        )}
-
-        {result.status === "expired" ? (
-          <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-            <h2 className="text-xl font-bold">This link has expired</h2>
-            <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-              For your security, upload links last {UPLOAD_TOKEN_TTL_DAYS} days.
-            </p>
-            {/* Asking them to contact us is only useful with something to press,
-                and a plain anchor rather than <Link> for the same reason as every
-                other navigation off a token page: the path is a credential. */}
-            <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
-              <a href="/contact" className="underline">
-                Get in touch
-              </a>{" "}
-              and we will sort it out.
-            </p>
-          </div>
-        ) : (
-          // ⛔ NO `onDone` / `onSkip`. This is a Server Component, and passing
-          // ANY function to a Client Component prop throws at render as the
-          // masked React error #441. A no-op arrow is still a function. The
-          // form shows its own acknowledgement instead, and `nextHref` (a
-          // STRING, not a callback) gives that acknowledgement a way onward.
-          <StatementUploadForm
-            ownership={{ kind: "token", token }}
-            // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH. It is "the one
-            // definition" of where each station lives (see its doc comment), and
-            // what a second copy would drift about is where a paying customer is
-            // sent. It already returns null while the stepped journey is off —
-            // /review 404s there — so this needs no flag ternary of its own; the
-            // prop takes `string | undefined`, hence the null conversion.
-            nextHref={
-              stepPathFor("ai_review", token, {
-                stepped: TOKEN_JOURNEY_STEPPED,
-                formReachable: PAPER_POST_FLOW_ENABLED,
-              }) ?? undefined
-            }
-          />
-        )}
-
-        <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
-          Your details are encrypted and only used to check your CIS refund.
-          Never share this link with anyone else.
-        </p>
-      </section>
-
-      <Footer />
-    </main>
-  );
+  const documentsPath = TOKEN_JOURNEY_STEPPED
+    ? `/upload/${encodeURIComponent(token)}/cis`
+    : `/upload/${encodeURIComponent(token)}`;
+  redirect(documentsPath);
 }

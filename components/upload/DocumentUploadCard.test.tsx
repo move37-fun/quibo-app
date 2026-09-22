@@ -230,4 +230,159 @@ describe("DocumentUploadCard", () => {
       ),
     ).not.toBeNull();
   });
+  /**
+   * ⛔ THE DOUBLE-POST THIS CLOSES BECAME REACHABLE THE DAY THIS CARD LANDED ON A
+   * TERMINAL PAGE. The CIS zone used to stay open with its files still selected
+   * after a successful send, which was invisible while every mount passed a
+   * `reviewHref` and navigated away on success. The un-stepped production page
+   * passes none, so the subbie stays put — and a second press re-posted the same
+   * statements, storing them twice and paying to parse them twice, with nothing
+   * downstream flagging the duplicate as wrong.
+   */
+  it("closes the CIS zone after its files land, so a second press cannot re-post them", async () => {
+    // ⚠️ A FRESH Response PER CALL, NEVER ONE SHARED BY `mockResolvedValue`. A
+    // Response body can be read once, so a shared instance makes every call
+    // after the first throw inside `post`'s try, which the component correctly
+    // reports as a failed send — the test then fails for a reason that has
+    // nothing to do with what it is checking.
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCard({ reviewHref: undefined });
+
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /That's everything/ }));
+
+    expect(await screen.findByText("CIS statements sent")).toBeTruthy();
+    expect(screen.queryByLabelText("CIS statements")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Every zone has taken something, so the send button has been replaced by
+    // the reopen control and there is nothing left that could post again.
+    expect(
+      screen.queryByRole("button", { name: /That's everything/ }),
+    ).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * ⛔ THE REPLACEMENT FOR `StatementUploadForm`'s "Add another account", on the
+   * page that no longer renders that form. A subbie with a current account and a
+   * savings account has always been able to send both; after consolidation this
+   * card is the only bank door on the token journey, so without a reopen control
+   * the second account is reachable only by reloading a page nothing invites them
+   * to reload.
+   */
+  it("reopens every zone for a further batch once all three have been sent", async () => {
+    // ⚠️ A FRESH Response PER CALL, NEVER ONE SHARED BY `mockResolvedValue`. A
+    // Response body can be read once, so a shared instance makes every call
+    // after the first throw inside `post`'s try, which the component correctly
+    // reports as a failed send — the test then fails for a reason that has
+    // nothing to do with what it is checking.
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCard({ reviewHref: undefined });
+
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /That's everything/ }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send more statements" }),
+    );
+
+    expect(screen.getByLabelText("Bank statements")).toBeTruthy();
+    expect(screen.getByLabelText("CIS statements")).toBeTruthy();
+    expect(screen.getByLabelText("Credit card statements")).toBeTruthy();
+    // Consent is given per batch, so it is re-asked rather than carried over —
+    // the same posture the multi-account form this replaces takes on its reset.
+    // `aria-checked`, not `.checked`: this is Base UI's Checkbox, so the element
+    // carrying the role is not a native input and its `checked` property is
+    // undefined — which `toBe(false)` would not have caught as a wrong reading.
+    expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+
+  /**
+   * ⚠️ AND THE SECOND BATCH MUST ACTUALLY GO. Reopening the zones is worthless if
+   * `bankReady` re-closes the send button behind the bank requirement: the
+   * subbie has already sent their bank statements, so demanding another one to
+   * unlock a CIS-only follow-up would be a dead end wearing the shape of a fix.
+   * The mutant this kills is `bankReady` reading the current batch's counts
+   * rather than "a batch has been sent at some point".
+   */
+  it("lets a CIS-only second batch through after the zones are reopened", async () => {
+    // ⚠️ A FRESH Response PER CALL, NEVER ONE SHARED BY `mockResolvedValue`. A
+    // Response body can be read once, so a shared instance makes every call
+    // after the first throw inside `post`'s try, which the component correctly
+    // reports as a failed send — the test then fails for a reason that has
+    // nothing to do with what it is checking.
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCard({ reviewHref: undefined });
+
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /That's everything/ }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send more statements" }),
+    );
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis-2.pdf", 2048, 4),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+
+    const submit = screen.getByRole("button", { name: /That's everything/ });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      "/api/cis-documents/statements-by-token",
+    );
+    const body = fetchMock.mock.calls[2]?.[1]?.body as FormData;
+    expect((body.get("files") as File).name).toBe("cis-2.pdf");
+  });
+
+  /**
+   * The reopen control must not appear before there is anything to reopen, or a
+   * subbie who has sent nothing gets two competing actions on a card whose only
+   * job at that point is to take a first batch.
+   */
+  it("offers no reopen control until something has been sent", () => {
+    renderCard({ reviewHref: undefined });
+
+    expect(
+      screen.queryByRole("button", { name: "Send more statements" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /That's everything/ }),
+    ).toBeTruthy();
+  });
 });

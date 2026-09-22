@@ -135,7 +135,6 @@ export default async function CisStepPage({
         token={token}
         status={result.status}
         stations={stations}
-        stepped
         statementBatchReceived={bankStatementsReceived}
         taxYear={taxYear}
         reviewHref={
@@ -144,6 +143,12 @@ export default async function CisStepPage({
             formReachable: PAPER_POST_FLOW_ENABLED,
           }) ?? undefined
         }
+        // ⛔ NO `nextHref`, WHICH IS NOT THE SAME AS PASSING `null`. Omitted
+        // leaves the list's own "Check what we found" anchor, which is what
+        // this page has always shown; `null` would declare the list terminal
+        // and remove the only route onward for a returning subbie who sends
+        // nothing further. The card above owns the post-send route here.
+        documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
       />
 
       <Footer />

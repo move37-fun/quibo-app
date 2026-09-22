@@ -115,6 +115,40 @@ vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
     <div data-testid="bank-form" data-kind={ownership.kind} />
   ),
 }));
+// The consolidated three-zone card this page has rendered since 22 Sep 2026.
+// Its `token` is surfaced because the token IS the ownership proof on this door:
+// a mock that swallowed it would let the page hand the card nothing with nothing
+// failing here.
+vi.mock("@/components/upload/DocumentUploadCard", () => ({
+  DocumentUploadCard: ({
+    token,
+    reviewHref,
+    bankStatementsReceived,
+  }: {
+    token: string;
+    reviewHref?: string;
+    bankStatementsReceived: boolean;
+  }) => (
+    <fieldset
+      aria-label="Document upload"
+      data-testid="document-upload-card"
+      data-token={token}
+      data-review={reviewHref ?? ""}
+      data-bank-received={String(bankStatementsReceived)}
+    />
+  ),
+}));
+// `nextHref` is surfaced for the same reason the bank page's form mock surfaced
+// it: this list owns the ONE onward control on the consolidated page, so a mock
+// that dropped the prop would let the page point nowhere undetected.
+vi.mock("@/components/upload/ParseProgressList", () => ({
+  ParseProgressList: ({ nextHref }: { nextHref?: string | null }) => (
+    <div
+      data-testid="parse-progress"
+      data-next={nextHref === null ? "TERMINAL" : (nextHref ?? "DEFAULT")}
+    />
+  ),
+}));
 
 import { recordStationVisit } from "@/lib/events/station-visit";
 import UploadPage from "./page";
@@ -149,20 +183,29 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token] — both halves of one link", () => {
-  it("offers CIS documents and no longer the bank form", async () => {
+  it("offers one card for all three statement families", async () => {
     await renderPage();
-    expect(screen.getByTestId("cis-form")).toBeTruthy();
-    // Split out to /upload/[token]/bank on 14 Sep 2026 so the rail's two
-    // document stations each have a page. Two families on one page was what
-    // made the rail wrong and left the CIS half with no route onward.
+    // ⚠️ ONE CARD, NOT A CIS-ONLY FORM. Bank statements were split out to
+    // /upload/[token]/bank on 14 Sep 2026, when the rail modelled two document
+    // stations. #586 collapsed those into one `documents` station, so the split
+    // outlived its reason and left production unable to take bank or credit card
+    // statements on the page every captured subbie lands on. Both single-family
+    // forms must be absent: either one rendering here means the split is back.
+    expect(screen.getByTestId("document-upload-card")).toBeTruthy();
+    expect(screen.queryByTestId("cis-form")).toBeNull();
     expect(screen.queryByTestId("bank-form")).toBeNull();
   });
 
   it("passes the TOKEN ownership proof, never a session one", async () => {
+    // The token is the proof on this door. It is resolved server-side into a
+    // lead by the routes the card posts to; a session id here would be a second
+    // kind of proof on a page that has no session.
     await renderPage();
-    expect(screen.getByTestId("cis-form").getAttribute("data-kind")).toBe(
-      "token",
-    );
+    expect(
+      screen.getByTestId("document-upload-card").getAttribute("data-token"),
+    ).toBe("tok-1");
+    expect(screen.queryByTestId("bank-form")).toBeNull();
+    expect(screen.queryByTestId("cis-form")).toBeNull();
   });
 
   it("asks for no identity — that moved to prepare-return, after payment", async () => {
@@ -176,22 +219,17 @@ describe("/upload/[token] — both halves of one link", () => {
     expect(container.querySelector('[data-testid="identity-form"]')).toBeNull();
   });
 
-  it("still points onward once the CIS half has been used", async () => {
-    // The behaviour the whole change turns on: single-use belongs to the CIS
-    // submission, not the link. A subbie who sent their CIS documents last week must
-    // still be able to send statements through the link they already have.
+  it("still takes documents once the CIS half has been used", async () => {
+    // The behaviour the whole change turns on: single use belongs to the
+    // identity-bearing CIS submission, not to the link. A subbie who sent CIS
+    // documents last week must still be able to send statements through the link
+    // they already have — and since this page carries all three families, the
+    // old "we've already got your documents" panel would now shut them out of
+    // bank and credit card statements too, not just CIS ones.
     state.status = "used";
     await renderPage();
-    expect(screen.queryByTestId("cis-form")).toBeNull();
-    expect(screen.getByText(/already got your documents/i)).toBeTruthy();
-    // The route onward survives a spent CIS half: bank statements are
-    // repeatable and live on the next page. Queried by accessible name, not a
-    // bare href selector: the rail ALSO links /upload/tok-1/bank, and it
-    // renders earlier in the DOM, so `container.querySelector` would return
-    // the rail's own anchor instead of this continue control.
-    expect(
-      screen.getByRole("link", { name: /next: send your bank statements/i }),
-    ).toBeTruthy();
+    expect(screen.getByTestId("document-upload-card")).toBeTruthy();
+    expect(screen.queryByText(/already got your documents/i)).toBeNull();
   });
 
   it("offers nothing once the link has expired", async () => {
@@ -229,14 +267,16 @@ describe("/upload/[token] — both halves of one link", () => {
     expect(screen.queryByText(/only last a few days/i)).toBeNull();
   });
 
-  it("does not tell a subbie to message us with no way to do it", async () => {
-    // The already-used panel carried the same defect in different words ("just
-    // message Quibo"), so it gets the same route out.
-    state.status = "used";
-    const { container } = await renderPage();
-    expect(screen.getByText(/already got your documents/i)).toBeTruthy();
-    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
-  });
+  /*
+   * ⚠️ THE "already got your documents" PANEL IS GONE, so the test that pinned a
+   * /contact link inside it has gone with it rather than being rewritten to pass
+   * vacuously. That panel refused a `used` token any upload control at all, which
+   * stopped being acceptable when this page became the only place bank and credit
+   * card statements can be sent. The rule it enforced — copy that instructs must
+   * give the reader a way to act — is unchanged and still pinned on the expired
+   * panel, which is the one panel this page still renders, by "gives an expired
+   * link a way to reach a human" above.
+   */
 
   it("404s an unknown token rather than revealing anything", async () => {
     state.status = "not_found";
@@ -244,15 +284,39 @@ describe("/upload/[token] — both halves of one link", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
-  // ⚠️ REPORT 2, MADE UNHITTABLE RATHER THAN MERELY FIXED. A subbie with no CIS
-  // statements to hand still has to reach the bank step, so the control is not
-  // gated on a successful upload: there is no state in which this page ends
-  // without a route onward.
-  it("offers the way onward before anything has been uploaded", async () => {
+  /**
+   * ⛔ THE ONWARD ROUTE IS THE PROGRESS LIST'S STEP GATE, AND THE PATH MUST BE THE
+   * QUESTIONS STEP WHILE THE FLAG IS OFF.
+   *
+   * This replaces an unconditional "Next: send your bank statements" button that
+   * existed because bank statements were on a separate page. They are on this one
+   * now, so that button would point at the page the reader is already on. What
+   * took its place is the same control /upload/[token]/bank handed over before it
+   * folded into this page, so the un-stepped journey still ends where it did.
+   *
+   * ⚠️ ASSERTS THE PATH, NOT MERELY THAT SOMETHING WAS PASSED. `undefined` here
+   * would silently fall back to the list's own default anchor, and `null` would
+   * declare the list terminal and leave the page with no route onward at all —
+   * three states, two of them wrong, and the mock distinguishes all three.
+   */
+  it("hands the progress list the questions step as its onward route", async () => {
+    state.stepped = false;
+    await renderPage();
+    expect(screen.getByTestId("parse-progress").getAttribute("data-next")).toBe(
+      "/upload/tok-1/questions",
+    );
+  });
+
+  /**
+   * ⛔ AND NO `reviewHref`, EVER, FROM THIS PAGE. /review 404s while the flag is
+   * off, so navigating there on a successful send would drop a subbie who had
+   * just handed over every statement they own onto a missing page.
+   */
+  it("gives the card no review destination, because /review 404s here", async () => {
     await renderPage();
     expect(
-      screen.getByRole("link", { name: /next: send your bank statements/i }),
-    ).toBeTruthy();
+      screen.getByTestId("document-upload-card").getAttribute("data-review"),
+    ).toBe("");
   });
 
   it("marks its own station current and does not link to itself", async () => {
@@ -415,12 +479,13 @@ describe("/upload/[token] — the journey rail", () => {
  * still serve today's CIS page exactly as it does above, unchanged.
  */
 describe("/upload/[token] — the redirector", () => {
-  it("still renders the CIS page while the stepped journey is off", async () => {
+  it("still renders the Documents page while the stepped journey is off", async () => {
     state.stepped = false;
     const { container } = await renderPage();
-    expect(
-      within(container).getByText(/Send us your CIS documents/i),
-    ).toBeTruthy();
+    // The consolidated heading, not "Send us your CIS documents": this page
+    // takes all three families now, so a CIS-only title would be false.
+    expect(within(container).getByText(/Send us your paperwork/i)).toBeTruthy();
+    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
     expect(redirectSpy).not.toHaveBeenCalled();
   });
 

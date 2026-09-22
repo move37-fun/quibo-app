@@ -5,6 +5,7 @@ import { Navbar } from "@/components/site/Navbar";
 import { CisStepBody } from "@/components/upload/CisStepBody";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -14,17 +15,22 @@ import {
   positionFromArtifacts,
   stepPathFor,
 } from "@/lib/journey/stations";
+import { getLeadStore } from "@/lib/leads/store";
+import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Upload your CIS documents | Quibo",
-  // CIS statements only. The identity questions (UTR, NI number) left this page
-  // on 10 Sep 2026 and the bank statements left it on 14 Sep 2026, so the old
-  // wording described a page that no longer exists.
+  // ⚠️ ALL THREE FAMILIES AGAIN SINCE 22 SEP 2026, matching /upload/[token]/cis.
+  // The identity questions (UTR, NI number) left this page on 10 Sep 2026 and
+  // have not come back; the bank statements left on 14 Sep 2026 and HAVE, along
+  // with credit card statements. A CIS-only title is the kind of copy this
+  // repo's corrections list exists to catch: it describes a page that stopped
+  // existing, and it is the first thing a subbie sees in their browser tab.
+  title: "Send us your paperwork | Quibo",
   description:
-    "Securely send Quibo your CIS statements on your own private link.",
+    "Securely send Quibo your CIS, bank and card statements on your own private link.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
@@ -56,6 +62,16 @@ export default async function UploadPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
+  // Read for the SAME reasons /upload/[token]/cis reads them, now that this page
+  // renders the same consolidated card: the tax year labels the coverage strip,
+  // and persisted bank statements are what let the card's send button open for a
+  // returning subbie who has already sent them and only wants to add a CIS one.
+  const taxYear = progressLeadId
+    ? await getLeadStore().taxYearFor(progressLeadId)
+    : null;
+  const bankStatementsReceived = progressLeadId
+    ? await hasPersistedBankStatements(getBankStatementStore(), progressLeadId)
+    : false;
 
   // ⛔ THE REDIRECTOR IS THE WHOLE POINT OF THE STEPPED JOURNEY. Every link we
   // have ever sent points at /upload/<token>: the estimate page's onward button,
@@ -155,11 +171,43 @@ export default async function UploadPage({
 
       <Navbar />
 
+      {/* ⚠️ THE CONSOLIDATED CARD, IN BOTH WORLDS SINCE 22 SEP 2026. This page
+          used to render a CIS-only form and point onward to a separate
+          /upload/[token]/bank page, so production's Documents station was two
+          pages while staging's was one, and a subbie could not hand over all
+          three file families in a single go. `CisStepBody` now has one layout;
+          what the flag still decides is only where this page points afterwards,
+          and that is computed here, where the flag actually is.
+
+          ⛔ NO `reviewHref`, ON EITHER SIDE OF THE FLAG, AND THAT IS NOT AN
+          OVERSIGHT. /review 404s while the flag is off; and while it is on, the
+          redirector above has already sent anyone with placeable artefacts to a
+          real station page, so this line is reached only for a token whose
+          artefacts could not place it anywhere (expired, no lead, unreadable) —
+          precisely the case that has nothing for a review step to show. The
+          card stays put and shows its own acknowledgement instead. */}
       <CisStepBody
         token={token}
         status={result.status}
         stations={stations}
-        stepped={TOKEN_JOURNEY_STEPPED}
+        statementBatchReceived={bankStatementsReceived}
+        taxYear={taxYear}
+        // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH: one definition of
+        // where each station lives. With the flag off this is the questions
+        // step, which is the same destination /upload/[token]/bank handed to
+        // this list before it folded into this page, so the un-stepped journey
+        // still ends where it always did. With the flag on it is omitted, which
+        // leaves the list's own default anchor rather than declaring it
+        // terminal — see `ParseProgressNext` for why the two differ.
+        nextHref={
+          TOKEN_JOURNEY_STEPPED
+            ? undefined
+            : stepPathFor("questions", token, {
+                stepped: TOKEN_JOURNEY_STEPPED,
+                formReachable: PAPER_POST_FLOW_ENABLED,
+              })
+        }
+        documentUploadHref={`/upload/${encodeURIComponent(token)}#bank-statements`}
       />
 
       <Footer />
