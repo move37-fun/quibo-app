@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Badge } from "@/components/ui/badge";
 import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -133,7 +134,13 @@ export function CisStepBody({
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+      {/* ⚠️ WAS `max-w-xl` UNTIL 22 SEP 2026, roughly 40% narrower than every
+          other step of this journey, which is what made the Documents step
+          read as a different page. It sat outside
+          test/journey-shell-width.test.ts's page list (the shell lives in this
+          component, not in either route), so nothing caught it. That test now
+          covers this file too. */}
+      <section className={JOURNEY_PAGE_SHELL}>
         {/* ABOVE the rail: the money and the greeting are why the subbie is
             here, the rail is only where they are. The header renders nothing
             when it has nothing to say, so no wrapper spacing is needed. */}
