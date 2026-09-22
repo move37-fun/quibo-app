@@ -123,6 +123,24 @@ export type CaseProposals =
        * storage reference on a customer screen.
        */
       batchId: string;
+
+      /**
+       * What those documents are called, in `sourceFileIndex` order.
+       *
+       * ⚠️ A NAME IS NOT A PATH. The route still refuses a client-supplied
+       * storage path and resolves it server-side from the batch id plus an
+       * index, so this is a LABEL for a control and never an address. The
+       * names are already printed on this very page by `ParseProgressList`'s
+       * own document list, so this adds no disclosure: it puts the name where
+       * the payment is.
+       *
+       * ⛔ THE NEWEST CONTRIBUTING BATCH'S ONLY, matching `batchId` above and
+       * for the reason recorded there: a `sourceFileIndex` addresses ONE
+       * batch's file list, so a name from another batch would label a payment
+       * with a document it did not come from.
+       */
+      fileNames: readonly string[];
+
       /**
        * How many documents these questions were built from, and when they
        * arrived — so the screen can NAME the case it is showing.
@@ -225,6 +243,7 @@ export async function loadCaseProposals(
     batchId: string;
     lines: readonly CandidateLine[];
     fileCount: number;
+    fileNames: readonly string[];
     uploadedAt: string;
     blockedFamilies: readonly BlockedFamily[];
   }[] = [];
@@ -347,6 +366,9 @@ export async function loadCaseProposals(
         (statement) => indexByStatement.get(statement) ?? null,
       ),
       fileCount: batch.files.length,
+      // Index-aligned with `files` by construction, which is what
+      // `sourceFileIndex` indexes into.
+      fileNames: batch.files.map((f) => f.name),
       uploadedAt: batch.uploadedAt,
       // Straight off the verdict already in hand for THIS batch — never a
       // second derivation, so this can never disagree with which family
@@ -385,6 +407,7 @@ export async function loadCaseProposals(
     missingMerchantKeys: summary.missingMerchantKeys,
     // The batch every surviving `sourceFileIndex` is an index into.
     batchId: newest.batchId,
+    fileNames: newest.fileNames,
     fileCount: contributing.reduce((total, b) => total + b.fileCount, 0),
     // ⚠️ THE NEWEST CONTRIBUTING BATCH'S. In the common case every batch was
     // posted seconds apart by one submit, so this is simply when they

@@ -183,6 +183,7 @@ describe("loadCaseProposals", () => {
       // real document of theirs from a batch these proposals were not
       // actually built from.
       batchId: "batch-1",
+      fileNames: ["file-0"],
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -412,6 +413,7 @@ describe("loadCaseProposals", () => {
       proposals: [PROPOSAL],
       missingMerchantKeys: [],
       batchId: "batch-1",
+      fileNames: ["file-0", "file-1"],
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Carried straight off the verdict, never re-derived — see the module
@@ -657,6 +659,7 @@ describe("loadCaseProposals", () => {
       proposals: [],
       missingMerchantKeys: ["some-merchant"],
       batchId: "batch-1",
+      fileNames: ["file-0"],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Nothing was blocked in this fixture — `readyVerdict`'s default.

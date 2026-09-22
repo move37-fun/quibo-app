@@ -471,16 +471,28 @@ export default async function TokenQuestionsPage({
             />
 
             {/*
-              ⛔ `batchId={null}`, DELIBERATELY. The provider's only job is
-              minting a signed URL to open the statement behind a figure, via
-              the SESSION-gated /api/dashboard/documents/file-url. This page has
-              no session, and handing a whole bank statement to anyone holding a
-              forwarded link is a materially bigger disclosure than the merchant
-              names and totals the cards already show. Null short-circuits it
-              before any fetch, so the cards render with the "open statement"
-              affordance simply absent.
+              ⛔ THIS PASSED `batchId={null}` UNTIL 22 SEP 2026, AND THE
+              REVERSAL IS DELIBERATE. The reasoning for the null was that
+              /api/dashboard/documents/file-url was SESSION-gated, this page
+              has no session, and handing a whole bank statement to anyone
+              holding a forwarded link is a materially bigger disclosure than
+              the merchant names and totals the cards already show.
+
+              The first half stopped being true: the route now takes the same
+              `CaseOwnership` proof as the rest of this journey. The second
+              half is answered by what the same link already opens, which is
+              a charge, a saved card, the SA100 identity details and the
+              finished return. A link that can file a return but not show the
+              statement it was built from asks the subbie to check our
+              transcription against a document we will not let them see. The
+              full argument, and everything that did NOT loosen with it, lives
+              on the route.
             */}
-            <StatementOpenerProvider leadId={leadId} batchId={null}>
+            <StatementOpenerProvider
+              ownership={{ kind: "token", token }}
+              batchId={loaded.kind === "ready" ? loaded.batchId : null}
+              fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+            >
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
                   totals it qualifies, and excludes the always-open card by id

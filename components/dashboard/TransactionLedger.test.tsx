@@ -85,7 +85,10 @@ describe("TransactionLedger", () => {
     // so a test asserting visibility from sourceFileIndex alone needs a real
     // opener present, exactly as GroupLines' own equivalent test does.
     render(
-      <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+      >
         <TransactionLedger
           rows={[
             row({ lineKey: "a", sourceFileIndex: 0 }),
