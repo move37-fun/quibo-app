@@ -343,6 +343,9 @@ export default async function QuestionsPage({
   // reconciled batch, so no document to address — and an index into the wrong batch
   // would open a real file of theirs with nothing on screen to reveal the mix-up.
   const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
+  // The batch's own file names, so the per-payment control can say WHICH
+  // document it opens rather than the bare word "Statement".
+  const sourceFileNames = loaded.kind === "ready" ? loaded.fileNames : [];
 
   // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
   // call. `/upload/[token]/questions` runs the IDENTICAL derivation, differing
@@ -498,8 +501,9 @@ export default async function QuestionsPage({
               a wait the customer cannot see the end of. Same for the form —
               "Anything else?" is answerable with no processed statement at all. */}
           <StatementOpenerProvider
-            leadId={selectedCase.leadId}
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
+            fileNames={sourceFileNames}
           >
             {changePanel}
             {correctionForm}
@@ -587,8 +591,9 @@ export default async function QuestionsPage({
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
           <StatementOpenerProvider
-            leadId={selectedCase.leadId}
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
+            fileNames={sourceFileNames}
           >
             <AuthorizationFlow
               // The session proof, spelled out. `AuthorizationFlow` now serves
@@ -667,8 +672,9 @@ export default async function QuestionsPage({
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
         <StatementOpenerProvider
-          leadId={selectedCase.leadId}
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
           batchId={sourceBatchId}
+          fileNames={sourceFileNames}
         >
           {changePanel}
           {correctionForm}
@@ -717,8 +723,9 @@ export default async function QuestionsPage({
         </p>
       ) : null}
       <StatementOpenerProvider
-        leadId={selectedCase.leadId}
+        ownership={{ kind: "session", leadId: selectedCase.leadId }}
         batchId={sourceBatchId}
+        fileNames={sourceFileNames}
       >
         <ExpenseFormPage
           ownership={sessionOwnership}

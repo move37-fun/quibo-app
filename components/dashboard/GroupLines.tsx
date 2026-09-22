@@ -13,7 +13,7 @@ import {
 } from "@/config/expense-categories";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { formatPence } from "@/lib/statement-parse/money";
-import { useStatementOpener } from "./StatementOpener";
+import { useStatementName, useStatementOpener } from "./StatementOpener";
 
 /**
  * The individual payments behind a merchant group, behind a disclosure.
@@ -140,7 +140,10 @@ export function GroupLines({
                       "Not yet classified")}
                 </span>
                 {/* Lets the subbie check our transcription against their own
-                  statement — the document behind the figure, not just the figure. */}
+                  statement — the document behind the figure, not just the figure.
+                  It NAMES the document (22 Sep 2026, Gabriel): "Statement"
+                  told a subbie with four accounts nothing about which one
+                  this payment came off. */}
                 <StatementLink fileIndex={line.sourceFileIndex ?? null} />
               </div>
             </li>
@@ -169,6 +172,9 @@ export function GroupLines({
  */
 function StatementLink({ fileIndex }: { fileIndex: number | null }) {
   const openStatement = useStatementOpener();
+  // ⚠️ FALLS BACK TO THE OLD WORD, never to an empty control. A page that
+  // supplies no names still renders exactly what it rendered before.
+  const name = useStatementName(fileIndex);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -184,6 +190,9 @@ function StatementLink({ fileIndex }: { fileIndex: number | null }) {
         variant="subtle-link"
         size="xs"
         disabled={opening}
+        // The visible label is the file name, which says WHICH document but
+        // not that pressing it opens one. The accessible name says both.
+        aria-label={name ? `Open ${name}` : undefined}
         onClick={() => {
           setError(null);
           setOpening(true);
@@ -200,7 +209,7 @@ function StatementLink({ fileIndex }: { fileIndex: number | null }) {
             .finally(() => setOpening(false));
         }}
       >
-        {opening ? "Opening…" : "Statement"}
+        {opening ? "Opening…" : (name ?? "Statement")}
       </Button>
       {error ? (
         <span className="mt-0.5 block text-destructive text-xs">{error}</span>

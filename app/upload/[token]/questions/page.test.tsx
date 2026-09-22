@@ -301,6 +301,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       missingMerchantKeys: [],
       blockedFamilies: [],
       batchId: "batch-1",
+      fileNames: ["march.pdf"],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -342,6 +343,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       missingMerchantKeys: [],
       blockedFamilies: [],
       batchId: "batch-1",
+      fileNames: ["march.pdf"],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -630,6 +632,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       missingMerchantKeys: [],
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
+      fileNames: ["march.pdf"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -660,6 +663,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       missingMerchantKeys: [],
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
+      fileNames: ["march.pdf"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -700,6 +704,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       missingMerchantKeys: [],
       blockedFamilies: [],
       batchId: "batch-1",
+      fileNames: ["march.pdf"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });

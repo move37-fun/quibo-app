@@ -30,7 +30,7 @@ import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CATEGORY_SELECT_CLASS, CategoryOptions } from "./CategoryOptions";
-import { useStatementOpener } from "./StatementOpener";
+import { useStatementName, useStatementOpener } from "./StatementOpener";
 
 /** The correction a row's control posts. */
 interface LedgerEdit {
@@ -1109,6 +1109,9 @@ function provenanceLabel(source: LedgerRow["source"]): string {
  */
 function StatementCell({ fileIndex }: { fileIndex: number | null }) {
   const openStatement = useStatementOpener();
+  // Same fallback and the same reasoning as `GroupLines`' own link: these two
+  // controls must never disagree about what they offer.
+  const name = useStatementName(fileIndex);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1124,6 +1127,9 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
         variant="subtle-link"
         size="xs"
         disabled={opening}
+        // The visible label is the file name, which says WHICH document but
+        // not that pressing it opens one. The accessible name says both.
+        aria-label={name ? `Open ${name}` : undefined}
         onClick={() => {
           setError(null);
           setOpening(true);
@@ -1138,7 +1144,7 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
             .finally(() => setOpening(false));
         }}
       >
-        {opening ? "Opening…" : "Statement"}
+        {opening ? "Opening…" : (name ?? "Statement")}
       </Button>
       {error ? (
         <span className="mt-0.5 block text-destructive text-xs">{error}</span>

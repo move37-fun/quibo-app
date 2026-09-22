@@ -47,6 +47,9 @@ const state = vi.hoisted(() => ({
   }[],
   signedUrl: "https://signed.example/a.pdf" as string | null,
   auditRecorded: true,
+  /** The one token `findLeadForUnexpiredToken` resolves; anything else is null. */
+  liveToken: "tok-live",
+  tokenLeadId: "lead-1" as string | null,
 }));
 
 const auditCalls = vi.hoisted(() => ({
@@ -73,6 +76,13 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({ getBatch: async () => state.batch }),
+}));
+
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: async (token: string) =>
+      token === state.liveToken ? state.tokenLeadId : null,
+  }),
 }));
 
 vi.mock("@/lib/admin/files", () => ({
@@ -140,6 +150,8 @@ beforeEach(() => {
   state.cisFiles = [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }];
   state.signedUrl = "https://signed.example/a.pdf";
   state.auditRecorded = true;
+  state.liveToken = "tok-live";
+  state.tokenLeadId = "lead-1";
   auditCalls.entries = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -330,5 +342,129 @@ describe("POST /api/dashboard/documents/file-url", () => {
       action: "file_opened",
       outcome: "failed",
     });
+  });
+});
+
+/**
+ * The TOKEN door, added 22 Sep 2026.
+ *
+ * ⛔ WHAT THESE PIN IS THAT NOTHING BELOW THE OWNERSHIP SWITCH LOOSENED. The
+ * token proves the CASE and never the PERSON, so the lead comes from the token
+ * alone, a body-supplied lead id is ignored on this branch, the refusals stay
+ * indistinguishable, and the disclosure is still fail-closed on its audit row.
+ */
+describe("POST /api/dashboard/documents/file-url — the token door", () => {
+  const tokenStatement = {
+    ownership: { kind: "token", token: "tok-live" },
+    kind: "statement",
+    groupId: "batch-1",
+    index: 0,
+  };
+
+  it("mints a signed URL for the holder of a live upload link", async () => {
+    const res = await post(tokenStatement);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      url: "https://signed.example/a.pdf",
+    });
+  });
+
+  it("needs no session at all, which is the whole point of the branch", async () => {
+    state.profile = null;
+
+    const res = await post(tokenStatement);
+
+    expect(res.status).toBe(200);
+  });
+
+  it("stays open when the dashboard flag is off", async () => {
+    // ⛔ The token journey must not go dark when the dashboard does. Same rule
+    // the answers and dispositions routes already follow.
+    flags.customerDashboardEnabled = false;
+
+    const res = await post(tokenStatement);
+
+    expect(res.status).toBe(200);
+  });
+
+  it("404s an unknown or expired token, with the same body as every other refusal", async () => {
+    const res = await post({
+      ...tokenStatement,
+      ownership: { kind: "token", token: "tok-dead" },
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ ok: false, error: "Not found." });
+  });
+
+  it("IGNORES a lead id sent alongside the token", async () => {
+    // ⛔ THE WHOLE ATTACK. A caller pairing someone else's lead id with their
+    // own token must reach their own case, never the named one. The batch
+    // belongs to lead-1 and the token resolves to lead-1, so a route that read
+    // the body's lead id would fail the second check and 404 here.
+    state.tokenLeadId = "lead-1";
+
+    const res = await post({ ...tokenStatement, leadId: "lead-someone-else" });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a batch belonging to a different case, even with a live token", async () => {
+    // The second check, unchanged: the batch's own lead must equal the lead
+    // the token resolved to.
+    state.batch = {
+      id: "batch-1",
+      leadId: "lead-2",
+      files: [{ path: "lead-2/batch-1/a.pdf" }],
+    };
+
+    const res = await post(tokenStatement);
+
+    expect(res.status).toBe(404);
+  });
+
+  it("records the disclosure against the LEAD, with no actor and its own via", async () => {
+    await post(tokenStatement);
+
+    const entry = auditCalls.entries.at(-1);
+    expect(entry).toMatchObject({
+      action: "file_opened",
+      leadId: "lead-1",
+      // Null, not a fabricated profile: the token proves the case, never the
+      // person. The same split `POST /api/dashboard/dispositions` makes when
+      // it leaves `decidedByProfileId` null.
+      actor: null,
+    });
+    // ⛔ AND NOT `systemActor`, which would file a subbie's own read as the
+    // automatic pipeline's.
+    expect(entry?.systemActor).toBeUndefined();
+    expect((entry?.metadata as { via?: string } | undefined)?.via).toBe(
+      "token_journey",
+    );
+  });
+
+  it("withholds the URL when the disclosure could not be recorded", async () => {
+    state.auditRecorded = false;
+
+    const res = await post(tokenStatement);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "audit_unavailable" });
+  });
+
+  it("never puts the token in a log line", async () => {
+    // The token IS the upload link. This branch is the one that has one, and
+    // the withheld-disclosure path is where a careless log would print it.
+    state.auditRecorded = false;
+    const logged: unknown[][] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args);
+    });
+
+    await post(tokenStatement);
+
+    expect(JSON.stringify(logged)).not.toContain("tok-live");
   });
 });
