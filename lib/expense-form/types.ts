@@ -268,4 +268,31 @@ export interface ExpenseForm {
    * `CapitalAllowanceComponents` carries two totals and no sum.
    */
   heldTotalPence: Pence;
+  /**
+   * Whether anything is held whose amount we CANNOT STATE YET.
+   *
+   * ⛔ THIS IS WHY A ZERO `heldTotalPence` IS AMBIGUOUS, AND IT IS NOT
+   * DERIVABLE FROM THE TOTALS. A held card whose `possiblePence` is null adds
+   * nothing to the sum, so zero means "we cannot put a figure on it" when this
+   * is true and a real nil when it is false. Callers that print the held total
+   * must branch on THIS, never on a question count: the runner remainder is
+   * blind to a card held on a question the card itself carries (Arco's
+   * clothing type), which is how a bare "£0.00" reached a subbie's screen.
+   *
+   * ⚠️ DERIVED IN `buildExpenseForm`, EXCLUDING THE ALWAYS-OPEN CARD BY ID.
+   * Do not re-derive it at a call site by filtering on `statementTotalPence`:
+   * "Anything else?" is not the only card that can be held with nothing found
+   * on a statement — a subbie with a vehicle on record and no motor spending
+   * yet gets a vehicle card with a zero statement total, and that one IS a
+   * real unquantifiable hold.
+   */
+  hasUnquantifiedHold: boolean;
 }
+
+/**
+ * The one card that is always present, always optional and never outstanding.
+ *
+ * Exported so the places that must single it out agree on the string. It was
+ * written out by hand in three modules, and the fourth got it wrong.
+ */
+export const ALWAYS_OPEN_CARD_ID = "additional_expenses";

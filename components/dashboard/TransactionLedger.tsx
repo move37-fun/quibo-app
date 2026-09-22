@@ -120,6 +120,7 @@ export function TransactionLedger({
   rows,
   initialFilter,
   ownership,
+  ownerCardId,
   onSave,
   onSaved,
   onUnsettledChange,
@@ -136,6 +137,23 @@ export function TransactionLedger({
    * mount of this component unchanged.
    */
   ownership?: CaseOwnership;
+  /**
+   * The `data-card-id`/`id` of the `ExpenseCard` this ledger is mounted
+   * inside, if any — what a `decided_as_a_whole` row's "Go to that question"
+   * control scrolls to and focuses. Deliberately NOT derived from
+   * `row.merchantKey`: a vehicle-aggregated card's id is the vehicle's own
+   * id, not any one member merchant's, so every row under it would target a
+   * card that does not exist (fix round 1, Gabriel — the pointer was dead
+   * exactly where a vehicle-apportioned refusal made it most needed).
+   *
+   * Optional because not every mount has a single owning card:
+   * `AuthorizationSummary` groups its ledger by tax category, which can span
+   * several merchant groups — even several different `ExpenseCard`s — in one
+   * mount, so there is no single id to supply. Omitting it suppresses the
+   * pointer rather than falling back to `row.merchantKey`; a control that
+   * resolves to nothing is worse than none (see `StatementCell` below).
+   */
+  ownerCardId?: string;
   /** Test seam. Production callers leave this alone — see the module doc. */
   onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
   /** Called after a deferred write lands, so figure summaries can recompute. */
@@ -630,6 +648,7 @@ export function TransactionLedger({
                   }}
                   onCancel={() => setEditing(null)}
                   onSave={save}
+                  ownerCardId={ownerCardId}
                 />
               </div>
             </div>
@@ -674,6 +693,7 @@ function EditCell({
   onOpen,
   onCancel,
   onSave,
+  ownerCardId,
 }: {
   row: LedgerRow;
   editable: boolean;
@@ -681,6 +701,7 @@ function EditCell({
   onOpen: () => void;
   onCancel: () => void;
   onSave: (edit: LedgerEdit) => void;
+  ownerCardId?: string;
 }) {
   // `NOT_BUSINESS` is the sentinel for "not for the business"; a real category
   // shows as itself. Seeded from what the row currently says, so opening the
@@ -705,9 +726,89 @@ function EditCell({
   if (!editable) return null;
 
   if (row.notEditableReason !== null) {
+    const reason = row.notEditableReason;
     return (
-      <span data-testid="ledger-row-not-editable" className="shrink-0">
-        {NOT_EDITABLE_COPY[row.notEditableReason]}
+      // `whitespace-normal break-words`, not `shrink-0`: this sentence is
+      // long enough that a narrow row needs it to wrap rather than push the
+      // flex row wider than its card.
+      <span
+        data-testid="ledger-row-not-editable"
+        className="whitespace-normal break-words"
+      >
+        {NOT_EDITABLE_COPY[reason]}
+        {/* Only `decided_as_a_whole` gets a pointer, and only when this
+            mount knows which card owns the row (`ownerCardId`): a
+            merchant-level question genuinely exists for it (server-enforced
+            by `POST /api/dashboard/dispositions`'s own group-decided
+            refusal), so the control points somewhere real. `not_classified`
+            gets none — there is nothing yet to point at. Two kinds of mount
+            get none either, on the same principle (fix round 1, Gabriel): a
+            control that resolves to nothing is worse than no control. One is
+            a ledger with no single owning card (`AuthorizationSummary`'s,
+            which groups by tax category and can span several merchant
+            groups, even several different cards, in one mount). The other is
+            a card with no focusable field at all: `ExpenseCardView`
+            withholds `ownerCardId` there. That is narrower than "an
+            `askedBelow` card": `askedBelow` also goes true on a card that DOES
+            carry an answerable field for a different outstanding question
+            (e.g. a rescued personal-spend card with one visible
+            `personal_category` control), and such a card still gets an
+            `ownerCardId`, so this pointer is not suppressed on it. The rule
+            itself is unchanged; this only makes the refusal act on something
+            real when there is one. */}
+        {reason === "decided_as_a_whole" && ownerCardId ? (
+          <>
+            {" "}
+            <Button
+              type="button"
+              variant="subtle-link"
+              size="xs"
+              onClick={() => {
+                // Best-effort scroll-and-focus, mirroring ExpenseFormPage's
+                // "Confirm answers" precedent: walk `[data-card-id]` and
+                // compare with `getAttribute` rather than build a CSS
+                // selector from the key, which can carry spaces. Targets the
+                // MOUNTING card's own id (`ownerCardId`), never
+                // `row.merchantKey`: a vehicle-aggregated card's id is the
+                // vehicle's own id, not any one member merchant's, so every
+                // row inside it would have targeted a card that does not
+                // exist — dead exactly on the apportioned groups that
+                // produce this refusal in the first place (fix round 1,
+                // Gabriel).
+                //
+                // ⚠️ THE CARD IS ALWAYS MOUNTED WHEN THIS RUNS, so "its
+                // category is collapsed" is NOT the no-op to worry about
+                // (an earlier version of this comment said it was): this
+                // ledger is a descendant of that very card, so reading the
+                // sentence above means every ancestor is already open. What
+                // can genuinely yield nothing is a card with no answerable
+                // `[data-slot="field"]` control at all: `ExpenseCardView`
+                // passes no `ownerCardId` for a card with zero VISIBLE
+                // fields, so the control is not rendered at all rather than
+                // rendered dead. That gate is `visible.length === 0`, not
+                // `askedBelow`: a card can be `askedBelow` (its OTHER
+                // outstanding question has no field here) while still
+                // carrying a visible field for THIS one, and such a card
+                // does get an `ownerCardId`. The href below therefore always
+                // resolves too. Anything left is defensive: the walk simply
+                // finds no control and the sentence above has already told
+                // the subbie what to do instead.
+                const cards =
+                  document.querySelectorAll<HTMLElement>("[data-card-id]");
+                for (const el of cards) {
+                  if (el.getAttribute("data-card-id") !== ownerCardId) continue;
+                  el.querySelector<HTMLElement>(
+                    '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
+                  )?.focus();
+                  break;
+                }
+              }}
+              render={<a href={`#${ownerCardId}`} />}
+            >
+              Go to that question
+            </Button>
+          </>
+        ) : null}
       </span>
     );
   }

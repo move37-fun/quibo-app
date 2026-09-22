@@ -65,10 +65,11 @@ import {
   workUseFromPence,
 } from "@/lib/expense-form/percent";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
-import type {
-  CardAnswerValue,
-  CardField,
-  ExpenseCard,
+import {
+  ALWAYS_OPEN_CARD_ID,
+  type CardAnswerValue,
+  type CardField,
+  type ExpenseCard,
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
@@ -125,6 +126,19 @@ export interface ExpenseCardViewProps {
    * 404/409 the moment it tries to save.
    */
   ownership?: CaseOwnership;
+  /**
+   * Suppress this card's own `<CardTitle>`.
+   *
+   * ⚠️ PURELY DE-DUPLICATION, and OPTIONAL so every existing mounter keeps
+   * rendering exactly what it renders today. `card.title` is a CATEGORY-level
+   * string (`CARD_TITLES[presentationCategory]`), so once `CategoryCardGroup`
+   * puts three merchants' cards under one category trigger the same words
+   * appear four times in a column. The group passes this only where the card's
+   * title genuinely repeats the group's — never blindly — because a vehicle
+   * card titles itself "Van costs" against a "Vehicle costs" group and that
+   * difference is information, not noise.
+   */
+  hideTitle?: boolean;
 }
 
 /**
@@ -147,10 +161,21 @@ function GroupLedgerDisclosure({
   group,
   rows,
   ownership,
+  ownerCardId,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
   ownership: CaseOwnership | undefined;
+  // The enclosing `ExpenseCard`'s own id — see `TransactionLedger`'s
+  // `ownerCardId` doc comment. Always the card this group lives on, even for
+  // a vehicle-aggregated card whose id is the vehicle's, not this group's
+  // own merchant key.
+  //
+  // `undefined` where that card has nothing to point at: a card with zero
+  // VISIBLE fields (not merely an `askedBelow` card, see the call site's
+  // comment for why those two are not the same set) has no control for a
+  // pointer aimed here to land on.
+  ownerCardId: string | undefined;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -175,6 +200,7 @@ function GroupLedgerDisclosure({
           rows={rows}
           initialFilter={{ merchantKey: group.merchantKey }}
           ownership={ownership}
+          ownerCardId={ownerCardId}
         />
       </CollapsibleContent>
     </Collapsible>
@@ -1704,7 +1730,7 @@ function pendingConfirmDraft(
  * is not being read.
  */
 function cardStatusLine(card: ExpenseCard): string {
-  if (card.id === "additional_expenses") return FORM_COPY.optional;
+  if (card.id === ALWAYS_OPEN_CARD_ID) return FORM_COPY.optional;
   const explicit = primaryChoiceValue(card);
   const choice = explicit ?? (card.status === "ready_for_draft" ? "all" : null);
   const pence = card.claimablePence ?? card.possiblePence ?? 0;
@@ -1756,7 +1782,7 @@ function exclusionOnlyCopy(card: ExpenseCard): string | null {
  * an unanswered question they do not have.
  */
 function needsAnswer(card: ExpenseCard): boolean {
-  return card.status === "needs_answer" && card.id !== "additional_expenses";
+  return card.status === "needs_answer" && card.id !== ALWAYS_OPEN_CARD_ID;
 }
 
 export function ExpenseCardView({
@@ -1767,6 +1793,7 @@ export function ExpenseCardView({
   onSavePair,
   ledgerRows = [],
   ownership,
+  hideTitle = false,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
   // Computed once for the card, from the SAME draft map `visibleCardFields`
@@ -1779,12 +1806,21 @@ export function ExpenseCardView({
     <Card
       data-slot="expense-card"
       data-card-id={card.id}
+      // Real DOM id, not just the `data-card-id` marker: this is what lets
+      // a same-page `href="#${ownerCardId}"` (the ledger's "go to that
+      // question" pointer, `TransactionLedger.tsx`, targeting THIS card's
+      // own id) fragment-navigate here when the card happens to already be
+      // mounted.
+      id={card.id}
       className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
     >
       <CardHeader>
         <div className="flex items-baseline justify-between gap-4">
           <div className="flex items-center gap-2">
-            <CardTitle>{card.title}</CardTitle>
+            {/* Default is unchanged: every caller that passes nothing still
+                gets the title. Only a grouped mount suppresses it, and only
+                when the group heading already says the same words. */}
+            {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
             {outstanding ? (
               <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
             ) : null}
@@ -1805,6 +1841,23 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
+            // ⛔ SUPPRESSED WHEN THE CARD HAS NO FOCUSABLE FIELD, NOT WHENEVER
+            // `askedBelow` IS TRUE. The two sets overlap but are not equal:
+            // `askedBelow` is `.some()` over the card's outstanding question
+            // ids (lib/expense-form/build.ts `askedBelowFrom`) and goes true
+            // the moment ANY one of them has no field here, even when the
+            // card also carries an answerable field for a DIFFERENT question:
+            // a rescued personal-spend card is the concrete counter-example
+            // (`askedBelow: true` with one visible `personal_category` field,
+            // confirmed by direct execution, not just reading). Gating on
+            // `askedBelow` there suppressed a working "go to that question"
+            // pointer for a field that was right there on the card. `visible`
+            // (computed above, from the same draft map `visibleCardFields`
+            // reads) is the faithful proxy for "no `[data-slot="field"]`
+            // element will render on this card", which is exactly what the
+            // focus walk below queries for, so zero visible fields, not the
+            // broader `askedBelow`, is the real "nothing to focus" condition.
+            ownerCardId={visible.length === 0 ? undefined : card.id}
           />
         ))}
         {/* The two exclusion reasons with no field at all (see the function's

@@ -34,6 +34,11 @@ export const FORM_COPY = {
   // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
   // counts (and the one card excluded from it).
   needsAnswerBadge: "Needs your answer",
+  // The settled side of `CategoryCardGroup`'s trigger line: reused rather
+  // than a hard-coded literal there, which is what the category-group's own
+  // comment argues against elsewhere on this regulated screen. See that
+  // component's doc for why this carries no digit.
+  allAnswered: "All answered",
   // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
   // is RECORD-ONLY in this release: the items are stored on the case and read by
   // a human, and nothing wires them into `lib/recompute` — a free-text,
@@ -45,9 +50,58 @@ export const FORM_COPY = {
   anythingElseHelp:
     "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
+  /**
+   * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
+   * cards by category rather than by status (`ExpenseFormPage`), which deleted
+   * the "Still being checked" section these two headed. Kept because
+   * `cardStatusFor` still PRODUCES `needs_review` (lib/expense-form/status.ts)
+   * and this is its only signed-off wording: a card-level hold becoming
+   * reachable would otherwise need new regulated copy written under time
+   * pressure. Do not delete them as unused.
+   *
+   * TODO(needs_review): that status currently has NO presentation of its own
+   * in the grouped view — such a card renders inside its category like any
+   * other, and the group trigger counts it as "answered". Whoever makes it
+   * reachable owns giving `CategoryCardGroup`'s `statusSummary` a third phrase
+   * as well as re-mounting these two strings. Grep `TODO(needs_review)` for
+   * the full set: here, components/dashboard/CategoryCardGroup.tsx and
+   * lib/expense-form/status.ts.
+   */
   heldHeading: "Still being checked",
   heldHelp:
     "We've found these but can't include them yet. They're not in the total above.",
+  /**
+   * Shown INSTEAD of a bare £0.00 held total while questions are still open.
+   *
+   * ⚠️ £0.00 is arithmetically correct here, not a bug: `heldTotalPence` sums
+   * `possiblePence` over held cards, and an unquantifiable hold contributes
+   * `null`, deliberately, rather than inventing a figure — the fabrication
+   * Rich forbids. A zero MEANS "we cannot put a figure on this yet", but a
+   * bare £0.00 reads as "we worked it out and it's nothing".
+   *
+   * "Depends on your answers", not "still working this out" or "nothing we
+   * can total yet": the former wrongly claims WE are the ones processing,
+   * when what is actually missing is an answer only the subbie can give
+   * (an apportionment percentage, a confirmation); the latter reintroduces
+   * the exact "we worked it out and it's nothing" misreading this key
+   * exists to kill, just spelled in words instead of digits. Deliberately
+   * without "below" — `ClaimSummaryBanner` is a generic component, so a
+   * spatial claim would silently go false the day it is mounted anywhere
+   * its figures don't sit below this line.
+   *
+   * ⚠️ Today this key has exactly ONE reader, `ClaimSummaryBanner`
+   * (`components/journey/ClaimSummaryBanner.tsx`), mounted only on the
+   * token questions page. `ExpenseFormPage` — the dashboard's equivalent
+   * surface — faces the identical zero-ambiguity and resolves it
+   * differently: it suppresses the "Held so far" line entirely rather than
+   * explaining it (`form.heldTotalPence > 0 ? (...) : null`), so the two
+   * surfaces do NOT currently describe this state the same way. If
+   * `ClaimSummaryBanner` (or this key) is ever mounted on a second surface,
+   * that mount must read this SAME key rather than a second hand-kept
+   * string — that is what this comment is guarding, not a shared
+   * abstraction that already exists.
+   */
+  heldNotYetQuantified: "Depends on your answers",
 
   /**
    * ⚠️ TWO BUCKETS, TWO OWNERS — and this split is a bug fix, not a polish.
@@ -70,6 +124,23 @@ export const FORM_COPY = {
    * one, so a function value would silently EXEMPT this heading from the check
    * that no customer-facing copy here promises a filing. `{count}` is
    * substituted at the call site.
+   *
+   * ✅ NO LONGER ORPHANED. Bucketing by category removed the section these
+   * used to head, and for a while nothing read them; the count came back as a
+   * PAGE-LEVEL line above the category groups (`ExpenseFormPage`), because
+   * `/dashboard/questions` renders no `ClaimSummaryBanner` and so had no
+   * aggregate count of remaining work until the confirm button was pressed.
+   * They are read again rather than replaced, which is the point: the wording
+   * is signed off, and inventing a second string for the same fact would have
+   * put unapproved copy on a regulated screen to avoid touching this comment.
+   *
+   * ⚠️ `yoursHelp` below is STILL orphaned and stays, for the same reason as
+   * `heldHeading` above. Do not delete it as unused; the scan in copy.test.ts
+   * reads a key either way, so the reason is the sign-off, not the test.
+   *
+   * ⚠️ COUNTS CARDS, NOT RUNNER QUESTIONS, at that one call site. The token
+   * page's banner shows "Left N" from `surface.questions` — the runner
+   * remainder — and the two are deliberately different numbers.
    */
   yoursHeadingOne: "1 thing to check",
   yoursHeadingOther: "{count} things to check",

@@ -36,6 +36,7 @@ import {
 import { isSuppressed, presentationCategoryFor } from "./presentation-category";
 import { cardStatusFor, type StatusResult } from "./status";
 import {
+  ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
   type CardField,
   EXPENSE_FORM_RULE_VERSION,
@@ -1262,7 +1263,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   // just said no, and re-reveal the hours field with 0 sitting in it.
   const worksFromHome = hoursAnswered && homeHours.hoursPerMonth > 0;
   cards.push({
-    id: "additional_expenses",
+    id: ALWAYS_OPEN_CARD_ID,
     presentationCategory: "other",
     claimCategory: "other",
     title: FORM_COPY.anythingElse,
@@ -1365,6 +1366,21 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     0,
   );
 
+  // ⛔ EXCLUDED BY IDENTITY, NEVER BY AMOUNT. "Anything else?" is permanently
+  // `needs_answer` with a null `possiblePence`, so it would make this flag
+  // permanently true — but filtering on `statementTotalPence > 0` to keep it
+  // out is WRONG, and wrong in the direction that matters: a subbie with a
+  // vehicle on record and no motor spending yet gets a vehicle card with a
+  // zero statement total (`hasVehicleEvidence` returns true on the known
+  // vehicle alone), and THAT one is a real hold we cannot size. Excluding it
+  // would print a bare "£0.00" over exactly the case the wording exists for.
+  const hasUnquantifiedHold = cards.some(
+    (c) =>
+      c.id !== ALWAYS_OPEN_CARD_ID &&
+      (c.status === "needs_answer" || c.status === "needs_review") &&
+      c.possiblePence === null,
+  );
+
   return {
     taxYear,
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
@@ -1372,5 +1388,6 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     cards,
     draftTotalPence,
     heldTotalPence,
+    hasUnquantifiedHold,
   };
 }

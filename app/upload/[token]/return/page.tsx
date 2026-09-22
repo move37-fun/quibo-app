@@ -113,8 +113,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** The shell every branch below renders inside. */
-const PAGE_SHELL = "mx-auto w-full max-w-2xl px-5 py-10 sm:py-14";
+/**
+ * The shell every branch below renders inside. max-w-3xl: one measure across
+ * every step of this journey, set by the questions step's GroupLines
+ * five-column row (see the comment on PAGE_SHELL in
+ * app/upload/[token]/questions/page.tsx) — not a free choice on this page
+ * either, even though it renders no GroupLines row itself.
+ */
+const PAGE_SHELL = "mx-auto w-full max-w-3xl px-5 py-10 sm:py-14";
 
 /**
  * SA103S box 1 on the identity form.

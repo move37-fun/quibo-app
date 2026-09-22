@@ -725,6 +725,56 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
   });
 
   /**
+   * `ParseProgressList` renders its coverage card whenever it is handed a
+   * `taxYear`, and nowhere else — this page resolves the lead's tax year at
+   * the top of the function but was never passing it down, so the card was
+   * silently absent here while the Documents step (which does pass it) kept
+   * it. Needs a populated progress response first: with the default rejected
+   * fetch, `ParseProgressList` returns null before it ever computes coverage,
+   * which would make this test pass for the wrong reason.
+   */
+  it("hands the lead's tax year to the document list, so the coverage card renders", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          // `statementCoverage` only produces a card for a file with a
+          // proven period (`state: "read"` plus both period dates) — a file
+          // with neither leaves `coverage` null regardless of `taxYear`, so
+          // both are needed here to exercise the path this test is about.
+          files: [
+            {
+              name: "march.pdf",
+              state: "read",
+              family: "bank",
+              periodStart: "2025-05-01",
+              periodEnd: "2025-05-31",
+            },
+          ],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    // The card is ParseProgressList's own; it sets this section's aria-label
+    // FROM the taxYear prop, so asserting the label keeps this test about the
+    // wiring defect (the prop never reached the mount) and lets
+    // ParseProgressList's own suite own how the card itself renders.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Statement coverage for 2025/26" }),
+      ).toBeTruthy(),
+    );
+  });
+
+  /**
    * ⚠️ COLLAPSED HERE, NEVER ABSENT (21 Sep 2026). This test used to assert
    * the filename outright, and the collapse would have turned it green again
    * had it simply been deleted or softened to "renders the list" — so it now

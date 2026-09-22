@@ -46,6 +46,7 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { ClaimSummaryBanner } from "@/components/journey/ClaimSummaryBanner";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -63,7 +64,6 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
-import { formatPence } from "@/lib/expense-form/copy";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
@@ -90,7 +90,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Same shell as `/dashboard/questions` — wide enough for GroupLines' rows. */
+/**
+ * Same shell as `/dashboard/questions`, and for the same reason: GroupLines'
+ * five-column row (date, description, amount, category, "Statement") needs
+ * `max-w-3xl` (768px), or the description column wraps character by
+ * character into an unreadable ribbon — see the full comment on that page's
+ * own `PAGE_SHELL`. `bank`, `review` and `return` were narrowed to `max-w-2xl`
+ * in an earlier pass of this same refactor and then widened back here, so
+ * every step of the journey converges on the GroupLines floor, not below it.
+ */
 const PAGE_SHELL =
   "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
 
@@ -409,6 +417,12 @@ export default async function TokenQuestionsPage({
             token={token}
             nextHref={null}
             showBlocked={false}
+            // The coverage bar answers "how many months did you actually
+            // read?", which is the question the cards below are built on.
+            // ParseProgressList gates it on this prop alone, so omitting it
+            // silently dropped the card from this step while the Documents
+            // step kept it.
+            taxYear={taxYear}
             // COLLAPSED HERE AND NOWHERE ELSE (Gabriel, staging, 21 Sep 2026).
             // This step's subject is the questions below, not the documents:
             // by the time a subbie reaches it they have already watched these
@@ -459,26 +473,17 @@ export default async function TokenQuestionsPage({
               affordance simply absent.
             */}
             <StatementOpenerProvider leadId={leadId} batchId={null}>
-              <div className="border-border bg-card sticky top-2 z-10 grid grid-cols-3 gap-2 rounded-xl border p-3 text-center shadow-sm">
-                <p className="text-xs text-muted-foreground">
-                  Ready to claim
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {formatPence(surface.expenseForm.draftTotalPence)}
-                  </strong>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Waiting on you
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {formatPence(surface.expenseForm.heldTotalPence)}
-                  </strong>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Left
-                  <strong className="mt-1 block text-sm text-foreground tabular-nums">
-                    {surface.questions.length}
-                  </strong>
-                </p>
-              </div>
+              {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
+                  re-derived here. `buildExpenseForm` owns it, next to the two
+                  totals it qualifies, and excludes the always-open card by id
+                  — see its own doc for why filtering on `statementTotalPence`
+                  instead is wrong in the direction that matters. */}
+              <ClaimSummaryBanner
+                draftTotalPence={surface.expenseForm.draftTotalPence}
+                heldTotalPence={surface.expenseForm.heldTotalPence}
+                questionsLeft={surface.questions.length}
+                hasUnquantifiedHold={surface.expenseForm.hasUnquantifiedHold}
+              />
 
               {surface.questions.length === 0 ? (
                 <section

@@ -179,7 +179,11 @@ export default async function ReviewStepPage({
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+      {/* max-w-3xl: one measure across every step of this journey, set by the
+          questions step's GroupLines five-column row (see the comment on
+          PAGE_SHELL in app/upload/[token]/questions/page.tsx) — not a free
+          choice, so don't narrow this again without checking that floor. */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-10 sm:py-14">
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />

@@ -378,6 +378,54 @@ function Harness({
   );
 }
 
+/**
+ * `hideTitle` is OPTIONAL and additive: `CategoryCardGroup` suppresses a
+ * card's title only where the group heading already says the same words.
+ * Every other mounter passes nothing and must be unaffected, which is the
+ * half a "the grouped path hides it" test cannot prove on its own.
+ */
+describe("ExpenseCardView — the optional title suppression", () => {
+  it("renders the card's own title when nothing is passed", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(card.title)).toBeTruthy();
+  });
+
+  it("drops it, and only it, when the caller asks", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        hideTitle
+      />,
+    );
+    expect(screen.queryByText(card.title)).toBeNull();
+    // ⚠️ THE CARD ITSELF IS UNTOUCHED — the amount and the fields still
+    // render. A `hideTitle` that swallowed the header would pass an assertion
+    // that only looks for the absence of the title.
+    expect(document.querySelector('[data-slot="expense-card"]')).toBeTruthy();
+    expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+    // ⛔ AND THE BADGE SURVIVES. It is `<CardTitle>`'s SIBLING inside one flex
+    // div, so an implementation that hid the whole div instead of the title
+    // would satisfy every assertion above while deleting the only thing on
+    // the card saying it still needs an answer.
+    expect(card.status).toBe("needs_answer");
+    expect(screen.getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+  });
+});
+
 describe("ExpenseCardView", () => {
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
@@ -2494,6 +2542,238 @@ describe("ExpenseCardView payment disclosure", () => {
       screen.getByRole("button", {
         name: /see the 7 payments from screwfix 402/i,
       }),
+    ).toBeTruthy();
+  });
+});
+
+/**
+ * A rescued group's card, WITH payment lines so its ledger disclosure renders.
+ *
+ * Same shape as the `askedBelow` fixture above (a `personal` proposal the
+ * customer rescued into `phone_and_internet`, leaving an `apportionment:<key>`
+ * question no field on this card can answer), built through the real
+ * `buildExpenseForm` so the flag cannot be hand-stamped into agreement with
+ * the assertion.
+ */
+function rescuedCardWithLines(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "ee",
+          exampleDescription: "EE",
+          lines: [
+            { date: "2026-01-04", description: "EE", moneyOutPence: 30_000 },
+            { date: "2026-02-04", description: "EE", moneyOutPence: 30_000 },
+          ],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Looks like a household bill.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: "personal_spend:ee",
+        kind: "personal_spend",
+        category: "phone_and_internet",
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "ee");
+  if (!card) throw new Error("fixture missing the rescued card");
+  return card;
+}
+
+/**
+ * The case ledger for one group with NOTHING line-editable — exactly what
+ * `applyAnswers` produces for a group whose claim is still decided as a whole
+ * (`lineEditableMerchantKeys` is filled only where its guards fall through),
+ * which `notEditableReasonFor` turns into `decided_as_a_whole`.
+ */
+function groupDecidedLedgerRows(card: ExpenseCard): readonly LedgerRow[] {
+  const group = card.groups[0];
+  if (!group) throw new Error("fixture missing the group");
+  const proposal = asProposal({
+    group,
+    outcome: {
+      kind: "personal",
+      confidence: "high",
+      reason: "Looks like a household bill.",
+    },
+  });
+  return buildLedger(
+    [group],
+    new Map([[group.merchantKey, proposal]]),
+    new Map(),
+    {
+      lineEditableMerchantKeys: new Set<string>(),
+      groupWorkShareByMerchantKey: new Map(),
+    },
+  );
+}
+
+/**
+ * ⛔ THE POINTER MUST NOT BE DEAD. A `decided_as_a_whole` row tells the subbie
+ * to change their answer about the merchant instead, and offers a control that
+ * scrolls to and focuses the owning card's first question.
+ *
+ * ⚠️ THE REAL GATE IS "does this card render a focusable field?", NOT
+ * `askedBelow`. The two sets overlap but are not equal: `askedBelow` is
+ * `.some()` over the card's outstanding question ids, so it goes true the
+ * moment ANY one of them has no field here, even when the card also carries
+ * an answerable field for a DIFFERENT outstanding question. `rescuedCardWithLines`
+ * below is exactly that counter-example: `askedBelow` is `true` (its
+ * apportionment question has no field on this card) while it still renders one
+ * visible `personal_category` control, so the pointer DOES resolve to
+ * something real there. A genuinely dead pointer needs a card with ZERO
+ * visible fields, which `cashWithdrawalCard` (defined near the top of this
+ * file) provides.
+ */
+describe("the ledger's go-to-that-question pointer", () => {
+  it("still offers the pointer on an askedBelow card that DOES carry a visible field", () => {
+    const card = rescuedCardWithLines();
+    const rows = groupDecidedLedgerRows(card);
+    // Both premises asserted: `askedBelow` is true (proving this is the
+    // narrower-than-`askedBelow` case, not merely a card with no outstanding
+    // question at all) AND the card renders a real field the pointer can
+    // resolve to, which is what makes suppressing it here a bug rather than
+    // the intended refusal.
+    expect(card.askedBelow).toBe(true);
+    expect(card.fields.some((field) => field.id === "personal_category")).toBe(
+      true,
+    );
+    expect(
+      rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 2 payments/i }),
+    );
+    const pointers = screen.getAllByRole("link", {
+      name: "Go to that question",
+    });
+    expect(pointers.length).toBe(2);
+    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+  });
+
+  it("offers no pointer on a card with no focusable field at all", () => {
+    // `cashWithdrawalCard` carries NO card field (`fieldsFor` gives cash
+    // withdrawal nothing: its category is named through the still-mounted
+    // question runner instead), so `visible` is empty and the pointer would
+    // resolve to nothing. This, not `askedBelow` alone, is the case the
+    // suppression exists for.
+    const card = cashWithdrawalCard();
+    const rows = groupDecidedLedgerRows(card);
+    expect(card.askedBelow).toBe(true);
+    expect(card.fields.length).toBe(0);
+    expect(
+      rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /see the 1 payment/i }));
+    // The refusal sentence still shows: suppressing the control must not
+    // suppress the explanation.
+    expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(1);
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Go to that question" }),
+    ).toBeNull();
+  });
+
+  it("still offers it where the card DOES carry the question", () => {
+    // The other direction, so blanket suppression is caught too. Screwfix's
+    // card carries its own `business_use` field, so `askedBelow` is false and
+    // the pointer resolves to a real control.
+    const card = screwfixCardWithLines();
+    const rows = groupDecidedLedgerRows(card);
+    expect(card.askedBelow).toBe(false);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    const pointers = screen.getAllByRole("link", {
+      name: "Go to that question",
+    });
+    expect(pointers.length).toBe(7);
+    // It points at THIS card, not at the row's merchant key — the two differ
+    // on a vehicle-aggregated card, which is where the pointer was dead.
+    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+  });
+
+  /**
+   * ⛔ THE DOM CONTRACTS THE POINTER RIDES ON, ASSERTED WHERE THEY ARE WRITTEN.
+   * `id={card.id}` is what makes the `href="#<id>"` above navigate, and
+   * `[data-slot="field"]` inside the card is what the focus walk queries.
+   * Neither had a test in this component's own suite: deleting the `id`
+   * attribute left the whole branch green, because the only focus test uses a
+   * hand-built stand-in card rather than this component.
+   */
+  it("carries the real DOM id and a field slot the pointer can resolve", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    const root = document.querySelector<HTMLElement>(
+      '[data-slot="expense-card"]',
+    );
+    expect(root).toBeTruthy();
+    // A real `id`, not only the `data-card-id` marker: a fragment link
+    // resolves against `id` and nothing else.
+    expect(root?.id).toBe(card.id);
+    expect(root?.getAttribute("data-card-id")).toBe(card.id);
+    // And the walk's target exists inside it, with something focusable in it.
+    const field = root?.querySelector<HTMLElement>('[data-slot="field"]');
+    expect(field).toBeTruthy();
+    expect(
+      field?.querySelector(
+        ':is(input, select, button, [role="radio"], [role="combobox"])',
+      ),
     ).toBeTruthy();
   });
 });
