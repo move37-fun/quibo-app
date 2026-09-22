@@ -57,6 +57,7 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
+import { MILEAGE_OPEN_TO_NEW_VEHICLES } from "@/config/live-questions";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import type { SaveDispositionInput } from "@/lib/dispositions/store";
@@ -1261,6 +1262,26 @@ export async function POST(request: Request) {
       if (locked && locked.method !== answer.method) {
         return NextResponse.json(
           { error: "method_locked", lockedMethod: locked.method },
+          { status: 409 },
+        );
+      }
+      // ⛔ NO NEW MILEAGE (Rich, 22 Sep 2026). Refused HERE and not only in the
+      // UI, because a `motor_method` answer WRITES A LOCK: a crafted request
+      // would bind a vehicle to mileage for as long as the subbie uses it, and
+      // gov.uk gives us no way back out of that.
+      //
+      // ⚠️ `!locked` IS THE WHOLE CONDITION, and widening it would break the
+      // same rule from the other side. A vehicle ALREADY on mileage cannot be
+      // moved to actual costs, so it must keep answering "mileage" every year
+      // to record that year's miles. This refuses the first such answer for a
+      // vehicle, never the next one.
+      if (
+        !locked &&
+        answer.method === "mileage" &&
+        !MILEAGE_OPEN_TO_NEW_VEHICLES
+      ) {
+        return NextResponse.json(
+          { error: "mileage_withdrawn" },
           { status: 409 },
         );
       }

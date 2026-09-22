@@ -57,7 +57,10 @@ import {
   expenseCategoryById,
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
-import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  MILEAGE_OPEN_TO_NEW_VEHICLES,
+  PHONE_PRIVATE_USE_GUIDANCE,
+} from "@/config/live-questions";
 import {
   NOT_BUSINESS,
   TRANSACTION_CATEGORIES,
@@ -989,13 +992,57 @@ function MotorMethodQuestion({
   const [method, setMethod] = useState<"mileage" | "actuals" | null>(
     question.locked,
   );
+  // Only reachable for a mileage-locked vehicle now, or if mileage is
+  // reopened. Left as-is so reopening is one flag rather than a rebuild.
   // Never prefilled — same instinct as the phone apportionment below, just for
   // a figure rather than a percentage.
   const [miles, setMiles] = useState("");
 
+  // ⛔ AN UNLOCKED VEHICLE NO LONGER HAS A CHOICE EITHER (Rich, 22 Sep 2026):
+  // "Mileage expenses are no longer supported, all expenses come from bank
+  // statements." Mileage is a figure typed from memory, and this journey's
+  // whole claim is that every number traces to a document we hold.
+  //
+  // ⚠️ SO THE CONDITION IS `locked !== "mileage"`, NOT "no lock". A vehicle
+  // already on mileage cannot be moved to actual costs (gov.uk: "you must
+  // continue to do so as long as you use that vehicle for your business"), so
+  // it still falls through to the miles question below. Collapsing the two
+  // would silently reinterpret a locked subbie's claim as actual costs and
+  // move their refund.
+  if (question.locked !== "mileage" && !MILEAGE_OPEN_TO_NEW_VEHICLES) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{question.vehicle.label}</CardTitle>
+          <CardDescription>
+            {question.locked === "actuals"
+              ? "You claimed actual running costs for this vehicle before, so it stays on actual costs. HMRC doesn’t allow switching methods for a vehicle you’re still using."
+              : "We claim your actual running costs for this vehicle: fuel, repairs, tax and insurance, taken from the statements you sent and apportioned for business use."}
+          </CardDescription>
+        </CardHeader>
+        <CardFooter className="justify-end">
+          <Button
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "motor_method",
+                vehicleId,
+                method: "actuals",
+                businessMiles: null,
+              })
+            }
+          >
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
   // An actuals-locked vehicle has nothing at all left to ask: no choice, and no
   // miles. Record the carried-forward method so this year's case has its own
-  // answer, and move on.
+  // answer, and move on. Reachable only if mileage is reopened above; kept
+  // because reopening must not also have to rebuild this.
   if (question.locked === "actuals") {
     return (
       <Card>

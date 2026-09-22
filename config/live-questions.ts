@@ -81,6 +81,32 @@ export const MILEAGE_RATES_SIGNED_OFF_TAX_YEARS: readonly MileageTaxYear[] = [
 ];
 
 /**
+ * Whether a vehicle that has never been on mileage may be put on it.
+ *
+ * ⛔ CLOSED (Rich, 22 Sep 2026): "Mileage expenses are no longer supported, all
+ * expenses come from bank statements." Mileage is a figure a subbie types from
+ * memory, and the whole point of the journey is that every claim traces to a
+ * document we hold. So the choice is withdrawn rather than the rates deleted.
+ *
+ * ⛔ THIS IS NOT A KILL SWITCH FOR MILEAGE THAT ALREADY EXISTS, and that is a
+ * rule rather than caution. gov.uk: "Once you use the flat rates for a vehicle,
+ * you must continue to do so as long as you use that vehicle for your
+ * business." A vehicle already locked to mileage therefore CANNOT be moved to
+ * actual costs, so it is still asked for its miles and its claim is still
+ * computed. Reading this flag as "no mileage anywhere" would silently
+ * reinterpret a locked subbie's claim as actual costs, moving their refund and
+ * breaking the rule in the same step.
+ *
+ * The rates above stay, and stay signed off, because those locked vehicles
+ * still need them. `mileageRatesSignedOff` is a different question from this
+ * one and neither answers the other.
+ *
+ * TO REOPEN: flip to true. Nothing else is needed; the question, the lock and
+ * the recompute are all still here and all still tested.
+ */
+export const MILEAGE_OPEN_TO_NEW_VEHICLES = false;
+
+/**
  * Canonicalize a tax year to the slash notation used as the key above.
  *
  * The calculator's Select produces "2025/26" while the form-year constants use
