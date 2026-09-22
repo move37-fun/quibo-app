@@ -21,17 +21,15 @@ const state = vi.hoisted(() => ({
   bankReceived: false,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
-  // inline structural cast listing the fields cannot drift loudly: when
-  // `JourneyArtifacts` gained `cisSkipped` on 15 Sep 2026, `tsc` saw nothing,
-  // and this mock quietly lost the ability to represent a subbie who skipped
-  // the CIS step.
+  // inline structural cast listing the fields cannot drift loudly: a field
+  // added to `JourneyArtifacts` is invisible to `tsc` here, so the mock
+  // quietly stops being able to represent whatever that field describes.
   artefacts: {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   } as JourneyArtifacts | null,
 }));
 
@@ -128,7 +126,6 @@ beforeEach(() => {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   };
   notFound.mockClear();
   redirectMock.mockClear();
@@ -147,19 +144,6 @@ describe("/upload/[token]/cis", () => {
     state.stepped = true;
     const { container } = await renderPage("tok");
     expect(within(container).getByText(/Send us your paperwork/i)).toBeTruthy();
-    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
-  });
-
-  /**
-   * A persisted `cisSkipped` used to be threaded into the card here and used to
-   * hide the CIS drop zone. It no longer reaches the card at all (21 Sep 2026),
-   * so this asserts the page renders the same card regardless — the stored flag
-   * must never come back as a reason to withhold a zone.
-   */
-  it("renders the same card whether or not a CIS skip was ever recorded", async () => {
-    state.stepped = true;
-    if (state.artefacts) state.artefacts.cisSkipped = true;
-    const { container } = await renderPage("tok");
     expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
@@ -203,7 +187,6 @@ describe("/upload/[token]/cis", () => {
       proposalCount: 1,
       answerCount: 1,
       declarationCount: 1,
-      cisSkipped: false,
     };
     const { container } = await renderPage("tok");
     expect(redirectMock).not.toHaveBeenCalled();

@@ -114,7 +114,6 @@ const ONE_ANSWER: JourneyArtifacts = {
   proposalCount: 3,
   answerCount: 1,
   declarationCount: 0,
-  cisSkipped: false,
 };
 
 const state = vi.hoisted(() => ({

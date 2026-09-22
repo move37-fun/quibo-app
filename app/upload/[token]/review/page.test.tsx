@@ -23,17 +23,15 @@ const state = vi.hoisted(() => ({
   mobileThrows: false,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
-  // inline structural cast listing the fields cannot drift loudly: when
-  // `JourneyArtifacts` gained `cisSkipped` on 15 Sep 2026, `tsc` saw nothing,
-  // and this mock quietly lost the ability to represent a subbie who skipped
-  // the CIS step.
+  // inline structural cast listing the fields cannot drift loudly: a field
+  // added to `JourneyArtifacts` is invisible to `tsc` here, so the mock
+  // quietly stops being able to represent whatever that field describes.
   artefacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   } as JourneyArtifacts | null,
 }));
 
@@ -162,7 +160,6 @@ beforeEach(() => {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   };
   notFound.mockClear();
   redirectMock.mockClear();
@@ -259,7 +256,6 @@ describe("/upload/[token]/review", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
-        cisSkipped: false,
       };
       await expect(renderPage("tok")).rejects.toThrow(
         "NEXT_REDIRECT:/upload/tok/cis",
@@ -282,7 +278,6 @@ describe("/upload/[token]/review", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
-        cisSkipped: false,
       };
       await expect(renderPage("tok")).rejects.toThrow("NEXT_REDIRECT");
       expect(recordStationVisit).not.toHaveBeenCalled();
@@ -298,7 +293,6 @@ describe("/upload/[token]/review", () => {
         proposalCount: 1,
         answerCount: 1,
         declarationCount: 0,
-        cisSkipped: false,
       };
       const ui = await renderPage("tok");
       expect(redirectMock).not.toHaveBeenCalled();

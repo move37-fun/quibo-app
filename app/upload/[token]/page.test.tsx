@@ -25,18 +25,12 @@ const state = vi.hoisted(() => ({
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   } as {
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
     proposalCount: number;
     answerCount: number;
     declarationCount: number;
-    // Optional so the pre-existing fixtures elsewhere in this file (written
-    // before the recorded-skip field existed) don't all need touching just to
-    // add `cisSkipped: false` — `positionFromArtifacts` reads it as falsy
-    // either way.
-    cisSkipped?: boolean;
   } | null,
 }));
 

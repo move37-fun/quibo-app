@@ -831,7 +831,6 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
-        cisSkipped: false,
       };
       await expect(renderPage()).rejects.toThrow(
         "NEXT_REDIRECT:/upload/tok-good/review",
@@ -854,7 +853,6 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
-        cisSkipped: false,
       };
       await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
       expect(recordStationVisit).not.toHaveBeenCalled();
@@ -870,7 +868,6 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 1,
         answerCount: 1,
         declarationCount: 1,
-        cisSkipped: false,
       };
       await renderPage();
       expect(redirectMock).not.toHaveBeenCalled();
@@ -885,7 +882,6 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,
-        cisSkipped: false,
       };
       await renderPage();
       expect(redirectMock).not.toHaveBeenCalled();

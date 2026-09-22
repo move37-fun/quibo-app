@@ -206,18 +206,16 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
 const journeyState = vi.hoisted(() => ({
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS. This
   // used to carry an inline `as { ...five fields }` cast plus a comment saying
-  // the shape matched `JourneyArtifacts`. The cast is structural, so when the
-  // interface gained `cisSkipped` on 15 Sep 2026 `tsc` could not see the drift:
-  // the comment went quietly false and this mock lost the ability to represent
-  // a subbie who skipped the CIS step at all. Naming the type makes the next
-  // field a compile error here instead of a silent gap.
+  // the shape matched `JourneyArtifacts`. The cast is structural, so a field
+  // added to the interface was invisible to `tsc` here and the comment went
+  // quietly false. Naming the type makes the next field a compile error in
+  // this file instead of a silent gap.
   artifacts: {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   } as JourneyArtifacts | null,
 }));
 vi.mock("@/lib/case-status/store", () => ({
@@ -285,7 +283,6 @@ beforeEach(() => {
     proposalCount: 1,
     answerCount: 0,
     declarationCount: 0,
-    cisSkipped: false,
   };
   vi.mocked(recordStationVisit).mockClear();
 });
