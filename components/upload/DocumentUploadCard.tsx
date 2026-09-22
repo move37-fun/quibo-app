@@ -7,6 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { DocumentUploadZone } from "@/components/upload/DocumentUploadZone";
 import {
   ALLOWED_STATEMENT_MIME,
+  MAX_ACCOUNTS_PER_SUBMISSION,
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
@@ -26,6 +27,21 @@ export type DocumentFamily = "bank" | "cis" | "credit_card";
 export interface UploadDocument {
   readonly file: File;
   readonly family: DocumentFamily;
+  /**
+   * Which account slot within the family this file belongs to, 0-based.
+   *
+   * ⛔ NOT COSMETIC, AND NOT A LABEL. `reconcileBankBatch` sorts a batch by period and
+   * requires each statement's CLOSING balance to equal the next one's OPENING balance.
+   * Two different accounts in one batch have unrelated balances, so they cannot chain:
+   * the batch fails reconciliation and never reaches categorisation. Posting one batch
+   * per account is what makes a second account work at all.
+   *
+   * ⚠️ CIS CARRIES NO ACCOUNT and always sits at 0, deliberately. CIS statements are
+   * per CONTRACTOR, not per account, and their gate checks the two identities printed
+   * on each statement's face with no batch chain at all, so splitting them would buy
+   * nothing and cost a send.
+   */
+  readonly account: number;
 }
 
 const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
@@ -57,14 +73,27 @@ const PROMPTS: Record<DocumentFamily, string> = {
 function selectionFor(
   documents: readonly UploadDocument[],
   family: DocumentFamily,
+  account: number,
   error: string | null,
 ): FileSelection {
   return {
     files: documents
-      .filter((item) => item.family === family)
+      .filter((item) => item.family === family && item.account === account)
       .map((item) => item.file),
     error,
   };
+}
+
+/**
+ * The label stored against a batch, and the heading shown above its zone.
+ *
+ * ⚠️ DISPLAY ONLY DOWNSTREAM: nothing derives a figure from `account_label` (the admin
+ * batch table and the dashboard's document grouping are its only readers). What makes
+ * the accounts real is that each is its OWN BATCH, not that it carries a name.
+ */
+function accountLabel(family: DocumentFamily, account: number): string {
+  const base = family === "credit_card" ? "Credit card" : "Bank account";
+  return `${base} ${account + 1}`;
 }
 
 /**
@@ -91,6 +120,19 @@ export function DocumentUploadCard({
   bankStatementsReceived: boolean;
 }) {
   const [documents, setDocuments] = useState<UploadDocument[]>([]);
+  /**
+   * How many account slots each statement family shows. One each to start: a second
+   * appears only when the subbie asks for it, so the common single-account case is
+   * unchanged.
+   *
+   * ⚠️ CIS IS ABSENT BY TYPE, not defaulted to 1. CIS statements are per contractor
+   * and reconcile individually with no batch chain, so an account slot would be a
+   * meaningless division and a second needless send.
+   */
+  const [accounts, setAccounts] = useState<{
+    bank: number;
+    credit_card: number;
+  }>({ bank: 1, credit_card: 1 });
   const [consent, setConsent] = useState(false);
   const [sentStatementCounts, setSentStatementCounts] = useState<{
     bank: number;
@@ -125,29 +167,66 @@ export function DocumentUploadCard({
   });
   const consentId = useId();
 
-  const filesFor = (family: DocumentFamily) =>
-    documents.filter((item) => item.family === family).map((item) => item.file);
+  const filesFor = (family: DocumentFamily, account: number) =>
+    documents
+      .filter((item) => item.family === family && item.account === account)
+      .map((item) => item.file);
 
-  function storeSelection(family: DocumentFamily, selection: FileSelection) {
+  /** Anything selected for this family, across every one of its accounts. */
+  const hasFiles = (family: DocumentFamily) =>
+    documents.some((item) => item.family === family);
+
+  /** How many account slots this family currently shows. CIS is always exactly one. */
+  const accountCount = (family: DocumentFamily) =>
+    family === "cis" ? 1 : accounts[family];
+
+  function addAccount(family: "bank" | "credit_card") {
+    setAccounts((current) => ({
+      ...current,
+      [family]: Math.min(current[family] + 1, MAX_ACCOUNTS_PER_SUBMISSION),
+    }));
+  }
+
+  function storeSelection(
+    family: DocumentFamily,
+    account: number,
+    selection: FileSelection,
+  ) {
+    // Replaces this ACCOUNT's files only. Filtering on family alone would wipe a
+    // sibling account's selection every time this one changed.
     setDocuments((current) => [
-      ...current.filter((item) => item.family !== family),
-      ...selection.files.map((file) => ({ file, family })),
+      ...current.filter(
+        (item) => item.family !== family || item.account !== account,
+      ),
+      ...selection.files.map((file) => ({ file, family, account })),
     ]);
     setErrors((current) => ({ ...current, [family]: selection.error }));
   }
 
-  function add(family: DocumentFamily, files: FileList | null) {
-    const current = selectionFor(documents, family, errors[family]);
-    storeSelection(family, addFiles(current, files, MAX_FILES[family]));
+  function add(
+    family: DocumentFamily,
+    account: number,
+    files: FileList | null,
+  ) {
+    const current = selectionFor(documents, family, account, errors[family]);
+    storeSelection(
+      family,
+      account,
+      addFiles(current, files, MAX_FILES[family]),
+    );
   }
 
-  function remove(family: DocumentFamily, index: number) {
-    const current = selectionFor(documents, family, errors[family]);
-    storeSelection(family, removeFile(current, index, MAX_FILES[family]));
+  function remove(family: DocumentFamily, account: number, index: number) {
+    const current = selectionFor(documents, family, account, errors[family]);
+    storeSelection(
+      family,
+      account,
+      removeFile(current, index, MAX_FILES[family]),
+    );
   }
 
-  function clear(family: DocumentFamily) {
-    storeSelection(family, EMPTY_SELECTION);
+  function clear(family: DocumentFamily, account: number) {
+    storeSelection(family, account, EMPTY_SELECTION);
   }
 
   async function post(body: FormData, endpoint: string, fallback: string) {
@@ -182,22 +261,70 @@ export function DocumentUploadCard({
     const cis = allDocuments.filter((item) => item.family === "cis");
 
     if (!sentStatementCounts && bank.length + card.length > 0) {
-      const body = new FormData();
-      body.set("token", _token);
-      body.set("consent", consent ? "true" : "false");
-      for (const item of bank) body.append("files", item.file);
-      for (const item of card) body.append("cardFiles", item.file);
-
-      const result = await post(
-        body,
-        "/api/bank-statements/submit-by-token",
-        "We couldn't send your bank statements. Please try again.",
-      );
-      if (!result.ok) {
-        setServerError(result.error);
-        setSending(false);
-        return;
+      /**
+       * ⛔ ONE REQUEST PER ACCOUNT, AND THAT IS THE WHOLE POINT OF THE ACCOUNT SLOTS.
+       * `reconcileBankBatch` sorts a batch by period and requires each statement's
+       * closing balance to equal the next one's opening balance. Two accounts in one
+       * batch have unrelated balances, so the chain cannot join: the batch fails
+       * reconciliation and never reaches categorisation. Before the slots existed
+       * this card posted everything as one batch, so a subbie with two accounts was
+       * silently unreconcilable.
+       *
+       * Bank and card accounts are posted SEPARATELY rather than paired by index: a
+       * subbie may have two bank accounts and one card, and pairing them by position
+       * would invent a relationship between unrelated documents.
+       */
+      const batches: { files: File[]; field: string; label: string }[] = [];
+      for (let account = 0; account < accounts.bank; account++) {
+        const files = bank
+          .filter((item) => item.account === account)
+          .map((item) => item.file);
+        if (files.length > 0) {
+          batches.push({
+            files,
+            field: "files",
+            label: accountLabel("bank", account),
+          });
+        }
       }
+      for (let account = 0; account < accounts.credit_card; account++) {
+        const files = card
+          .filter((item) => item.account === account)
+          .map((item) => item.file);
+        if (files.length > 0) {
+          batches.push({
+            files,
+            field: "cardFiles",
+            label: accountLabel("credit_card", account),
+          });
+        }
+      }
+
+      for (const batch of batches) {
+        const body = new FormData();
+        body.set("token", _token);
+        body.set("consent", consent ? "true" : "false");
+        body.set("accountLabel", batch.label);
+        for (const file of batch.files) body.append(batch.field, file);
+
+        const result = await post(
+          body,
+          "/api/bank-statements/submit-by-token",
+          "We couldn't send your bank statements. Please try again.",
+        );
+        if (!result.ok) {
+          // ⚠️ Stops at the first failure rather than pressing on, and the counts
+          // below are NOT set, so pressing send again retries the whole statement
+          // half. That can re-post an account that already landed. Accepted as the
+          // lesser fault: the alternative is a subbie whose second account silently
+          // never arrives, and a duplicate batch is visible to an operator where a
+          // missing one is not.
+          setServerError(result.error);
+          setSending(false);
+          return;
+        }
+      }
+
       setSentStatementCounts({
         bank: bank.length,
         credit_card: card.length,
@@ -250,9 +377,49 @@ export function DocumentUploadCard({
     setErrors({ bank: null, cis: null, credit_card: null });
   }
 
-  function zone(family: DocumentFamily, optional: boolean) {
-    const files = filesFor(family);
-    const label = LABELS[family];
+  /**
+   * Every account slot for one statement family, plus the control that adds another.
+   *
+   * ⚠️ THE BUTTON IS HIDDEN ONCE ANYTHING HAS BEEN SENT, not merely disabled: past a
+   * send the zones are replaced by their "sent" panels, so an extra slot would add a
+   * zone nobody can fill and a label for a batch that will never exist.
+   */
+  function family(name: "bank" | "credit_card", optional: boolean) {
+    const sent =
+      (name === "bank"
+        ? sentStatementCounts?.bank
+        : sentStatementCounts?.credit_card) !== undefined;
+    const slots = Array.from({ length: accounts[name] }, (_, i) => i);
+    const label = name === "credit_card" ? "credit card" : "bank account";
+
+    return (
+      <>
+        {slots.map((account) => (
+          <div key={`${name}-${account}`}>{zone(name, optional, account)}</div>
+        ))}
+        {!sent && accounts[name] < MAX_ACCOUNTS_PER_SUBMISSION && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => addAccount(name)}
+          >
+            Add another {label}
+          </Button>
+        )}
+      </>
+    );
+  }
+
+  function zone(family: DocumentFamily, optional: boolean, account = 0) {
+    const files = filesFor(family, account);
+    // Only name the account once there is more than one of it: "Bank statements"
+    // reads better than "Bank statements (Bank account 1)" for the subbie who has
+    // one, which is most of them.
+    const label =
+      accountCount(family) > 1
+        ? `${LABELS[family]} (${accountLabel(family, account)})`
+        : LABELS[family];
     // A door that has accepted a batch shows what it took instead of a zone, so
     // the files cannot be posted twice by a second press of the send button. CIS
     // is included since 22 Sep 2026: while this card always navigated away on
@@ -287,13 +454,13 @@ export function DocumentUploadCard({
         error={errors[family]}
         maxFiles={MAX_FILES[family]}
         disabled={isAtLimit(
-          selectionFor(documents, family, errors[family]),
+          selectionFor(documents, family, account, errors[family]),
           MAX_FILES[family],
         )}
         accept={ACCEPT}
-        onFiles={(picked) => add(family, picked)}
-        onRemove={(index) => remove(family, index)}
-        onClear={() => clear(family)}
+        onFiles={(picked) => add(family, account, picked)}
+        onRemove={(index) => remove(family, account, index)}
+        onClear={() => clear(family, account)}
       />
     );
   }
@@ -302,7 +469,24 @@ export function DocumentUploadCard({
   // "send more" reopening the zones does not also re-impose the bank requirement
   // on someone who has already sent their bank statements from this very card.
   const bankReady =
-    bankStatementsReceived || statementBatchSent || filesFor("bank").length > 0;
+    bankStatementsReceived || statementBatchSent || hasFiles("bank");
+
+  /**
+   * CIS statements are REQUIRED since 22 Sep 2026 (Gabriel).
+   *
+   * ⚠️ THIS IS A REVERSAL, AND A DEFENSIBLE ONE. All three families were made
+   * optional on 21 Sep when the skip control went, on the grounds that declining is
+   * pressing send with nothing in the zone. But the CIS deduction IS the refund: a
+   * claim with no CIS statement has nothing to reclaim, so letting it through spends
+   * a parse and an operator's time on a case that cannot produce a figure.
+   *
+   * ⛔ IT MUST NOT STRAND THE SUBBIE WHOSE CONTRACTOR HAS NOT SENT THEIRS. The gate
+   * is on THIS SEND, not on the case: the link stays live for its full TTL, the other
+   * zones keep whatever was put in them, and coming back later with the statement
+   * works. Nothing is recorded that would make the refusal permanent, which is
+   * exactly the trap the deleted `cis_skipped_at` control fell into.
+   */
+  const cisReady = sentCisCount !== null || hasFiles("cis");
 
   // Every zone has been replaced by a sent panel, so there is nothing left for
   // the send button to post and "send more" is the only action that does
@@ -320,9 +504,11 @@ export function DocumentUploadCard({
         {/* Bank first because it is the only required family, then the two
             optional ones. The CIS zone has no state that can replace it: see
             the note on this component for why the skip control went. */}
-        {zone("bank", false)}
-        {zone("cis", true)}
-        {zone("credit_card", true)}
+        {family("bank", false)}
+        {/* CIS is no longer optional (Gabriel, 22 Sep 2026): the CIS deduction IS
+            the refund, so a claim with no CIS statement has nothing to reclaim. */}
+        {zone("cis", false)}
+        {family("credit_card", true)}
       </div>
 
       <div className="mt-5 flex items-start gap-3 text-sm">
@@ -368,7 +554,7 @@ export function DocumentUploadCard({
         <Button
           type="button"
           className="mt-5 w-full"
-          disabled={sending || !consent || !bankReady}
+          disabled={sending || !consent || !bankReady || !cisReady}
           onClick={() => void submitDocuments(documents)}
         >
           {sending ? (
@@ -380,6 +566,19 @@ export function DocumentUploadCard({
             "That's everything I've got"
           )}
         </Button>
+      )}
+
+      {/* ⛔ A DISABLED BUTTON MUST SAY WHY. Without this the CIS requirement is an
+          unexplained dead control, which is the mirror of this repo's other copy
+          trap (telling someone to do something the screen gives no way to do).
+          Named narrowly: it fires only for the CIS gate, so it never blames the
+          missing thing when the real blocker is consent or bank statements. */}
+      {!everyZoneSent && consent && bankReady && !cisReady && (
+        <p className="text-muted-foreground mt-3 text-sm" role="status">
+          Add at least one CIS statement to send. They show the tax already
+          taken off your pay, which is what we are claiming back. If your
+          contractor has not sent them yet, come back to this link when they do.
+        </p>
       )}
     </fieldset>
   );

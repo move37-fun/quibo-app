@@ -98,6 +98,15 @@ describe("DocumentUploadCard", () => {
           status: 201,
         }),
       )
+      // A THIRD response, because the card now posts one batch per account: bank,
+      // then credit card, then CIS. Two queued responses left the third fetch
+      // resolving to undefined, which reads as a navigation bug rather than a
+      // short mock.
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, id: "batch-2" }), {
+          status: 201,
+        }),
+      )
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ ok: true }), { status: 201 }),
       );
@@ -120,16 +129,32 @@ describe("DocumentUploadCard", () => {
       screen.getByRole("button", { name: "That's everything I've got" }),
     );
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // ⛔ THREE POSTS, NOT TWO, SINCE 22 SEP 2026, and the split is the fix rather
+    // than an artefact of it. Bank and credit card are separate ACCOUNTS, and
+    // `reconcileBankBatch` requires each statement's closing balance to equal the
+    // next one's opening: two accounts in one batch cannot chain, so they must be
+    // separate batches. The old single statement batch carrying both `files` and
+    // `cardFiles` was unreconcilable by construction.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/bank-statements/submit-by-token",
       "/api/bank-statements/submit-by-token",
       "/api/cis-documents/statements-by-token",
     ]);
 
-    const statementBody = fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    expect((statementBody.get("files") as File).name).toBe("bank.pdf");
-    expect((statementBody.get("cardFiles") as File).name).toBe("card.pdf");
-    const cisBody = fetchMock.mock.calls[1]?.[1]?.body as FormData;
+    const bankBody = fetchMock.mock.calls[0]?.[1]?.body as FormData;
+    expect((bankBody.get("files") as File).name).toBe("bank.pdf");
+    expect(bankBody.get("accountLabel")).toBe("Bank account 1");
+    // The card batch carries `cardFiles` and NO `files`: mixing them is what the
+    // per-account split exists to stop.
+    expect(bankBody.get("cardFiles")).toBeNull();
+
+    const cardBody = fetchMock.mock.calls[1]?.[1]?.body as FormData;
+    expect((cardBody.get("cardFiles") as File).name).toBe("card.pdf");
+    expect(cardBody.get("accountLabel")).toBe("Credit card 1");
+    expect(cardBody.get("files")).toBeNull();
+
+    const cisBody = fetchMock.mock.calls[2]?.[1]?.body as FormData;
     expect((cisBody.get("files") as File).name).toBe("cis.pdf");
     expect(assign).toHaveBeenCalledWith("/upload/tok/review");
   });
@@ -204,31 +229,58 @@ describe("DocumentUploadCard", () => {
     expect(screen.getByLabelText("CIS statements")).toBeTruthy();
   });
 
-  it("keeps the CIS zone open after a send that carried no CIS files", async () => {
+  /**
+   * ⚠️ REPLACES "keeps the CIS zone open after a send that carried no CIS files".
+   * That scenario stopped existing on 22 Sep 2026, when CIS became required: there
+   * is no longer a send that carries no CIS files. Rewriting the test rather than
+   * deleting it keeps the behaviour under guard from the other side.
+   */
+  it("refuses to send with no CIS statement, and says why", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(
         new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
     vi.stubGlobal("fetch", fetchMock);
-    const { container } = renderCard();
+    renderCard();
 
     pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
       pdf("bank.pdf"),
     ]);
     fireEvent.click(screen.getByRole("checkbox"));
+
+    const send = screen.getByRole("button", { name: /That's everything/ });
+    expect(send.hasAttribute("disabled")).toBe(true);
+
+    // ⛔ A disabled control must say why. Without this assertion the gate could
+    // ship as an unexplained dead button.
+    expect(screen.getByText(/Add at least one CIS statement/i)).toBeTruthy();
+
+    fireEvent.click(send);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends once a CIS statement joins the bank one", async () => {
+    // The other half of the gate: it must OPEN, not merely close. A requirement
+    // that never lets anyone through is the worse failure.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCard();
+
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /That's everything/ }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    // Never posted, because there is no endpoint left to post a skip to.
-    expect(fetchMock.mock.calls.map((call) => call[0] as string)).not.toContain(
-      "/api/upload/cis-skip",
-    );
-    expect(
-      container.querySelector(
-        'input[type="file"][aria-label="CIS statements"]',
-      ),
-    ).not.toBeNull();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
   /**
    * ⛔ THE DOUBLE-POST THIS CLOSES BECAME REACHABLE THE DAY THIS CARD LANDED ON A
