@@ -102,7 +102,7 @@ export function validateStatementFiles(
 
   for (const file of files) {
     if (!isAllowedMime(file.type)) {
-      return "Files must be a PDF, JPG or PNG.";
+      return "Files must be a PDF.";
     }
     if (file.size > perFileBytes) {
       return `Each file must be ${MAX_STATEMENT_FILE_MB}MB or smaller.`;

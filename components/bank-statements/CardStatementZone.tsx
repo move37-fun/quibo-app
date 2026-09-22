@@ -48,7 +48,7 @@ export function CardStatementZone({ selected }: { selected: FileZone }) {
       <FormLabel>
         Credit card statements{" "}
         <span className="text-muted-foreground font-normal">
-          (PDF or photo: up to {MAX_CARD_STATEMENT_FILES} files,{" "}
+          (PDF only: up to {MAX_CARD_STATEMENT_FILES} files,{" "}
           {MAX_STATEMENT_FILE_MB}MB each)
         </span>
       </FormLabel>

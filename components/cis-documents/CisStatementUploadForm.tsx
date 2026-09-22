@@ -44,6 +44,7 @@ import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
+  STATEMENT_PERIOD_LABEL,
 } from "@/config/uploads";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
@@ -234,14 +235,14 @@ export function CisStatementUploadForm({
         <p className="text-muted-foreground mt-1 text-sm">
           These are the monthly payment and deduction statements your contractor
           gives you: they show what you were paid and how much CIS came off. We
-          need the ones covering 6 April 2025 to 5 April 2026.
+          need the ones covering {STATEMENT_PERIOD_LABEL}.
         </p>
 
         <FormItem className="mt-4">
           <FormLabel>
             Statements{" "}
             <span className="text-muted-foreground font-normal">
-              (PDF or photo: up to {MAX_STATEMENT_FILES} files,{" "}
+              (PDF only: up to {MAX_STATEMENT_FILES} files,{" "}
               {MAX_STATEMENT_FILE_MB}MB each)
             </span>
           </FormLabel>

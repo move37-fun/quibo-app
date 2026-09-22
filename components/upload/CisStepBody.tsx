@@ -3,7 +3,10 @@ import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Badge } from "@/components/ui/badge";
 import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import {
+  STATEMENT_PERIOD_LABEL,
+  UPLOAD_TOKEN_TTL_DAYS,
+} from "@/config/uploads";
 import type { ResolveTokenResult } from "@/lib/cis-documents/store";
 import type { JourneyRailModel } from "@/lib/journey/stations";
 
@@ -108,8 +111,8 @@ export function CisStepBody({
             Send us your paperwork
           </h1>
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            Send what you have for the tax year. Photos are welcome as well as
-            PDFs, and every file helps us find the costs that count.
+            Send what you have covering {STATEMENT_PERIOD_LABEL}. PDFs only, and
+            every file helps us find the costs that count.
           </p>
           <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
             Nothing is lost if you stop. Come back to this link any time.

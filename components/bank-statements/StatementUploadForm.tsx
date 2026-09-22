@@ -81,6 +81,7 @@ import {
   MAX_ACCOUNTS_PER_SUBMISSION,
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
+  STATEMENT_PERIOD_RANGE,
 } from "@/config/uploads";
 import { validateForSubmit } from "@/lib/uploads/selection";
 
@@ -394,9 +395,12 @@ export function StatementUploadForm({
         <FormErrorSummary className="mb-4" />
 
         {/* States the tax year rather than asking the subbie to type dates (Rich,
-            2026-09-04), matching the wording on the CIS step. */}
+            2026-09-04), matching the wording on the CIS step. Derived from
+            SA103S_TAX_YEAR_START/END since 22 Sep 2026: this sentence was one of
+            three hand-written copies of the form year, which is how a screen goes on
+            naming last year's window after config moves. */}
         <h2 className="text-2xl font-bold">
-          Send us your statements: 6 April 2025 – 5 April 2026
+          Send us your statements: {STATEMENT_PERIOD_RANGE}
         </h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Send whichever accounts hold most of your work expenses. You don’t

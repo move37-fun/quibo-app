@@ -18,8 +18,8 @@
  */
 
 import {
-  ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
+  PARSABLE_STATEMENT_MIME,
 } from "@/config/uploads";
 
 /**
@@ -31,7 +31,7 @@ import {
  */
 export const MAX_DOCUMENT_BYTES = MAX_STATEMENT_FILE_MB * 1024 * 1024;
 
-/** The two content-block shapes the API accepts for our three allowed MIME types. */
+/** The two content-block shapes the API accepts for our three PARSABLE MIME types. */
 export type StatementBlock =
   | {
       type: "document";
@@ -54,7 +54,14 @@ export type BuildBlockResult =
   | { ok: true; block: StatementBlock }
   | { ok: false; error: string };
 
-const ALLOWED: ReadonlySet<string> = new Set(ALLOWED_STATEMENT_MIME);
+/**
+ * ⛔ PARSABLE, NOT THE INTAKE LIST. Intake narrowed to PDF on 22 Sep 2026, but photos
+ * sent before that are still in the buckets and must still be readable — see
+ * PARSABLE_STATEMENT_MIME's own comment in config/uploads.ts. Repointing this at
+ * ALLOWED_STATEMENT_MIME would refuse a document the subbie sent us when we asked for
+ * it, and report that refusal as a document we could not read.
+ */
+const ALLOWED: ReadonlySet<string> = new Set(PARSABLE_STATEMENT_MIME);
 
 /**
  * Encode one stored file as a content block, or explain why it cannot be sent.

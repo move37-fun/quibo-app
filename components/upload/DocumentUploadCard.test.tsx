@@ -86,7 +86,7 @@ describe("DocumentUploadCard", () => {
       screen.getByRole("button", { name: "That's everything I've got" }),
     );
 
-    expect(screen.getByRole("alert").textContent).toMatch(/PDF, JPG or PNG/i);
+    expect(screen.getByRole("alert").textContent).toMatch(/must be a PDF/i);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

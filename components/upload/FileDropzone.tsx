@@ -20,7 +20,7 @@
  * already lived, in lib/uploads/use-selected-files.ts and lib/uploads/files.ts. That is
  * deliberate: a dropped file and a picked file MUST be judged identically, and the only
  * way to guarantee that is for this component to know none of the rules. A dropped
- * `.docx` therefore surfaces the same "Files must be a PDF, JPG or PNG." the picker
+ * `.docx` therefore surfaces the same "Files must be a PDF." the picker
  * always gave — `accept` below filters the picker dialog only, as it always did, and has
  * never applied to a drop in any browser.
  *

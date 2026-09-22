@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
+  ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILES,
@@ -104,6 +105,14 @@ const MAX_FILES: Record<AddMoreFamily, number> = {
   credit_card: MAX_CARD_STATEMENT_FILES,
   cis: MAX_STATEMENT_FILES,
 };
+
+/**
+ * ⚠️ DERIVED, NEVER TYPED OUT — this one was, and it drifted. Until 22 Sep 2026 this
+ * popover hardcoded `"application/pdf,image/jpeg,image/png"` while every other
+ * uploader in the app joined `ALLOWED_STATEMENT_MIME`, so narrowing intake to PDF
+ * would have left this single door still offering photos in its picker dialog.
+ */
+const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
 
 /** What each zone collects. Required by FileDropzone, never defaulted. */
 const PROMPT: Record<AddMoreFamily, string> = {
@@ -220,7 +229,7 @@ export function AddMoreStatements({
           onFiles={selected.add}
           prompt={PROMPT[family]}
           disabled={selected.atLimit}
-          accept="application/pdf,image/jpeg,image/png"
+          accept={ACCEPT}
           multiple
         />
 
