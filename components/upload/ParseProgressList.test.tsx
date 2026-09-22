@@ -52,7 +52,7 @@ describe("ParseProgressList", () => {
     ).toBeTruthy();
   });
 
-  it("renders the review destination as reading, checking and sorting bands", async () => {
+  it("renders the review destination as reading and sorting bands", async () => {
     answer(
       progress({
         files: [
@@ -100,15 +100,19 @@ describe("ParseProgressList", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy(),
     );
-    expect(
-      screen.getByRole("heading", { name: "Checking it adds up" }),
-    ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
     expect(
       screen.getByText(/12 payments · Apr 2025 to May 2025/i),
     ).toBeTruthy();
-    expect(screen.getByText(/opening balance \+ money in/i)).toBeTruthy();
-    expect(screen.getByText(/previous balance \+ purchases/i)).toBeTruthy();
+    // ⛔ THE MIDDLE BAND IS GONE (22 Sep 2026, Gabriel): "Checking it adds up"
+    // explained our own arithmetic to someone who had not asked, between the
+    // two cards they had. Asserted absent rather than simply unasserted, so
+    // re-adding it is a failing test rather than a silent return.
+    expect(
+      screen.queryByRole("heading", { name: "Checking it adds up" }),
+    ).toBeNull();
+    expect(screen.queryByText(/opening balance \+ money in/i)).toBeNull();
+    expect(screen.queryByText(/previous balance \+ purchases/i)).toBeNull();
     expect(screen.getByText("Materials 11")).toBeTruthy();
     expect(screen.getByText("Need your help 5")).toBeTruthy();
     expect(
@@ -479,9 +483,13 @@ describe("ParseProgressList", () => {
     );
   });
 
-  it("promises no timeframe", async () => {
-    // CASE_RESPONSE_TIME is null until Aaron sets one, and nothing here may invent
-    // a duration on top of that.
+  it("promises no turnaround of our own, even while quoting the AI's", async () => {
+    // ⚠️ NARROWED, NOT RELAXED (22 Sep 2026). This used to ban the word
+    // "minute" outright, because the only duration in play was
+    // CASE_RESPONSE_TIME: a promise about OUR response, which is null until
+    // Aaron sets one and must not be invented. The AI's own running time is a
+    // measurement of a machine we operate, so it is now quoted, and the ban
+    // that remains is the one that was ever load-bearing.
     answer(
       progress({
         restarted: true,
@@ -489,6 +497,7 @@ describe("ParseProgressList", () => {
         total: 1,
         spendLines: 3,
         merchants: 2,
+        categorised: "done",
       }),
     );
 
@@ -496,8 +505,94 @@ describe("ParseProgressList", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.textContent ?? "").not.toMatch(
-      /minute|hour|working day|shortly|by tomorrow/i,
+      /working day|by tomorrow|hear back|get back to you|we.ll be in touch/i,
     );
+  });
+
+  describe("how long the AI will be", () => {
+    const reading = (over: Record<string, unknown> = {}) =>
+      progress({
+        files: [
+          { name: "march.pdf", state: "waiting" },
+          { name: "april.pdf", state: "waiting" },
+          { name: "may.pdf", state: "waiting" },
+          { name: "june.pdf", state: "waiting" },
+        ],
+        read: 0,
+        total: 4,
+        ...over,
+      });
+
+    it("quotes an estimate scaled to the batch while it is still reading", async () => {
+      answer(reading());
+
+      render(<ParseProgressList token="tok" />);
+
+      // 4 statements at PARSE_SECONDS_PER_STATEMENT (20s) is 80 seconds,
+      // rounded UP to two minutes.
+      expect(
+        await screen.findByText(
+          "Reading 4 statements usually takes about 2 minutes.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("shows it at the top of the review destination too", async () => {
+      answer(reading());
+
+      render(<ParseProgressList token="tok" presentation="destination" />);
+
+      expect(
+        await screen.findByText(
+          "Reading 4 statements usually takes about 2 minutes.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("takes it away once there is nothing left to wait for", async () => {
+      // The whole point of the line is that it describes work in flight. Left
+      // above a finished batch it would say we are still reading, which is the
+      // false impression this screen is built to avoid.
+      answer(
+        reading({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/usually takes/i);
+    });
+
+    it("keeps quoting it while the sorting step is still running", async () => {
+      // Reading finishes a visible stretch before the work does. An estimate
+      // that vanished at `read === total` would leave the spinner on the
+      // sorting card with nothing saying how long it runs for.
+      answer(
+        reading({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      expect(
+        await screen.findByText(
+          "Reading 1 statement usually takes about a minute.",
+        ),
+      ).toBeTruthy();
+    });
   });
 
   it("posts the token in the body, never in the URL", async () => {
@@ -1332,6 +1427,19 @@ describe("showBlocked", () => {
   it("renders its own blocked-documents notice by default", async () => {
     answer(blocked());
     render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+  });
+
+  it("still renders it on the review destination, where its old card was deleted", async () => {
+    // ⛔ THE REGRESSION THIS EXISTS FOR. The notice used to sit inside
+    // "Checking it adds up"; removing that card (22 Sep 2026) would have taken
+    // the only report of an unusable document with it, turning a named failure
+    // into a silent one.
+    answer(blocked());
+    render(<ParseProgressList token="tok" presentation="destination" />);
 
     expect(
       await screen.findByText(/some of your documents could not be used/i),

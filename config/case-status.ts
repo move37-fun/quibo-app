@@ -19,3 +19,32 @@
  * into one would put words in his mouth.
  */
 export const CASE_RESPONSE_TIME: string | null = null;
+
+/**
+ * How long the AI takes to read one statement, in seconds, and the ONE duration
+ * this journey is allowed to quote.
+ *
+ * ⚠️ THIS IS NOT A SECOND `CASE_RESPONSE_TIME`, and the difference is the whole
+ * reason one is null and the other is a number. `CASE_RESPONSE_TIME` is a
+ * promise about OUR turnaround: staffing, nobody has set one, and inventing it
+ * would commit Aaron to something he never said. This is a measurement of a
+ * machine we run, taken from parses that already happened, and a subbie
+ * watching a spinner is entitled to know roughly how long it runs for.
+ *
+ * MEASURED, NOT CHOSEN. Over the 30 real batches (440 files) parsed on
+ * quibo-test between 10 and 22 Sep 2026, time from upload to a file's
+ * `parsed_at` ran at a median of 12s per statement and a 90th percentile of
+ * 17s. 20 covers the 90th percentile with room, which is the side to err on:
+ * quoting a fast figure and missing it is worse than quoting a slow one and
+ * beating it.
+ *
+ * ⛔ IT IS AN AVERAGE AND THE COPY MUST SAY SO ("usually about"), never a
+ * deadline. A password-protected PDF, a retried hop or a busy model all move
+ * it, and the per-file rows on screen remain the authority on where the work
+ * has actually got to.
+ *
+ * TO RE-BASELINE: re-run the same query against real parses once quibo-live has
+ * some. Production has run none at the time of writing, so every figure above
+ * comes from the test project.
+ */
+export const PARSE_SECONDS_PER_STATEMENT = 20;

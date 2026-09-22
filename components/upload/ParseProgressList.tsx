@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
+import { parseTimeEstimateCopy } from "@/lib/journey/parse-estimate";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   CisArrivalView,
@@ -557,7 +558,15 @@ function DocumentFamilyGroups({
  * would state a dependency that does not exist. Polling is how this SCREEN learns
  * what happened, not how the work gets done.
  *
- * ⛔ NO TIMEFRAME. `CASE_RESPONSE_TIME` is null until somebody sets one.
+ * ⛔ NO TIMEFRAME FOR OUR TURNAROUND. `CASE_RESPONSE_TIME` is null until
+ * somebody sets one, and nothing here may invent a "we'll come back to you in
+ * N days" on top of that.
+ *
+ * ⚠️ THE AI'S OWN RUNNING TIME IS A DIFFERENT CLAIM AND IS NOW QUOTED (22 Sep
+ * 2026, Gabriel). `ParseTimeEstimate` says roughly how long the READ takes,
+ * from `PARSE_SECONDS_PER_STATEMENT`, which is measured over parses that
+ * actually ran rather than chosen. A machine we operate is ours to describe;
+ * our own response time is not. Do not collapse the two back into one rule.
  *
  * IT RENDERS NOTHING ON EVERY FAILURE, for the reason `loadCaseArtefacts` gives: an
  * empty list reads as "nothing has happened", which to someone whose statements were
@@ -736,6 +745,50 @@ function outstanding(p: WatchedProgress | null): boolean {
   );
 }
 
+/**
+ * Roughly how long the AI will be, shown only while it is still working.
+ *
+ * Aaron asked for "an indication of how long" on 3 Jul 2026. The half of that
+ * question about OUR turnaround stays unanswered on purpose (`CASE_RESPONSE_TIME`
+ * is null and quoting a made-up one would commit him to it); this half is a
+ * machine we run, measured over real parses, so it is answerable and now
+ * answered.
+ *
+ * ⛔ IT DISAPPEARS THE MOMENT THE WORK IS DONE, gated on the same `outstanding`
+ * predicate the poll loop is. An estimate still sitting above a finished batch
+ * reads as "we are still working", which is exactly the false impression the
+ * rest of this component spends its comments avoiding.
+ *
+ * ⛔ STILL NO PERCENTAGE AND NO PROGRESS BAR. This is one sentence about the
+ * batch, derived from its size alone. Nothing here claims to know how far
+ * through a given file the model is, because nothing does.
+ */
+function ParseTimeEstimate({
+  progress,
+  className,
+}: {
+  progress: WatchedProgress;
+  className?: string;
+}) {
+  if (!outstanding(progress)) return null;
+
+  const copy = parseTimeEstimateCopy(progress.total);
+  if (!copy) return null;
+
+  return (
+    <p
+      className={cn(
+        "text-muted-foreground flex items-center gap-2 text-sm",
+        className,
+      )}
+      role="status"
+    >
+      <Spinner aria-hidden="true" role="presentation" />
+      {copy}
+    </p>
+  );
+}
+
 function ReviewDestination({
   progress,
   token,
@@ -773,6 +826,13 @@ function ReviewDestination({
       aria-label="Reading your statements"
       className="space-y-4"
     >
+      {/* ABOVE THE READING CARD, not inside it: it is a statement about the
+          whole batch, and a subbie asking "how long?" should not have to find
+          it among the per-file rows. */}
+      <ParseTimeEstimate
+        progress={progress}
+        className="border-border bg-card rounded-2xl border px-5 py-4"
+      />
       <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Reading</h2>
         <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
@@ -796,44 +856,17 @@ function ReviewDestination({
           // that shows a subbie a file we could not read.
           holdToken={token}
         />
-      </div>
+        {/* ⛔ MOVED HERE WHEN THE "Checking it adds up" CARD WENT (22 Sep
+            2026), NOT DROPPED WITH IT. The card was removed as explanation a
+            subbie did not ask for, but this notice is the only thing on the
+            screen that names a document we could not use. Deleting it with
+            its container would have turned a reported failure into a silent
+            one, which is the opposite of what removing the card was for.
 
-      <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Checking it adds up</h2>
-        <div className="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
-          {bankRows.length > 0 && (
-            <p>
-              For bank statements, we check opening balance + money in − money
-              out = closing balance.
-            </p>
-          )}
-          {cardRows.length > 0 && (
-            <p>
-              For credit card statements, we check previous balance + purchases
-              − payments = new balance.
-            </p>
-          )}
-          {/* ⚠️ ADDED WITH THE COUNT BELOW (21 Sep 2026), not as decoration.
-              That count now includes CIS statements, so without this line the
-              panel names two families and then says "All 14 statements
-              checked" over three. A CIS statement has no running balance, so
-              it is genuinely a different check, and saying which one keeps the
-              sentence beneath it true. */}
-          {cisRows.length > 0 && (
-            <p>
-              For CIS statements, we check the figures on the statement itself:
-              gross − materials = the amount tax was taken off, and the
-              deduction matches the rate.
-            </p>
-          )}
-        </div>
-        <p className="mt-3 text-sm font-medium">
-          {progress.read === progress.total
-            ? `All ${progress.total} statements checked`
-            : `${progress.read} of ${progress.total} statements checked`}
-        </p>
+            `?? []`, not a bare read: a tab left open across a deploy polls the
+            OLD route shape until it next reloads. */}
         {showBlocked && (
-          <div className="mt-3">
+          <div className="mt-4">
             <BlockedDocumentsNotice
               blockedFamilies={progress.blockedFamilies ?? []}
               reviewHref={documentUploadHref}
@@ -1202,6 +1235,8 @@ export function ParseProgressList(
                 ? "Our AI has read every statement you sent, found the payments that count and suggested a category for each one. You check them: nothing goes on your return until you say so."
                 : "Our AI reads every statement you send, finds the payments that count and suggests a category for each one. You check them: nothing goes on your return until you say so."}
             </p>
+
+            <ParseTimeEstimate progress={progress} className="mt-3" />
 
             {/* THE PARTIAL-BATCH DISCLOSURE, ABOVE THE COUNTS ON PURPOSE. Once one
           document family's own chain joins, the counts just below are computed
