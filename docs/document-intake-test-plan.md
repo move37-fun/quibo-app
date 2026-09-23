@@ -864,7 +864,7 @@ Observed on the first real staging run, 9 Sep 2026, batch `d9649dea` (lead `a8d4
 **Ruled out:** the hop ceiling (27), the per-lead daily batch cap (3, this was 1), the daily step
 cap (300, this was 14), and parse failure (all 14 succeeded and reconciled).
 
-**Remaining causes, all three of which log *and* alert ops** via `notifyOpsPipelineStalled`:
+**Remaining causes** (⚠️ these used to alert ops as well as log; the SMS alerts were removed in Sep 2026, so `wrangler tail` is now the ONLY way to tell them apart):
 `kickoff_failed` (dispatched and refused), `kickoff_threw` (never reached the route), or
 `hop_not_scheduled` (accepted but `waitUntil` dropped). Distinguishing them needs the Worker log,
 and Cloudflare's are ephemeral without Logpush — **so run `npx wrangler tail --env preview` before
@@ -873,9 +873,9 @@ the next upload if you want to catch it live.**
 ⚠️ **Two things this exposes beyond the stall itself.** The pipeline never retried, by design, so
 a dropped hop ended the run permanently — correct as a rule about *parses*, but it meant a stall
 was invisible until someone looked. And **the tester had no way to tell**: every screen said the
-upload succeeded, which is the precise scenario those ops alerts exist for. Check whether
-`OPS_ALERT_NUMBER` is set on staging; unset, the alert is a silent no-op and the only trace is a
-`console.error`.
+upload succeeded, which is the precise scenario those ops alerts existed for. ⛔ **Those alerts
+no longer exist** (removed Sep 2026 — see the document-intake rule), so `OPS_ALERT_NUMBER` is
+inert and `console.error` is the only trace in every case.
 
 ✅ **THIS FINDING IS ADDRESSED** — `resumeBatch` plus the scheduled sweep, now driven by a
 **Cloudflare cron trigger** declared per environment in `wrangler.jsonc`

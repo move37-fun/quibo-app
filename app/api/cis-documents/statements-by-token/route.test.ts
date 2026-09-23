@@ -14,14 +14,6 @@ vi.mock("@/lib/cis-documents/store", () => ({
   }),
 }));
 
-const notifyOpsDocumentsReceived = vi.hoisted(() =>
-  vi.fn(async (_id: string, _kind: string) => {}),
-);
-vi.mock("@/lib/ops/notify", () => ({
-  notifyOpsDocumentsReceived: (id: string, kind: string) =>
-    notifyOpsDocumentsReceived(id, kind),
-}));
-
 import { POST } from "./route";
 
 function post(fields: Record<string, string>, files: File[] = []): Request {
@@ -42,7 +34,6 @@ const pdf = () =>
 beforeEach(() => {
   recordStatementsByToken.mockClear();
   recordStatements.mockClear();
-  notifyOpsDocumentsReceived.mockClear();
   recordStatementsByToken.mockResolvedValue({
     ok: true,
     leadId: "lead-from-token",
@@ -143,18 +134,7 @@ describe("POST /api/cis-documents/statements-by-token", () => {
     expect(recordStatementsByToken).not.toHaveBeenCalled();
   });
 
-  it("alerts ops with the lead the token resolved to", async () => {
-    await POST(post({ token: "tok-123", consent: "true" }, [pdf()]));
-
-    expect(notifyOpsDocumentsReceived).toHaveBeenCalledWith(
-      "lead-from-token",
-      "cis",
-    );
-  });
-
-  it("does not alert ops when the write failed", async () => {
-    // A "documents received" text for a failed upload sends someone looking for
-    // nothing.
+  it("400s when the write failed", async () => {
     recordStatementsByToken.mockResolvedValue({
       ok: false,
       error: "This link has expired. Ask Quibo for a fresh one.",
@@ -165,6 +145,5 @@ describe("POST /api/cis-documents/statements-by-token", () => {
     );
 
     expect(res.status).toBe(400);
-    expect(notifyOpsDocumentsReceived).not.toHaveBeenCalled();
   });
 });

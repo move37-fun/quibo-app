@@ -9,7 +9,6 @@ import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store"
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { sendParseReadyText } from "@/lib/leads/parse-ready";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 
 export const runtime = "nodejs";
@@ -88,8 +87,10 @@ export async function POST(request: Request) {
 
   const proposals = await loadCaseProposals(leadId);
   if (proposals.kind === "ready" || proposals.kind === "none") {
+    // ⚠️ Recorded, but the subbie is not told. A "your statement review is ready"
+    // text fired here until the SMS notifications were removed (Sep 2026), so the
+    // case now goes quiet at exactly the point it becomes answerable.
     await recordStatementReviewComplete(leadId);
-    await sendParseReadyText(leadId);
   }
 
   return NextResponse.json({ ok: true });

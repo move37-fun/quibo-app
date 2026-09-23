@@ -13,14 +13,10 @@ import type { UploadFile } from "@/lib/uploads/files";
 // lib/bank-statements/pipeline-kickoff.test.ts). Plain vi.mock is enough — unlike
 // AUTO_PIPELINE_ENABLED, these are functions, not module-level consts evaluated
 // once at import.
-vi.mock("@/lib/ops/notify", () => ({
-  notifyOpsDocumentsReceived: vi.fn(async () => undefined),
-}));
 vi.mock("./pipeline-kickoff", () => ({
   kickOffStatementPipeline: vi.fn(async () => undefined),
 }));
 
-import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { kickOffStatementPipeline } from "./pipeline-kickoff";
 import {
   memoryBankStatementStore,
@@ -958,12 +954,10 @@ function doorFakeClient(): SupabaseClient {
   } as unknown as SupabaseClient;
 }
 
-describe("writeBatch — both side effects fire from every door", () => {
-  const notify = vi.mocked(notifyOpsDocumentsReceived);
+describe("writeBatch — the pipeline trigger fires from every door", () => {
   const kickoff = vi.mocked(kickOffStatementPipeline);
 
   beforeEach(() => {
-    notify.mockReset().mockResolvedValue(undefined);
     kickoff.mockReset().mockResolvedValue(undefined);
   });
 
@@ -989,30 +983,20 @@ describe("writeBatch — both side effects fire from every door", () => {
     ["submitStatements", callSessionDoor],
     ["submitStatementsByToken", callTokenDoor],
     ["submitStatementsForVerifiedCase", callCaseDoor],
-  ])(
-    "triggers the pipeline and the ops alert from the %s door",
-    async (_l, call) => {
-      // notifyOpsDocumentsReceived was called from only TWO of the three doors, so
-      // the shipped alert was silent for a signed-in customer uploading from their
-      // own dashboard — the main self-serve path. Hooking writeBatch is what stops
-      // that recurring, and this test is what proves the hook is where the doors
-      // converge.
-      const res = await call();
+  ])("triggers the pipeline from the %s door", async (_l, call) => {
+    // notifyOpsDocumentsReceived was called from only TWO of the three doors, so
+    // the shipped alert was silent for a signed-in customer uploading from their
+    // own dashboard — the main self-serve path. Hooking writeBatch is what stops
+    // that recurring, and this test is what proves the hook is where the doors
+    // converge.
+    const res = await call();
 
-      expect(res.ok).toBe(true);
-      expect(kickoff).toHaveBeenCalledTimes(1);
-      expect(notify).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(res.ok).toBe(true);
+    expect(kickoff).toHaveBeenCalledTimes(1);
+  });
 
   it("still reports a successful upload when the trigger throws", async () => {
     kickoff.mockRejectedValue(new Error("boom"));
-
-    await expect(callTokenDoor()).resolves.toMatchObject({ ok: true });
-  });
-
-  it("still reports a successful upload when the ops alert throws", async () => {
-    notify.mockRejectedValue(new Error("twilio down"));
 
     await expect(callTokenDoor()).resolves.toMatchObject({ ok: true });
   });

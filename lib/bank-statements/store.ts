@@ -72,7 +72,6 @@ import {
   memoryCisDocumentStore,
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
-import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   type StatementSourceType,
@@ -718,20 +717,16 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       };
     }
 
-    // Both side effects live HERE, at the one point all three doors converge, and not
-    // on the routes. Per-route wiring has already produced exactly this bug once:
-    // notifyOpsDocumentsReceived was called from the token and CIS doors only, so it
-    // was silent for a signed-in customer uploading from their own dashboard — the
-    // main self-serve path. Awaited and self-swallowing: the upload has already
-    // succeeded and must be reported as such regardless.
-    try {
-      await notifyOpsDocumentsReceived(leadId, "bank");
-    } catch (err) {
-      console.error(
-        "[bank-statements] ops alert failed",
-        err instanceof Error ? err.message : String(err),
-      );
-    }
+    // ⚠️ ONE side effect lives here now; there were two. The "documents received" ops
+    // text went with the SMS notifications (Sep 2026), so nothing tells a human that a
+    // subbie's statements have landed — the wait now starts unannounced, and the only
+    // way to notice is to open /admin. The pipeline kickoff below is untouched.
+    //
+    // Keep whatever replaces it HERE, at the one point all three doors converge, and
+    // not on the routes: per-route wiring produced exactly that bug once, when the
+    // alert was called from the token and CIS doors only and stayed silent for a
+    // signed-in customer uploading from their own dashboard. Awaited and
+    // self-swallowing: the upload has already succeeded and is reported as such.
     try {
       await kickOffStatementPipeline(String(row.id));
     } catch (err) {

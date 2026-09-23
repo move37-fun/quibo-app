@@ -10,7 +10,6 @@ import {
   sendCisStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import { readEnv } from "@/lib/env";
-import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 import {
   parseCisStatementResponse,
   reconcileCisStatement,
@@ -79,13 +78,12 @@ export async function advanceCisPipeline(input: {
 
   const targetResult = await getCisParseTarget(input.documentId);
   if (!targetResult.ok) {
-    await notifyOpsPipelineStalled({
-      batchId: input.documentId,
-      leadId: null,
-      reason:
-        targetResult.reason === "read_failed"
-          ? "cis_target_unreadable"
-          : "cis_document_missing",
+    // ⚠️ Logged, not alerted. Every stop in this function used to raise an ops SMS
+    // and had no console line of its own; the alerts went (Sep 2026), so these logs
+    // are the only remaining trace and a Worker's console is gone in minutes.
+    console.error("[cis-pipeline] parse target unavailable; stopping", {
+      documentId: input.documentId,
+      reason: targetResult.reason,
     });
     return;
   }
@@ -102,10 +100,8 @@ export async function advanceCisPipeline(input: {
       hop: input.hop,
     })
   ) {
-    await notifyOpsPipelineStalled({
-      batchId: input.documentId,
-      leadId: target.leadId,
-      reason: "cis_pipeline_cap_exceeded",
+    console.error("[cis-pipeline] cap exceeded; stopping", {
+      documentId: input.documentId,
     });
     return;
   }
@@ -154,10 +150,8 @@ export async function advanceCisPipeline(input: {
           "stopped",
           "persistence_failed",
         );
-        await notifyOpsPipelineStalled({
-          batchId: input.documentId,
-          leadId: target.leadId,
-          reason: "cis_persistence_failed",
+        console.error("[cis-pipeline] persistence failed; stopping", {
+          documentId: input.documentId,
         });
         return false;
       }
@@ -206,10 +200,8 @@ export async function advanceCisPipeline(input: {
   });
   if (!audited) {
     await finishCisPipelineStep(claim.claim.id, "stopped", "audit_unavailable");
-    await notifyOpsPipelineStalled({
-      batchId: input.documentId,
-      leadId: target.leadId,
-      reason: "cis_audit_unavailable",
+    console.error("[cis-pipeline] audit unavailable; stopping", {
+      documentId: input.documentId,
     });
     return;
   }
@@ -261,10 +253,9 @@ export async function advanceCisPipeline(input: {
   if (
     !(await dispatchNextCisHop(input.documentId, input.hop + 1, chainDepth + 1))
   ) {
-    await notifyOpsPipelineStalled({
-      batchId: input.documentId,
-      leadId: target.leadId,
-      reason: "cis_dispatch_failed",
+    console.error("[cis-pipeline] next hop dispatch failed", {
+      documentId: input.documentId,
+      hop: input.hop + 1,
     });
   }
 }

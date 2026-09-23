@@ -31,7 +31,6 @@
 import { NextResponse } from "next/server";
 import { MAX_STATEMENT_FILES } from "@/config/uploads";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
@@ -109,18 +108,6 @@ export async function POST(request: Request) {
     consentAt: new Date().toISOString(),
     files,
   });
-
-  // Ops alert only on success and only once the files are stored — a "documents
-  // received" text for a failed upload sends someone looking for nothing. The lead id
-  // comes back from the store, which resolved it from the token: this route never
-  // accepts one and never learns it any other way.
-  //
-  // The .catch() is belt-and-braces so a violation of notifyOpsDocumentsReceived's
-  // never-rejects contract cannot turn an already-successful upload into a failure —
-  // the same guard both sibling CIS routes carry.
-  if (result.ok && result.leadId) {
-    await notifyOpsDocumentsReceived(result.leadId, "cis").catch(() => {});
-  }
 
   // Most non-ok results are client-correctable (bad files, dead link), so 400 — the same
   // contract the shared client component reads from every other upload door.

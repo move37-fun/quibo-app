@@ -251,12 +251,17 @@ export interface AppEnv {
    */
   LEAD_FORM_TOKEN?: string;
   /**
-   * The on-duty staff mobile (bare +E164) that receives an SMS the moment a subbie's
-   * CIS documents or bank statements land (lib/ops/notify.ts) — parse and categorise
-   * are admin-triggered by choice, so nothing else tells anyone the wait has started.
-   * NON-secret in the sense that it's just a phone number, but set per environment via
-   * `wrangler secret put` all the same. Unset ⇒ alerts are OFF, not an error: local dev
-   * and preview have no number, and an upload must behave identically there.
+   * ⛔ RETIRED (Sep 2026) — DECLARED, BUT NOTHING READS IT ANY MORE.
+   *
+   * It was the on-duty staff mobile that received an ops SMS when a subbie's
+   * documents landed or the pipeline stalled. Those alerts were removed with the
+   * rest of the SMS notifications after an unthrottled `resume_hop_ceiling` alert,
+   * re-fired by the every-minute sweep cron, sent ~8,000 messages in one month.
+   *
+   * Kept in the type so the secret still set in both environments is documented
+   * rather than mysterious. ⚠️ Setting it now does NOTHING: there is no alerting.
+   * Anything that restores it must carry its own throttle — see the sweep loop in
+   * lib/bank-statements/pipeline-resume.ts.
    */
   OPS_ALERT_NUMBER?: string;
 
