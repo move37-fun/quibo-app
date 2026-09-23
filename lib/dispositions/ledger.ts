@@ -39,6 +39,23 @@ export interface LedgerRow {
   source: LineSource;
   sourceFileIndex: number | null;
   /**
+   * What the merchant GROUP's own current answer implies for work-use share —
+   * `expected ?? 100`, the same figure `reconciledWorkUsePercent` uses to seed
+   * an undecided row. Present on every row `buildLedger` produces; optional
+   * only so a hand-built fixture elsewhere in the test suite keeps compiling.
+   *
+   * ⛔ THE ONE RELIABLE WAY TO RECOVER "WHAT THE GROUP SAYS" ONCE A ROW IS
+   * `"line"`-sourced. `workUsePercent` above is `reconciledWorkUsePercent`'s
+   * OUTPUT, which is deliberately untouched for a `"line"` row in both
+   * directions (see that function's own doc) — so once a payment has been
+   * individually excluded (`category: null, workUsePercent: 0`), the row's own
+   * `workUsePercent` no longer says anything about the group's real share.
+   * `PaymentInclusion`'s re-tick control reads THIS field, never
+   * `row.workUsePercent`, to restore a re-included payment to the group's
+   * actual current answer rather than to whatever fixed figure it last held.
+   */
+  groupWorkUsePercent?: number;
+  /**
    * Why correcting THIS payment on its own would change nothing, or `null` when
    * it would.
    *
@@ -193,6 +210,10 @@ export function buildLedger(
           r.workUsePercent,
           expected,
         ),
+        // The group's own current answer, independent of what THIS row
+        // stores — see the field's own doc for why `workUsePercent` above
+        // cannot serve the same purpose once a row is `"line"`-sourced.
+        groupWorkUsePercent: expected ?? 100,
         source: r.source,
         // ⚠️ `?? null`, never left undefined: the row type promises a null and
         // a `StatementLink` tests `=== null` rather than falsiness, because 0

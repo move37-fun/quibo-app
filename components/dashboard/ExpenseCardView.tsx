@@ -58,7 +58,10 @@ import {
 } from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
-import { requiresPaymentSelection } from "@/lib/expense-form/payment-selection";
+import {
+  excludablePaymentCategory,
+  requiresPaymentSelection,
+} from "@/lib/expense-form/payment-selection";
 import {
   applyWorkUse,
   asWorkUsePercent,
@@ -77,6 +80,7 @@ import { parseAmountToPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions } from "./CategoryOptions";
+import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
 
@@ -167,6 +171,7 @@ function GroupLedgerDisclosure({
   ownership,
   ownerCardId,
   paymentCategory,
+  excludableCategory,
   financeProvider,
 }: {
   group: MerchantGroup;
@@ -183,6 +188,15 @@ function GroupLedgerDisclosure({
   // pointer aimed here to land on.
   ownerCardId: string | undefined;
   paymentCategory?: ExpenseCategoryId;
+  /**
+   * Set instead of `paymentCategory` for `excludablePaymentCategory`
+   * categories (materials, tools & equipment, clothing, professional fees,
+   * "other") — mounts `PaymentInclusion`, the default-CHECKED sibling of
+   * `PaymentSelection`. The two are mutually exclusive by construction (see
+   * `excludablePaymentCategory`'s own doc): a category is never in both
+   * lists, so never more than one of these two props is set at once.
+   */
+  excludableCategory?: ExpenseCategoryId;
   financeProvider?: string | null;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
@@ -197,6 +211,15 @@ function GroupLedgerDisclosure({
         rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
         category={paymentCategory}
         financeProvider={financeProvider}
+        ownership={ownership}
+      />
+    );
+  }
+  if (excludableCategory && ownership) {
+    return (
+      <PaymentInclusion
+        rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
+        category={excludableCategory}
         ownership={ownership}
       />
     );
@@ -1868,6 +1891,17 @@ export function ExpenseCardView({
             paymentCategory={
               paymentSelection &&
               requiresPaymentSelection(card.claimCategory) &&
+              ledgerRows.some(
+                (row) =>
+                  row.merchantKey === group.merchantKey &&
+                  row.notEditableReason === null,
+              )
+                ? card.claimCategory
+                : undefined
+            }
+            excludableCategory={
+              paymentSelection &&
+              excludablePaymentCategory(card.claimCategory) &&
               ledgerRows.some(
                 (row) =>
                   row.merchantKey === group.merchantKey &&

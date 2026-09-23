@@ -25,6 +25,36 @@ export function requiresPaymentSelection(category: ExpenseCategoryId): boolean {
 }
 
 /**
+ * Categories whose classifier-accepted spend is normally ALL business for a
+ * subbie (a builders' merchant, a tool shop, protective clothing, an
+ * accountant's fee) — where a per-payment control's job is narrower than
+ * `requiresPaymentSelection`'s: not "decide every payment from scratch", but
+ * "pull ONE wrong payment back out of an otherwise-accepted merchant group".
+ *
+ * ⛔ DELIBERATELY SEPARATE FROM `requiresPaymentSelection` AND READ BY NEITHER
+ * `PaymentSelection` NOR `apply.ts`. `PaymentInclusion` (the component built
+ * for this list) defaults every payment CHECKED, from the row's own current
+ * category/share — i.e. whatever the group's confirm/`group_work_amount`
+ * answer already claims — so mounting this control can never itself shrink a
+ * claim already accepted elsewhere on the page. `motor_and_fuel` and
+ * `travel_and_subsistence` are excluded here on purpose: they already have
+ * their own, different, default-UNCHECKED control (`PaymentSelection`), and
+ * `apply.ts`'s `reconcileGroupLines` branches on `requiresPaymentSelection`
+ * alone, so a category can never sit in both lists.
+ */
+export function excludablePaymentCategory(
+  category: ExpenseCategoryId,
+): boolean {
+  return (
+    category === "materials" ||
+    category === "tools_and_equipment" ||
+    category === "protective_clothing" ||
+    category === "professional_fees" ||
+    category === "other"
+  );
+}
+
+/**
  * Whether a van payment reads as finance rather than running costs.
  *
  * Two signals, either sufficient. The wording of the payment itself is the
