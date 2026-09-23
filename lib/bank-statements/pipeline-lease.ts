@@ -35,6 +35,7 @@
 import {
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_LEASE_TTL_MS,
+  PIPELINE_RESUME_GIVE_UP_AFTER_MS,
   PIPELINE_STALL_AFTER_MS,
   type PipelineCapCounts,
 } from "@/config/auto-pipeline";
@@ -516,6 +517,10 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
 
     const liveAfter = Date.now() - PIPELINE_LEASE_TTL_MS;
     const quietBefore = Date.now() - PIPELINE_STALL_AFTER_MS;
+    // The other end of the same window. Past this, the batch has had half an hour
+    // of one-a-minute attempts without claiming a single step, so the automatic
+    // path has demonstrably failed and the admin fallback owns it.
+    const giveUpBefore = Date.now() - PIPELINE_RESUME_GIVE_UP_AFTER_MS;
 
     const perBatch = new Map<
       string,
@@ -545,7 +550,12 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
           // A batch at the ceiling cannot be finished by another hop — see the
           // header comment. Excluding it here, rather than letting `resumeBatch`
           // refuse it every sweep, is what stops the unthrottled alert.
-          s.stepCount < MAX_PIPELINE_STEPS_PER_BATCH,
+          s.stepCount < MAX_PIPELINE_STEPS_PER_BATCH &&
+          // ⛔ AND IT MUST STILL BE WITHIN THE GIVE-UP WINDOW. A batch whose
+          // dispatch keeps failing claims nothing, so the ceiling test above can
+          // never retire it: `stepCount` is frozen. Without this the sweep retries
+          // it every minute for 24 hours. See PIPELINE_RESUME_GIVE_UP_AFTER_MS.
+          new Date(s.lastAt).getTime() > giveUpBefore,
       )
       .sort((a, b) => b[1].lastAt.localeCompare(a[1].lastAt))
       .map(([batchId]) => batchId);
