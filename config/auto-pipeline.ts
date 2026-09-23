@@ -173,6 +173,32 @@ export const PIPELINE_LEASE_TTL_MS = 600_000;
 export const PIPELINE_STALL_AFTER_MS = 60_000;
 
 /**
+ * How long the sweep keeps trying a batch that is making NO progress at all.
+ *
+ * ⛔ THIS EXISTS BECAUSE A FAILED DISPATCH WRITES NO CLAIM ROW, which is what made
+ * the sweep an infinite loop. `MAX_PIPELINE_STEPS_PER_BATCH` bounds a batch that is
+ * advancing, and `listStalledPipelineBatches` excludes a batch that has reached it
+ * (#537). Neither helps when `dispatchNextHop` fails: nothing is claimed, so
+ * `stepCount` is frozen below the ceiling and the batch stays a candidate on EVERY
+ * sweep for the whole 24-hour scan window. At a one-minute cron that is ~1,440
+ * identical attempts a day, each of which used to send an ops SMS. That is the
+ * loop that produced 8,000+ messages and $500+ in September 2026.
+ *
+ * THIRTY MINUTES IS A DELIBERATE MIDDLE. It is long enough to ride out a transient
+ * fault (a redeploy, a brief 503) with ~29 attempts, and short enough that a
+ * systemic one (a wrong PIPELINE_TOKEN, a route returning 404 because a flag is
+ * unset in one environment) stops costing anything within the half hour. It is
+ * measured from the batch's LAST CLAIM ROW, the same clock `PIPELINE_STALL_AFTER_MS`
+ * reads, so a batch that genuinely advances resets it by claiming a step.
+ *
+ * ⚠️ GIVING UP HERE IS NOT ABANDONING THE CUSTOMER. It ends the AUTOMATIC retry
+ * only. The batch stays fully visible to the admin fallback, which takes no lease
+ * and reads the claim table directly rather than going through the sweep, and which
+ * is the human path every stop in this pipeline already hands over to.
+ */
+export const PIPELINE_RESUME_GIVE_UP_AFTER_MS = 30 * 60_000;
+
+/**
  * How many stalled batches one sweep may resume.
  *
  * A sweep dispatches AT MOST ONE HOP PER BATCH, so this bounds a run at ten new
