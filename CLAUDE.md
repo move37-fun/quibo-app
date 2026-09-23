@@ -59,13 +59,20 @@ live traps.
   different flags than its own page) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 - **Assuming anything still alerts a human when the automatic pipeline stalls** — nothing does.
   `lib/ops/notify.ts` and its ~25 call sites went in Sep 2026 with the rest of the SMS
-  notifications, after an unthrottled `resume_hop_ceiling` alert, re-fired by the
-  every-minute sweep cron for a permanent condition, sent 8,000+ messages and cost $500+ in
-  one month. A stalled batch, a blocked family and a dropped hop are now `console.error`
-  only, and a Worker's console is gone in minutes. **Do instead:** find stalls by opening
-  `/admin`; if you restore any alert, give it a throttle keyed on (batch, reason) first, and
-  remember WhatsApp bills through the same Twilio account, so moving the channel fixes
-  nothing on its own. Full mechanics → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
+  notifications, after an unthrottled alert re-fired by the every-minute sweep cron sent
+  8,000+ messages and cost $500+ in one month. A stalled batch, a blocked family and a
+  dropped hop are now `console.error` only, and a Worker's console is gone in minutes.
+  **Do instead:** find stalls by opening `/admin`; if you restore any alert, give it a
+  throttle keyed on (batch, reason) first, and remember WhatsApp bills through the same
+  Twilio account, so moving the channel fixes nothing on its own.
+- ⚠️ **Blaming that bill on `resume_hop_ceiling` — it was ALREADY GUARDED.** #537 (11 Sep)
+  added the one-minute cron and the `stepCount < MAX_PIPELINE_STEPS_PER_BATCH` candidate
+  filter in the SAME commit, so on production the fast cron never ran without it. The
+  branch that actually looped was `dispatch_failed`/`hop_not_scheduled`, raised by
+  `dispatchNextHop` from inside `resumeBatch`: **a failed dispatch writes no claim row**, so
+  `stepCount` freezes below the ceiling and the filter can never retire the batch. Closed
+  by `PIPELINE_RESUME_GIVE_UP_AFTER_MS`. **Do instead:** when a ceiling looks like it bounds
+  a retry, check whether the failing path increments the thing the ceiling counts.
 - **Copy that instructs the reader to do something the screen gives no way to do, or a test
   whose NAME carries a requirement its BODY never asserts** — both shapes shipped repeatedly in
   Sep 2026 before being caught. **Do instead:** for an instructive/assertive sentence, name the
