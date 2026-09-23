@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_LEASE_TTL_MS,
+  PIPELINE_RESUME_GIVE_UP_AFTER_MS,
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
 
@@ -616,11 +617,14 @@ describe("listStalledPipelineBatches", () => {
   });
 
   it("orders the most recently stalled batch first", async () => {
+    // Both inside PIPELINE_RESUME_GIVE_UP_AFTER_MS on purpose: this test is about
+    // ORDER, not eligibility. A used to sit an hour back, which was incidental to
+    // what it asserts and became a retired candidate once the give-up window landed.
     rows([
       {
         batch_id: A,
-        created_at: iso(3_600_000),
-        finished_at: iso(3_500_000),
+        created_at: iso(900_000),
+        finished_at: iso(840_000),
         outcome: "succeeded",
       },
       {
@@ -689,6 +693,60 @@ describe("listStalledPipelineBatches", () => {
     ]);
 
     await expect(listStalledPipelineBatches()).resolves.toEqual([B]);
+  });
+
+  it("drops a batch that has been stuck past the give-up window, though it is nowhere near the ceiling", async () => {
+    // ⛔ THE LOOP THIS EXISTS TO CLOSE. A failed dispatch writes NO claim row, so a
+    // batch whose dispatch keeps failing has its `stepCount` frozen at one and can
+    // never be retired by the ceiling test above. Before the give-up window, the
+    // sweep re-attempted it every minute for the full 24-hour scan, which at a
+    // one-minute cron is ~1,440 identical attempts a day, each formerly an ops SMS.
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS + 60_000),
+        finished_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS + 30_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([]);
+  });
+
+  it("still returns a batch stuck for less than the give-up window", async () => {
+    // The window must not retire a transient fault. One claim row, well inside the
+    // window: a redeploy or a brief 503 still gets its retries.
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS - 60_000),
+        finished_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS - 90_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
+  });
+
+  it("measures the give-up window from the batch's LAST row, so claiming a step resets it", async () => {
+    // A batch that is genuinely advancing must never be retired by this window,
+    // however old its first row. `lastAt` is the clock, not `created_at` of row one.
+    rows([
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS + 600_000),
+        finished_at: iso(PIPELINE_RESUME_GIVE_UP_AFTER_MS + 500_000),
+        outcome: "succeeded",
+      },
+      {
+        batch_id: A,
+        created_at: iso(PIPELINE_STALL_AFTER_MS + 60_000),
+        finished_at: iso(PIPELINE_STALL_AFTER_MS + 30_000),
+        outcome: "succeeded",
+      },
+    ]);
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
   });
 
   it("returns null on a read error rather than an empty candidate list", async () => {
