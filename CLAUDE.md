@@ -57,6 +57,15 @@ live traps.
   production, on only for staging's stepped `/cis`/`/review`/`/return` world). Full mechanics,
   including the one route that breaks the pattern (`POST /api/upload/return-preview` gates on
   different flags than its own page) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
+- **Assuming anything still alerts a human when the automatic pipeline stalls** — nothing does.
+  `lib/ops/notify.ts` and its ~25 call sites went in Sep 2026 with the rest of the SMS
+  notifications, after an unthrottled `resume_hop_ceiling` alert, re-fired by the
+  every-minute sweep cron for a permanent condition, sent 8,000+ messages and cost $500+ in
+  one month. A stalled batch, a blocked family and a dropped hop are now `console.error`
+  only, and a Worker's console is gone in minutes. **Do instead:** find stalls by opening
+  `/admin`; if you restore any alert, give it a throttle keyed on (batch, reason) first, and
+  remember WhatsApp bills through the same Twilio account, so moving the channel fixes
+  nothing on its own. Full mechanics → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 - **Copy that instructs the reader to do something the screen gives no way to do, or a test
   whose NAME carries a requirement its BODY never asserts** — both shapes shipped repeatedly in
   Sep 2026 before being caught. **Do instead:** for an instructive/assertive sentence, name the
@@ -175,6 +184,15 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supa
 
 ⚠️ **`leads.declared_monthly_pay` is the ONE lead-form answer that drives a customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**.
 
+⚠️ **THE SMS NOTIFICATIONS WERE REMOVED IN Sep 2026, BUT THE RETURN LINK SURVIVED.** Three
+automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Three
+SMS paths deliberately stayed, because none is a notification: `lib/leads/return-link.ts` (the
+returning subbie's ONLY way back into their journey), `POST /api/upload/authorize-code` (an
+auth factor, and `AUTHORIZE_CODE_REQUIRED` is off everywhere so it sends nothing today) and
+the admin composer's manual SMS channel (staff's only contact route outside WhatsApp's 24-hour
+window). ⛔ **A charged customer now gets NO notification from us at all** — we send no receipt
+email, so Stripe's own receipt emails are the only candidate.
+
 ⚠️ **A MONEY FIGURE CANNOT GO IN A URL** — hence `/estimate/[token]`, an **opaque token** resolved server-side, the **same** token as the upload link.
 
 ⚠️ **WhatsApp is a channel named in the main consent statement, not a separate opt-in.** `leads.whatsapp_opt_in` is set `true` **server-side** on every successful web capture and the client cannot suppress it. It is **nullable and three-state**: `NULL` = *never asked under this statement*, distinguishable from `false` = *withdrawn*. `POST /api/admin/whatsapp/send` refuses **only an explicit `false`**; the guard is **WhatsApp-only**, never blocks SMS.
@@ -237,6 +255,8 @@ The return-declaration gate **is mounted in TWO places**: the dashboard's `Prepa
 | Stepped tokenised journey + the close (preview, card, authorise, charge, declaration, identity, clean return) | `TOKEN_JOURNEY_STEPPED` (+ `PAPER_POST_FLOW_ENABLED` + `EXPENSE_TAXONOMY_SIGNED_OFF` for the close) | **staging only** — deliberately absent from production. ⛔ `CUSTOMER_DASHBOARD_ENABLED` is deliberately not one of the gates |
 
 Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTHROPIC_API_KEY` is proven **non-empty in both** environments, which proves length, not validity — quibo-live has run **zero** real parses.
+
+⛔ **NO STAGE IN THIS TABLE ALERTS ANYONE ANY MORE.** The ops SMS alerts were removed in Sep 2026 (see the corrections list), so every stall is silent apart from a `console.error` the Worker discards within minutes. The admin fallback is now the only way a stalled batch is found.
 
 ⚠️ **The materials second-check fires on ANY shortfall (`1.0`) — Aaron's deliberate zero tolerance, not a placeholder.** If it proves noisy against real data, take it back to him; never invent a tolerance he did not give.
 

@@ -14,11 +14,9 @@ vi.mock("./pipeline-runner", () => ({ dispatchNextHop: vi.fn() }));
 vi.mock("./parsed-store", () => ({ getParsedStatementsForBatch: vi.fn() }));
 vi.mock("./proposal-store", () => ({ getProposalsForBatch: vi.fn() }));
 vi.mock("./store", () => ({ getBankStatementStore: vi.fn() }));
-vi.mock("@/lib/ops/notify", () => ({ notifyOpsPipelineStalled: vi.fn() }));
 vi.mock("@/lib/env", () => ({ readEnv: vi.fn() }));
 
 import { readEnv } from "@/lib/env";
-import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { readBatchClaimActivity } from "./pipeline-lease";
 import { resumeBatch } from "./pipeline-resume";
@@ -34,7 +32,6 @@ const mockDispatch = vi.mocked(dispatchNextHop);
 const mockParsed = vi.mocked(getParsedStatementsForBatch);
 const mockProposals = vi.mocked(getProposalsForBatch);
 const mockStore = vi.mocked(getBankStatementStore);
-const mockAlert = vi.mocked(notifyOpsPipelineStalled);
 const mockEnv = vi.mocked(readEnv);
 
 /** Long enough ago that the batch counts as quiet. */
@@ -208,7 +205,7 @@ describe("resumeBatch", () => {
     });
   });
 
-  it("stops and alerts at the hop ceiling, without dispatching", async () => {
+  it("stops at the hop ceiling, without dispatching", async () => {
     mockActivity.mockResolvedValue({
       rowCount: MAX_PIPELINE_STEPS_PER_BATCH,
       liveClaim: false,
@@ -220,12 +217,6 @@ describe("resumeBatch", () => {
       reason: "hop_ceiling",
     });
     expect(mockDispatch).not.toHaveBeenCalled();
-    expect(mockAlert).toHaveBeenCalledWith({
-      batchId: BATCH,
-      leadId: LEAD,
-      reason: "resume_hop_ceiling",
-      cap: "batch_steps",
-    });
   });
 
   it("is a no-op, not an error, when nextStep has nothing to run", async () => {
@@ -239,18 +230,6 @@ describe("resumeBatch", () => {
       reason: "nothing_to_do",
     });
     expect(mockDispatch).not.toHaveBeenCalled();
-  });
-
-  it("does NOT re-alert when nextStep stops", async () => {
-    // advancePipeline already alerted when it hit this stop. A resume that
-    // re-alerted every sweep would turn one stall into an SMS every fifteen minutes
-    // and train ops to ignore the channel.
-    withBatch(batchWith(1));
-    mockParsed.mockResolvedValue([failedRow(0)]);
-
-    await resumeBatch(BATCH);
-
-    expect(mockAlert).not.toHaveBeenCalled();
   });
 
   it("dispatches for an unparsed file even when an earlier one failed", async () => {

@@ -10,7 +10,6 @@ const h = vi.hoisted(() => ({
   resume: vi.fn(),
   loadProposals: vi.fn(),
   recordComplete: vi.fn(),
-  sendText: vi.fn(),
 }));
 
 vi.mock("@/lib/cis-documents/store", () => ({
@@ -42,7 +41,6 @@ vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: h.loadProposals,
 }));
-vi.mock("@/lib/leads/parse-ready", () => ({ sendParseReadyText: h.sendText }));
 
 import { POST } from "./route";
 
@@ -77,7 +75,6 @@ beforeEach(() => {
   h.resume.mockResolvedValue({ kind: "idle", reason: "nothing_to_do" });
   h.loadProposals.mockResolvedValue({ kind: "none" });
   h.recordComplete.mockResolvedValue(true);
-  h.sendText.mockResolvedValue(true);
 });
 
 describe("POST /api/upload/statement-files/hold", () => {
@@ -96,7 +93,6 @@ describe("POST /api/upload/statement-files/hold", () => {
     });
     expect(h.resume).toHaveBeenCalledWith("batch-1");
     expect(h.recordComplete).toHaveBeenCalledWith("lead-1");
-    expect(h.sendText).toHaveBeenCalledWith("lead-1");
   });
 
   it("refuses a batch belonging to another lead", async () => {

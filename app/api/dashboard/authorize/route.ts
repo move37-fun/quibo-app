@@ -31,7 +31,6 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { sendAuthorizeReceipt } from "@/lib/billing/receipt";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -634,15 +633,13 @@ export async function POST(request: Request) {
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
 
-  // BOTH DOORS. This is below the ownership switch so token and session
-  // authorisations cannot drift about whether the customer is told. The helper
-  // never throws: the authorisation is already committed, and an SMS outage
-  // must not invite a second authorisation or charge.
-  await sendAuthorizeReceipt({
-    leadId,
-    amountPence:
-      charge?.status === "succeeded" ? (payment?.amountPence ?? null) : null,
-  });
+  // ⛔ THE CUSTOMER IS NO LONGER TOLD THEY HAVE BEEN CHARGED. A receipt text fired
+  // here, on BOTH doors, naming the amount and pointing at /contact if it was not
+  // them. It went with the SMS notifications (Sep 2026) and NOTHING REPLACED IT:
+  // we send no receipt email of our own (every template in emails/ is auth-only),
+  // so unless Stripe's own receipt emails are enabled on the account, a subbie is
+  // charged the filing fee with no notification from us at all. Raised in the PR
+  // that removed it: enabling Stripe receipts is the cheapest replacement.
 
   // `feePence` is read off the PAYMENT ROW, never re-derived from config here:
   // the fee was resolved and persisted when the mandate was created, and
