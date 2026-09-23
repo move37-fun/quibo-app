@@ -1,6 +1,30 @@
 /**
- * POST /api/dashboard/documents/file-url — a SIGNED-IN customer opens one of their own
+ * POST /api/dashboard/documents/file-url — a customer opens one of their own
  * uploaded documents.
+ *
+ * ⚠️ TWO DOORS SINCE 22 SEP 2026, on the SHARED `CaseOwnership` discriminant the
+ * answers, dispositions, authorise, prepared-return and return-declaration
+ * routes already take. `session` is the signed-in dashboard; `token` is the
+ * tokenised journey, which has no session at all.
+ *
+ * ⛔ THE TOKEN BRANCH IS A DELIBERATE REVERSAL, AND WORTH READING AS ONE. The
+ * journey's questions page used to mount its opener with `batchId={null}`
+ * specifically to withhold this, on the grounds that handing over a whole bank
+ * statement is a materially bigger disclosure than the merchant names and
+ * totals the cards already show. That reasoning is sound and the conclusion is
+ * now different, because of what the same link already opens: the same token
+ * authorises a charge, saves a card, takes the SA100 identity details and
+ * hands over the finished return. A link that can file a return but not show
+ * the statement it was built from asks the subbie to check our transcription
+ * against a document we will not let them see.
+ *
+ * ⛔ WHAT IS NOT LOOSENED: everything below the ownership switch. The path is
+ * still resolved server-side from rows proven to belong to the resolved case,
+ * the URL still lives 60 seconds, and the disclosure is still FAIL-CLOSED on
+ * its audit row. The token branch's row carries `actor: null` and
+ * `via: "token_journey"`, because the token proves the CASE and never the
+ * PERSON — the same split `POST /api/dashboard/dispositions` makes when it
+ * leaves `decidedByProfileId` null.
  *
  * The customer-facing counterpart to POST /api/admin/file-url, and it borrows that
  * route's two hardest-won properties while differing in one:
@@ -17,7 +41,8 @@
  *     body names a GROUP and an INDEX, and the path is resolved server-side from rows
  *     already proven to belong to this session.
  *
- * THE OWNERSHIP CHECK is the same rule as the other three /api/dashboard routes:
+ * THE SESSION BRANCH'S OWNERSHIP CHECK is the same rule as the other
+ * /api/dashboard routes:
  * `leadId` arrives in the body, so it is a claim and worth nothing on its own; it is
  * re-checked against `findAdoptableCases(profile.email)` — the session's OWN verified
  * email, never anything read from this request. A lead id outside that set gets 404,
@@ -33,10 +58,14 @@ import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl, listCisFiles } from "@/lib/admin/files";
+import type { Profile } from "@/lib/admin/session";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
+
+import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 // Never prerender / cache — this mints a credential.
 export const dynamic = "force-dynamic";
@@ -50,20 +79,6 @@ const notFound = () =>
   NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
 
 export async function POST(request: Request) {
-  // Matches the surface that links to it: with the dashboard dark there is no page to
-  // open a document from, so this route must not be the one thing still reachable.
-  if (!CUSTOMER_DASHBOARD_ENABLED) return notFound();
-
-  const gate = await requireCustomerApiSession();
-  if (gate.status === "mfa-required") return gate.response;
-  const profile = gate.status === "ok" ? gate.profile : null;
-  if (!profile?.email) {
-    return NextResponse.json(
-      { ok: false, error: "Please sign in and try again." },
-      { status: 401 },
-    );
-  }
-
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -74,7 +89,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
+  // ⚠️ THE LEGACY `{ leadId }` SHAPE IS STILL ACCEPTED, and read as a session
+  // claim. A dashboard tab left open across this deploy keeps posting it, and
+  // the fallback costs one line where a 400 would break the one control on
+  // that screen that opens a document. It is a CLAIM either way: the session
+  // branch below re-derives the lead from the verified email regardless.
+  const ownership =
+    parseCaseOwnership(body.ownership) ??
+    (typeof body.leadId === "string" && body.leadId.trim().length > 0
+      ? ({ kind: "session", leadId: body.leadId.trim() } as const)
+      : null);
   const groupId = typeof body.groupId === "string" ? body.groupId.trim() : "";
   const kind: Kind | null =
     body.kind === "statement" || body.kind === "cis" ? body.kind : null;
@@ -83,7 +107,7 @@ export async function POST(request: Request) {
   const index = typeof body.index === "number" ? body.index : Number.NaN;
 
   if (
-    leadId.length === 0 ||
+    ownership === null ||
     groupId.length === 0 ||
     kind === null ||
     !Number.isInteger(index) ||
@@ -95,10 +119,61 @@ export async function POST(request: Request) {
     );
   }
 
-  // THE OWNERSHIP CHECK. Re-derive the set this session may act on, from its own
-  // verified email, and require membership.
-  const cases = await findAdoptableCases(profile.email);
-  if (!cases.some((c) => c.leadId === leadId)) return notFound();
+  // ==========================================================================
+  // THE OWNERSHIP BRANCH — the only place the two proofs differ. It leaves two
+  // facts behind and nothing below consults `ownership` again: which lead, and
+  // who (if anyone) the disclosure is attributable to.
+  // ==========================================================================
+  let leadId: string;
+  /** NULL on the token path: it proves the CASE, never the PERSON. */
+  let actor: Profile | null;
+  /** Which door, for the audit trail. Never conflate the two. */
+  let via: "customer_dashboard" | "token_journey";
+
+  switch (ownership.kind) {
+    case "session": {
+      // ⛔ THE DASHBOARD FLAG GATES THIS BRANCH ONLY, exactly as on the answers
+      // and dispositions routes: the token journey must not go dark when the
+      // dashboard does.
+      if (!CUSTOMER_DASHBOARD_ENABLED) return notFound();
+
+      const gate = await requireCustomerApiSession();
+      if (gate.status === "mfa-required") return gate.response;
+      const profile = gate.status === "ok" ? gate.profile : null;
+      if (!profile?.email) {
+        return NextResponse.json(
+          { ok: false, error: "Please sign in and try again." },
+          { status: 401 },
+        );
+      }
+
+      // Re-derive the set this session may act on, from its own verified
+      // email, and require membership.
+      const cases = await findAdoptableCases(profile.email);
+      if (!cases.some((c) => c.leadId === ownership.leadId)) return notFound();
+
+      leadId = ownership.leadId;
+      actor = profile;
+      via = "customer_dashboard";
+      break;
+    }
+    case "token": {
+      // ⛔ NO DASHBOARD FLAG AND NO SESSION on this branch: the campaign
+      // journey ends on a token surface, and requiring a session would
+      // reintroduce the email round-trip it exists to remove.
+      const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
+        ownership.token,
+      );
+      // ⛔ THE SAME 404, WITH THE SAME BODY, FOR UNKNOWN AND EXPIRED ALIKE, so
+      // the response cannot be used to learn that a link was ever real.
+      if (!resolved) return notFound();
+
+      leadId = resolved;
+      actor = null;
+      via = "token_journey";
+      break;
+    }
+  }
 
   const resolved =
     kind === "statement"
@@ -116,14 +191,14 @@ export async function POST(request: Request) {
     // we could not produce" is a support signal, and the row costs nothing.
     await logAdminAction({
       action: "file_opened",
-      actor: profile,
+      actor,
       subjectType: "file",
       subjectId: `${resolved.bucket}/${resolved.path}`,
       leadId,
       outcome: "failed",
       metadata: {
         bucket: resolved.bucket,
-        via: "customer_dashboard",
+        via,
         reason: "not_available",
       },
     });
@@ -139,20 +214,24 @@ export async function POST(request: Request) {
   // very different facts about who saw what.
   const recorded = await logAdminAction({
     action: "file_opened",
-    actor: profile,
+    actor,
     subjectType: "file",
     subjectId: `${resolved.bucket}/${resolved.path}`,
     leadId,
     metadata: {
       bucket: resolved.bucket,
-      via: "customer_dashboard",
+      via,
       ttlSeconds: TTL_SECONDS,
     },
   });
   if (!recorded) {
+    // ⛔ NEITHER THE TOKEN NOR THE EMAIL IS LOGGED. The token IS the upload
+    // link, and this line runs on the branch that has one; `via` plus the lead
+    // id says everything an operator needs without putting a credential in a
+    // log.
     console.error(
-      "[audit] customer file access withheld — audit row could not be written",
-      { actor: profile.email, bucket: resolved.bucket },
+      "[audit] customer file access withheld: audit row could not be written",
+      { via, leadId, bucket: resolved.bucket },
     );
     return NextResponse.json(
       { ok: false, error: "audit_unavailable" },

@@ -13,6 +13,13 @@
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { ChoiceOption, PresentationCategory } from "./types";
 
+// Hoisted so `accommodationTripCosts` can name this section by referencing the
+// SAME constant `FORM_COPY.anythingElse` is built from, rather than retyping
+// "Anything else?" a second time — a plain object literal can't reference a
+// sibling property (`FORM_COPY.anythingElse`) while it is still being
+// constructed, so this is the one place both can point at.
+const ANYTHING_ELSE = "Anything else?";
+
 export const FORM_COPY = {
   title: "Check your main work costs",
   subtitle: "These questions are based on the payments in your statements.",
@@ -22,7 +29,16 @@ export const FORM_COPY = {
   leftOut: "This group will be left out.",
   savedForChecking: "Saved for checking.",
   optional: "Optional",
-  anythingElse: "Anything else?",
+  anythingElse: ANYTHING_ELSE,
+  // Task 15: the highlight badge a card carries while its own question is
+  // still outstanding — see `needsAnswer` in ExpenseCardView.tsx for what
+  // counts (and the one card excluded from it).
+  needsAnswerBadge: "Needs your answer",
+  // The settled side of `CategoryCardGroup`'s trigger line: reused rather
+  // than a hard-coded literal there, which is what the category-group's own
+  // comment argues against elsewhere on this regulated screen. See that
+  // component's doc for why this carries no digit.
+  allAnswered: "All answered",
   // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
   // is RECORD-ONLY in this release: the items are stored on the case and read by
   // a human, and nothing wires them into `lib/recompute` — a free-text,
@@ -34,9 +50,58 @@ export const FORM_COPY = {
   anythingElseHelp:
     "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
+  /**
+   * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
+   * cards by category rather than by status (`ExpenseFormPage`), which deleted
+   * the "Still being checked" section these two headed. Kept because
+   * `cardStatusFor` still PRODUCES `needs_review` (lib/expense-form/status.ts)
+   * and this is its only signed-off wording: a card-level hold becoming
+   * reachable would otherwise need new regulated copy written under time
+   * pressure. Do not delete them as unused.
+   *
+   * TODO(needs_review): that status currently has NO presentation of its own
+   * in the grouped view — such a card renders inside its category like any
+   * other, and the group trigger counts it as "answered". Whoever makes it
+   * reachable owns giving `CategoryCardGroup`'s `statusSummary` a third phrase
+   * as well as re-mounting these two strings. Grep `TODO(needs_review)` for
+   * the full set: here, components/dashboard/CategoryCardGroup.tsx and
+   * lib/expense-form/status.ts.
+   */
   heldHeading: "Still being checked",
   heldHelp:
     "We've found these but can't include them yet. They're not in the total above.",
+  /**
+   * Shown INSTEAD of a bare £0.00 held total while questions are still open.
+   *
+   * ⚠️ £0.00 is arithmetically correct here, not a bug: `heldTotalPence` sums
+   * `possiblePence` over held cards, and an unquantifiable hold contributes
+   * `null`, deliberately, rather than inventing a figure — the fabrication
+   * Rich forbids. A zero MEANS "we cannot put a figure on this yet", but a
+   * bare £0.00 reads as "we worked it out and it's nothing".
+   *
+   * "Depends on your answers", not "still working this out" or "nothing we
+   * can total yet": the former wrongly claims WE are the ones processing,
+   * when what is actually missing is an answer only the subbie can give
+   * (an apportionment percentage, a confirmation); the latter reintroduces
+   * the exact "we worked it out and it's nothing" misreading this key
+   * exists to kill, just spelled in words instead of digits. Deliberately
+   * without "below" — `ClaimSummaryBanner` is a generic component, so a
+   * spatial claim would silently go false the day it is mounted anywhere
+   * its figures don't sit below this line.
+   *
+   * ⚠️ Today this key has exactly ONE reader, `ClaimSummaryBanner`
+   * (`components/journey/ClaimSummaryBanner.tsx`), mounted only on the
+   * token questions page. `ExpenseFormPage` — the dashboard's equivalent
+   * surface — faces the identical zero-ambiguity and resolves it
+   * differently: it suppresses the "Held so far" line entirely rather than
+   * explaining it (`form.heldTotalPence > 0 ? (...) : null`), so the two
+   * surfaces do NOT currently describe this state the same way. If
+   * `ClaimSummaryBanner` (or this key) is ever mounted on a second surface,
+   * that mount must read this SAME key rather than a second hand-kept
+   * string — that is what this comment is guarding, not a shared
+   * abstraction that already exists.
+   */
+  heldNotYetQuantified: "Depends on your answers",
 
   /**
    * ⚠️ TWO BUCKETS, TWO OWNERS — and this split is a bug fix, not a polish.
@@ -59,6 +124,23 @@ export const FORM_COPY = {
    * one, so a function value would silently EXEMPT this heading from the check
    * that no customer-facing copy here promises a filing. `{count}` is
    * substituted at the call site.
+   *
+   * ✅ NO LONGER ORPHANED. Bucketing by category removed the section these
+   * used to head, and for a while nothing read them; the count came back as a
+   * PAGE-LEVEL line above the category groups (`ExpenseFormPage`), because
+   * `/dashboard/questions` renders no `ClaimSummaryBanner` and so had no
+   * aggregate count of remaining work until the confirm button was pressed.
+   * They are read again rather than replaced, which is the point: the wording
+   * is signed off, and inventing a second string for the same fact would have
+   * put unapproved copy on a regulated screen to avoid touching this comment.
+   *
+   * ⚠️ `yoursHelp` below is STILL orphaned and stays, for the same reason as
+   * `heldHeading` above. Do not delete it as unused; the scan in copy.test.ts
+   * reads a key either way, so the reason is the sign-off, not the test.
+   *
+   * ⚠️ COUNTS CARDS, NOT RUNNER QUESTIONS, at that one call site. The token
+   * page's banner shows "Left N" from `surface.questions` — the runner
+   * remainder — and the two are deliberately different numbers.
    */
   yoursHeadingOne: "1 thing to check",
   yoursHeadingOther: "{count} things to check",
@@ -73,11 +155,89 @@ export const FORM_COPY = {
    * outstanding re-fetched, found the same state and said NOTHING —
    * indistinguishable from a dead button.
    */
-  stillOutstandingOne: "1 question still to answer — it’s in the list above.",
+  stillOutstandingOne: "1 question still to answer. It’s in the list above.",
   stillOutstandingOther:
-    "{count} questions still to answer — they’re in the list above.",
+    "{count} questions still to answer. They’re in the list above.",
   yoursHelp:
     "Quick questions about what we found. Answering them is what puts these costs in your total.",
+
+  // ── Task 5: excluded-card copy — each exclusion reason's own control ───────
+  excludedHeading: "Not counted as expenses",
+  excludedHelp:
+    "These aren't in your total. If we've got one wrong, put it right here.",
+  // ⚠️ REGULATED WORDING. It must say what the deny list ASSUMED, never that the
+  // customer may claim a cost the rules disallow. The phrase that matched is
+  // substituted at the call site, so this stays a plain string and the
+  // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
+  denyListWarning:
+    "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out, none of which can go on a tax return.",
+  denyListCorrect: "That's not what this was",
+  // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
+  // three warnings below are written about a group we LEFT OUT. Once the
+  // customer has put one into a real category it is no longer left out, so
+  // `denyListWarning` in particular would be both untrue and rendered with a
+  // literal `{matched}` in it (the card only substitutes that phrase while its
+  // own `exclusionReason` is still `never_allowable`). Naming the route BACK is
+  // the point: the correction has to be reversible, or a mis-tap puts a
+  // non-deductible payment on the return with no way to take it off.
+  correctionMade:
+    "You told us what this payment really was. If that's not right, change it here, including putting it back to “not for the business”.",
+  personalWarning:
+    "This looked like personal or household spending, so we left it out.",
+  cashWithdrawalPointer:
+    "We've asked about this below, where you can tell us what the cash was spent on.",
+  // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
+  // `needs_answer` never meant "there is a control here". A card can be badged
+  // "Needs your answer" and counted in "{n} questions still to answer — they're
+  // in the list above" while the question actually keeping it open is asked by
+  // the still-mounted question runner BELOW the form: a rescued group's
+  // private-use share, the vehicle card's mileage-or-actuals choice, a cash
+  // withdrawal's own category. Without a sentence saying so, such a card reads
+  // as broken — the customer opens it, finds nothing to answer (or nothing that
+  // clears the badge), and has no reason to scroll. Driven off
+  // `ExpenseCard.askedBelow`, which walks the card's OWN fields against the
+  // outstanding set, so it stops showing the moment a field can answer it.
+  askedBelow:
+    "One of the questions about this is further down the page, below these cards.",
+  // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
+  // It must NOT read as a refusal: the cost is being claimed, just not here, and
+  // a customer who reads "not counted" about a cost that IS counted will try to
+  // add it again. Say where it went.
+  claimedElsewhere:
+    "This is already included a different way (through the mileage rate or the working-from-home rate), so we've left it out here to avoid claiming it twice.",
+  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
+  // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
+  // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
+  // so a subbie reading that question had nowhere to put an answer. Linking
+  // the trip's own parsed food and travel lines is a separate PR (spec §8);
+  // until then "Anything else?" is the honest route — named here via the
+  // SAME `ANYTHING_ELSE` constant `anythingElse` above is built from (not a
+  // `{placeholder}` substituted elsewhere: unlike `denyListWarning`'s
+  // `{matched}`, which defers to a per-card runtime value `fields.ts` cannot
+  // know, this value is fully known here, statically, so there is nothing to
+  // defer), so the two strings cannot drift apart.
+  accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+  // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
+  // figure we could not use blanked BOTH linked boxes on every keystroke past
+  // the limit and said nothing, so a subbie who remembers a bigger real spend
+  // than our statements captured watched the screen empty itself. The maximum
+  // is substituted at the call site, like `denyListWarning`'s `{matched}` and
+  // for the same reason: it is a per-card runtime figure this file cannot
+  // know, and a function value here would drop the string out of
+  // copy.test.ts's scan over Object.values(FORM_COPY).
+  //
+  // Neither says the entry was WRONG. The subbie's number may well be right
+  // and our found total short of it; what we can say is what this box accepts.
+  workAmountOutOfRange:
+    "We only found {max} of spending here, so we can't use a figure above that. If you spent more, it may be on a statement you haven't sent us yet.",
+  // ⚠️ A SECOND AMOUNT MESSAGE, because one cannot cover both faults. The box
+  // rejects an unreadable figure (a stray character, too many decimals, a
+  // minus sign) by the same route as one above the total, and telling someone
+  // who has simply mistyped that their spending may be on a statement they
+  // have not sent asserts something untrue and sends them looking for a
+  // document. This one says nothing about the total, so it carries no `{max}`.
+  workAmountUnreadable: "Enter an amount in pounds, like 250 or 250.50.",
+  workShareOutOfRange: "Enter a percentage between 0 and 100.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */
@@ -142,25 +302,49 @@ export const CHOICE_OPTIONS = {
     { value: "not_sure", label: "Not sure yet" },
   ],
   /**
-   * ⚠️ The empty-valued placeholder is FIRST and is not an answer — Rich:
-   * "never preselected as a fact". Hire purchase leads the real options
-   * deliberately, for this audience.
+   * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
+   * preselected as a fact") — it is now held by the CONTROL rather than by a
+   * blank option. `ChoiceControl` passes `value={null}` until the customer
+   * picks, which is Base UI's real "nothing chosen yet" state, so no option
+   * renders selected.
+   *
+   * These two lists used to lead with an empty-valued "Choose, or leave for
+   * checking" row, which was mandatory while these controls were native
+   * `<select>`s (a select must display something) and became misleading once
+   * they moved to radios: it rendered as a fifth radio that saved nothing
+   * (`choiceAnswerDraft` returns null for ""), so a customer who picked it was
+   * told "leave for checking" while the card went on badging "Needs your
+   * answer" and counting itself in "{n} things to check". ⛔ Do not add one
+   * back. "Another arrangement / not sure" is the real answer for a customer
+   * who does not know: unlike the blank row it SAVES, as `not_sure`, and routes
+   * to the owner-option follow-up that can still resolve the allowance.
+   *
+   * Hire purchase leads the real options deliberately, for this audience.
    */
   vehicleArrangement: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "hp_or_finance", label: "Buying it with finance / hire purchase" },
     { value: "bought_outright", label: "I bought it outright" },
-    { value: "ordinary_rental", label: "Rent / lease — I return the van" },
+    { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
   vehicleKind: [
-    { value: "", label: "Choose, or leave for checking" },
     { value: "van", label: "A van" },
     { value: "car", label: "A car" },
   ],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
+  /**
+   * The phone card's confirmation. Two states only, plus "not sure": the work
+   * SHARE is asked by the percentage field beside it, so there is no "some"
+   * here to duplicate it — unlike tools or clothing, where "some" is what
+   * reveals a work-amount box.
+   */
+  phoneBusinessUse: [
+    { value: "yes", label: "Yes, I use this for work" },
+    { value: "no", label: "No, this is personal" },
     { value: "not_sure", label: "Not sure yet" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;

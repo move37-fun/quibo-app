@@ -12,11 +12,12 @@ import type { FilingFigures } from "@/lib/filing/sa103s-return";
  * The dashboard's door into the prepared return — declaration gate, then the
  * SA100 form, for a case whose figure the customer has already authorised.
  *
- * The calculator's equivalent lives inline in components/Calculator.tsx. This is
- * a SECOND entry point rather than a reuse of that one, because a subbie who
- * uploaded documents did not necessarily come through the calculator at all:
- * imported leads never see its upload step, which is why quibo-live shows 47 CIS
- * documents against 0 bank statements.
+ * The calculator no longer has an equivalent screen: it does not render
+ * `PrepareReturnForm` at all, so this is the ONLY place that form is mounted. It always
+ * needed to stand on its own rather than reuse a calculator step, because a subbie who
+ * uploaded documents did not necessarily come through the calculator at all: imported
+ * leads never see its upload step, which is why quibo-live shows 47 CIS documents against
+ * 0 bank statements.
  *
  * ⚠️ THE DECLARATION GATE IS THE ONLY WAY IN, and that is load-bearing rather
  * than presentational. PrepareReturnForm hard-codes all four declaration
@@ -38,7 +39,7 @@ export function PreparedReturnFlow({
   leadId: string;
   /**
    * The AUTHORISED figures, for display only. The route re-reads them from the
-   * snapshot server-side (see `authorisedCase` below), so what is posted here
+   * snapshot server-side (see `ownership` below), so what is posted here
    * cannot change what is printed.
    */
   figures: FilingFigures;
@@ -60,7 +61,9 @@ export function PreparedReturnFlow({
         heading="Before we prepare your return"
         intro="Please confirm each of these. All four are required before we prepare your return."
         ctaLabel="Confirm and continue"
-        leadId={leadId}
+        // The signed-in proof. The route re-derives this lead against the
+        // session's own verified address before it writes anything.
+        ownership={{ kind: "session", leadId }}
         source="dashboard"
         onConfirmed={() => setConfirmed(true)}
       />
@@ -71,7 +74,7 @@ export function PreparedReturnFlow({
     <PrepareReturnForm
       figures={figures}
       // What makes this route's box 20 evidence-backed rather than self-reported.
-      authorisedCase={{ leadId }}
+      ownership={{ kind: "session", leadId }}
       taxYear={taxYear}
       region={region}
       businessDescription={businessDescription}

@@ -123,3 +123,21 @@ describe("free-form sends still build the old payload", () => {
     expect(form.To).toBe("+33695409569");
   });
 });
+
+describe("network failure resolves rather than throws", () => {
+  it("a fetch rejection (DNS/timeout) resolves to { ok: false }, never throws", async () => {
+    // The contract every caller (return-link, ops notify, the admin send
+    // route, the authorise-code route) relies on: sendSmsMessage/
+    // sendWhatsAppMessage return SendResult, they never reject.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new Error("getaddrinfo ENOTFOUND"))),
+    );
+    const result = await sendSmsMessage("+33695409569", "hello");
+    expect(result.ok).toBe(false);
+    // Never the destination number or the raw fetch error text — Twilio's own
+    // error strings quote the `To` number, which is the thing this guards.
+    expect(result.error).not.toContain("+33695409569");
+    expect(result.error).not.toContain("ENOTFOUND");
+  });
+});

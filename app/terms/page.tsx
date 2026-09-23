@@ -19,7 +19,7 @@ import { Navbar } from "@/components/site/Navbar";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Terms & Conditions — Quibo",
+  title: "Terms & Conditions | Quibo",
   description:
     "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you download your return, refund paid to your own account.",
 };
@@ -60,7 +60,7 @@ export default function Terms() {
           <p className="text-muted-foreground mt-5 max-w-xl text-lg">
             These terms explain how Quibo works and what you can expect from us.
             We&apos;ve written them in plain English. Quibo is software that
-            helps you prepare and file your own CIS tax refund — you stay in
+            helps you prepare and file your own CIS tax refund. You stay in
             control the whole way, and the refund is paid straight into your own
             account.
           </p>
@@ -78,7 +78,7 @@ export default function Terms() {
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Quibo is <strong>software, not a tax agent</strong>. We help you do
-          the slow, fiddly part — the digging, the sorting and the paperwork —
+          the slow, fiddly part (the digging, the sorting and the paperwork),
           but you file your own claim with HMRC and you remain responsible for
           it. We are not your accountant and we don&apos;t replace regulated tax
           advice.
@@ -99,7 +99,7 @@ export default function Terms() {
               The honest version of that claim is the CAP: £99 is the ceiling, so
               say that instead of denying the step exists. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We charge a single, fixed fee for using Quibo —{" "}
+            We charge a single, fixed fee for using Quibo:{" "}
             <strong>never</strong> a percentage of your refund, and never a cut
             of what you get back.
           </p>
@@ -107,7 +107,7 @@ export default function Terms() {
             There are two prices, and the size of the claim we prepare decides
             which one you pay: <strong>£49</strong> where the claim is under
             £999, and <strong>£99</strong> where it is £999 or more. That is the
-            whole of it — <strong>£99 is the most we ever charge</strong>,
+            whole of it: <strong>£99 is the most we ever charge</strong>,
             however large your refund turns out to be. The price you are shown
             before you commit is the price you pay, with no hidden extras.
           </p>
@@ -120,13 +120,13 @@ export default function Terms() {
           no fee" heading and claim are gone deliberately: nothing in the
           codebase can tell whether HMRC has paid (we are not the subbie's
           agent, so HMRC tells us nothing), so the previous wording promised a
-          condition we cannot observe. Mirrors app/api/dashboard/authorise. */}
+          condition we cannot observe. Mirrors app/api/dashboard/authorize. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           We charge when your return is ready: the moment we hand you the
           completed return to submit to HMRC. That is the point at which our
-          work is done and yours begins — you submit it yourself, on HMRC&apos;s
+          work is done and yours begins. You submit it yourself, on HMRC&apos;s
           website, in your own name.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
@@ -145,13 +145,13 @@ export default function Terms() {
             caveat keeps its own section and this paragraph points at it. */}
         <p className="text-muted-foreground mt-4 max-w-xl">
           We do not wait for HMRC to pay you before we charge, and we do not
-          promise that your refund will be larger than our fee — see{" "}
+          promise that your refund will be larger than our fee: see{" "}
           <em>Estimates, not guarantees</em> below.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Your refund is always paid directly to your own bank account by HMRC.
           Quibo never receives your refund and never nominates itself to be paid
-          on your behalf — the money goes to you.
+          on your behalf. The money goes to you.
         </p>
       </section>
 
@@ -164,7 +164,7 @@ export default function Terms() {
           <p className="text-muted-foreground mt-3 max-w-xl">
             Every figure shown in our calculator and inside the app is a{" "}
             <strong>conservative estimate</strong>, not a guarantee. Your final
-            refund is determined by HMRC and is subject to their review — we
+            refund is determined by HMRC and is subject to their review. We
             can&apos;t promise a specific amount, or that you&apos;ll receive a
             refund at all.
           </p>
@@ -209,10 +209,11 @@ export default function Terms() {
           On top of that, you can cancel for a{" "}
           <strong>
             full refund at any time before you download your completed return
-          </strong>{" "}
-          — even after we have prepared it, and even after we have taken the
-          fee. Once you have downloaded it, the work has been delivered to you
-          and the fee stands.
+          </strong>
+          {", "}
+          even after we have prepared it, and even after we have taken the fee.
+          Once you have downloaded it, the work has been delivered to you and
+          the fee stands.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           If you cancel before we have prepared anything, there is nothing to
@@ -230,8 +231,9 @@ export default function Terms() {
             present). We will only ever make that charge{" "}
             <strong>
               once we have handed you your completed return to submit
-            </strong>{" "}
-            — consistent with &quot;When we charge&quot; above.
+            </strong>
+            {", "}
+            consistent with &quot;When we charge&quot; above.
           </p>
           {/* Not decoration: this describes a guarantee the code enforces. The
               fee is resolved once in createMandate and persisted as

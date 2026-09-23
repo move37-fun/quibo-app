@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // Smoke test (b): the calculator flow. Enter one monthly figure, get a
-// low/central/high refund range with the "Estimate — confirm before you file."
+// low/central/high refund range with the "Estimate: confirm before you file."
 // disclaimer. The engine is pure (config/tax-rates.ts) so this needs no Supabase.
 test("calculator returns a refund range with the estimate disclaimer", async ({
   page,
@@ -30,7 +30,7 @@ test("calculator returns a refund range with the estimate disclaimer", async ({
 
   // The result screen leads with the disclaimer and a "You could be owed around" range.
   await expect(
-    calc.getByText("Estimate — confirm before you file."),
+    calc.getByText("Estimate: confirm before you file."),
   ).toBeVisible();
   await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
 

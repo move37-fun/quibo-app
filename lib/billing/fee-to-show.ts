@@ -12,7 +12,7 @@ import { isBillingEligible } from "@/config/billing";
  * is persisted on the payment row, and `chargeFilingFee` bills the stored value. So
  * re-deriving a price at display time — against a claim that may have moved since the
  * card was saved — would quote the customer a figure they never authorised and then
- * charge them a different one. `app/api/dashboard/authorise` reads its own `feePence`
+ * charge them a different one. `app/api/dashboard/authorize` reads its own `feePence`
  * off the payment row for exactly this reason. Hence the stored amount arrives as an
  * argument and this function has no access to the claim at all: it CANNOT re-derive a
  * price, by construction.

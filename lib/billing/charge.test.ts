@@ -61,7 +61,7 @@ beforeEach(() => {
 
 describe("chargeFilingFee — never twice for the same mandate", () => {
   // This guard is deliberately INDEPENDENT of the one-authorisation check in
-  // POST /api/dashboard/authorise. That one reads `return_authorisations`, whose
+  // POST /api/dashboard/authorize. That one reads `return_authorizations`, whose
   // store cannot tell "no row" from "read failed", so it fails open during an
   // outage. This one reads the payment row being charged, so it holds even then.
   it("skips a record whose charge already succeeded", async () => {

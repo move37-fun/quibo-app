@@ -59,9 +59,9 @@ export function FileLink({
   const label = loading
     ? "Opening…"
     : error === "audit"
-      ? "Can't log access — retry"
+      ? "Can't log access. Retry"
       : error === "unavailable"
-        ? "Unavailable — retry"
+        ? "Unavailable. Retry"
         : (name ?? "Open file");
 
   return (

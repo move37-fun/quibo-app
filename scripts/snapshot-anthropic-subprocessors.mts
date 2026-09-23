@@ -44,7 +44,7 @@ import {
   formatDiff,
   hasChanges,
   MIN_PLAUSIBLE_ENTRIES,
-  normaliseEntries,
+  normalizeEntries,
   objectionDeadline,
   SUBPROCESSOR_LIST_URL,
   type SubprocessorEntry,
@@ -159,7 +159,7 @@ async function capture(): Promise<SubprocessorSnapshot> {
           source: SUBPROCESSOR_LIST_URL,
           capturedAt: new Date().toISOString(),
           pageVersion,
-          entries: normaliseEntries(collected),
+          entries: normalizeEntries(collected),
         };
       }
 

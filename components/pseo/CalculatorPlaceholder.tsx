@@ -12,13 +12,13 @@ export function CalculatorPlaceholder() {
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        Estimate — confirm before you file.
+        Estimate: confirm before you file.
       </span>
       <h2 className="mt-2 text-2xl font-bold">Estimate available soon</h2>
       <p className="text-muted-foreground mt-2 text-sm">
         We&rsquo;re finalising our conservative, accountant-set figures for this
         trade. Sign up now and we&rsquo;ll send your exact CIS refund figure as
-        soon as it&rsquo;s ready — it&rsquo;s free to check.
+        soon as it&rsquo;s ready. It&rsquo;s free to check.
       </p>
 
       {/* Disabled, no-figure placeholder where the result range will appear. */}

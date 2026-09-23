@@ -64,7 +64,7 @@ export default async function LoginPage() {
             Your tax refund, tracked.
           </h1>
           <p className="text-muted-foreground">
-            Documents, questions and progress — the whole claim in one place.
+            Documents, questions and progress: the whole claim in one place.
           </p>
         </div>
         {/* The "Internal tool · staff access only" footer line was removed with
@@ -80,7 +80,7 @@ export default async function LoginPage() {
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
             <p className="text-sm text-muted-foreground">
-              Enter your email — we&apos;ll send you a one-time sign-in link.
+              Enter your email. We&apos;ll send you a one-time sign-in link.
             </p>
           </div>
           {cfg ? (

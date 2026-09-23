@@ -115,7 +115,7 @@ function tidy(value: string): string {
  * add-and-remove. A check that cries wolf gets ignored, which is the failure mode this
  * whole control exists to avoid.
  */
-export function normaliseEntries(
+export function normalizeEntries(
   entries: readonly SubprocessorEntry[],
 ): SubprocessorEntry[] {
   return entries
@@ -201,19 +201,22 @@ export function objectionDeadline(publishedAt: Date): Date {
 export function formatDiff(diff: SubprocessorDiff): string {
   if (!hasChanges(diff)) return "No change against the committed baseline.";
 
+  // " | " separates the fields rather than prose punctuation: `location` now
+  // carries its own colon ("Ireland: AWS eu-west-1"), so a colon here would
+  // read as part of the value in the CI issue body.
   const lines: string[] = [];
   for (const entry of diff.added) {
     lines.push(
-      `ADDED    ${entry.name} — ${entry.purpose} — ${entry.location}` +
+      `ADDED    ${entry.name} | ${entry.purpose} | ${entry.location}` +
         (entry.products ? ` (${entry.products})` : ""),
     );
   }
   for (const entry of diff.removed) {
-    lines.push(`REMOVED  ${entry.name} — ${entry.purpose} — ${entry.location}`);
+    lines.push(`REMOVED  ${entry.name} | ${entry.purpose} | ${entry.location}`);
   }
   for (const change of diff.changed) {
     lines.push(
-      `CHANGED  ${change.name} — ${change.field}: "${change.before}" → "${change.after}"`,
+      `CHANGED  ${change.name} | ${change.field}: "${change.before}" → "${change.after}"`,
     );
   }
   return lines.join("\n");

@@ -14,7 +14,7 @@
  *
  *  If a model is ever added to WRITE the explanation for a check that has
  *  already fired, it must NOT be told what the thresholds are — the same leak
- *  rule as CATEGORISE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
+ *  rule as CATEGORIZE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
  *  here, because a model that knows the tolerance writes an explanation shaped
  *  to pass it.
  *
@@ -107,7 +107,7 @@ export interface SecondCheckThresholds {
    * other way, which is why his answer reads as generous rather than careless.
    *
    * NOTHING ELSE CHANGES TO MAKE IT A "WARNING". His "accept it and move on or
-   * correct it" is already how every flag behaves: `POST /api/dashboard/authorise`
+   * correct it" is already how every flag behaves: `POST /api/dashboard/authorize`
    * 409s once and then accepts the code in `acknowledgedFlagCodes`. A flag has never
    * blocked a return, so no mechanism moved when this switched on.
    */

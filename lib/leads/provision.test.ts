@@ -76,7 +76,11 @@ describe("provisionCapturedLead", () => {
   it("creates the account and mints the token for the lead", async () => {
     const result = await provisionCapturedLead(input);
 
-    expect(result).toEqual({ account: true, token: "tok_1" });
+    expect(result).toEqual({
+      account: true,
+      token: "tok_1",
+      link: "http://x/upload/tok_1",
+    });
     expect(calls.accounts).toEqual([
       { email: "dave@example.com", name: "Dave Smith" },
     ]);
@@ -101,7 +105,11 @@ describe("provisionCapturedLead", () => {
 
     const result = await provisionCapturedLead(input);
 
-    expect(result).toEqual({ account: false, token: "tok_1" });
+    expect(result).toEqual({
+      account: false,
+      token: "tok_1",
+      link: "http://x/upload/tok_1",
+    });
   });
 
   it("reports no token when minting fails, without throwing", async () => {
@@ -109,7 +117,11 @@ describe("provisionCapturedLead", () => {
 
     const result = await provisionCapturedLead(input);
 
-    expect(result).toEqual({ account: true, token: undefined });
+    expect(result).toEqual({
+      account: true,
+      token: undefined,
+      link: undefined,
+    });
   });
 
   it("does not throw when a dependency throws", async () => {
@@ -135,6 +147,10 @@ describe("provisionCapturedLead", () => {
 
     const result = await provisionCapturedLead(input);
 
-    expect(result).toEqual({ account: true, token: undefined });
+    expect(result).toEqual({
+      account: true,
+      token: undefined,
+      link: undefined,
+    });
   });
 });

@@ -84,7 +84,7 @@ function FormErrorSummary({
       )}
     >
       <p className="text-sm font-bold text-destructive">
-        {heading} — {total} {total === 1 ? "answer needs" : "answers need"} your
+        {heading}: {total} {total === 1 ? "answer needs" : "answers need"} your
         attention
       </p>
       <ul className="mt-2 grid gap-1">

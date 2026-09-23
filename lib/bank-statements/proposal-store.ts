@@ -9,7 +9,7 @@
  * unit-testable without a database, in particular the assertion that no amount
  * and no raw model response ever reaches a column.
  *
- * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorise/. The
+ * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorize/. The
  * categorise library is PURE — no network, no secrets, no server-only — and this
  * module imports the service-role Supabase client, so putting it there would break
  * that guarantee for every consumer and every test that relies on it. The parse
@@ -20,7 +20,7 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { ConfidenceBand } from "@/lib/expense-categorise/types";
+import type { ConfidenceBand } from "@/lib/expense-categorize/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ProposalRow {
@@ -98,13 +98,13 @@ export async function recordProposals(
     }
 
     const { error } = await svc
-      .from("categorise_proposals")
+      .from("categorize_proposals")
       .insert(rows.map(buildProposalInsert));
 
     if (error) {
       // Message only — never the rows, which hold transcribed narrative.
       console.error(
-        "[categorise] categorise_proposals insert failed",
+        "[categorise] categorize_proposals insert failed",
         error.message,
       );
       return false;
@@ -128,15 +128,15 @@ export interface ProposalRecord extends ProposalRow {
 }
 
 /**
- * Read every categorise_proposals row for a batch, oldest first.
+ * Read every categorize_proposals row for a batch, oldest first.
  *
  * The table is append-only, so more than one row can share a `merchantKey`. This
  * function deliberately does NOT dedupe — that decision belongs to
- * `summariseProposals`, which also holds the rule about what "latest" means.
+ * `summarizeProposals`, which also holds the rule about what "latest" means.
  *
  * ⚠️ The rows this returns are PLAIN JSON: nothing here is a branded `Proposal`.
  * The brand cannot survive a round trip through the database, so a caller must
- * re-brand through `asProposal` — which `summariseProposals` is the one place to do.
+ * re-brand through `asProposal` — which `summarizeProposals` is the one place to do.
  *
  * Returns `null` when the read itself could not be performed — NEVER an empty
  * array. The distinction is load-bearing for exactly the reason
@@ -157,7 +157,7 @@ export async function getProposalsForBatch(
     }
 
     const { data, error } = await svc
-      .from("categorise_proposals")
+      .from("categorize_proposals")
       .select(
         "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at, proposed_by",
       )
@@ -166,7 +166,7 @@ export async function getProposalsForBatch(
 
     if (error) {
       console.error(
-        "[categorise] categorise_proposals read failed",
+        "[categorise] categorize_proposals read failed",
         error.message,
       );
       return null;
@@ -190,7 +190,7 @@ export async function getProposalsForBatch(
     }));
   } catch (err) {
     console.error(
-      "[categorise] unexpected failure reading categorise_proposals",
+      "[categorise] unexpected failure reading categorize_proposals",
       err instanceof Error ? err.message : String(err),
     );
     return null;

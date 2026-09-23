@@ -8,8 +8,24 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+// `leads.tax_region` is free-form text at the database level, so it is validated
+// on the way out rather than cast — see `taxContextFor`.
+import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
+// One definition of how `leads.declared_monthly_pay` is read: the column is
+// `numeric`, so PostgREST hands it back as a string or a number, and both this
+// store and the estimate page choose what a subbie sees on that value.
+import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
+// Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
+// same reason: a caller-supplied email, matched case-insensitively, must not be
+// treated as a wildcard pattern. See that file's doc comment on the function.
+import { escapeForIlike } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
+// Type-only: `lib/upload/authorize-code.ts` owns the crypto (Web Crypto,
+// timing-safe compare) and this store owns persistence only. `import type` is
+// erased at compile time, so this creates no cycle even though that module
+// will need nothing back from here.
+import type { StoredAuthorizeCode } from "@/lib/upload/authorize-code";
 
 export interface Lead {
   /** Trade product the lead came from, e.g. "plumber". */
@@ -274,6 +290,30 @@ export interface LeadStore {
    */
   emailFor(leadId: string): Promise<string | null>;
   /**
+   * The lead's name as captured, or null when the lead is unknown.
+   *
+   * Narrow for exactly the reason `emailFor` and `cohortFor` are: the journey header
+   * needs this one column to greet the subbie, and a general `get(id)` would hand it
+   * their mobile, email and consent record as well.
+   *
+   * ⚠️ THIS IS THE FIRST READER THAT PUTS A NAME ON A PRE-SIGN-IN PAGE, and that was
+   * previously an absolute. Added 22 Sep 2026 for the journey header (Gabriel: "display
+   * a friendly greeting using the user's full name"), which renders on the tokenised
+   * `/upload/[token]/*` steps. Weigh that before adding a caller:
+   *
+   * - Those URLs are already CREDENTIALS. The claim behind them holds a UTR, an NI
+   *   number, parsed bank statements and bank details, so a forwarded link discloses
+   *   far more than a first name. That is what makes the greeting proportionate, NOT a
+   *   judgement that names are unimportant.
+   * - ⛔ IT IS NOT PROPORTIONATE EVERYWHERE. `fillPreviewReturnPdf` strips identity
+   *   twice on purpose and renders no name at all; that surface must stay nameless, and
+   *   the absence of a name reader is no longer what protects it.
+   *
+   * A read failure returns null, and the header simply drops the greeting rather than
+   * greeting nobody.
+   */
+  nameFor(leadId: string): Promise<string | null>;
+  /**
    * The tax year this lead was captured for, or null when the lead is unknown.
    *
    * Narrow for the same reason as `emailFor` and `cohortFor`: the token-proved
@@ -294,6 +334,33 @@ export interface LeadStore {
    * legitimate one with nothing on file.
    */
   taxYearFor(leadId: string): Promise<string | null>;
+  /**
+   * The tax year AND the region this lead was captured for, or null when the
+   * lead is unknown (or the read failed).
+   *
+   * Deliberately a SECOND narrow reader rather than a widening of `taxYearFor`:
+   * that one has a live caller which needs only the year, and recompute needs
+   * both. Two columns and no more — `POST /api/dashboard/authorize`'s
+   * token branch needs exactly these to snapshot a figure, and a general
+   * `get(id)` would hand it the name, mobile, email and consent record it has
+   * no business reading.
+   *
+   * ⚠️ NEITHER FIELD MAY BE DEFAULTED BY THIS STORE. A null year is refused by
+   * the caller for the reason `taxYearFor` spells out. A null region means
+   * "never captured", and only the CALL SITE decides what to do with that — the
+   * dashboard's own session path falls back to `DEFAULT_TAX_REGION` on
+   * `AdoptableCase.taxRegion`, and the two paths must agree because they
+   * compute the same return. Folding the fallback in here would also hide a
+   * genuinely unrecognised stored region behind rest-of-UK bands.
+   *
+   * The region is VALIDATED, never cast: `leads.tax_region` is free-form text
+   * at the database level, so an unrecognised value reads as "not captured"
+   * rather than smuggling a bogus region past `isSupportedTaxRegion`. Same
+   * treatment `findAdoptableCases` gives the identical column.
+   */
+  taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null>;
   /**
    * When a sign-in link was last emailed for this lead, or null if never.
    *
@@ -320,6 +387,113 @@ export interface LeadStore {
    * better than turning a delivered link into a 502.
    */
   recordSignInLinkSent(leadId: string): Promise<void>;
+  /**
+   * When a return-to-journey link was last sent for this lead, or null if never.
+   *
+   * The read half of the per-lead throttle on the Stage 2 return-link send. Narrow for
+   * the same reason as `lastSignInLinkSentAt` and its siblings above: the caller needs
+   * this one column and nothing else about the lead.
+   *
+   * ⚠️ NULL MEANS NEVER SENT — the common case, including every lead predating the
+   * column — so it must read as "may send". An unknown lead also returns null, which
+   * collapses into the same branch as a lead with nothing on file, for the same
+   * no-enumeration reasoning as `lastSignInLinkSentAt`.
+   */
+  lastReturnLinkSentAt(leadId: string): Promise<string | null>;
+  /**
+   * Stamp that a return-to-journey link was just sent for this lead.
+   *
+   * ⚠️ CALLED ONLY AFTER A SEND ACTUALLY SUCCEEDED, never before — same reasoning as
+   * `recordSignInLinkSent`: claiming the window up front would let a send that then
+   * fails consume it anyway, so the next attempt would take the throttle branch and
+   * report success for a link that never went out. See
+   * 20260915120000_leads_return_link_throttle.sql for the full reasoning.
+   *
+   * Never throws: a lost stamp costs one extra permitted send, which is strictly
+   * better than turning a delivered link into a failure response.
+   */
+  recordReturnLinkSent(leadId: string): Promise<void>;
+  /** When the statement-ready text was last delivered, or null if never. */
+  lastParseReadySentAt(leadId: string): Promise<string | null>;
+  /** Stamp a successful statement-ready text. Never called before delivery. */
+  recordParseReadySent(leadId: string): Promise<void>;
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively — the lookup
+   * `POST /api/leads` uses (Stage 2, "one lead per email") to recognise a returning
+   * subbie instead of creating a second lead for them. Task 5 is the caller.
+   *
+   * Matches case-insensitively and on a trimmed value: only the cohort importer
+   * lower-cases an address on write, so `/api/leads` and the lead-form path leave
+   * stored casing inconsistent by construction, and a case-sensitive match would
+   * create a duplicate lead for "Dave@Example.com" when "dave@example.com" is already
+   * on file — the exact bug this stage exists to fix.
+   *
+   * Live data already contains duplicates from the imported cohorts, so the result is
+   * made deterministic: the most recently captured matching lead, never an arbitrary
+   * one.
+   *
+   * A read failure returns null, which routes the caller to the INSERT branch —
+   * deliberately the opposite posture from `emailFor` and its siblings above: creating
+   * a second lead on a transient read failure is recoverable, whereas refusing capture
+   * over it loses the subbie entirely.
+   */
+  findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null>;
+
+  /**
+   * This lead's mobile, captured. FREE TEXT: `leads.mobile` is stored raw by
+   * `POST /api/leads`, so every caller normalises with `normalizeE164` before
+   * dialling. Narrow on purpose, like `emailFor`: deliberately no
+   * general `get(id)` handing out the whole record to a caller that only
+   * needs one column.
+   */
+  mobileFor(leadId: string): Promise<string | null>;
+  /** The outstanding authorise code, or all-nulls when none. */
+  authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null>;
+  /**
+   * Store a freshly minted code, REPLACING any outstanding one and resetting
+   * the attempt count to 0. Minting is also what clears a burned code, which
+   * is why the customer is told to request a new one rather than try again.
+   *
+   * Returns whether the write succeeded. The mint route MUST check this and
+   * refuse before texting the code on `false` — a code that arrives but was
+   * never saved leaves the customer with a number the authorise tap can never
+   * accept, and "ask for a new code" only repeats the same failure. A caller
+   * that ignores the return value reintroduces that loop.
+   */
+  saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<boolean>;
+  /**
+   * Record one wrong guess, but only if the stored count still equals `from`.
+   * Returns whether the caller won the update. Optimistic concurrency, not
+   * read-then-write: two parallel requests that both read 4 must not both
+   * proceed, which is exactly how the attempt limit gets brute-forced past.
+   */
+  countAuthorizeCodeAttempt(leadId: string, from: number): Promise<boolean>;
+  /** Burn the outstanding code by nulling its hash. */
+  burnAuthorizeCode(leadId: string): Promise<void>;
+  /**
+   * When an authorise code was last texted for this lead, or null if never.
+   *
+   * ⚠️ ASYMMETRIC WITH `authorizeCodeFor` ABOVE ON PURPOSE. This is the read
+   * half of a resend THROTTLE: a failed/unknown read returns null, which
+   * PERMITS the send — a duplicate text is cheap, so a database blip must not
+   * block a subbie waiting on their code. `authorizeCodeFor` is the read half
+   * of a CREDENTIAL check: a failed read there returns null too, but the
+   * caller must REFUSE to authorise on it — waving someone through because we
+   * could not read what code they should have typed must never happen. Both
+   * methods return null on failure; what differs is what the caller does with
+   * it. Do not "tidy" these into the same semantics.
+   */
+  lastAuthorizeCodeSentAt(leadId: string): Promise<string | null>;
+  /** Stamp a successful send. Called only after Twilio accepted the message. */
+  recordAuthorizeCodeSent(leadId: string): Promise<void>;
 }
 
 /**
@@ -367,8 +541,26 @@ class MemoryLeadStore implements LeadStore {
     return this.leads.find((l) => l.id === leadId)?.email ?? null;
   }
 
+  async nameFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.name ?? null;
+  }
+
   async taxYearFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.taxYear ?? null;
+  }
+
+  async taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null> {
+    const lead = this.leads.find((l) => l.id === leadId);
+    // Null for an unknown lead, matching the Supabase store, so a caller cannot
+    // tell an unknown lead from one with nothing on file.
+    if (!lead) return null;
+    return {
+      taxYear: lead.taxYear ?? null,
+      // Validated, not cast: `Lead.taxRegion` is a plain string here too.
+      taxRegion: isTaxRegion(lead.taxRegion) ? lead.taxRegion : null,
+    };
   }
 
   /**
@@ -387,6 +579,56 @@ class MemoryLeadStore implements LeadStore {
     this.signInLinkSentAt.set(leadId, new Date().toISOString());
   }
 
+  /**
+   * Return-link throttle stamps. A SEPARATE side map from `signInLinkSentAt` above,
+   * for the same reason the migration adds a separate column: the two messages are
+   * independent facts, and sharing one map would let one silently suppress the other.
+   */
+  private readonly returnLinkSentAt = new Map<string, string>();
+  private readonly parseReadySentAt = new Map<string, string>();
+
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    return this.returnLinkSentAt.get(leadId) ?? null;
+  }
+
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    this.returnLinkSentAt.set(leadId, new Date().toISOString());
+  }
+
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    return this.parseReadySentAt.get(leadId) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    this.parseReadySentAt.set(leadId, new Date().toISOString());
+  }
+
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return null;
+    // Case-insensitive, trimmed match — the same rule the Supabase store applies via
+    // `ilike`, so the two implementations cannot disagree about what "the same
+    // address" means. No wildcard escaping needed here: this is a plain string
+    // comparison rather than a LIKE pattern, so `%`/`_` carry no special meaning.
+    const matches = this.leads.filter(
+      (l) => l.email.trim().toLowerCase() === normalized,
+    );
+    if (matches.length === 0) return null;
+    // Most recent first, mirroring the Supabase store's
+    // `order("created_at", { ascending: false }).limit(1)`. The array is append-only
+    // in insertion order, so "most recent" is simply the last match.
+    const newest = matches[matches.length - 1];
+    return {
+      id: newest.id,
+      mobile: newest.mobile ?? null,
+      declaredMonthlyPay: newest.declaredMonthlyPay ?? null,
+    };
+  }
+
   async assignCohortIfUnset(
     leadId: string,
     cohort: string,
@@ -395,6 +637,60 @@ class MemoryLeadStore implements LeadStore {
     if (!lead) return null;
     lead.cohort ??= cohort;
     return lead.cohort;
+  }
+
+  async mobileFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.mobile ?? null;
+  }
+
+  /**
+   * The outstanding authorise code, deliberately OUTSIDE `Lead`: this is a
+   * credential, not a captured fact about the subbie.
+   */
+  private readonly authorizeCodes = new Map<
+    string,
+    { hash: string | null; expiresAt: string | null; attempts: number }
+  >();
+  private readonly authorizeCodeSentAt = new Map<string, string>();
+
+  async authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null> {
+    const held = this.authorizeCodes.get(leadId);
+    if (!held) return { hash: null, expiresAt: null, attempts: null };
+    return held;
+  }
+
+  async saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<boolean> {
+    this.authorizeCodes.set(leadId, { hash, expiresAt, attempts: 0 });
+    return true;
+  }
+
+  async countAuthorizeCodeAttempt(
+    leadId: string,
+    from: number,
+  ): Promise<boolean> {
+    const held = this.authorizeCodes.get(leadId);
+    // Optimistic concurrency: only wins if the stored count still matches
+    // what the caller read, matching the Supabase store's conditional update.
+    if (!held || held.attempts !== from) return false;
+    held.attempts = from + 1;
+    return true;
+  }
+
+  async burnAuthorizeCode(leadId: string): Promise<void> {
+    const held = this.authorizeCodes.get(leadId);
+    if (held) held.hash = null;
+  }
+
+  async lastAuthorizeCodeSentAt(leadId: string): Promise<string | null> {
+    return this.authorizeCodeSentAt.get(leadId) ?? null;
+  }
+
+  async recordAuthorizeCodeSent(leadId: string): Promise<void> {
+    this.authorizeCodeSentAt.set(leadId, new Date().toISOString());
   }
 
   /** Test/dev helper — not part of the LeadStore interface. */
@@ -560,6 +856,29 @@ export class SupabaseLeadStore implements LeadStore {
   }
 
   /**
+   * The lead's name, for the journey header's greeting. A read failure returns
+   * null and the header drops the greeting rather than greeting nobody.
+   *
+   * ⚠️ Never logged: unlike the email lookup above, which logs only the error
+   * message, there is nothing here worth logging beyond the failure itself, and
+   * a name in a Worker log is PII sitting outside every store we account for in
+   * lib/privacy/erasure-map.ts.
+   */
+  async nameFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("name")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] name lookup failed", error.message);
+      return null;
+    }
+    return (data?.name as string | null) ?? null;
+  }
+
+  /**
    * The lead's tax year. A read failure returns null, which the caller turns
    * into a refusal — never into an assumed year. See the interface: guessing
    * here would stamp the wrong year onto an append-only answer row and onto a
@@ -577,6 +896,39 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.tax_year as string | null) ?? null;
+  }
+
+  /**
+   * The lead's tax year AND region, for the routes that recompute a figure.
+   *
+   * Two columns only, and a read failure returns null so the caller refuses
+   * rather than computing against a guessed year or rest-of-UK bands. Note the
+   * failure and the unknown-lead case collapse into the same null on purpose:
+   * the token branch of `POST /api/dashboard/authorize` turns both into the
+   * same 404 an unknown token gets, which is what keeps the three
+   * indistinguishable.
+   */
+  async taxContextFor(
+    leadId: string,
+  ): Promise<{ taxYear: string | null; taxRegion: TaxRegion | null } | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("tax_year, tax_region")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] tax context lookup failed", error.message);
+      return null;
+    }
+    if (!data) return null;
+    return {
+      taxYear: (data.tax_year as string | null) ?? null,
+      // Validated, never cast: the column is free-form text at the database
+      // level, and an unrecognised value must read as "not captured" rather
+      // than smuggle a bogus region past `isSupportedTaxRegion`.
+      taxRegion: isTaxRegion(data.tax_region) ? data.tax_region : null,
+    };
   }
 
   /**
@@ -615,6 +967,127 @@ export class SupabaseLeadStore implements LeadStore {
     }
   }
 
+  /**
+   * Read half of the return-link throttle. A query error returns null - "never sent" -
+   * for the same reason as `lastSignInLinkSentAt`: a database blip must permit the
+   * send, not block a returning subbie over a transient fault.
+   */
+  async lastReturnLinkSentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_return_link_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] return link stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_return_link_sent_at as string | null) ?? null;
+  }
+
+  /**
+   * Write half. Self-swallowing on purpose, same as `recordSignInLinkSent`: the link
+   * has ALREADY been sent by the time this runs, so throwing here would turn a
+   * delivered send into a failure response and invite a duplicate. A lost stamp costs
+   * one extra permitted send.
+   */
+  async recordReturnLinkSent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_return_link_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) {
+      console.error("[leads] return link stamp failed", error.message);
+    }
+  }
+
+  async lastParseReadySentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_parse_ready_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] parse-ready stamp lookup failed", error.message);
+      return null;
+    }
+    return (data?.last_parse_ready_sent_at as string | null) ?? null;
+  }
+
+  async recordParseReadySent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_parse_ready_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+
+    if (error) console.error("[leads] parse-ready stamp failed", error.message);
+  }
+
+  /**
+   * Find the most recent lead captured under `email`, case-insensitively. See the
+   * interface doc comment for the full reasoning; this is the Supabase-backed half.
+   *
+   * `ilike` (not `eq`) case-folds the match — only the cohort importer lower-cases an
+   * address on write, so `/api/leads` and the lead-form path leave stored casing
+   * inconsistent by construction. `escapeForIlike` (imported from
+   * lib/live-questions/adopt.ts, which uses the identical pair for the same reason in
+   * `findAdoptableCases`) escapes `%`/`_` so a POSTed address containing either — both
+   * valid in an RFC 5321 local part — cannot widen the match to someone else's leads,
+   * and DROPS `*`, which PostgREST rewrites to `%` before Postgres ever sees the
+   * pattern (so escaping it would not work). That strip matters most here of anywhere:
+   * `looksLikeEmail` accepts `*`, this lookup is reachable by anyone who can POST an
+   * email address, and an unescaped `*@*.*` resolves to the newest lead in the table.
+   *
+   * `order` + `limit(1)` make the result deterministic against the duplicates already
+   * in live data from the imported cohorts: newest `created_at` wins.
+   */
+  async findLeadByEmail(email: string): Promise<{
+    id: string;
+    mobile: string | null;
+    declaredMonthlyPay: number | null;
+  } | null> {
+    const normalized = email.trim();
+    if (!normalized) return null;
+
+    const { data, error } = await this.client
+      .from("leads")
+      .select("id, mobile, declared_monthly_pay")
+      .ilike("email", escapeForIlike(normalized))
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // A query error routes the caller to the insert branch rather than refusing
+      // capture — see the interface doc comment. Only the message is logged, never a
+      // row, which would carry a lead's email/mobile.
+      console.error("[leads] email lookup failed", error.message);
+      return null;
+    }
+    if (!data) return null;
+
+    // `declared_monthly_pay` is deliberately left `unknown` rather than asserted to
+    // `number | null`: it is a `numeric` column, which PostgREST hands back as a
+    // string or a number depending on driver and precision. `parseDeclaredMonthlyPay`
+    // (lib/estimate/store.ts, which owns this rule) settles it, because the caller
+    // picks the estimate link over the upload link on `typeof === "number"` — so a
+    // cast that happened to be wrong would send every returning subbie to the wrong
+    // page, working perfectly and looking right.
+    const row = data as {
+      id: string;
+      mobile: string | null;
+      declared_monthly_pay: unknown;
+    };
+    return {
+      id: String(row.id),
+      mobile: row.mobile ?? null,
+      declaredMonthlyPay: parseDeclaredMonthlyPay(row.declared_monthly_pay),
+    };
+  }
+
   async assignCohortIfUnset(
     leadId: string,
     cohort: string,
@@ -639,6 +1112,139 @@ export class SupabaseLeadStore implements LeadStore {
 
     // Nothing updated: either the lead already had a cohort, or it does not exist.
     return await this.cohortFor(leadId);
+  }
+
+  /**
+   * Read just the mobile. Selects that single column for the same reason as
+   * `emailFor`: a missing row returns null rather than raising.
+   */
+  async mobileFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("mobile")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] mobile lookup failed", error.message);
+      return null;
+    }
+    return (data?.mobile as string | null) ?? null;
+  }
+
+  /**
+   * Read the outstanding authorise code. A query error returns NULL, NOT AN
+   * ALL-NULLS CODE — this is the credential-check read, so a failure must
+   * make the caller refuse authorise, never wave one through. That is the
+   * opposite direction from the throttle reads below, where failing open only
+   * costs a duplicate text.
+   */
+  async authorizeCodeFor(leadId: string): Promise<StoredAuthorizeCode | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select(
+        "authorize_code_hash, authorize_code_expires_at, authorize_code_attempts",
+      )
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] authorise code lookup failed", error.message);
+      return null;
+    }
+    return {
+      hash: (data?.authorize_code_hash as string | null) ?? null,
+      expiresAt: (data?.authorize_code_expires_at as string | null) ?? null,
+      attempts: (data?.authorize_code_attempts as number | null) ?? null,
+    };
+  }
+
+  async saveAuthorizeCode(
+    leadId: string,
+    hash: string,
+    expiresAt: string,
+  ): Promise<boolean> {
+    const { error } = await this.client
+      .from("leads")
+      .update({
+        authorize_code_hash: hash,
+        authorize_code_expires_at: expiresAt,
+        authorize_code_attempts: 0,
+      })
+      .eq("id", leadId);
+    if (error) {
+      console.error("[leads] authorise code save failed", error.message);
+      return false;
+    }
+    return true;
+  }
+
+  async countAuthorizeCodeAttempt(
+    leadId: string,
+    from: number,
+  ): Promise<boolean> {
+    // Optimistic concurrency: the second `.eq` on the counter's current value
+    // makes the read-and-check atomic in Postgres, so a racing request that
+    // read the same value updates zero rows instead of double-counting.
+    const { data, error } = await this.client
+      .from("leads")
+      .update({ authorize_code_attempts: from + 1 })
+      .eq("id", leadId)
+      .eq("authorize_code_attempts", from)
+      .select("id");
+    if (error) {
+      console.error("[leads] authorise attempt count failed", error.message);
+      return false;
+    }
+    return (data?.length ?? 0) > 0;
+  }
+
+  async burnAuthorizeCode(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ authorize_code_hash: null })
+      .eq("id", leadId);
+    if (error)
+      console.error("[leads] authorise code burn failed", error.message);
+  }
+
+  /**
+   * Read half of the authorise-code send throttle. A query error returns
+   * null — "never sent" — the same asymmetry as `lastSignInLinkSentAt` and
+   * `lastReturnLinkSentAt`: a database blip must permit a resend, not block a
+   * subbie waiting on their code. See the interface doc comment for why this
+   * is the OPPOSITE posture from `authorizeCodeFor` above.
+   */
+  async lastAuthorizeCodeSentAt(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("last_authorize_code_sent_at")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error(
+        "[leads] authorise code stamp lookup failed",
+        error.message,
+      );
+      return null;
+    }
+    return (data?.last_authorize_code_sent_at as string | null) ?? null;
+  }
+
+  /**
+   * Write half. Self-swallowing on purpose, same as `recordReturnLinkSent`:
+   * the text has ALREADY been sent by the time this runs, so throwing here
+   * would turn a delivered code into a failure response and invite a
+   * duplicate send. A lost stamp costs one extra permitted send.
+   */
+  async recordAuthorizeCodeSent(leadId: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({ last_authorize_code_sent_at: new Date().toISOString() })
+      .eq("id", leadId);
+    if (error)
+      console.error("[leads] authorise code stamp failed", error.message);
   }
 }
 

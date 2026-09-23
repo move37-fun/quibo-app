@@ -68,7 +68,7 @@ describe("displayNameFor", () => {
   });
 
   it("never renders blank when both are missing", () => {
-    expect(displayNameFor({ id: "", email: null })).toBe("—");
+    expect(displayNameFor({ id: "", email: null })).toBe("–");
   });
 });
 

@@ -14,7 +14,6 @@ import {
   FileCheck2,
   FileText,
   Landmark,
-  type LucideIcon,
   MessageCircle,
   ScrollText,
   ShieldCheck,
@@ -23,29 +22,32 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
-import { CategoriseButton } from "@/components/admin/CategoriseButton";
+import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { ParseRunner } from "@/components/admin/ParseRunner";
+import { SectionTitle } from "@/components/admin/SectionTitle";
 import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
 import {
   type BankFile,
-  categoriseDisabledReason,
+  categorizeDisabledReason,
   getLeadDetail,
 } from "@/lib/admin/lead-detail";
+import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
+import { leadJourneyFrom } from "@/lib/journey/lead-journey";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
@@ -59,12 +61,12 @@ const dtFmt = new Intl.DateTimeFormat("en-GB", {
 });
 
 function fmt(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "–";
   return String(value);
 }
 
 function fmtDate(value: unknown): string {
-  if (!value) return "—";
+  if (!value) return "–";
   return dtFmt.format(new Date(String(value)));
 }
 
@@ -107,27 +109,6 @@ function actionLabel(action: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Card title with a leading icon and an optional count suffix. */
-function SectionTitle({
-  icon: Icon,
-  children,
-  count,
-}: {
-  icon: LucideIcon;
-  children: ReactNode;
-  count?: number;
-}) {
-  return (
-    <CardTitle className="flex items-center gap-2 text-base">
-      <Icon className="size-4 text-muted-foreground" />
-      {children}
-      {count !== undefined ? (
-        <span className="text-muted-foreground">({count})</span>
-      ) : null}
-    </CardTitle>
-  );
-}
-
 export default async function LeadDetailPage({
   params,
 }: {
@@ -156,6 +137,7 @@ export default async function LeadDetailPage({
     waContact,
     waWindowOpen,
     importBatch,
+    artifacts,
   } = detail;
 
   // Resolve owner ids to display names once, server-side.
@@ -212,6 +194,15 @@ export default async function LeadDetailPage({
           noteMaxLength={MAX_NOTE_LENGTH}
         />
 
+        {/* Journey — how far this lead got, including a step opened but not
+            completed, which no artefact-based card below can show. */}
+        <LeadJourneyCard
+          stations={leadJourneyFrom(
+            artifacts ? { kind: "known", artifacts } : { kind: "unreadable" },
+            visitedStationsFrom(events),
+          )}
+        />
+
         {/* Contact & capture — full width, the primary summary. */}
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -266,7 +257,7 @@ export default async function LeadDetailPage({
                       {String(lead.consent_evidence_ref)}
                     </span>
                   ) : (
-                    "—"
+                    "–"
                   )
                 }
               />
@@ -288,7 +279,7 @@ export default async function LeadDetailPage({
             {importBatch ? (
               <div className="border-t pt-4">
                 <p className="text-muted-foreground mb-3 text-xs">
-                  Imported cohort — provenance below is recorded once for the
+                  Imported cohort: provenance below is recorded once for the
                   whole batch.
                 </p>
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -335,7 +326,7 @@ export default async function LeadDetailPage({
                           {String(importBatch.export_sha256)}
                         </span>
                       ) : (
-                        "—"
+                        "–"
                       )
                     }
                   />
@@ -353,9 +344,9 @@ export default async function LeadDetailPage({
                     </blockquote>
                   ) : (
                     <p className="text-sm">
-                      Not captured — the verbatim wording for this cohort was
-                      not recorded at import and cannot be reconstructed from
-                      the export.
+                      Not captured: the verbatim wording for this cohort was not
+                      recorded at import and cannot be reconstructed from the
+                      export.
                     </p>
                   )}
                   {importBatch.notes ? (
@@ -395,7 +386,7 @@ export default async function LeadDetailPage({
                       value={
                         p.amount_pence != null
                           ? `£${(Number(p.amount_pence) / 100).toFixed(2)}`
-                          : "—"
+                          : "–"
                       }
                     />
                     <Field label="Cohort" value={fmt(p.cohort)} />
@@ -524,11 +515,11 @@ export default async function LeadDetailPage({
                 const parse = bankParse.find((p) => p.batchId === String(b.id));
                 // Models every always-refuse path the categorise route checks
                 // (tax year, parse read failure, unreconciled files) — see
-                // categoriseDisabledReason's own header for what's deliberately
+                // categorizeDisabledReason's own header for what's deliberately
                 // left out (no_money_out, which needs line-item data this page
                 // doesn't have).
-                const categoriseDisabledReasonForBatch =
-                  categoriseDisabledReason(
+                const categorizeDisabledReasonForBatch =
+                  categorizeDisabledReason(
                     parse,
                     (lead.tax_year as string | null | undefined) ?? null,
                   );
@@ -571,18 +562,18 @@ export default async function LeadDetailPage({
                         readFailed={parse.readFailed}
                       />
                     ) : null}
-                    {/* Same reasoning, separate gate: EXPENSE_CATEGORISE_ENABLED and
+                    {/* Same reasoning, separate gate: EXPENSE_CATEGORIZE_ENABLED and
                         EXPENSE_TAXONOMY_SIGNED_OFF are the route's OWN two 404 checks
                         (step 2), distinct from AI_PARSE_ENABLED — enabling parse must
                         never look like it also enabled this second, distinct
                         narrative disclosure. */}
-                    {EXPENSE_CATEGORISE_ENABLED &&
+                    {EXPENSE_CATEGORIZE_ENABLED &&
                     EXPENSE_TAXONOMY_SIGNED_OFF &&
                     parse ? (
-                      <CategoriseButton
+                      <CategorizeButton
                         batchId={parse.batchId}
-                        disabledReason={categoriseDisabledReasonForBatch}
-                        alreadyCategorised={parse.alreadyCategorised}
+                        disabledReason={categorizeDisabledReasonForBatch}
+                        alreadyCategorized={parse.alreadyCategorized}
                       />
                     ) : null}
                     {/* The way in to the line-by-line review. Deliberately NOT gated

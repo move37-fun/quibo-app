@@ -67,7 +67,7 @@ export function replaceability(answer: AnswerDraft): Replaceability {
       return {
         replaceable: false,
         reason:
-          "Your vehicles stay on your account, so this isn't something to answer again — you can add another one at any time.",
+          "Your vehicles stay on your account, so this isn't something to answer again. You can add another one at any time.",
       };
     // Ordinary answers, like everything else that falls to the default below —
     // spelled out explicitly rather than left to fall through, so a reviewer
@@ -75,6 +75,10 @@ export function replaceability(answer: AnswerDraft): Replaceability {
     // trusting a catch-all to have covered it correctly.
     case "group_work_amount":
     case "additional_expenses":
+    // Replaceable, and it matters that it is: a correction is the customer's
+    // route back from a wrong deny-list MATCH, so a mis-tap on that card must
+    // be re-answerable — including back to `null`, agreeing with the rule.
+    case "deny_list_correction":
     // The two work-use DRAFTS are likewise ordinary and replaceable: nothing
     // is minted or locked by answering them, unlike `vehicle_roster` above —
     // resubmitting one just overwrites the merchant's/vehicle's percentage.
@@ -112,7 +116,7 @@ export function describeAnswer(answer: AnswerDraft): string {
         ? `Mileage rate${
             answer.businessMiles === null
               ? ""
-              : ` — ${answer.businessMiles.toLocaleString("en-GB")} business miles`
+              : `: ${answer.businessMiles.toLocaleString("en-GB")} business miles`
           }`
         : "Actual running costs";
 
@@ -153,14 +157,20 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "confirm_batch":
     case "confirm_group":
       return answer.accepted
-        ? `Yes — ${categoryLabel(answer.category)}`
+        ? `Yes: ${categoryLabel(answer.category)}`
         : "Not for the business";
 
     case "place_unknown":
     case "personal_spend":
+    // A deny-list correction reads the same way to the customer, because it
+    // says the same thing: `null` agreed with us, a category overruled our
+    // reading of the merchant. The RULE it sits behind is not in the line — a
+    // subbie confirming their parking fine should see "not for the business",
+    // not a restatement of Aaron's deny list.
+    case "deny_list_correction":
       return answer.category === null
         ? "Not for the business"
-        : `For work — ${categoryLabel(answer.category)}`;
+        : `For work: ${categoryLabel(answer.category)}`;
 
     case "cash_withdrawal":
       return answer.category === null

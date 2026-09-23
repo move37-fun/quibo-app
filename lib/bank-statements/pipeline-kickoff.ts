@@ -29,7 +29,6 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
-import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 
 export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   // Off by default in every environment — see AUTO_PIPELINE_ENABLED's own doc.
@@ -67,11 +66,6 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
         batchId,
         status: response.status,
       });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId: null,
-        reason: "kickoff_failed",
-      });
       return;
     }
 
@@ -95,25 +89,16 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
       console.error("[pipeline] kickoff accepted but not scheduled", {
         batchId,
       });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId: null,
-        reason: "hop_not_scheduled",
-      });
     }
   } catch (err) {
-    // A DISTINCT reason from "kickoff_failed" (the route responded but refused) so an
+    // Logged only since the SMS alerts went: this used to raise a "kickoff_threw"
+    // alert, DISTINCT from "kickoff_failed" (the route responded but refused), so an
     // operator can tell a dispatch that never reached the route apart from one that
     // did and said no — the fix is different in each case (network/DNS vs. token or
     // flag configuration).
     console.error("[pipeline] kickoff dispatch threw", {
       batchId,
       error: err instanceof Error ? err.message : String(err),
-    });
-    await notifyOpsPipelineStalled({
-      batchId,
-      leadId: null,
-      reason: "kickoff_threw",
     });
   }
 }

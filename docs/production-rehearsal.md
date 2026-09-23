@@ -53,9 +53,9 @@ The live data you are about to add to:
 | --- | --- | --- |
 | `leads` | 31 | 28 `first-20-free`, 3 `internal` — nothing NULL, nothing chargeable |
 | `payments` | 0 | nobody has ever been charged |
-| `return_authorisations` | 0 | nobody has ever authorised |
+| `return_authorizations` | 0 | nobody has ever authorised |
 | `bank_statement_uploads` | 0 | the expense side has never had real intake |
-| `categorise_proposals` | 0 | zero parses have ever run on live |
+| `categorize_proposals` | 0 | zero parses have ever run on live |
 | `cis_documents` | 47 | from the July cohort |
 | `return_declarations` | 2 | the paper-post gate has been crossed twice |
 | `profiles` | 7 | 5 `admin`, 2 `user` |
@@ -284,7 +284,7 @@ both do.
 
 ```sql
 select l.id, l.email, l.cohort, l.tax_year, l.tax_region, l.created_at,
-       (select count(*) from return_authorisations a where a.lead_id = l.id) as authorisations,
+       (select count(*) from return_authorizations a where a.lead_id = l.id) as authorisations,
        (select count(*) from payments p            where p.lead_id = l.id)   as payments,
        (select count(*) from return_declarations d where d.lead_id = l.id)   as declarations
 from leads l

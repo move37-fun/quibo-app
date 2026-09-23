@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALLOWED_STATEMENT_MIME,
+  PARSABLE_STATEMENT_MIME,
+} from "@/config/uploads";
+import {
   buildStatementBlock,
   MAX_DOCUMENT_BYTES,
 } from "@/lib/anthropic/document-block";
@@ -24,6 +28,19 @@ describe("buildStatementBlock", () => {
     expect(result.block.source.media_type).toBe("image/jpeg");
   });
 
+  // ⛔ THE POINT OF PARSABLE_STATEMENT_MIME, ASSERTED AGAINST BOTH LISTS AT ONCE.
+  // Intake narrowed to PDF on 22 Sep 2026; the parser deliberately did not. Repointing
+  // document-block.ts at ALLOWED_STATEMENT_MIME reads like removing a redundant second
+  // list, and would make every photo already sitting in the buckets unparseable — a
+  // document the subbie sent when we asked for it, reported back as one we could not
+  // read. Naming both constants here is what makes that edit fail a test rather than
+  // silently orphan stored files.
+  it("still parses a media type intake no longer accepts", () => {
+    expect(ALLOWED_STATEMENT_MIME).not.toContain("image/jpeg");
+    expect(PARSABLE_STATEMENT_MIME).toContain("image/jpeg");
+    expect(buildStatementBlock(bytes(4), "image/jpeg").ok).toBe(true);
+  });
+
   it("sends a PNG as an image block", () => {
     const result = buildStatementBlock(bytes(4), "image/png");
     expect(result.ok).toBe(true);
@@ -43,7 +60,9 @@ describe("buildStatementBlock", () => {
     );
   });
 
-  it("refuses a MIME type outside the upload allowlist", () => {
+  // "parsable", not "upload": the two lists diverged on 22 Sep 2026, and this one
+  // has always been about what the transport can encode.
+  it("refuses a MIME type outside the parsable allowlist", () => {
     const result = buildStatementBlock(bytes(4), "text/html");
     expect(result.ok).toBe(false);
     if (result.ok) return;

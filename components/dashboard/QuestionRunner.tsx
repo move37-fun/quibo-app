@@ -12,7 +12,7 @@
  * answer was saved so this component knows whether it may advance.
  *
  * TWO layout modes, not nine — mirrors Aaron's own confidence split
- * (lib/expense-categorise/types.ts's `ConfidenceBand` doc): every
+ * (lib/expense-categorize/types.ts's `ConfidenceBand` doc): every
  * `confirm_batch` question (his HIGH-confidence matches) is collapsed into
  * ONE checklist screen so confirming a dozen obvious merchants isn't a dozen
  * taps, while every other kind — including the LOWER-confidence
@@ -53,21 +53,28 @@ import type {
 } from "@/config/capital-allowances";
 import type { DisposalAssetKind } from "@/config/disposal";
 import {
-  EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
   expenseCategoryById,
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
-import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  MILEAGE_OPEN_TO_NEW_VEHICLES,
+  PHONE_PRIVATE_USE_GUIDANCE,
+} from "@/config/live-questions";
+import {
+  NOT_BUSINESS,
+  TRANSACTION_CATEGORIES,
+} from "@/lib/expense-form/transaction-categories";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import {
   describeAnswer,
   replaceability,
 } from "@/lib/live-questions/describe-answer";
-import type { VehicleKind } from "@/lib/live-questions/method-lock";
+import type { Vehicle, VehicleKind } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
+import { CategoryOptions } from "./CategoryOptions";
 import { GroupLines } from "./GroupLines";
 
 export interface QuestionRunnerProps {
@@ -96,12 +103,14 @@ const nativeSelectClass = cn(
   "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
 );
 
-/** Sentinel option value meaning "not for the business" — distinct from "" (nothing chosen yet). */
-const NOT_BUSINESS = "not_business" as const;
-
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
   | { kind: "personal_sweep"; questions: readonly Question[] }
+  | {
+      kind: "vehicle";
+      vehicle: Vehicle;
+      questions: readonly Question[];
+    }
   | { kind: "single"; question: Question };
 
 /**
@@ -184,10 +193,25 @@ function buildSteps(questions: readonly Question[]): Step[] {
   const singles = questions.filter(
     (q) => q.kind !== "confirm_batch" && q.kind !== "personal_spend",
   );
-  const steps: Step[] = singles.map((question) => ({
-    kind: "single",
-    question,
-  }));
+  const vehicleQuestions = new Map<
+    string,
+    { vehicle: Vehicle; questions: Question[] }
+  >();
+  const steps: Step[] = [];
+  for (const question of singles) {
+    if ("vehicle" in question) {
+      const current = vehicleQuestions.get(question.vehicle.id);
+      if (current) {
+        current.questions.push(question);
+      } else {
+        const group = { vehicle: question.vehicle, questions: [question] };
+        vehicleQuestions.set(question.vehicle.id, group);
+        steps.push({ kind: "vehicle", ...group });
+      }
+    } else {
+      steps.push({ kind: "single", question });
+    }
+  }
   if (personal.length > 0)
     steps.unshift({ kind: "personal_sweep", questions: personal });
   if (sweep.length > 0) steps.unshift({ kind: "sweep", questions: sweep });
@@ -251,6 +275,12 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     if (!(await onAnswer(answer))) return;
     setHistory((prev) => [...prev, { kind: "single", question, answer }]);
     advance();
+  }
+
+  /** A vehicle remains one beat while its saved questions disappear on refresh. */
+  async function submitVehicle(question: Question, answer: AnswerDraft) {
+    if (!(await onAnswer(answer))) return;
+    setHistory((prev) => [...prev, { kind: "single", question, answer }]);
   }
 
   /** Record a re-answer over the entry being edited, then rejoin the queue. */
@@ -347,6 +377,26 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
         }}
       />
     );
+  } else if (step.kind === "vehicle") {
+    body = (
+      <section
+        className="space-y-3"
+        aria-label={`${step.vehicle.label} questions`}
+      >
+        <p className="text-muted-foreground text-sm">
+          Tell us everything about this vehicle in one place.
+        </p>
+        {step.questions.map((question) => (
+          <SingleQuestion
+            key={question.id}
+            question={question}
+            onAnswer={(answer) => {
+              void submitVehicle(question, answer);
+            }}
+          />
+        ))}
+      </section>
+    );
   } else {
     body = (
       <SingleQuestion
@@ -360,8 +410,76 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     );
   }
 
+  // A vehicle's questions share one screen, so answers saved within that screen
+  // do not each increase the screen count while the same vehicle remains active.
+  const completedNonVehicleSteps = history.filter(
+    (answered) =>
+      answered.kind !== "single" || !("vehicle" in answered.question),
+  ).length;
+  const currentVehicleIds = new Set(
+    questions.flatMap((question) =>
+      "vehicle" in question ? [question.vehicle.id] : [],
+    ),
+  );
+  // A vehicle is complete only after the refreshed question set contains no
+  // further fact for it. Marking it complete when the current screen happened
+  // to contain one question is too early: answering that question can reveal
+  // the next dependency for the same vehicle.
+  const completedVehicleIds = new Set(
+    history.flatMap((answered) =>
+      answered.kind === "single" &&
+      "vehicle" in answered.question &&
+      !currentVehicleIds.has(answered.question.vehicle.id)
+        ? [answered.question.vehicle.id]
+        : [],
+    ),
+  );
+  const completedSteps = completedNonVehicleSteps + completedVehicleIds.size;
+  const totalSteps = completedSteps + steps.length;
+  const currentPosition =
+    editingIndex === null
+      ? Math.min(totalSteps, completedSteps + index + 1)
+      : Math.min(totalSteps, editingIndex + 1);
+  const activeQuestion =
+    editing?.kind === "single"
+      ? editing.question
+      : step?.kind === "single"
+        ? step.question
+        : null;
+  const activeVehicle =
+    step?.kind === "vehicle"
+      ? step.vehicle
+      : activeQuestion && "vehicle" in activeQuestion
+        ? activeQuestion.vehicle
+        : null;
+  const vehicleIds = [
+    ...new Set([
+      ...history.flatMap((answered) =>
+        answered.kind === "single" && "vehicle" in answered.question
+          ? [answered.question.vehicle.id]
+          : [],
+      ),
+      ...currentVehicleIds,
+    ]),
+  ];
+  const vehiclePosition = activeVehicle
+    ? vehicleIds.indexOf(activeVehicle.id) + 1
+    : 0;
+
   return (
     <div className="flex flex-col gap-3">
+      {totalSteps > 0 ? (
+        <div className="flex items-center justify-between gap-3 text-sm font-medium">
+          <span>
+            {currentPosition} of {totalSteps}
+          </span>
+          {activeVehicle ? (
+            <span className="text-muted-foreground">
+              Vehicle {vehiclePosition} of {vehicleIds.length}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {/* ABOVE the question, because it changes what the screen means: this is a
           second pass over something already recorded, not a new question. */}
       {editing ? (
@@ -413,7 +531,7 @@ export function PreviousAnswer({
       <p className="font-semibold">You&apos;ve already answered this one</p>
       {count > 1 ? (
         <p className="text-muted-foreground mt-0.5">
-          Your answers are filled in below — change any of them and confirm
+          Your answers are filled in below. Change any of them and confirm
           again.
         </p>
       ) : (
@@ -668,7 +786,7 @@ function VehicleRosterQuestion({
         <CardTitle>Which vehicles did you use for work?</CardTitle>
         <CardDescription>
           List each one separately. You can claim mileage on one vehicle and
-          actual costs on another — HMRC treats each vehicle on its own.
+          actual costs on another. HMRC treats each vehicle on its own.
           {question.allowNone
             ? " If you didn't use a vehicle for work this year, say so below."
             : ""}
@@ -707,7 +825,7 @@ function VehicleRosterQuestion({
             segment left to leave unlabelled once car and van are separate. */}
         {added.map(({ label, kind }) => (
           <p key={label} className="text-sm">
-            {label} — {VEHICLE_KIND_LABEL[kind]}
+            {label}: {VEHICLE_KIND_LABEL[kind]}
           </p>
         ))}
 
@@ -848,7 +966,7 @@ function VehicleAttributionQuestion({
               })
             }
           >
-            {choice.vehicle.label} —{" "}
+            {choice.vehicle.label}:{" "}
             {choice.method === "mileage"
               ? "on mileage, so this isn't claimed separately"
               : "on actual costs, so this is claimed"}
@@ -874,13 +992,57 @@ function MotorMethodQuestion({
   const [method, setMethod] = useState<"mileage" | "actuals" | null>(
     question.locked,
   );
+  // Only reachable for a mileage-locked vehicle now, or if mileage is
+  // reopened. Left as-is so reopening is one flag rather than a rebuild.
   // Never prefilled — same instinct as the phone apportionment below, just for
   // a figure rather than a percentage.
   const [miles, setMiles] = useState("");
 
+  // ⛔ AN UNLOCKED VEHICLE NO LONGER HAS A CHOICE EITHER (Rich, 22 Sep 2026):
+  // "Mileage expenses are no longer supported, all expenses come from bank
+  // statements." Mileage is a figure typed from memory, and this journey's
+  // whole claim is that every number traces to a document we hold.
+  //
+  // ⚠️ SO THE CONDITION IS `locked !== "mileage"`, NOT "no lock". A vehicle
+  // already on mileage cannot be moved to actual costs (gov.uk: "you must
+  // continue to do so as long as you use that vehicle for your business"), so
+  // it still falls through to the miles question below. Collapsing the two
+  // would silently reinterpret a locked subbie's claim as actual costs and
+  // move their refund.
+  if (question.locked !== "mileage" && !MILEAGE_OPEN_TO_NEW_VEHICLES) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{question.vehicle.label}</CardTitle>
+          <CardDescription>
+            {question.locked === "actuals"
+              ? "You claimed actual running costs for this vehicle before, so it stays on actual costs. HMRC doesn’t allow switching methods for a vehicle you’re still using."
+              : "We claim your actual running costs for this vehicle: fuel, repairs, tax and insurance, taken from the statements you sent and apportioned for business use."}
+          </CardDescription>
+        </CardHeader>
+        <CardFooter className="justify-end">
+          <Button
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "motor_method",
+                vehicleId,
+                method: "actuals",
+                businessMiles: null,
+              })
+            }
+          >
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
   // An actuals-locked vehicle has nothing at all left to ask: no choice, and no
   // miles. Record the carried-forward method so this year's case has its own
-  // answer, and move on.
+  // answer, and move on. Reachable only if mileage is reopened above; kept
+  // because reopening must not also have to rebuild this.
   if (question.locked === "actuals") {
     return (
       <Card>
@@ -888,8 +1050,8 @@ function MotorMethodQuestion({
           <CardTitle>{question.vehicle.label}</CardTitle>
           <CardDescription>
             You claimed actual running costs for this vehicle before, so it
-            stays on actual costs — HMRC doesn&apos;t allow switching methods
-            for a vehicle you&apos;re still using.
+            stays on actual costs. HMRC doesn&apos;t allow switching methods for
+            a vehicle you&apos;re still using.
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-end">
@@ -938,7 +1100,7 @@ function MotorMethodQuestion({
            */}
           <CardDescription>
             We&apos;ll record your miles now. Choosing mileage means your fuel
-            and other vehicle costs aren&apos;t claimed separately — we work out
+            and other vehicle costs aren&apos;t claimed separately. We work out
             one mileage figure instead, and you&apos;ll see it in your total
             once you&apos;ve answered everything.
           </CardDescription>
@@ -993,9 +1155,9 @@ function MotorMethodQuestion({
          * choice binds their other van too.
          */}
         <CardDescription>
-          This choice sticks to this vehicle for as long as you use it for work
-          — HMRC doesn&apos;t allow switching between mileage and actual costs
-          for the same vehicle. You can still choose differently for a different
+          This choice sticks to this vehicle for as long as you use it for work.
+          HMRC doesn&apos;t allow switching between mileage and actual costs for
+          the same vehicle. You can still choose differently for a different
           vehicle.
         </CardDescription>
       </CardHeader>
@@ -1005,7 +1167,7 @@ function MotorMethodQuestion({
           className="h-auto justify-start whitespace-normal py-2 text-left"
           onClick={() => setMethod("mileage")}
         >
-          Mileage — a flat rate per business mile
+          Mileage: a flat rate per business mile
         </Button>
         <Button
           variant="outline"
@@ -1020,7 +1182,7 @@ function MotorMethodQuestion({
             })
           }
         >
-          Actual costs — fuel, repairs, tax, insurance etc, apportioned for
+          Actual costs: fuel, repairs, tax, insurance etc, apportioned for
           business use
         </Button>
       </CardContent>
@@ -1044,7 +1206,7 @@ function UseOfHomeHoursQuestion({
       <CardHeader>
         <CardTitle>How many hours a month do you work from home?</CardTitle>
         <CardDescription>
-          Admin, quoting, ordering materials — anything for the business done at
+          Admin, quoting, ordering materials: anything for the business done at
           home.
         </CardDescription>
       </CardHeader>
@@ -1066,8 +1228,8 @@ function UseOfHomeHoursQuestion({
          */}
         <p className="text-sm text-muted-foreground">
           Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
-          flat-rate claim applies for use of home — that's fine, just tell us
-          the real number.
+          flat-rate claim applies for use of home. That's fine, just tell us the
+          real number.
         </p>
       </CardContent>
       <CardFooter className="justify-end">
@@ -1188,7 +1350,7 @@ function TurnoverDeclaredQuestion({
       <CardHeader>
         <CardTitle>What were you paid, and how much tax was taken?</CardTitle>
         <CardDescription>
-          The totals for the whole tax year, across every contractor — your CIS
+          The totals for the whole tax year, across every contractor. Your CIS
           statements are the place to check. Enter what you were paid BEFORE any
           deductions.
         </CardDescription>
@@ -1273,8 +1435,8 @@ function CisMaterialsDeclaredQuestion({
           How much of that was for materials, on your CIS statements?
         </CardTitle>
         <CardDescription>
-          Your CIS statements may show a materials figure — the part your CIS
-          tax was not charged on. Enter the total for the whole tax year.
+          Your CIS statements may show a materials figure: the part your CIS tax
+          was not charged on. Enter the total for the whole tax year.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -1295,7 +1457,7 @@ function CisMaterialsDeclaredQuestion({
             assuming this figure already claimed their materials for them. */}
         <p className="text-sm text-muted-foreground">
           If your statements do not show any materials, enter 0. We do not treat
-          this as a cost — it is not proof you paid for anything. What you
+          this as a cost. It is not proof you paid for anything. What you
           actually spent at merchants is claimed from your own receipts and bank
           transactions instead.
         </p>
@@ -1357,7 +1519,7 @@ function DisposalProceedsQuestion({
         <CardDescription>
           If you claimed the cost of something when you bought it and have since
           sold it, what you sold it for counts as income. Only kit you used for
-          work — not anything personal.
+          work, not anything personal.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -1517,7 +1679,7 @@ function ConfirmQuestion({
       <CardHeader>
         <CardTitle>{question.group.exampleDescription}</CardTitle>
         <CardDescription>
-          {formatPence(question.group.totalPence)} — {category?.label}.{" "}
+          {formatPence(question.group.totalPence)}, {category?.label}.{" "}
           {question.reason}
         </CardDescription>
       </CardHeader>
@@ -1567,48 +1729,6 @@ function ConfirmQuestion({
         </Button>
       </CardContent>
     </Card>
-  );
-}
-
-/**
- * The categories a customer may route a TRANSACTION into — the nine, minus the
- * hours-derived ones.
- *
- * `use_of_home` is excluded and must stay excluded. Its claim is HMRC's
- * hours-banded flat rate applied to the hours the customer declares
- * (`use_of_home_hours`), never a share of a transaction's value: picking it
- * here claimed a household bill in full, bypassing the bands entirely and
- * stacking on top of the flat-rate claim. Apportioning household bills is the
- * one thing Aaron explicitly refused to have us do — "We don't want to get
- * involved in calculating this" — so it is not merely a wrong figure but a
- * method he declined. Driven off `needsCustomerHours` rather than a hard-coded
- * id so a tenth hours-based category inherits this by construction.
- */
-const TRANSACTION_CATEGORIES = EXPENSE_CATEGORIES.filter(
-  (c) => !c.needsCustomerHours,
-);
-
-/**
- * Category `<option>`s shared by `PlaceUnknownQuestion` and
- * `CashWithdrawalQuestion`, plus the "not for the business" escape hatch —
- * `notBusinessLabel` is a prop, not a second hard-coded string, precisely so
- * the two call sites can word it differently ("Not for the business" vs
- * "None of it was for the business") without the option LIST itself
- * duplicating and drifting between the two components.
- */
-function CategoryOptions({ notBusinessLabel }: { notBusinessLabel: string }) {
-  return (
-    <>
-      <option value="" disabled>
-        Choose one
-      </option>
-      {TRANSACTION_CATEGORIES.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.label}
-        </option>
-      ))}
-      <option value={NOT_BUSINESS}>{notBusinessLabel}</option>
-    </>
   );
 }
 
@@ -1704,7 +1824,7 @@ function PersonalSpendQuestion({
               which is the exact shape Turbopack/SWC eats the leading space
               on (see test/jsx-entity-whitespace.test.ts). */}
           {formatPence(question.group.totalPence)}. {question.reason} We haven't
-          claimed this one — if it was for the business, tell us what it was.
+          claimed this one. If it was for the business, tell us what it was.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -1853,7 +1973,7 @@ function ApportionmentQuestion({
           How much of {question.group.exampleDescription} is personal use?
         </CardTitle>
         <CardDescription>
-          {category?.label} — {formatPence(question.group.totalPence)} total.
+          {category?.label}, {formatPence(question.group.totalPence)} total.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -2004,8 +2124,8 @@ function VehicleAcquisitionQuestion({
           Did you buy the {question.vehicle.label} during the tax year?
         </CardTitle>
         <CardDescription>
-          Only say yes if you bought it in this tax year — not a year
-          you&apos;ve already claimed for.
+          Only say yes if you bought it in this tax year, not a year you&apos;ve
+          already claimed for.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -2024,7 +2144,7 @@ function VehicleAcquisitionQuestion({
             </label>
             <p className="text-sm text-muted-foreground">
               The price of the car on its own. If you&apos;re paying for it
-              monthly, don&apos;t include interest or fees — just the price of
+              monthly, don&apos;t include interest or fees, just the price of
               the car.
             </p>
             <Input
@@ -2086,7 +2206,7 @@ function VehicleCo2Question({
           What&apos;s the {question.vehicle.label}&apos;s CO2 figure?
         </CardTitle>
         <CardDescription>
-          In grams per kilometre (g/km) — you&apos;ll find it on the car&apos;s
+          In grams per kilometre (g/km). You&apos;ll find it on the car&apos;s
           V5C log book.
         </CardDescription>
       </CardHeader>
@@ -2211,7 +2331,7 @@ function VehicleFinanceTypeQuestion({
         <CardTitle>How did you pay for the {question.vehicle.label}?</CardTitle>
         <CardDescription>
           Different agreements are treated differently for tax, and some need a
-          person to look at the paperwork. If you are not sure, say so — it is
+          person to look at the paperwork. If you are not sure, say so. It is
           better than guessing.
         </CardDescription>
       </CardHeader>
@@ -2261,9 +2381,9 @@ function VehicleFinanceOwnerOptionQuestion({
   const options: readonly { value: VehicleOwnerOption; label: string }[] = [
     {
       value: "yes",
-      label: "Yes — I can keep it, usually by making a final payment",
+      label: "Yes, I can keep it, usually by making a final payment",
     },
-    { value: "no", label: "No — the car goes back at the end" },
+    { value: "no", label: "No, the car goes back at the end" },
     { value: "unsure", label: "I can't tell from my agreement" },
   ];
 
@@ -2331,7 +2451,7 @@ function DisposalAssetKindQuestion({
     },
     {
       value: "capital_allowance_asset",
-      label: "A car — or something else I claim a capital allowance on",
+      label: "A car, or something else I claim a capital allowance on",
     },
   ];
 
@@ -2433,7 +2553,7 @@ export function LiveQuestionsFlow({
       }
     } catch {
       setError(
-        "Network error — please try again, or come back later and we'll ask again.",
+        "Network error. Please try again, or come back later and we'll ask again.",
       );
       return false;
     }
@@ -2468,7 +2588,7 @@ function saveErrorFor(code: string | undefined): string {
   if (code === "method_locked") {
     return "HMRC fixes how a vehicle's costs are worked out the first time you claim for it, so that choice can't be changed here. Get in touch if you picked the wrong one and we'll sort it.";
   }
-  return "We couldn't save that answer — please try again, or come back later and we'll ask again.";
+  return "We couldn't save that answer. Please try again, or come back later and we'll ask again.";
 }
 
 function BatchSweep({
@@ -2491,7 +2611,7 @@ function BatchSweep({
   initialChecked?: Record<string, boolean>;
 }) {
   // Default to accepted: these are the categoriser's HIGH-confidence matches
-  // (lib/expense-categorise/types.ts's ConfidenceBand), and batching them at
+  // (lib/expense-categorize/types.ts's ConfidenceBand), and batching them at
   // all is the whole point — a customer unchecks the rare one they disagree
   // with rather than re-affirming every single one individually. Clicking
   // "Confirm and continue" below is still the explicit act of agreement, so
@@ -2549,7 +2669,7 @@ function BatchSweep({
           confirm
         </CardTitle>
         <CardDescription>
-          We&apos;re confident about these — check they look right, and uncheck
+          We&apos;re confident about these. Check they look right, and uncheck
           any that aren&apos;t.
         </CardDescription>
       </CardHeader>
@@ -2579,8 +2699,9 @@ function BatchSweep({
               <div className="min-w-0 flex-1">
                 <span className="font-medium">
                   {q.group.exampleDescription}
-                </span>{" "}
-                — {formatPence(q.group.totalPence)}, {category?.label}
+                </span>
+                {": "}
+                {formatPence(q.group.totalPence)}, {category?.label}
                 {/* Per row: one click on "Confirm and continue" accepts every
                     row, so each one needs its own way to be inspected. */}
                 <GroupLines group={q.group} category={q.category} />
@@ -2683,8 +2804,9 @@ function PersonalSweep({
               <div className="min-w-0">
                 <span className="font-medium">
                   {q.group.exampleDescription}
-                </span>{" "}
-                — {formatPence(q.group.totalPence)}. {q.reason}
+                </span>
+                {": "}
+                {formatPence(q.group.totalPence)}. {q.reason}
                 {/* Per row: one press submits every row, so each needs its own
                     way to be inspected before that. */}
                 {/* null: we are proposing NOT to classify this at all, so there

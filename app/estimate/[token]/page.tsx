@@ -2,11 +2,22 @@ import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EstimatePanel } from "@/components/estimate/EstimatePanel";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
+import type { JourneyKnowledge } from "@/lib/journey/stations";
+import {
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 
 /**
  * The subbie's own estimate, reached from the link in their WhatsApp message.
@@ -38,7 +49,7 @@ import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Your refund estimate — Quibo",
+  title: "Your refund estimate | Quibo",
   description:
     "See what HMRC may owe you on your CIS deductions, then send your statements for the exact figure.",
   // A private link, like /upload/[token]: never indexed.
@@ -60,6 +71,21 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
       <h2 className="mt-4 text-xl font-bold">{title}</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
         {body}
+      </p>
+      {/* ⛔ THE PANEL TELLS THEM TO ASK US, SO IT HAS TO GIVE THEM A WAY TO ASK.
+          This screen is reached by a subbie following the link we texted them to
+          get back into their own claim, and it used to render a heading and one
+          sentence with nothing to press.
+
+          A plain anchor, never <Link>: the /estimate path is a credential (it
+          opens a page stating what this person earns, which is why the figure is
+          behind a token at all), and only a document navigation guarantees a
+          resident fbevents.js cannot carry it onward as a referrer. */}
+      <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
+        <a href="/contact" className="underline">
+          Get in touch
+        </a>{" "}
+        and we will sort it out.
       </p>
     </div>
   );
@@ -88,11 +114,40 @@ export default async function EstimatePage({
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
 
+  // Records that the step was opened, which no artefact can show.
+  if (leadId) await recordStationVisit(leadId, "estimate");
+
   // A NULL FIGURE IS NOT AN ERROR AND MUST NOT RENDER AS ZERO. It means the lead form
   // never asked (every lead captured before the earnings question), or the read failed.
   // Either way the panel asks the question instead of asserting a £0 refund to someone
   // we invited by WhatsApp.
   const declared = leadId ? await loadDeclaredMonthlyPay(leadId) : null;
+
+  // The rail's own read, independent of the declared-pay read above: a lead with
+  // no declared pay yet can still have a case worth showing progress on.
+  const artifacts = leadId ? await loadCaseArtefacts(leadId) : null;
+  // `unreadable` when a lead exists but the counts failed, so the rail draws
+  // nothing rather than claiming we are still waiting for documents.
+  const knowledge: JourneyKnowledge = leadId
+    ? artifacts
+      ? { kind: "known", artifacts }
+      : { kind: "unreadable" }
+    : { kind: "no_lead" };
+  // THE RAIL LINKS FROM HERE TOO, exactly as it does on the three tokenised
+  // pages. Without a nav source this page named "Questions" with nothing to
+  // click, which is the reported bug left standing on the surface a WhatsApp
+  // estimate link opens. No `furthestPosition`: this page is the estimate, not
+  // a station with a step of its own, so the artefacts alone set the position.
+  // `here: "estimate"` is absent from STATION_PAGES, so it yields no self-link.
+  // The token is already in this page's own URL and its uploadHref carries it,
+  // so this adds no exposure.
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+        stepped: TOKEN_JOURNEY_STEPPED,
+        nav: { kind: "token", token, here: "estimate" },
+      })
+    : null;
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -116,6 +171,13 @@ export default async function EstimatePage({
       </section>
 
       <section className="mx-auto w-full max-w-xl px-5 py-6 sm:py-10">
+        {/* Above the panel: this is the answer to "where is my case?", absent
+            entirely when the stations could not be established. */}
+        {stations && (
+          <div className="mb-6">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
         {leadId ? (
           <div className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8">
             {/* Only the opaque token and the subbie's own figure cross to the client —
@@ -130,7 +192,7 @@ export default async function EstimatePage({
         ) : (
           <MessagePanel
             title="This link has expired"
-            body="For your security, these links only last a few weeks. Ask Quibo for a fresh one and we'll sort it."
+            body={`For your security, these links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
         )}
       </section>

@@ -94,7 +94,7 @@ const questionControl = (label: string) =>
  * that also matches `aria-label`, which every one of these fields already carried while
  * it was placeholder-only — so it would have passed against the markup this replaces.
  */
-function labelled(text: string) {
+function labeled(text: string) {
   const label = screen.getByText(text, { selector: "label" });
   return document.getElementById(label.getAttribute("for") ?? "");
 }
@@ -115,7 +115,7 @@ function answer(question: string, choice: "Yes" | "No") {
 
 /**
  * Render the form, complete every required answer, and submit it — the one path that reaches
- * the server. Built on `renderForm`/`labelled` above rather than a second copy of the field
+ * the server. Built on `renderForm`/`labeled` above rather than a second copy of the field
  * list, and it waits for the request so a test can assert on what came back.
  *
  * The TR2 answers are Self-employment Yes and the other eight No: any other combination is
@@ -137,7 +137,7 @@ async function fillAndSubmit(
     ["Postcode of your business address", "NE1 4ST"],
     ["What work do you do?", "Plumber"],
   ] as const) {
-    fireEvent.change(labelled(label) as HTMLInputElement, {
+    fireEvent.change(labeled(label) as HTMLInputElement, {
       target: { value },
     });
   }
@@ -300,7 +300,7 @@ describe("PrepareReturnForm — the personal details", () => {
       "Postcode of your business address",
       "What work do you do?",
     ]) {
-      expect(labelled(label)?.tagName).toBe("INPUT");
+      expect(labeled(label)?.tagName).toBe("INPUT");
     }
   });
 
@@ -309,10 +309,10 @@ describe("PrepareReturnForm — the personal details", () => {
     // the "I work from home" case it should be one keystroke. Prefill on focus, only
     // ever into an empty field.
     renderForm();
-    fireEvent.change(labelled("Postcode") as HTMLInputElement, {
+    fireEvent.change(labeled("Postcode") as HTMLInputElement, {
       target: { value: "NE1 4ST" },
     });
-    const business = labelled(
+    const business = labeled(
       "Postcode of your business address",
     ) as HTMLInputElement;
     // `focusIn`, not `focus`: React 17+ delegates onFocus to the bubbling `focusin`
@@ -342,7 +342,7 @@ describe("PrepareReturnForm — the personal details", () => {
       "Sort code",
       "Account number",
     ]) {
-      expect(labelled(label)?.tagName).toBe("INPUT");
+      expect(labeled(label)?.tagName).toBe("INPUT");
     }
   });
 });
@@ -374,7 +374,7 @@ describe("PrepareReturnForm — the retention notice", () => {
     expect(noticeText()).toContain(
       "We need your UTR, National Insurance number, date of birth and address",
     );
-    expect(noticeText()).toContain("we can't file without them");
+    expect(noticeText()).toContain("We can't file without them");
   });
 
   it("gives our workings the enquiry-window period, from config", () => {
@@ -508,6 +508,47 @@ describe("PrepareReturnForm — the finished return", () => {
     // block that lost its per-question mapping can't pass by answering everything alike.
     expect(sent.personal.supplementaryPages.selfEmployment).toBe(true);
     expect(sent.personal.supplementaryPages.employment).toBe(false);
+  });
+
+  // ⛔ ONE PROP, ONE BODY KEY. `authorizedCase: { leadId }` came OFF this
+  // component on 16 Sep 2026 when the route grew a second door: two props
+  // meaning the same claim is how the two ends of a wire drift apart. The route
+  // still ACCEPTS the old key (see its own test), but nothing here sends it.
+  it("sends the ownership proof, and no authorizedCase beside it", async () => {
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit({ ownership: { kind: "token", token: "tok_live" } });
+
+    const sent = JSON.parse(bodyOf(fetchMock, 0));
+    expect(sent.ownership).toEqual({ kind: "token", token: "tok_live" });
+    // A stray legacy key would let the route's precedence decide which case is
+    // prepared, rather than this component saying it once.
+    expect(sent.authorizedCase).toBeUndefined();
+    expect(sent.authorisedCase).toBeUndefined();
+  });
+
+  it("sends the session proof the dashboard gives it", async () => {
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit({ ownership: { kind: "session", leadId: "lead-1" } });
+
+    expect(JSON.parse(bodyOf(fetchMock, 0)).ownership).toEqual({
+      kind: "session",
+      leadId: "lead-1",
+    });
+  });
+
+  it("sends no ownership at all when it was given none", async () => {
+    // The anonymous mode. An `ownership` key appearing here would put the route
+    // on a branch that reads server state for a caller who proved nothing.
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+
+    expect(JSON.parse(bodyOf(fetchMock, 0)).ownership).toBeUndefined();
   });
 
   it("builds the PDF from the same body the boxes came from", async () => {
@@ -658,13 +699,11 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labelled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
-      (labelled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
+      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");
-    expect((labelled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
+    expect((labeled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
   });
 
   it("treats a 200 with no handover as a failure, not a route", async () => {
@@ -698,14 +737,12 @@ describe("PrepareReturnForm — the finished return", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect((labelled("Full name") as HTMLInputElement).value).toBe(
-      "Dave Smith",
-    );
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
     expect(
-      (labelled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
+      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
     ).toBe("1234567890");
     expect(
-      (labelled("National Insurance number") as HTMLInputElement).value,
+      (labeled("National Insurance number") as HTMLInputElement).value,
     ).toBe("AB123456C");
   });
 
@@ -721,7 +758,7 @@ describe("PrepareReturnForm — the finished return", () => {
     expect(await screen.findByText(/Your turnover/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(labelled("Full name")).toBeTruthy();
+    expect(labeled("Full name")).toBeTruthy();
   });
 });
 
@@ -820,7 +857,7 @@ describe("PrepareReturnForm — the unsaved-work guard", () => {
     const onDirtyChange = vi.fn();
     renderForm({ onDirtyChange });
 
-    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+    fireEvent.change(labeled("Full name") as HTMLInputElement, {
       target: { value: "Dave Smith" },
     });
 
@@ -830,7 +867,7 @@ describe("PrepareReturnForm — the unsaved-work guard", () => {
   it("stops reporting once it unmounts", () => {
     const onDirtyChange = vi.fn();
     const { unmount } = renderForm({ onDirtyChange });
-    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+    fireEvent.change(labeled("Full name") as HTMLInputElement, {
       target: { value: "Dave Smith" },
     });
 
@@ -849,7 +886,7 @@ describe("PrepareReturnForm — the unsaved-work guard", () => {
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
 
-    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+    fireEvent.change(labeled("Full name") as HTMLInputElement, {
       target: { value: "Dave Smith" },
     });
 

@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
   }
 
   // RE-VALIDATE THE TEMPLATE SERVER-SIDE, never trusting the sid from the body. Same
-  // reasoning as /api/dashboard/authorise re-deriving its flags rather than accepting a
+  // reasoning as /api/dashboard/authorize re-deriving its flags rather than accepting a
   // boolean: an admin-authenticated caller could otherwise POST any HX sid, including a
   // MARKETING template that fetchSendableTemplates deliberately excludes. The fetched
   // record is also what supplies the body used for the render fallback below.
@@ -199,7 +199,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Outside the 24h window — a free-form reply can't be delivered; send an approved template instead.",
+            "Outside the 24h window: a free-form reply can't be delivered; send an approved template instead.",
         },
         { status: 409 },
       );

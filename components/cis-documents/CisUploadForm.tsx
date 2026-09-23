@@ -56,7 +56,7 @@ import {
   isValidPostcode,
   isValidUkPhone,
   NINO_RE,
-  normaliseNino,
+  normalizeNino,
   UTR_RE,
 } from "@/lib/cis-documents/validation";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
@@ -90,7 +90,7 @@ const uploadSchema = z.object({
   ni: z
     .string()
     .trim()
-    .refine((v) => NINO_RE.test(normaliseNino(v)), {
+    .refine((v) => NINO_RE.test(normalizeNino(v)), {
       message:
         "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
@@ -225,6 +225,12 @@ export function CisUploadForm({
   if (step === "declaration") {
     return (
       <DeclarationGate
+        // ⛔ THE PROOF THIS MOUNT USED TO HAVE NO WAY OF GIVING. Until 16 Sep
+        // 2026 the gate was mounted here with no lead id at all, so the row it
+        // wrote asserted "I am personally responsible" against NO case. The
+        // token is already in scope (it is what `NextStepsPanel` below is
+        // handed), and the route resolves the lead from it server-side.
+        ownership={{ kind: "token", token }}
         source={DECLARATION_SOURCE}
         onConfirmed={() => {
           // Move off the gate first so its "Confirm and submit" can't be re-clicked
@@ -406,7 +412,7 @@ export function CisUploadForm({
             <FormLabel>
               CIS statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+                (PDF only: up to {MAX_STATEMENT_FILES} files,{" "}
                 {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>

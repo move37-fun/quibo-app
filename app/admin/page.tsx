@@ -10,7 +10,7 @@
  *
  * A thin renderer by design — all fetching, grouping and arithmetic live in
  * getOverview() (service-role, each metric independently guarded, so a
- * not-yet-migrated table degrades to "—"/empty rather than crashing the page).
+ * not-yet-migrated table degrades to "–"/empty rather than crashing the page).
  */
 
 import {
@@ -26,11 +26,13 @@ import {
 import Link from "next/link";
 import { ActionQueue } from "@/components/admin/ActionQueue";
 import { FunnelCard } from "@/components/admin/FunnelCard";
+import { JourneyFunnelCard } from "@/components/admin/JourneyFunnelCard";
 import { LeadsTrendChart } from "@/components/admin/OverviewCharts";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { type RecordLink, RecordsStrip } from "@/components/admin/RecordsStrip";
 import { StatCard } from "@/components/admin/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getJourneyCounts } from "@/lib/admin/journey-counts";
 import { getOverview } from "@/lib/admin/overview";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +45,7 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", {
 });
 
 function fmtDate(value: string | null): string {
-  return value ? dateFmt.format(new Date(value)) : "—";
+  return value ? dateFmt.format(new Date(value)) : "–";
 }
 
 /** Delta sublabel for the leads card, comparing the last 7d to the previous 7d. */
@@ -51,12 +53,17 @@ function leadsSublabel(last7: number | null, prev7: number | null): string {
   if (last7 === null) return "last 7 days";
   if (prev7 === null || prev7 === 0) return `${last7} in the last 7 days`;
   const diff = last7 - prev7;
-  const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "—";
+  const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "–";
   return `${last7} in 7d · ${arrow} ${Math.abs(diff)} vs prev`;
 }
 
 export default async function AdminOverviewPage() {
-  const overview = await getOverview();
+  // Two independent reads, run concurrently rather than as a second sequential
+  // await, so the journey drop-off card costs the page no extra round trip.
+  const [overview, journey] = await Promise.all([
+    getOverview(),
+    getJourneyCounts(30),
+  ]);
 
   // Leads is deliberately absent: it gets its own StatCard with a trend, and the
   // funnel's first stage already carries the live count.
@@ -112,12 +119,17 @@ export default async function AdminOverviewPage() {
 
       {/* 2. The shape of the pipeline. */}
       <FunnelCard stages={overview.funnel} />
+      <JourneyFunnelCard
+        pre={journey.pre}
+        stations={journey.stations}
+        windowDays={journey.windowDays}
+      />
 
       {/* 3. Context: volume over time, plus what just came in. */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Leads — last 14 days</CardTitle>
+            <CardTitle className="text-base">Leads: last 14 days</CardTitle>
           </CardHeader>
           <CardContent>
             <LeadsTrendChart data={overview.leads.series} />
@@ -131,7 +143,7 @@ export default async function AdminOverviewPage() {
             href="/admin/leads"
             value={
               overview.leads.total === null
-                ? "—"
+                ? "–"
                 : overview.leads.total.toLocaleString()
             }
             sublabel={leadsSublabel(overview.leads.last7, overview.leads.prev7)}
@@ -160,7 +172,7 @@ export default async function AdminOverviewPage() {
                             {lead.name || lead.email || "Unnamed lead"}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {lead.product || "—"}
+                            {lead.product || "–"}
                           </span>
                         </span>
                         <span className="shrink-0 text-xs text-muted-foreground">

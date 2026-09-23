@@ -7,7 +7,7 @@
  * cash machine, which is why this gets its own question kind.
  */
 import { CASH_WITHDRAWAL_MARKERS } from "@/config/live-questions";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 
 /** True when this group is money leaving as cash rather than paid to a merchant. */
 export function isCashWithdrawal(group: MerchantGroup): boolean {

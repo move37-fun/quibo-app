@@ -3,12 +3,27 @@
  * details + the figures already in their calculator state, and return the HTML they
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
- * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
- * estimate. The dashboard posts `authorisedCase: { leadId }` and no figures, and the
- * money is then loaded SERVER-SIDE from the `return_authorisations` snapshot they
- * already authorised, so an evidence-backed box 20 reaches the form instead of a
- * self-reported one. See the note above the branch for why the body is ignored rather
+ * TWO FIGURE SOURCES, one output. An AUTHORISED caller posts a proof of ownership and no
+ * figures, and the money is then loaded SERVER-SIDE from the `return_authorizations`
+ * snapshot they already authorised, so an evidence-backed box 20 reaches the form instead
+ * of a self-reported one. See the note above the branch for why the body is ignored rather
  * than preferred in that mode.
+ *
+ * ⛔ THERE ARE TWO AUTHORISED DOORS SINCE 16 SEP 2026, and a token does NOT relax a single
+ * refusal below it. The signed-in DASHBOARD offers `{ kind: "session", leadId }` (and still
+ * the older `authorizedCase: { leadId }`, which means the same thing); the holder of an
+ * upload link offers `{ kind: "token", token }` and never signs in at all. The full identity
+ * validation, the £90k short-form ceiling, the net-loss refusal, the region gate, the
+ * tax-year gate and the declaration gate all stand unchanged for both.
+ *
+ * The route also still accepts a self-supplied `figures` + `personal` body with neither a
+ * session nor a token — call it the ANONYMOUS mode. That is not a leak: every field comes
+ * from the caller and no server state is read on this path. But Stage 1 (14 Sep 2026)
+ * deleted its only caller — the calculator no longer renders `PrepareReturnForm` at all —
+ * so this mode is currently ORPHANED rather than live: nothing in the app posts a bare
+ * `figures` body today. It is kept because a later stage is expected to build a new caller
+ * on it; do not remove it, and do not read its continued presence as evidence of a live
+ * calculator path.
  *
  * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
  * flow through this request only — they are used to render the return and are NEVER
@@ -43,7 +58,9 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
@@ -63,9 +80,13 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import {
-  type AuthorisedFigures,
-  getAuthorisationStore,
-} from "@/lib/recompute/authorisation-store";
+  type AuthorizedFigures,
+  getAuthorizationStore,
+} from "@/lib/recompute/authorization-store";
+import {
+  type CaseOwnership,
+  parseCaseOwnership,
+} from "@/lib/upload/case-ownership";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -158,7 +179,7 @@ const asDigits = (v: unknown, length: number): string | null => {
  * Normalise a tax year for comparison: the calculator's Select produces "2025/26" while the
  * form-year constants use "2025-26". Same year, two notations.
  */
-const normaliseTaxYear = (value: string): string =>
+const normalizeTaxYear = (value: string): string =>
   value.trim().replace(/\//g, "-");
 
 export async function POST(request: Request) {
@@ -183,46 +204,132 @@ export async function POST(request: Request) {
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
   //
-  //   - the CALCULATOR posts `figures` — the subbie's own estimate, typed by
-  //     them into the expenses field. Their assertion to make on their own
-  //     return, and the only source this route had until now.
-  //   - the DASHBOARD posts `authorisedCase: { leadId }` and no figures — the
+  //   - the ANONYMOUS mode posts `figures` directly — the caller's own assertion,
+  //     with no session and no token. This was the calculator's mode until Stage
+  //     1 (14 Sep 2026) deleted the calculator step that posted it; nothing in
+  //     the app calls it today, but a later stage is expected to.
+  //   - an AUTHORISED mode posts a PROOF OF OWNERSHIP and no figures — the
   //     evidence-backed total that categorisation, the live questions and
   //     recompute produced from real bank statements, which the customer has
-  //     already authorised.
+  //     already authorised. Two proofs reach it since 16 Sep 2026: the signed-in
+  //     dashboard's, and the upload link holder's. They differ ONLY in which
+  //     lead they resolve to; the snapshot read, the 409 and every refusal below
+  //     are shared, so the two doors cannot drift about what may be filed.
   //
-  // In the second mode any `figures` in the body are IGNORED, not preferred.
+  // In the authorised mode any `figures` in the body are IGNORED, not preferred.
   // Preferring would still let a tampered payload win, and the reason this path
   // exists is that the money is NOT client-supplied. The tax year and region
   // come from the same row for the same reason: read separately they could
   // disagree with the figures they were computed against.
-  const rawAuthorised = body.authorisedCase;
-  const authorisedLeadId =
-    typeof rawAuthorised === "object" && rawAuthorised !== null
-      ? asRequired((rawAuthorised as Record<string, unknown>).leadId)
+  // WHICH PROOF, IF ANY, THE CALLER OFFERED — read in a fixed precedence and
+  // ADDITIVELY, because two client generations are in flight at once:
+  //
+  //   1. `ownership`, the shared `CaseOwnership` discriminant every other
+  //      token-capable route takes. It is the only form that can carry the
+  //      TOKEN proof, which is what the tokenised journey's close uses.
+  //   2. `authorizedCase: { leadId }`, what `PrepareReturnForm` sends today on
+  //      the live dashboard. Read as a SESSION claim, which is exactly what it
+  //      has always meant.
+  //   3. `authorisedCase`, the pre-rename British spelling — COMPATIBILITY
+  //      SHIM for a tab loaded before the client's spelling changed. This route
+  //      reading only the newer keys would silently drop that tab onto the
+  //      anonymous branch mid-flow and prepare from the body's own figures.
+  //
+  // ⛔ ALL THREE MUST KEEP WORKING. Requiring `ownership` here would break the
+  // live paper-post dashboard in the window between this change and the client
+  // that sends the new key.
+  const rawAuthorized = body.authorizedCase ?? body.authorisedCase;
+  const legacyLeadId =
+    typeof rawAuthorized === "object" && rawAuthorized !== null
+      ? asRequired((rawAuthorized as Record<string, unknown>).leadId)
       : null;
+  const ownership: CaseOwnership | null =
+    parseCaseOwnership(body.ownership) ??
+    (legacyLeadId ? { kind: "session", leadId: legacyLeadId } : null);
 
-  let authorised: AuthorisedFigures | null = null;
-  if (authorisedLeadId) {
-    // The lead id is client-controlled, so it is checked against THIS session's
-    // own lookup rather than trusted — the same discipline as /dashboard's
-    // `?case=` re-check. findAdoptableCases has no session of its own and
-    // trusts its caller to have verified the address, which getCurrentProfile
-    // has. 404 rather than 403 on a case they don't own, so the response does
-    // not confirm that the lead exists.
-    const profile = await getCurrentProfile();
-    const cases = profile?.email ? await findAdoptableCases(profile.email) : [];
-    if (!cases.some((c) => c.leadId === authorisedLeadId)) {
-      return NextResponse.json(
-        { ok: false, error: "Not found." },
-        { status: 404 },
-      );
+  /** The lead a verified proof resolved to, or null in the anonymous mode. */
+  let authorizedLeadId: string | null = null;
+  let authorized: AuthorizedFigures | null = null;
+  if (ownership) {
+    /** Narrowed to a real lead by every branch of the exhaustive switch below. */
+    let resolvedLeadId: string;
+    switch (ownership.kind) {
+      case "session": {
+        // The lead id is client-controlled, so it is checked against THIS
+        // session's own lookup rather than trusted — the same discipline as
+        // /dashboard's `?case=` re-check. findAdoptableCases has no session of
+        // its own and trusts its caller to have verified the address, which
+        // getCurrentProfile has. 404 rather than 403 on a case they don't own,
+        // so the response does not confirm that the lead exists.
+        const profile = await getCurrentProfile();
+        const cases = profile?.email
+          ? await findAdoptableCases(profile.email)
+          : [];
+        if (!cases.some((c) => c.leadId === ownership.leadId)) {
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
+        }
+        resolvedLeadId = ownership.leadId;
+        break;
+      }
+      case "token": {
+        // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+        // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
+        // shared with the dashboard and with the anonymous mode, and it is TRUE
+        // in production. The only screen that offers a token holder this route is
+        // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
+        // deliberately absent from production's `wrangler.jsonc`. So without this
+        // check the page was dark in production while this branch stayed live,
+        // and a holder of ANY production upload link could take the clean,
+        // unstamped 11-page pack with no page and no sign-in. Before Stage 4
+        // there was no token branch, so the reachability was new.
+        //
+        // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+        // does, so the gate cannot become an oracle for which tokens are real.
+        //
+        // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
+        // dashboard must keep working in production exactly as it does today.
+        if (!TOKEN_JOURNEY_STEPPED) {
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
+        }
+
+        // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
+        // `TokenCaseOwnership` carries no lead id by construction, so there is
+        // nothing here for a caller to assert — the same rule the authorise,
+        // preview and declaration routes state on their own token branches.
+        const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
+          ownership.token,
+        );
+        if (!resolved) {
+          // Unknown, expired and revoked all land here, indistinguishable, and
+          // on the SAME refusal a session caller gets for a case they do not
+          // own: `findLeadForUnexpiredToken` already collapses the three into
+          // one null and this keeps that property.
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
+        }
+        resolvedLeadId = resolved;
+        break;
+      }
     }
-    authorised = await getAuthorisationStore().latestForLead(authorisedLeadId);
+    authorizedLeadId = resolvedLeadId;
+
+    // ⛔ ONE SNAPSHOT READ FOR BOTH PROOFS, deliberately below the switch. The
+    // 409 is the same refusal, with the same wording, whichever door the caller
+    // came through — a token does not relax it, and the two cannot drift.
+    //
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (!authorised) {
+    authorized = await getAuthorizationStore().latestForLead(authorizedLeadId);
+    if (!authorized) {
       return NextResponse.json(
         {
           ok: false,
@@ -236,24 +343,27 @@ export async function POST(request: Request) {
 
   // Which lead a REFUSAL is attributed to, if any. Prefers the authorised case,
   // whose ownership this request has already verified; otherwise it takes the
-  // calculator's own `leadId`, which is unverified — the same latitude
-  // /api/return-declaration already takes with the same field.
+  // ANONYMOUS mode's own `leadId`, which is unverified. ⚠️ THAT LATITUDE IS NOW
+  // TAKEN NOWHERE ELSE: /api/return-declaration used to read the same field the
+  // same way and stopped on 16 Sep 2026, because what it did with it was write a
+  // legal attestation. This is the only remaining unverified read of `leadId`.
   //
   // Unverified is acceptable HERE and nowhere else on this route: the only
   // thing it can affect is which lead one of our own build-priority rows is
   // filed against. It reaches no figure, no document and no customer-facing
-  // response. Null is an ordinary outcome, not a fault — the calculator can
-  // reach this step without ever capturing a lead.
-  const refusalLeadId = authorisedLeadId ?? asRequired(body.leadId);
+  // response. Null is an ordinary outcome, not a fault — a caller on the
+  // anonymous path (there is none today; see the header comment) need not
+  // have captured a lead at all.
+  const refusalLeadId = authorizedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
   if (
     typeof rawPersonal !== "object" ||
     rawPersonal === null ||
-    // Figures are required ONLY in calculator mode — the dashboard has none to
-    // send, which is the point.
-    (authorised === null &&
+    // Figures are required ONLY in the anonymous mode — the dashboard has none
+    // to send, which is the point.
+    (authorized === null &&
       (typeof rawFigures !== "object" || rawFigures === null))
   ) {
     return NextResponse.json(
@@ -282,7 +392,7 @@ export async function POST(request: Request) {
   // table they were computed on. Every existing year refusal below still runs
   // against it — a snapshot from a year we no longer hold a form for must be
   // rejected exactly like a hand-posted one.
-  const taxYear = authorised ? authorised.taxYear : asRequired(p.taxYear);
+  const taxYear = authorized ? authorized.taxYear : asRequired(p.taxYear);
   // Which income tax bands the SA110 figures are computed against. Anything that
   // isn't a region we offer is REJECTED below rather than defaulted: silently
   // falling back to rest-of-UK would print understated tax for a Scottish subbie on
@@ -292,7 +402,7 @@ export async function POST(request: Request) {
   // rather than trusted: the store widens the stored text to `TaxRegion` on the
   // way out without checking it, so an old row holding a region we have since
   // stopped recognising must fail the gate below, not slip past it.
-  const regionSource = authorised ? authorised.taxRegion : p.region;
+  const regionSource = authorized ? authorized.taxRegion : p.region;
   const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
@@ -309,7 +419,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "That UTR doesn't look right — it should be 10 digits.",
+        error: "That UTR doesn't look right. It should be 10 digits.",
       },
       { status: 400 },
     );
@@ -382,7 +492,7 @@ export async function POST(request: Request) {
   // map (SA_PDF_TEMPLATE_VERSION / SA103S_FORM_VERSION), so any other year would print this
   // year's figures onto this year's form while the subbie believes they're filing for another.
   // A blocked download is recoverable; a wrong-year return posted to HMRC is not.
-  if (normaliseTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
+  if (normalizeTaxYear(taxYear) !== SA_PDF_TEMPLATE_VERSION) {
     return NextResponse.json(
       {
         ok: false,
@@ -425,7 +535,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Please answer both questions about when your business traded — the form needs an answer to each.",
+          "Please answer both questions about when your business traded: the form needs an answer to each.",
       },
       { status: 400 },
     );
@@ -440,7 +550,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Please give the date your business started — it must fall between ${taxYearLabel}.`,
+        error: `Please give the date your business started: it must fall between ${taxYearLabel}.`,
       },
       { status: 400 },
     );
@@ -449,7 +559,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Please give your final date of trading — it must fall between ${taxYearLabel}.`,
+        error: `Please give your final date of trading: it must fall between ${taxYearLabel}.`,
       },
       { status: 400 },
     );
@@ -497,7 +607,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "Please answer all nine questions on page TR 2 — the form needs an answer to each.",
+            "Please answer all nine questions on page TR 2: the form needs an answer to each.",
         },
         { status: 400 },
       );
@@ -571,20 +681,20 @@ export async function POST(request: Request) {
     bankDetails = { bankName, accountHolder, sortCode, accountNumber };
   }
 
-  // Figures. In CALCULATOR mode they are client-supplied (the estimate is computed
+  // Figures. In ANONYMOUS mode they are client-supplied (the estimate is computed
   // client-side, like the box guide), so we don't recompute them here, but we DO
   // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
   // mode they come from the snapshot the customer signed off and the body is not read
-  // at all — see the note on `authorisedCase` above.
+  // at all — see the note on `authorizedCase` above.
   //
   // The snapshot's boxes are already whole pounds, which is the same unit
   // `FilingFigures` wants, so nothing is re-rounded on the way through.
   const f = (rawFigures ?? {}) as Record<string, unknown>;
-  const turnover = authorised ? authorised.box9 : asMoney(f.turnover);
-  const totalAllowableExpenses = authorised
-    ? authorised.box20
+  const turnover = authorized ? authorized.box9 : asMoney(f.turnover);
+  const totalAllowableExpenses = authorized
+    ? authorized.box20
     : asMoney(f.totalAllowableExpenses);
-  const cisDeducted = authorised ? authorised.box38 : asMoney(f.cisDeducted);
+  const cisDeducted = authorized ? authorized.box38 : asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||
@@ -621,7 +731,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Your expenses are higher than your income, which means a loss. We can't prepare that return automatically — please speak to an accountant.",
+          "Your expenses are higher than your income, which means a loss. We can't prepare that return automatically. Please speak to an accountant.",
       },
       { status: 400 },
     );
@@ -651,7 +761,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "This declaration is out of date — please reload the page and try again.",
+          "This declaration is out of date. Please reload the page and try again.",
       },
       { status: 400 },
     );
@@ -700,14 +810,14 @@ export async function POST(request: Request) {
   // and accepting a client-supplied figure here would put an unaudited
   // deduction on a return the subbie signs. `?? 0` is safe ONLY here: it is
   // the point where `computeSa103sBoxes` needs a number, not a place that
-  // turns "no car" into "a nil allowance" upstream — `authorised.box25` itself
+  // turns "no car" into "a nil allowance" upstream — `authorized.box25` itself
   // stays `number | null` all the way from the row.
-  const capitalAllowances = authorised ? (authorised.box25 ?? 0) : 0;
+  const capitalAllowances = authorized ? (authorized.box25 ?? 0) : 0;
   // Box 24.1 comes from the snapshot too, never recomputed here — same reason as
   // box 25: the figure must be the one the customer authorised, not one derived
   // from a request body. Zero when there is no authorisation, which is the
   // calculator path, where nothing about a vehicle is ever asked.
-  const zeroEmissionCarAllowance = authorised ? (authorised.box24_1 ?? 0) : 0;
+  const zeroEmissionCarAllowance = authorized ? (authorized.box24_1 ?? 0) : 0;
 
   const figures: FilingFigures = {
     turnover,
@@ -756,7 +866,7 @@ export async function POST(request: Request) {
         "content-type": "application/pdf",
         // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
         // the browser to sanitise or mangle the download name. Use the hyphenated form.
-        "content-disposition": `attachment; filename="prepared-tax-return-${normaliseTaxYear(prepared.sa100.taxYear)}.pdf"`,
+        "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
       },
     });
   }

@@ -53,7 +53,7 @@ export function LoginForm({
   /**
    * Whether self-serve sign-up exists in this environment. Evaluated SERVER-side
    * in app/login/page.tsx (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly
-   * like DoneStep's own `accountsEnabled` — never read from client env.
+   * like NextStepsPanel's own `accountsEnabled` — never read from client env.
    *
    * It decides only what an unknown address is TOLD: pointing someone at /signup
    * where that route 404s is the dead end app/login/page.tsx already guards
@@ -158,7 +158,7 @@ export function LoginForm({
           {/* The acknowledgement stays inside the live region, and stays as
               non-committal as the sentence above it: it reports that another
               email was attempted, never that the address has access. */}
-          {resent ? <p>Sent again — it can take a minute to arrive.</p> : null}
+          {resent ? <p>Sent again. It can take a minute to arrive.</p> : null}
         </div>
         {/* Named as the remedy for the actual failure mode: the link is sent and
             silently junked (Outlook does this), so "check your junk folder" is

@@ -39,41 +39,51 @@
  * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
  * since `editableAnswers` deliberately no longer offers it. It is withheld
  * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
- * `return_authorisations` snapshots the figures.
+ * `return_authorizations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
+import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
+import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
-// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
-// upload link ("We're going through your statements") — reused here rather
-// than writing new copy, per Task 13.
-import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { buildLedger } from "@/lib/dispositions/ledger";
+import { getDispositionStore } from "@/lib/dispositions/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import type {
+  JourneyKnowledge,
+  JourneyRailModel,
+} from "@/lib/journey/stations";
+import {
+  JOURNEY_STATION_COPY,
+  journeyCaption,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
-import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
-import { recompute } from "@/lib/recompute/recompute";
-import { runSecondCheck } from "@/lib/recompute/second-check";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { caseFigureFrom } from "@/lib/recompute/case-figures";
 
 export const dynamic = "force-dynamic";
 
@@ -99,19 +109,39 @@ const PAGE_SHELL =
  * `awaiting_processing` — shown ALONGSIDE the question runner, never instead of
  * it (see the long comment at its call site for why the runner keeps rendering).
  *
- * Reuses `CASE_STAGE_COPY.checking` verbatim, the same wording CaseProgress
- * already shows on the pre-account upload link, so this state never grows copy
- * of its own and the two surfaces cannot drift.
+ * The title is the same wording the retired `CaseProgress` panel used to show
+ * on the pre-account upload link; the body is now the `ai_review` station's own
+ * caption from the journey rail (`lib/journey/stations.ts`), which superseded
+ * `CASE_STAGE_COPY` on 2026-09-14, so this state still grows no copy of its own.
+ *
+ * ⚠️ THROUGH `journeyCaption`, NOT off `JOURNEY_STATION_COPY` DIRECTLY. Reading
+ * the record here would silently diverge from the rail the moment
+ * `CASE_RESPONSE_TIME` is set: the rail would gain Aaron's turnaround sentence
+ * and this card would not, on the same screen.
+ *
+ * The model is built rather than cast, and `artifactPresent: true` is the honest
+ * value on this branch: `loadCaseProposals` only ever returns
+ * `awaiting_processing` when a batch actually EXISTS (a lead with no upload gets
+ * `none`), so the statements really are with us and the caption's claim holds.
+ * Only `station` and `artifactPresent` are read; `state` is what it says.
  */
 function CheckingNotice() {
-  const { title, body } = CASE_STAGE_COPY.checking;
+  const caption = journeyCaption(
+    {
+      station: "ai_review",
+      label: JOURNEY_STATION_COPY.ai_review.label,
+      state: "current",
+      artifactPresent: true,
+    },
+    CASE_RESPONSE_TIME,
+  );
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle>We're going through your statements</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
-        <p>{body}</p>
+        <p>{caption}</p>
       </CardContent>
     </Card>
   );
@@ -122,17 +152,38 @@ function CheckingNotice() {
  * proposals, or the answer scopes. One component rather than two copies of the
  * same JSX, since both refusals say the same true thing: something failed on
  * our side, and nothing already answered has been lost.
+ *
+ * ⚠️ TAKES `stations`, AND RENDERS THE RAIL WHEN THEY EXIST (fix round 1, Task 6).
+ * The read that failed here is proposals/answer-scopes — a different data
+ * source from the journey artefacts `stations` is built from. `loadCaseArtefacts`
+ * has its own, separate unreadable case (handled upstream, before this
+ * component is ever reached), so on this branch we typically DO know where the
+ * subbie stands even though we could not load their expense questions. `/upload/[token]/questions`
+ * already renders the rail unconditionally above its own, identically-derived
+ * failure branch (`lib/expense-form/review-surface.ts` is the shared
+ * derivation); withholding it here was a drift between two screens documented
+ * as running the same logic, and it withheld something true on the one screen
+ * where a subbie has just been told something went wrong.
  */
-function LoadFailureNotice() {
+function LoadFailureNotice({
+  stations,
+}: {
+  stations: JourneyRailModel[] | null;
+}) {
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      {stations && (
+        <div className="mb-6">
+          <JourneyRail stations={stations} />
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>We can&apos;t load your questions right now</CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           <p>
-            Something went wrong on our side. Please refresh in a minute —
+            Something went wrong on our side. Please refresh in a minute:
             nothing you&apos;ve already answered has been lost.
           </p>
         </CardContent>
@@ -176,6 +227,29 @@ export default async function QuestionsPage({
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
 
+  // Records that the step was opened, which no artefact can show. No guard: the
+  // redirect above already sent away a session with no matched case.
+  await recordStationVisit(selectedCase.leadId, "questions");
+
+  // The rail's own read, independent of the answers/proposals reads below: a
+  // failed scope or proposals read must not also blank out where the subbie
+  // stands. `selectedCase` is guaranteed here (the redirect above already sent
+  // away a session with no matched case), so knowledge is always `known` or
+  // `unreadable`, never `no_lead`.
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  const knowledge: JourneyKnowledge = artifacts
+    ? { kind: "known", artifacts }
+    : { kind: "unreadable" };
+  const stations = artifacts
+    ? journeyStationsFrom(knowledge, positionFromArtifacts(artifacts), {
+        formReachable: PAPER_POST_FLOW_ENABLED,
+        // No `nav` is passed here, so `stepped` never actually reaches
+        // `navFor` — the dashboard is session-gated and has no token to build
+        // a path from.
+        stepped: false,
+      })
+    : null;
+
   // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
   // rule follows the vehicle across tax years, so both are keyed on profile.id
   // while the answers are keyed on this lead.
@@ -201,12 +275,17 @@ export default async function QuestionsPage({
   };
 
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
-    store.listAnswers(selectedCase.leadId),
-    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
-    store.listVehicles({ kind: "profile", profileId: profile.id }),
-    store.listAnswerScopes(selectedCase.leadId),
-  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      store.listAnswers(selectedCase.leadId),
+      store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+      store.listVehicles({ kind: "profile", profileId: profile.id }),
+      store.listAnswerScopes(selectedCase.leadId),
+      // The per-line decisions from the ledger. Per CASE, so lead-scoped even
+      // here where the artefacts above are profile-scoped: a payment belongs to
+      // the case, not to the person who happened to decide it.
+      getDispositionStore().listDispositions(selectedCase.leadId),
+    ]);
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE WHOLE PAGE. `null` is "we could not
   // read what these answers were about", which is NOT the same as "they have
@@ -214,14 +293,23 @@ export default async function QuestionsPage({
   // still current and hand the customer a figure that may cover spend they
   // have never seen. The retry card is the same one a failed proposals read
   // shows, for the same reason.
-  if (answerScopes === null) return <LoadFailureNotice />;
+  // ⚠️ AND A FAILED DISPOSITIONS READ REFUSES IT TOO, for the same reason:
+  // `null` is "we could not read what this customer decided per line", not
+  // "they decided nothing per line". Rendering with an empty map would show
+  // every ledger correction silently reverted to the merchant group's own
+  // answer, and the figure below it would move with them.
+  if (answerScopes === null || dispositions === null)
+    return <LoadFailureNotice stations={stations} />;
 
-  // Categorise is now WIRED: proposals for this case's newest reconciled batch
-  // become the per-merchant questions. `unavailable` is deliberately NOT folded
+  // Categorise is now WIRED: proposals from EVERY batch this case has, merged
+  // (16 Sep 2026), become the per-merchant questions. It read the newest batch
+  // alone before, which asked a subbie about one of their bank accounts and
+  // silently dropped the rest. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);
-  if (loaded.kind === "unavailable") return <LoadFailureNotice />;
+  if (loaded.kind === "unavailable")
+    return <LoadFailureNotice stations={stations} />;
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -242,10 +330,10 @@ export default async function QuestionsPage({
   //
   // What must NOT survive this state is the FIGURE: a recompute here would omit
   // every bank-derived expense and understate the refund without the customer
-  // ever seeing anything was missing. So `AuthorisationFlow` is withheld and
+  // ever seeing anything was missing. So `AuthorizationFlow` is withheld and
   // the same "checking" progress copy the pre-account upload link already uses
   // stands in its place, explaining why. The server-side guard in
-  // POST /api/dashboard/authorise refuses this state too — that is the backstop,
+  // POST /api/dashboard/authorize refuses this state too — that is the backstop,
   // not the only guard.
   const awaitingProcessing = loaded.kind === "awaiting_processing";
 
@@ -255,6 +343,9 @@ export default async function QuestionsPage({
   // reconciled batch, so no document to address — and an index into the wrong batch
   // would open a real file of theirs with nothing on screen to reveal the mix-up.
   const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
+  // The batch's own file names, so the per-payment control can say WHICH
+  // document it opens rather than the bare word "Statement".
+  const sourceFileNames = loaded.kind === "ready" ? loaded.fileNames : [];
 
   // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
   // call. `/upload/[token]/questions` runs the IDENTICAL derivation, differing
@@ -267,9 +358,40 @@ export default async function QuestionsPage({
     answerScopes,
     locks,
     knownVehicles,
+    dispositions,
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+
+  // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
+  // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
+  // `POST /api/dashboard/dispositions` MAKES, over the SAME five reads
+  // (proposals, scopedAnswers, locks, knownVehicles, dispositions) with the
+  // SAME profile-scoped artefact owner this branch already uses — so the
+  // ledger can never offer a per-line control the route would then 409, or
+  // withhold one it would accept. Built once, here, and forwarded unchanged
+  // to `ExpenseFormPage` (which forwards it to every `ExpenseCardView`)
+  // rather than re-derived per card.
+  const applied = applyAnswers(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+    dispositions,
+  );
+  const proposalsByMerchantKey = new Map(
+    proposals.map((p) => [p.group.merchantKey, p]),
+  );
+  const ledgerRows = buildLedger(
+    proposals.map((p) => p.group),
+    proposalsByMerchantKey,
+    dispositions,
+    // Both facts together: which groups may be corrected line by line, and the
+    // share each group's own answers imply — so a suggested line is shown (and
+    // its row controls seeded) with the figure the claim will actually use
+    // rather than a bare 100.
+    applied,
+  );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -279,6 +401,15 @@ export default async function QuestionsPage({
   // still unresolved behind the scenes.
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
+  // A document family (bank or credit card) whose own chain never joined,
+  // so the figures on this screen do not include it. Task 5 of the 2026-09-15
+  // "partial categorisation" plan: mounted beside MissingMerchantsNotice
+  // wherever it renders, for the same reason — this is the disclosure that
+  // stops a partial batch shipping silently understated.
+  const blockedFamilies = loaded.kind === "ready" ? loaded.blockedFamilies : [];
+  // Where "send them again" sends the subbie — the overview page, which is
+  // where CaseStatementUpload (the signed-in re-upload form) is mounted.
+  const reviewHref = `/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`;
 
   // `expenseForm` is destructured from `surface` above, BEFORE the branch,
   // because BOTH branches render it. On the outstanding branch it is the main
@@ -291,14 +422,14 @@ export default async function QuestionsPage({
     // (a second press would write a duplicate row and take a second payment) and
     // the change-an-answer panel below.
     //
-    // ⚠️ WHY IT GATES EDITING TOO. `return_authorisations` SNAPSHOTS the figures
+    // ⚠️ WHY IT GATES EDITING TOO. `return_authorizations` SNAPSHOTS the figures
     // at the moment of authorisation. Changing an answer afterwards cannot alter
     // that snapshot, so it would leave the screen showing a figure the customer
     // never authorised, sitting above a record of one they did — with nothing to
     // say which is which. Changing an authorised return is a support
     // conversation, not a form.
-    const alreadyAuthorised =
-      (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+    const alreadyAuthorized =
+      (await getAuthorizationStore().latestForLead(selectedCase.leadId)) !==
       null;
 
     // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
@@ -310,13 +441,14 @@ export default async function QuestionsPage({
     // A pure call over data already read above: no query, and `editableAnswers`
     // probes `buildQuestions` rather than rebuilding question shapes (see its
     // doc for why that distinction is the whole design).
-    const editable = alreadyAuthorised
+    const editable = alreadyAuthorized
       ? []
       : editableAnswers({
           proposals,
           answers: scopedAnswers,
           locks,
           knownVehicles,
+          dispositions,
         });
 
     const changePanel =
@@ -336,12 +468,18 @@ export default async function QuestionsPage({
     // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
     // down; this is what lets it apply.
     //
-    // ⛔ NEVER ONCE AUTHORISED. `return_authorisations` snapshots the figures,
+    // ⛔ NEVER ONCE AUTHORISED. `return_authorizations` snapshots the figures,
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
-    const correctionForm = alreadyAuthorised ? null : (
-      <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+    const correctionForm = alreadyAuthorized ? null : (
+      <div id="expense-review">
+        <ExpenseFormPage
+          ownership={sessionOwnership}
+          form={expenseForm}
+          ledgerRows={ledgerRows}
+        />
+      </div>
     );
 
     // Everything asked has been answered — but with statements still unprocessed
@@ -351,15 +489,21 @@ export default async function QuestionsPage({
     if (awaitingProcessing) {
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
               a wait the customer cannot see the end of. Same for the form —
               "Anything else?" is answerable with no processed statement at all. */}
           <StatementOpenerProvider
-            leadId={selectedCase.leadId}
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
+            fileNames={sourceFileNames}
           >
             {changePanel}
             {correctionForm}
@@ -370,33 +514,41 @@ export default async function QuestionsPage({
 
     // Everything asked has been answered, so this is where the figure itself
     // belongs — the step that turns answers into a number the customer can see.
-    // Recompute REFUSES rather than approximating, so each refusal falls back
-    // to the plain card below rather than rendering a figure we don't stand
-    // behind.
+    //
+    // ⚠️ ONE SHARED STEP, NOT AN ASSEMBLY WRITTEN OUT HERE. `caseFigureFrom`
+    // owns apply → outstanding guard → build → recompute → second check, and
+    // `POST /api/dashboard/authorize` — which SNAPSHOTS the result into
+    // `return_authorizations` and charges a card against it — calls exactly the
+    // same function. A second copy of this pipeline would drift on the parts
+    // that decide money while both surfaces carried on rendering perfectly.
+    //
     // ⚠️ `scopedAnswers`, NEVER the raw list. This is the figure the customer
     // sees and then authorises, so a stale answer applied here widens the
     // claim into the authorisation snapshot.
-    const applied = applyAnswers(
+    const figure = caseFigureFrom({
       proposals,
       scopedAnswers,
       locks,
       knownVehicles,
-    );
-    const built = recomputeInputFromAnswers({
-      applied,
-      answers: scopedAnswers,
+      dispositions,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told
-      // the truth. A lead captured before the region question existed has
-      // null, which falls back to rest-of-UK: the same assumption the
-      // calculator makes for an unanswered region, and the one that was
-      // already live for every such lead.
-      region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
+      // the truth. The null fallback to rest-of-UK lives inside
+      // `caseFigureFrom` so this page and the authorise route resolve an
+      // absent region identically.
+      region: selectedCase.taxRegion,
     });
-    const outcome = built.ok ? recompute(built.input) : null;
 
-    if (outcome?.ok) {
+    // Every non-`ready` outcome falls through to the plain card at the bottom
+    // of this branch, exactly as `built.ok ? … : null` plus `outcome?.ok` did
+    // before: recompute REFUSES rather than approximating, and a refusal must
+    // never render a figure we don't stand behind. `outstanding` is
+    // unreachable from here — `applied.outstanding` is `buildQuestions` over
+    // the same four arguments `surface.questions` came from, and this branch
+    // only runs when that list is empty — but it maps to the same fallback so
+    // the impossible state cannot produce a figure either.
+    if (figure.kind === "ready") {
       // Does this customer have to save a card before authorising? Decided here,
       // server-side, and only at the point they are actually about to authorise —
       // which is also where their cohort is first assigned, so their price is
@@ -422,36 +574,52 @@ export default async function QuestionsPage({
       // ineligible cohort shows nothing even holding a mandate.
       const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
 
-      // The "done" state lived only in AuthorisationFlow's client state, so a
+      // The "done" state lived only in AuthorizationFlow's client state, so a
       // reload used to bring the authorise button back with no sign the customer
       // had already authorised and been charged — and pressing it again took a
-      // second payment. `alreadyAuthorised` is read once at the top of this
+      // second payment. `alreadyAuthorized` is read once at the top of this
       // branch and passed in: the component never queries anything.
 
       return (
         <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
           <StatementOpenerProvider
-            leadId={selectedCase.leadId}
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
+            fileNames={sourceFileNames}
           >
-            <AuthorisationFlow
-              leadId={selectedCase.leadId}
-              result={outcome.result}
-              applied={applied}
-              // Run HERE, not in the component, which never runs the check
-              // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
+            <AuthorizationFlow
+              // The session proof, spelled out. `AuthorizationFlow` now serves
+              // the tokenised close as well, so which credential it is acting
+              // on is named at the mount point rather than implied by a bare
+              // lead id. Behaviour here is unchanged: the route reads this
+              // exactly as it read the legacy `{ leadId }` body.
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              result={figure.result}
+              applied={figure.applied}
+              // Run inside `caseFigureFrom`, not in the component, which never
+              // runs the check itself — and not here either, so the screen and
+              // the authorise route fire the SAME flags on the same case, which
+              // is what makes `acknowledgedFlagCodes` comparable at all.
+              // SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
               // live rather than always-empty: a case whose claims trip Aaron's
               // thresholds gets the "please double-check these" screen in place of
               // the authorise button, and answering it is what lets the charge fire.
-              flags={runSecondCheck(outcome.result, applied.confirmed)}
+              flags={figure.flags}
+              ledgerRows={ledgerRows}
+              reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
               needsCard={needsCard}
               // Resolved HERE, server-side, exactly like `needsCard` — the component
               // never works out who is chargeable or what they pay.
               savedFeePence={savedFeePence}
-              alreadyAuthorised={alreadyAuthorised}
+              alreadyAuthorized={alreadyAuthorized}
               // The onward step, offered only once the paper-post flow is live —
               // the flag is read HERE, server-side, because the component never
               // reads one. Null keeps the post-authorise screen exactly as it was.
@@ -473,9 +641,22 @@ export default async function QuestionsPage({
       );
     }
 
+    // A fifth CaseFigureOutcome member must be a compile error here, not a
+    // silent fall-through onto the plain card. The `if` above is kept
+    // deliberately (a switch with three empty arms reads as an omission, and
+    // this fallback is the fail-closed direction), so nothing else would notice
+    // a new outcome arriving.
+    const _exhaustive: "outstanding" | "missing_input" | "refused" =
+      figure.kind;
+
     return (
       <main className={PAGE_SHELL}>
+        {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+        <BlockedDocumentsNotice
+          blockedFamilies={blockedFamilies}
+          reviewHref={reviewHref}
+        />
         <Card>
           <CardHeader>
             <CardTitle>Nothing outstanding right now</CardTitle>
@@ -491,8 +672,9 @@ export default async function QuestionsPage({
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
         <StatementOpenerProvider
-          leadId={selectedCase.leadId}
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
           batchId={sourceBatchId}
+          fileNames={sourceFileNames}
         >
           {changePanel}
           {correctionForm}
@@ -510,7 +692,12 @@ export default async function QuestionsPage({
 
   return (
     <main className={PAGE_SHELL}>
+      {stations && <JourneyRail stations={stations} />}
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+      <BlockedDocumentsNotice
+        blockedFamilies={blockedFamilies}
+        reviewHref={reviewHref}
+      />
       {/*
         ABOVE the cards while statements are still being processed: the questions
         below are answerable now, but the customer needs to know why answering them
@@ -536,10 +723,15 @@ export default async function QuestionsPage({
         </p>
       ) : null}
       <StatementOpenerProvider
-        leadId={selectedCase.leadId}
+        ownership={{ kind: "session", leadId: selectedCase.leadId }}
         batchId={sourceBatchId}
+        fileNames={sourceFileNames}
       >
-        <ExpenseFormPage ownership={sessionOwnership} form={expenseForm} />
+        <ExpenseFormPage
+          ownership={sessionOwnership}
+          form={expenseForm}
+          ledgerRows={ledgerRows}
+        />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}

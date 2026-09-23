@@ -43,7 +43,7 @@ describe("statusStyle", () => {
       const style = statusStyle(v);
       expect(style.variant).toBe("outline");
       expect(style.icon).toBe(Circle);
-      expect(style.label).toBe("—");
+      expect(style.label).toBe("–");
     }
   });
 
@@ -96,7 +96,7 @@ describe("statusStyle — lead pipeline stages", () => {
 
   it("gives every stage a non-placeholder label", () => {
     for (const s of LEAD_STATUSES) {
-      expect(statusStyle(s).label).not.toBe("—");
+      expect(statusStyle(s).label).not.toBe("–");
     }
   });
 });

@@ -54,7 +54,7 @@ export function CaseDocuments({
         {readFailed && hasAny ? (
           <p className="text-sm text-muted-foreground">
             Some of your documents couldn&apos;t be loaded just now. Nothing has
-            been lost — try refreshing in a moment.
+            been lost. Try refreshing in a moment.
           </p>
         ) : null}
 
@@ -117,7 +117,7 @@ function DocumentGroup({
         // The row proves they sent something even when the file listing failed, and
         // saying so beats rendering an empty group with no explanation.
         <p className="text-muted-foreground text-sm">
-          Received — we couldn&apos;t list the files just now.
+          Received: we couldn&apos;t list the files just now.
         </p>
       ) : (
         <ul className="flex flex-col gap-1">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { isCashWithdrawal } from "./cash";
 
 function group(

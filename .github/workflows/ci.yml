@@ -32,6 +32,16 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      # Copy guard. Its own step rather than a line in `lint` because CI runs no
+      # lint step, so `npm run lint` gates nothing on a PR.
+      - name: No em dashes in copy
+        run: npm run check:no-em-dash
+
+      # Identifier guard, same reasoning as the em-dash step above: no lint step
+      # runs in CI, so this has to be its own gate to mean anything.
+      - name: Check American identifiers
+        run: npm run check:american-identifiers
+
       - name: Unit tests
         run: npm test
 

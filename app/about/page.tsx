@@ -18,7 +18,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "About Quibo — software that helps you claim your CIS refund",
+  title: "About Quibo: software that helps you claim your CIS refund",
   description:
     "Quibo is software that helps UK construction subcontractors prepare and file their own CIS tax refund. AI does the digging and paperwork; you stay in control and the refund goes to your own account.",
 };
@@ -29,15 +29,15 @@ export const metadata: Metadata = {
 const AI_STEPS = [
   {
     title: "Reads every transaction",
-    body: "Upload your statements and the AI works through each line — no scrolling through a year of payments yourself. A one-tap bank connection through UK Open Banking is on the way.",
+    body: "Upload your statements and the AI works through each line. No scrolling through a year of payments yourself. A one-tap bank connection through UK Open Banking is on the way.",
   },
   {
     title: "Sorts the work costs from the rest",
-    body: "It groups the spend that looks like the cost of being on the tools — van, fuel, tools, PPE, phone — and sets aside everything that clearly isn't.",
+    body: "It groups the spend that looks like the cost of being on the tools (van, fuel, tools, PPE, phone) and sets aside everything that clearly isn't.",
   },
   {
     title: "Only asks when it's unsure",
-    body: "Where a transaction could go either way, it asks you one plain question — “was that £60 at the pump for work?” — instead of guessing.",
+    body: "Where a transaction could go either way, it asks you one plain question (“was that £60 at the pump for work?”) instead of guessing.",
   },
   {
     title: "Drafts the paperwork",
@@ -81,8 +81,8 @@ export default function About() {
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-base">
             We&apos;re not a tax agent and we&apos;re not here to replace your
-            accountant. We&apos;re the tool that does the slow, fiddly part —
-            the digging, the sorting and the paperwork — so checking what
+            accountant. We&apos;re the tool that does the slow, fiddly part (the
+            digging, the sorting and the paperwork), so checking what
             you&apos;re owed takes minutes instead of an evening.
           </p>
         </div>
@@ -100,7 +100,7 @@ export default function About() {
           That&apos;s exactly why so many subcontractors end up overpaying.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          We built Quibo around how that scheme actually works on the ground —
+          We built Quibo around how that scheme actually works on the ground:
           for sole traders on the tools, not finance teams. The questions are in
           plain English, the examples are tailored to your trade, and nothing
           assumes you&apos;ve kept a perfect shoebox of receipts.
@@ -143,7 +143,7 @@ export default function About() {
           Conservative by design
         </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          Over-claiming isn&apos;t a shortcut — it&apos;s a problem waiting to
+          Over-claiming isn&apos;t a shortcut. It&apos;s a problem waiting to
           land back on you. So Quibo is built to be cautious on purpose.
         </p>
 
@@ -154,8 +154,8 @@ export default function About() {
               <CardDescription>
                 {/* TODO(aaron): confirm regulated claim — refund-estimate framing and "subject to HMRC review" wording */}
                 Every figure is shown as a conservative estimate, not a
-                guarantee. Your final refund is subject to HMRC review — we
-                never put a number on it we can&apos;t stand behind.
+                guarantee. Your final refund is subject to HMRC review. We never
+                put a number on it we can&apos;t stand behind.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -176,8 +176,8 @@ export default function About() {
         </div>
 
         <p className="text-muted-foreground mt-6 max-w-xl text-sm">
-          It&apos;s a fixed fee — typically cheaper than a traditional
-          accountant — charged when we hand you the finished return, and
+          It&apos;s a fixed fee (typically cheaper than a traditional
+          accountant), charged when we hand you the finished return, and
           refundable in full until you download it. What it isn&apos;t is a
           replacement for regulated tax advice. If your affairs are complex, an
           accountant is still the right call.

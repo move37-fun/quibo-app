@@ -102,12 +102,12 @@ Live row counts at the time of writing:
 | --- | --- | --- |
 | `leads` | 33 | 28 `first-20-free`, 3 `internal`, 1 `first-20`, 1 pre-adoption NULL |
 | `payments` | **1** | the £10 rehearsal charge |
-| `return_authorisations` | **1** | the same rehearsal |
+| `return_authorizations` | **1** | the same rehearsal |
 | `return_declarations` | 3 | the paper-post gate has been crossed three times |
 | `cis_documents` | 47 | from the July Meta cohort |
 | `bank_statement_uploads` | **0** | see §5 |
 | `parsed_statements` | **0** | see §5 |
-| `categorise_proposals` | **0** | see §5 |
+| `categorize_proposals` | **0** | see §5 |
 
 ---
 

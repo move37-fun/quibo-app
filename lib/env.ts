@@ -237,26 +237,31 @@ export interface AppEnv {
    */
   AI_PARSE_ENABLED?: string;
   /**
-   * Gate for the admin categorise route (config/expense-categorise.ts). Unset/absent ⇒
+   * Gate for the admin categorise route (config/expense-categorize.ts). Unset/absent ⇒
    * off. NON-secret. DELIBERATELY SEPARATE from AI_PARSE_ENABLED — parsing and
    * categorising are two distinct disclosures with two distinct go-live decisions.
    */
-  EXPENSE_CATEGORISE_ENABLED?: string;
+  EXPENSE_CATEGORIZE_ENABLED?: string;
   /**
    * Shared secret gating POST /api/leads/from-lead-form — the unattended n8n webhook
    * that turns a Facebook lead-ads sheet row into a captured lead. SERVER-ONLY,
    * DELIBERATELY SEPARATE from CIS_OPS_TOKEN: revoking one door must never close the
    * other. Without this gate the route would be an open lead-insertion (and
-   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
+   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorized in the route.
    */
   LEAD_FORM_TOKEN?: string;
   /**
-   * The on-duty staff mobile (bare +E164) that receives an SMS the moment a subbie's
-   * CIS documents or bank statements land (lib/ops/notify.ts) — parse and categorise
-   * are admin-triggered by choice, so nothing else tells anyone the wait has started.
-   * NON-secret in the sense that it's just a phone number, but set per environment via
-   * `wrangler secret put` all the same. Unset ⇒ alerts are OFF, not an error: local dev
-   * and preview have no number, and an upload must behave identically there.
+   * ⛔ RETIRED (Sep 2026) — DECLARED, BUT NOTHING READS IT ANY MORE.
+   *
+   * It was the on-duty staff mobile that received an ops SMS when a subbie's
+   * documents landed or the pipeline stalled. Those alerts were removed with the
+   * rest of the SMS notifications after an unthrottled `resume_hop_ceiling` alert,
+   * re-fired by the every-minute sweep cron, sent ~8,000 messages in one month.
+   *
+   * Kept in the type so the secret still set in both environments is documented
+   * rather than mysterious. ⚠️ Setting it now does NOTHING: there is no alerting.
+   * Anything that restores it must carry its own throttle — see the sweep loop in
+   * lib/bank-statements/pipeline-resume.ts.
    */
   OPS_ALERT_NUMBER?: string;
 
@@ -264,7 +269,7 @@ export interface AppEnv {
    * Whether a customer's upload automatically drives parse and categorise
    * (config/auto-pipeline.ts). Unset ⇒ OFF, and the admin click remains the only
    * trigger. Deliberately SEPARATE from AI_PARSE_ENABLED and
-   * EXPENSE_CATEGORISE_ENABLED, both of which are already set in production: killing
+   * EXPENSE_CATEGORIZE_ENABLED, both of which are already set in production: killing
    * automation must not kill the human fallback that rescues a stalled batch.
    */
   AUTO_PIPELINE_ENABLED?: string;
@@ -279,6 +284,20 @@ export interface AppEnv {
    * from stdin, uploads an EMPTY STRING and still prints success.
    */
   PIPELINE_TOKEN?: string;
+  /**
+   * `"true"` serves the stepped tokenised journey: `/upload/[token]` redirects
+   * to the subbie's current step, and `/upload/[token]/cis` and
+   * `/upload/[token]/review` exist. Anything else keeps the single CIS page.
+   */
+  TOKEN_JOURNEY_STEPPED?: string;
+  /**
+   * Whether a missing authorise code refuses the authorise on the tokenised
+   * journey's paid step. Unset/absent ⇒ off, deliberately: UK SMS
+   * geo-permission is an outstanding Twilio account step, so the rail is
+   * built but does not yet deliver in the UK. NON-secret. See
+   * config/authorize-code.ts.
+   */
+  AUTHORIZE_CODE_REQUIRED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

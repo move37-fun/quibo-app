@@ -45,7 +45,7 @@ function disabledReasonFor(
   if (role !== ADMIN_ROLE) return null; // promoting is always allowed
   // Same precedence as the server guard: self-demotion is reported before
   // last-admin, so an admin who is both gets the more actionable message.
-  if (profileId === actorId) return "You — ask another admin";
+  if (profileId === actorId) return "You: ask another admin";
   if (adminCount <= 1) return "Last admin";
   return null;
 }
@@ -61,7 +61,7 @@ export default async function AdminsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Admins"
-        description="Who can reach the dashboard. Invites collect an email only — names are self-serve."
+        description="Who can reach the dashboard. Invites collect an email only. Names are self-serve."
         icon={ShieldCheck}
       />
 
@@ -105,7 +105,7 @@ export default async function AdminsPage() {
                     {displayNameFor(p)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {p.email ?? "—"}
+                    {p.email ?? "–"}
                   </TableCell>
                   <TableCell>
                     <Badge
@@ -115,7 +115,7 @@ export default async function AdminsPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    {p.created_at ? dtFmt.format(new Date(p.created_at)) : "—"}
+                    {p.created_at ? dtFmt.format(new Date(p.created_at)) : "–"}
                   </TableCell>
                   <TableCell className="text-right">
                     {/* Two controls in one cell: they wrap rather than widen, because the

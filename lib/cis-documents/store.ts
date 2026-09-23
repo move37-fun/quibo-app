@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_STATEMENT_FILES, UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { kickOffCisStatementPipeline } from "@/lib/cis-documents/pipeline-kickoff";
 import {
   isNonEmptyText,
   isValidDob,
@@ -22,9 +23,9 @@ import {
   isValidPostcode,
   isValidUkPhone,
   isValidUtr,
-  normaliseNino,
-  normalisePostcode,
-  sanitiseFilename,
+  normalizeNino,
+  normalizePostcode,
+  sanitizeFilename,
   validateStatementFiles,
 } from "@/lib/cis-documents/validation";
 import { readEnv } from "@/lib/env";
@@ -42,7 +43,7 @@ const BUCKET = "cis-statements";
  */
 export function cisFileMetadata(file: UploadFile, path: string) {
   return {
-    name: sanitiseFilename(file.name),
+    name: sanitizeFilename(file.name),
     type: file.type,
     size: file.size,
     path,
@@ -269,6 +270,28 @@ export interface CisDocumentStore {
   findLeadForUnexpiredToken(token: string): Promise<string | null>;
 
   /**
+   * The inverse of `findLeadForUnexpiredToken`: the live upload token for a lead,
+   * or null when there is not one.
+   *
+   * Honours `revoked_at` and `token_expires_at` and DELIBERATELY IGNORES
+   * `submitted_at`, exactly as its sibling does and for the same reason: the CIS
+   * submission being single-use must not close the repeatable bank-statement door,
+   * and a subbie who already submitted is precisely the person trying to get back
+   * in.
+   *
+   * ⚠️ THE RETURN VALUE IS A CREDENTIAL. Callers must not put it in a response
+   * body, a log line, or storage. Two egresses are sanctioned: a redirect
+   * `Location` header, and — since Stage 2 (`lib/leads/return-link.ts`, the first
+   * production caller of this method) — an SMS built from it and sent to the
+   * MOBILE ALREADY ON THE LEAD. What makes the second one safe is that it
+   * discloses nothing new: it is the same credential this subbie was already
+   * given, going to the same number we already hold, and it is never logged on the
+   * way. The three prohibitions above are unchanged. Returns null for unknown,
+   * expired, revoked or unreadable, which the caller cannot tell apart on purpose.
+   */
+  findActiveTokenForLead(leadId: string): Promise<string | null>;
+
+  /**
    * Revoke every live upload link for a lead. Idempotent: revoking twice is not an
    * error, and already-revoked rows keep their original `revoked_at`.
    *
@@ -286,7 +309,7 @@ const INVALID_TOKEN_MESSAGE =
 /** Server-side shape validation shared by both implementations (never trusts the client). */
 function validateSubmission(input: SubmitInput): string | null {
   if (!isValidUtr(input.utr))
-    return "That UTR doesn't look right — it should be 10 digits.";
+    return "That UTR doesn't look right. It should be 10 digits.";
   if (!isValidNino(input.ni))
     return "That National Insurance number doesn't look right.";
   if (!isNonEmptyText(input.fullName)) return "Please enter your full name.";
@@ -321,9 +344,9 @@ function validateStatementsOnly(input: RecordStatementsInput): string | null {
  * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
  */
 export class MemoryCisDocumentStore implements CisDocumentStore {
-  // token -> { used, revoked, leadId, statementsReceivedAt } so resolveToken/submit/
-  // recordStatements behave during a dev session. leadId is held so
-  // findLeadForUnexpiredToken can answer without a database.
+  // token -> { used, revoked, leadId, statementsReceivedAt } so
+  // resolveToken/submit/recordStatements behave during a dev session.
+  // leadId is held so findLeadForUnexpiredToken can answer without a database.
   private tokens = new Map<
     string,
     {
@@ -378,6 +401,19 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
     return entry.leadId;
   }
 
+  /**
+   * The inverse scan: find the live token minted for a lead. `used` is not
+   * consulted, matching `findLeadForUnexpiredToken` — a spent CIS submission
+   * must not hide the (still-repeatable) bank-statement door on the same link.
+   */
+  async findActiveTokenForLead(leadId: string): Promise<string | null> {
+    if (!leadId || leadId.trim().length === 0) return null;
+    for (const [token, entry] of this.tokens) {
+      if (entry.leadId === leadId && !entry.revoked) return token;
+    }
+    return null;
+  }
+
   async revokeUploadLink(
     leadId: string,
   ): Promise<{ ok: boolean; revoked: number }> {
@@ -411,7 +447,7 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
     console.info("[cis] submission received (stub, not persisted)", {
       token: input.token,
       files: input.files.map((f) => ({
-        name: sanitiseFilename(f.name),
+        name: sanitizeFilename(f.name),
         size: f.size,
       })),
     });
@@ -614,6 +650,35 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     return String(data.lead_id);
   }
 
+  /**
+   * The inverse lookup: the most recently minted live token for a lead. Mirrors
+   * `findLeadForUnexpiredToken`'s failure posture (message-only logging, null for
+   * every "can't answer" case) and deliberately does not consult `submitted_at` —
+   * see the interface docblock.
+   */
+  async findActiveTokenForLead(leadId: string): Promise<string | null> {
+    if (!leadId) return null;
+
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("upload_token, token_expires_at, revoked_at")
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Message only, never the row and never the token.
+      console.error("[cis] active token lookup failed", error.message);
+      return null;
+    }
+    if (!data?.upload_token) return null;
+    // `submitted_at` is deliberately not consulted; `revoked_at` is.
+    if (data.revoked_at) return null;
+    if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
+    return String(data.upload_token);
+  }
+
   async revokeUploadLink(
     leadId: string,
   ): Promise<{ ok: boolean; revoked: number }> {
@@ -683,7 +748,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // fails the token stays unburned, so the subbie can resubmit the whole form.
     const stored: StoredFile[] = [];
     for (const file of input.files) {
-      const path = `${row.lead_id}/${input.token}/${sanitiseFilename(file.name)}`;
+      const path = `${row.lead_id}/${input.token}/${sanitizeFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -743,11 +808,11 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       {
         p_token: input.token,
         p_utr: input.utr.trim(),
-        p_ni: normaliseNino(input.ni),
+        p_ni: normalizeNino(input.ni),
         p_full_name: input.fullName.trim(),
         p_date_of_birth: input.dateOfBirth.trim(),
         p_address: input.address.trim(),
-        p_postcode: normalisePostcode(input.postcode),
+        p_postcode: normalizePostcode(input.postcode),
         p_phone: input.phone.trim(),
         p_employer_ref: null,
         p_key: key,
@@ -846,7 +911,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       alreadyConsentAt = null;
     }
 
-    return this.appendStatementFiles({
+    const result = await this.appendStatementFiles({
       leadId: input.leadId,
       token,
       consentAt: input.consentAt,
@@ -855,6 +920,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       alreadyReceivedAt,
       alreadyConsentAt,
     });
+    if (result.ok) await this.kickoffForToken(token);
+    return result;
   }
 
   /**
@@ -920,9 +987,39 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         | null,
       alreadyConsentAt: (rows?.[0]?.consent_at ?? null) as string | null,
     });
+    if (written.ok) await this.kickoffForToken(input.token);
     // The lead id rides back ONLY on success, so a failed write cannot hand a caller
     // an id to act on. See RecordStatementsByTokenResult for why it is returned at all.
     return written.ok ? { ...written, leadId } : written;
+  }
+
+  private async kickoffForToken(token: string): Promise<void> {
+    const query = this.client
+      .from("cis_documents")
+      .select("id")
+      .eq("upload_token", token) as unknown as {
+      maybeSingle?: () => Promise<{
+        data: { id?: string } | null;
+        error: { message: string } | null;
+      }>;
+      limit?: (count: number) => Promise<{
+        data: { id?: string }[] | null;
+        error: { message: string } | null;
+      }>;
+    };
+    const result = query.maybeSingle
+      ? await query.maybeSingle()
+      : query.limit
+        ? await query.limit(1)
+        : null;
+    if (!result) return;
+    const data = Array.isArray(result.data) ? result.data[0] : result.data;
+    const error = result.error;
+    if (error || !data?.id) {
+      console.error("[cis] automatic parse kickoff lookup failed");
+      return;
+    }
+    await kickOffCisStatementPipeline(String(data.id));
   }
 
   /**
@@ -947,7 +1044,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // idempotent per filename, which is why the metadata below dedupes by path.
     const uploaded: StoredFile[] = [];
     for (const file of args.files) {
-      const path = `${leadId}/${token}/${sanitiseFilename(file.name)}`;
+      const path = `${leadId}/${token}/${sanitizeFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -983,7 +1080,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // evidence of consent.
     //
     // KNOWN LIMIT: the read (`existingFiles` above) and this write are not atomic, same
-    // shape as runCategorise's already-attempted race (see .claude/rules/document-intake.md).
+    // shape as runCategorize's already-attempted race (see .claude/rules/document-intake.md).
     // Two concurrent calls for the same lead can both read the same `existingFiles`, both
     // append locally, and whichever `.update()` lands last silently drops the OTHER
     // call's metadata ENTRY from this array. The FILE itself is not lost — the object is

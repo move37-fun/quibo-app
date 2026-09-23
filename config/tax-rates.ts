@@ -16,7 +16,7 @@
  *  The income-tax bands, Class 4 NIC thresholds/rates and personal allowance
  *  are the confirmed HMRC 2025/26 figures. The per-trade expense averages are
  *  accountant-endorsed. Output is still an ESTIMATE and the UI says so
- *  ("Estimate — confirm before you file.").
+ *  ("Estimate: confirm before you file.").
  */
 
 /** A marginal tax band. `from` is the lower bound of taxable income it applies
@@ -69,7 +69,7 @@ export const TAX_YEAR_OPTIONS = [
  * arrives from outside the type system: a restored sessionStorage payload
  * (lib/calculator/resume.ts) and a request body (app/api/leads/route.ts). It matters
  * more than it used to — `leads.tax_year` is NOT NULL and mandatory at capture, and
- * the admin categorise route stamps it onto every `categorise_proposals` row, so a
+ * the admin categorise route stamps it onto every `categorize_proposals` row, so a
  * year off this list would be an unusable claim about which year's rules apply rather
  * than harmless display metadata.
  *

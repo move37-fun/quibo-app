@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CandidateLine } from "@/lib/expense-categorise/types";
+import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
@@ -482,12 +488,22 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("records the motor method choice immediately when actuals is picked, with no miles asked", () => {
+  it("records actuals with no choice and no miles, since mileage is withdrawn", () => {
+    // ⛔ REWRITTEN, NOT RELAXED (Rich, 22 Sep 2026). This used to assert that
+    // picking "actual costs" from a two-way choice recorded the answer. An
+    // unlocked vehicle has no choice any more: actual costs are the only
+    // method, so the screen says so and records it on Continue.
     const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
     );
-    fireEvent.click(screen.getByText(/^actual costs/i));
+
+    // The withdrawn option is not merely unselected, it is absent, and there
+    // is no miles field to reach.
+    expect(screen.queryByText(/^mileage/i)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+
+    fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: `motor_method:${VAN.id}`,
       kind: "motor_method",
@@ -497,18 +513,21 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("asks for business miles only after mileage is picked, and reports the parsed figure", () => {
+  it("STILL asks a mileage-locked vehicle for its miles, because it cannot switch", () => {
+    // ⛔ THE HALF THE WITHDRAWAL MUST NOT TAKE WITH IT. gov.uk: "Once you use
+    // the flat rates for a vehicle, you must continue to do so as long as you
+    // use that vehicle for your business." Losing this question would leave a
+    // locked vehicle silently claiming actual costs instead, which breaks the
+    // rule and moves the subbie's refund in the same step.
     const onAnswer = vi.fn(async () => true);
     render(
-      <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
+      <QuestionRunner
+        questions={[{ ...motorMethodQuestion, locked: "mileage" }]}
+        onAnswer={onAnswer}
+      />,
     );
-    // No miles question until the method is chosen.
-    expect(screen.queryByRole("spinbutton")).toBeNull();
 
-    fireEvent.click(screen.getByText(/^mileage/i));
     const milesInput = screen.getByRole("spinbutton") as HTMLInputElement;
-    expect(milesInput.value).toBe("");
-
     fireEvent.change(milesInput, { target: { value: "8200" } });
     fireEvent.click(screen.getByText("Continue"));
 
@@ -605,6 +624,51 @@ describe("QuestionRunner", () => {
     expect(screen.getByText(/White Transit/)).toBeTruthy();
     const input = screen.getByRole("spinbutton") as HTMLInputElement;
     expect(input.value).toBe("");
+  });
+
+  it("keeps every outstanding question for one vehicle on one vehicle screen", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion, vehicleCo2Question]}
+        onAnswer={vi.fn(async () => true)}
+      />,
+    );
+
+    const vehicle = screen.getByRole("region", {
+      name: `${CAR.label} questions`,
+    });
+    expect(
+      within(vehicle).getByText(/buy the Astra during the tax year/i),
+    ).toBeTruthy();
+    expect(within(vehicle).getByText(/CO2/i)).toBeTruthy();
+    expect(screen.getByText("Vehicle 1 of 1")).toBeTruthy();
+  });
+
+  it("keeps one vehicle at the same progress position when its next dependent question appears", async () => {
+    const onAnswer = vi.fn(async () => true);
+    const { rerender } = render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "12500" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+
+    // The server refresh replaces the answered fact with the next dependency
+    // for the same car. It is still one vehicle beat, not a newly completed
+    // beat followed by another one.
+    rerender(
+      <QuestionRunner questions={[vehicleCo2Question]} onAnswer={onAnswer} />,
+    );
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+    expect(screen.getByText("Vehicle 1 of 1")).toBeTruthy();
+    expect(screen.getByText(/CO2/i)).toBeTruthy();
   });
 
   it("posts the private-use share against the right vehicle", () => {

@@ -26,6 +26,7 @@ import type {
   ParsedCardStatement,
 } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { listHeldFileDecisions } from "./file-decision-store";
 
 /**
  * Which document family a row came from. Mirrors the `source_type` CHECK
@@ -133,7 +134,9 @@ export async function recordParsedStatement(
 }
 
 /** One row read back out of `parsed_statements`, plus when it was written. */
-export interface ParsedStatementRecord extends ParsedStatementRow {
+export interface ParsedStatementRecord
+  extends Omit<ParsedStatementRow, "outcome"> {
+  outcome: ParsedStatementRow["outcome"] | "held";
   /**
    * When this row was written. Needed by the batch-chain route to pick the LATEST
    * row per file_path when a retry has appended a second row for the same file — see
@@ -199,19 +202,40 @@ export async function getParsedStatementsForBatch(
       return null;
     }
 
-    return (data ?? []).map((row) => ({
-      batchId: row.batch_id,
-      leadId: row.lead_id,
-      filePath: row.file_path,
-      outcome: row.outcome as "reconciled" | "failed",
-      reconCode: row.recon_code,
-      sourceType: row.source_type as StatementSourceType,
-      detail: row.detail,
-      parsed: row.parsed as ParsedBankStatement | ParsedCardStatement | null,
-      model: row.model,
-      usage: row.usage as { inputTokens: number; outputTokens: number } | null,
-      parsedAt: row.parsed_at,
-    }));
+    const holds = await listHeldFileDecisions(batchId);
+    if (holds === null) return null;
+
+    return [
+      ...(data ?? []).map((row) => ({
+        batchId: row.batch_id,
+        leadId: row.lead_id,
+        filePath: row.file_path,
+        outcome: row.outcome as "reconciled" | "failed",
+        reconCode: row.recon_code,
+        sourceType: row.source_type as StatementSourceType,
+        detail: row.detail,
+        parsed: row.parsed as ParsedBankStatement | ParsedCardStatement | null,
+        model: row.model,
+        usage: row.usage as {
+          inputTokens: number;
+          outputTokens: number;
+        } | null,
+        parsedAt: row.parsed_at,
+      })),
+      ...holds.map((hold) => ({
+        batchId: hold.batchId,
+        leadId: hold.leadId,
+        filePath: hold.filePath,
+        outcome: "held" as const,
+        reconCode: null,
+        sourceType: hold.sourceType,
+        detail: null,
+        parsed: null,
+        model: "customer_hold",
+        usage: null,
+        parsedAt: hold.decidedAt,
+      })),
+    ].sort((a, b) => a.parsedAt.localeCompare(b.parsedAt));
   } catch (err) {
     // Belt and braces, same contract as recordParsedStatement: never throws, never
     // logs the caught value itself in case it carries a row.

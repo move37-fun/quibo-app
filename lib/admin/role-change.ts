@@ -68,7 +68,7 @@ export function checkRoleChange(input: RoleChangeInput): RoleChangeCheck {
   if (input.adminCount <= 1) {
     return refuse(
       "last_admin",
-      "This is the last admin — promote someone else before removing this one.",
+      "This is the last admin: promote someone else before removing this one.",
     );
   }
 

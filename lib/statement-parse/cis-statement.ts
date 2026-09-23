@@ -98,7 +98,7 @@ const CIS_RULES = `CIS statement rules:
 - "employerRef" is the CONTRACTOR's PAYE employer reference, if printed.
 - If the statement prints a materials figure of zero, or shows no materials line at all, write "0.00" for "costOfMaterials". If you cannot tell which, set it to null and record it in "unreadable".
 - Write "deductionRate" as the percentage printed on the statement, e.g. "20" or "20%".
-- DO NOT transcribe the subcontractor's Unique Taxpayer Reference, National Insurance number, verification number, name or address. Leave them out entirely — they are not wanted in your answer.`;
+- DO NOT transcribe the subcontractor's Unique Taxpayer Reference, National Insurance number, verification number, name or address. Leave them out entirely: they are not wanted in your answer.`;
 
 /** The instruction sent alongside the CIS statement file. */
 export function buildCisStatementPrompt(): string {
@@ -341,7 +341,7 @@ export function reconcileCisStatement(
           Math.abs(deductionDrift),
         )} ${
           deductionDrift > 0 ? "more" : "less"
-        } than ${percent}% of the amount liable — a digit was probably misread`,
+        } than ${percent}% of the amount liable: a digit was probably misread`,
         discrepancyPence: deductionDrift,
       });
     }

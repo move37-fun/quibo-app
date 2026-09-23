@@ -1,0 +1,303 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
+import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import type { AnswerDraft } from "@/lib/live-questions/types";
+import { ExpenseCardView } from "./ExpenseCardView";
+
+/**
+ * One presentation category, collapsible, holding its merchants.
+ *
+ * WHY THIS EXISTS. `buildExpenseForm` emits one `ExpenseCard` per merchant
+ * group but titles each CARD at the CATEGORY level (`CARD_TITLES[presentation]`),
+ * so a subbie with three builders'-merchant cards sees three sibling cards
+ * all headed "Tools & materials" with no way to tell them apart above the
+ * fold. This groups every card sharing one `presentationCategory` under a
+ * single trigger, nesting each merchant in its own collapsible — unless the
+ * category holds exactly one card, in which case the merchant TRIGGER is
+ * flattened away rather than forcing a pointless two-click path to it. (The
+ * collapsible itself still renders; see `MerchantSection`.)
+ *
+ * ⛔ GROUPING IS PRESENTATION ONLY. Each merchant keeps its own `ExpenseCard`,
+ * its own `questionId`s and its own answer scope — nothing here merges two
+ * groups' answers or invents a combined figure. `ExpenseCardView` is
+ * rendered unmodified, once per card; this component only decides how many
+ * collapsibles wrap it.
+ *
+ * OPEN STATE IS OWNED HERE, SEEDED ONCE per mount via `useState`'s lazy
+ * initialiser — never re-derived from `cards` on every render, so a card a
+ * subbie just answered does not collapse the instant its status flips.
+ *
+ * ⛔ SO IS THE WRAPPER'S SHAPE, AND FOR A SHARPER REASON. `MerchantSection` is
+ * rendered UNCONDITIONALLY, keyed by card id, with a `flatten` prop — never a
+ * ternary choosing between a `MerchantSection` array and a bare card. A
+ * category's card count moves in BOTH directions while mounted: answering
+ * "not a business cost" pushes that group to `excluded`
+ * (lib/live-questions/apply.ts), which `ExpenseFormPage` renders in its own
+ * slot, and re-answering the same question `accepted: true` brings it back
+ * (`applyAnswers` is last-write-wins). Either flip, under a ternary, changes
+ * the element TYPE at that position, so React unmounts the subtree and the
+ * card the subbie NEVER TOUCHED is destroyed and rebuilt — the very defect
+ * this whole screen was reworked to remove, inflicted on a bystander.
+ * Constant component identity is the fix; keys and memoisation are not,
+ * because the type is what changed. `MerchantSection` carries the same
+ * discipline one level down.
+ */
+export interface CategoryCardGroupProps {
+  title: string;
+  cards: readonly ExpenseCard[];
+  valuesFor: (card: ExpenseCard) => ReadonlyMap<string, CardAnswerValue>;
+  onChange: (
+    card: ExpenseCard,
+    fieldId: string,
+    value: CardAnswerValue | null,
+  ) => void;
+  onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  ledgerRows?: readonly LedgerRow[];
+  ownership: AnswerOwnership;
+}
+
+export function CategoryCardGroup({
+  title,
+  cards,
+  valuesFor,
+  onChange,
+  onSave,
+  onSavePair,
+  ledgerRows,
+  ownership,
+}: CategoryCardGroupProps) {
+  // Starts open when the category still has something to answer, so a
+  // subbie lands straight in the cards that need them.
+  const [open, setOpen] = useState(() =>
+    cards.some((card) => card.status === "needs_answer"),
+  );
+  const total = cards.reduce((sum, card) => sum + card.statementTotalPence, 0);
+  const outstanding = cards.filter(
+    (card) => card.status === "needs_answer",
+  ).length;
+
+  // LIVE, and safe to be live: `MerchantSection` keeps the same element type
+  // whether or not it flattens (see its own doc), so a category gaining or
+  // losing a merchant changes what the row LOOKS like without rebuilding the
+  // card inside it. An earlier version latched this in a ref precisely because
+  // the shape used to flip; that latch is gone, and with it the one
+  // render-phase ref mutation in this file.
+  const flatten = cards.length === 1;
+
+  // ⚠️ NEVER AN EMPTY STRING. A closed row showing only a title and a total
+  // reads as a static summary line rather than a control, which is what the
+  // all-answered screen shipped as. Every state says something.
+  //
+  // ⛔ NO DIGIT ON EITHER SIDE, DELIBERATELY, AND DO NOT "RESTORE" ONE ON
+  // EITHER BRANCH. This used to read `${cards.length} answered` on the
+  // settled side, which put a CARD count beside a MERCHANT count in the same
+  // line: a vehicle category read "3 merchants · 1 answered · £372.00", from
+  // which a subbie can only conclude that two of three merchants are still
+  // outstanding when the truth is one card, fully answered. Counting
+  // merchants here instead would be a different lie, because merchants
+  // inside an aggregated vehicle card are not individually answerable.
+  // ⚠️ THE OUTSTANDING SIDE CARRIED THE SAME LIE AND WAS MISSED FIRST TIME:
+  // `${outstanding} to answer` counts CARDS too, so the identical
+  // multi-merchant vehicle category (one card, still `needs_answer`)
+  // rendered "3 merchants · 1 to answer · £372.00", which reads as two of
+  // three merchants done when NONE of the aggregated spend has been
+  // answered. That is the worse direction (it UNDER-states outstanding
+  // work), and the card can never leave this branch to make the earlier fix
+  // "usually right" the way the settled side was. So neither branch carries
+  // a count any more: the outstanding side reuses `FORM_COPY.needsAnswerBadge`
+  // (the same phrase the card's own badge shows) and the settled side reuses
+  // `FORM_COPY.allAnswered`, both non-numeric, so there is no ratio a
+  // subbie could misread against `merchantSummary`.
+  //
+  // TODO(needs_review): "All answered" is safe only because that status is
+  // unreachable in production (no caller supplies `reviewReasons`,
+  // lib/expense-form/status.ts), so `outstanding === 0` really does mean every
+  // card here is done. Making it reachable needs a THIRD phrase here, because
+  // calling a card we are holding "answered" would be a false statement on a
+  // subbie's screen. Same marker in lib/expense-form/copy.ts and
+  // lib/expense-form/status.ts.
+  const statusSummary =
+    outstanding > 0 ? FORM_COPY.needsAnswerBadge : FORM_COPY.allAnswered;
+  // ⚠️ NOT `cards.length`. One card USUALLY holds one merchant group, but a
+  // VEHICLE card aggregates several — fuel, garage, insurer and DVLA all
+  // categorise as `motor_and_fuel` and arrive separately (see `ExpenseCard`'s
+  // own doc). A subbie with Shell, a garage and the DVLA was being told
+  // "Vehicle costs, 1 merchant". `Math.max(1, …)` because a card with no
+  // named merchant (the fixtures' bare groups) is still one thing to look at.
+  const merchantCount = cards.reduce(
+    (n, card) => n + Math.max(1, card.merchants.length),
+    0,
+  );
+  const merchantSummary =
+    merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
+
+  const view = (card: ExpenseCard) => (
+    <ExpenseCardView
+      key={card.id}
+      card={card}
+      values={valuesFor(card)}
+      onChange={(fieldId, value) => onChange(card, fieldId, value)}
+      onSave={onSave}
+      onSavePair={onSavePair}
+      ledgerRows={ledgerRows}
+      ownership={ownership}
+      // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
+      // category title (`CARD_TITLES[presentationCategory]`), so repeating it
+      // under this group's own trigger is pure noise — but a VEHICLE card
+      // titles itself "Van costs" or "Car costs" (`vehicleCardTitle`) against
+      // a generic "Vehicle costs" group, and hiding that would delete the one
+      // word telling a subbie which vehicle they are looking at.
+      hideTitle={card.title === title}
+    />
+  );
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} data-slot="category-group">
+      {/* ⛔ `group` IS LOAD-BEARING. Base UI stamps `data-panel-open` on the
+          TRIGGER, never on the icon inside it, so a bare
+          `data-[panel-open]:rotate-180` on the chevron matches nothing and the
+          arrow stays frozen while the panel opens underneath it — reported on
+          staging on 16 Sep 2026 and the reason `collapsible-section.tsx`
+          exists. Same coupling here.
+          An explicit `aria-label` because the two spans concatenate without
+          whitespace, so the computed name was "Boots & clothing1 to answer". */}
+      <CollapsibleTrigger
+        className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
+          />
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
+          {merchantSummary} · {statusSummary} · {formatPence(total)}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 pt-2">
+        {cards.map((card) => (
+          <MerchantSection key={card.id} card={card} flatten={flatten}>
+            {view(card)}
+          </MerchantSection>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/**
+ * One merchant's own collapsible, nested inside a category holding several.
+ *
+ * ⛔ `flatten` SUPPRESSES THE TRIGGER; IT NEVER CHANGES THE ELEMENT TYPE. A
+ * single-merchant category is still worth no second click, so the merchant
+ * header goes away — but the `Collapsible` and its panel are rendered either
+ * way, and the panel is forced open when there is no trigger to open it with.
+ *
+ * ⚠️ THAT IS THE WHOLE POINT, NOT A DETAIL. A category's card count moves in
+ * BOTH directions while mounted. Answering "not a business cost" pushes a
+ * group to `excluded` and the category drops a card; re-answering the same
+ * question `accepted: true` un-excludes it (`applyAnswers` is last-write-wins)
+ * and the category gains one back. Any version where `flatten` decides between
+ * two different element types — a bare card at the call site, or an early
+ * `return children` here — makes that flip unmount the subtree and REBUILD A
+ * CARD THE SUBBIE NEVER TOUCHED, which is the exact bystander defect this
+ * screen was reworked to remove. A constant type is what makes
+ * `ExpenseFormPage`'s narrowed invariant literally true rather than nearly
+ * true: a card moves only where the subbie's own answer moved it.
+ *
+ * Open state is seeded ONCE per mount, and seeded `true` while flattening so
+ * the flip in either direction leaves the panel open and the card in place.
+ */
+function MerchantSection({
+  card,
+  flatten,
+  children,
+}: {
+  card: ExpenseCard;
+  flatten: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(
+    () => flatten || card.status === "needs_answer",
+  );
+  // ⚠️ THE FIRST MERCHANT NAMES THE ROW ONLY WHEN IT IS THE ONLY ONE. A
+  // vehicle card aggregates several groups, so `merchants[0]` would label a
+  // row covering Shell, a garage and the DVLA as "Shell" — in the visible
+  // text AND in the accessible name. Its `title` ("Van costs") is the honest
+  // label for the set.
+  const name = card.merchants.length === 1 ? card.merchants[0] : card.title;
+  // "Anything else?" never reaches a group (it has its own slot), so the
+  // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
+  const outstanding = card.status === "needs_answer";
+
+  return (
+    <Collapsible
+      // `flatten ||`, not just the seed: a category DROPPING to one card
+      // flattens a row whose panel may be closed, and with the trigger gone
+      // there would be nothing left to open it with — the card would simply
+      // vanish.
+      open={flatten || open}
+      onOpenChange={setOpen}
+      data-slot="merchant-section"
+    >
+      {/* ⚠️ NOTHING AT ALL WHEN FLATTENED — not a disabled or empty trigger,
+          which would leave a control in the accessibility tree that does not
+          do anything. The panel above is forced open instead.
+          Same `group`/`group-data-` coupling as the category trigger, and an
+          explicit label for the same concatenation reason. */}
+      {flatten ? null : (
+        <CollapsibleTrigger
+          className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <ChevronDown
+              aria-hidden
+              className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
+            />
+            <span className="truncate">{name}</span>
+            {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
+                shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
+                own and Base UI unmounts a closed panel: unconditional would
+                show it twice on an open row, and omitting it left a collapsed
+                row saying nothing. "Answered" has no counterpart on the card,
+                so there is nothing to double and it shows in both states —
+                which is also what stops a fully answered category reading as a
+                column of bare amounts. */}
+            {outstanding ? (
+              !open ? (
+                <Badge className="shrink-0" variant="secondary">
+                  {FORM_COPY.needsAnswerBadge}
+                </Badge>
+              ) : null
+            ) : (
+              <span className="text-muted-foreground shrink-0 text-xs">
+                Answered
+              </span>
+            )}
+          </span>
+          <span className="text-muted-foreground shrink-0 tabular-nums">
+            {formatPence(card.statementTotalPence)}
+          </span>
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent className={flatten ? undefined : "pt-2"}>
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

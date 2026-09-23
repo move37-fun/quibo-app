@@ -1,0 +1,163 @@
+/**
+ * The CIS statements a lead has already sent us, for the pre-account upload screens.
+ *
+ * WHY THIS EXISTS: CIS documents were invisible on every surface a subbie reaches
+ * before they have an account. `ParseProgressList` covered bank statements only, and
+ * the tokenised page re-renders the same empty CIS form after an upload, because a
+ * files-only submission deliberately does NOT spend the token and `resolveToken`
+ * therefore still reports `valid`. Somebody who had just sent twelve statements saw a
+ * screen identical to somebody who had sent none.
+ *
+ * THE SIGNED-IN EQUIVALENT IS `lib/dashboard/documents.ts`, and this is deliberately
+ * not a call into it: that module may name every bank batch too, and it is reached
+ * only after `findAdoptableCases(profile.email)` has proved the case belongs to the
+ * viewer. This one answers the narrower question the token and the lead id can carry.
+ *
+ * ⛔ OWNERSHIP IS NOT CHECKED HERE. The caller must already have established it, the
+ * same contract `loadCaseDocuments` states. The route resolves the lead from the
+ * token when it has one, and otherwise from a lead id that is itself the proof.
+ *
+ * The upload token IS read here, because `listCisFiles` needs it to build the storage
+ * prefix. It never leaves: the return value carries names and paths, and
+ * `buildParseProgress` drops the paths before anything reaches a client.
+ */
+
+import "server-only";
+import { listCisFiles } from "@/lib/admin/files";
+import { getCisParseTarget } from "@/lib/cis-documents/parse-target";
+import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-store";
+import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
+import { summarizeCisFiles } from "@/lib/cis-documents/pipeline-status";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import type { CisArrivalInput } from "@/lib/upload/parse-progress";
+
+/** The later of two nullable timestamps, as the string it was stored as. */
+function newer(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
+}
+
+/**
+ * Everything this lead has sent through either CIS door, or null when nothing has
+ * arrived and when we could not look.
+ *
+ * ⚠️ NULL COVERS BOTH CASES ON PURPOSE. Both render as no section, so neither claims
+ * anything; see `ParseProgress.cis`. What must never happen is the third shape, an
+ * arrival reported with no evidence behind it.
+ *
+ * Never throws: this feeds a polling screen, and a storage hiccup must not take the
+ * whole progress response down with it.
+ */
+export async function loadCisArrival(
+  leadId: string,
+): Promise<CisArrivalInput | null> {
+  const client = getServiceSupabase();
+  if (!client) return null;
+
+  // BOTH ARRIVAL MARKERS. `submitted_at` is the identity-bearing tokenised
+  // submission; `statements_received_at` is the in-calculator files-only step.
+  // Narrow this to `submitted_at` and the subbie this screen was built for, the one
+  // who has just uploaded, is told we are still waiting.
+  //
+  // Ordered on `created_at`, NOT on either marker: both are nullable, so ordering on
+  // one puts every row of the other kind in an undefined position, and PostgREST
+  // cannot coalesce two columns in `order`. The same call `loadCaseDocuments` makes.
+  const { data, error } = await client
+    .from("cis_documents")
+    .select("id, upload_token, submitted_at, statements_received_at")
+    .eq("lead_id", leadId)
+    .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+    .order("created_at", { ascending: false });
+
+  if (error || !data || data.length === 0) return null;
+
+  const files: CisArrivalInput["files"][number][] = [];
+  let stateReadFailed = false;
+  let receivedAt: string | null = null;
+
+  for (const row of data) {
+    receivedAt = newer(
+      receivedAt,
+      newer(
+        row.submitted_at ? String(row.submitted_at) : null,
+        row.statements_received_at ? String(row.statements_received_at) : null,
+      ),
+    );
+
+    // No token means no prefix to list. Skipping the listing is the only safe
+    // reading: a bare lead prefix would enumerate every token's folder at once.
+    const token = row.upload_token ? String(row.upload_token) : "";
+    if (!token) continue;
+    // Older test doubles and pre-pipeline deployments may not return the id
+    // column. Preserve the receipt projection in that compatibility window.
+    if (!row.id) {
+      try {
+        for (const file of await listCisFiles(leadId, token)) {
+          files.push({ name: file.name, path: file.path });
+        }
+      } catch {
+        // The arrival marker remains authoritative even when storage is unavailable.
+      }
+      continue;
+    }
+
+    try {
+      const target = await getCisParseTarget(String(row.id));
+      if (!target.ok) {
+        stateReadFailed = true;
+        for (const file of await listCisFiles(leadId, token)) {
+          files.push({ name: file.name, path: file.path });
+        }
+        continue;
+      }
+      const [parsed, activity] = await Promise.all([
+        getParsedCisStatementsForDocument(String(row.id)),
+        readCisPipelineActivity(String(row.id)),
+      ]);
+      if (!parsed || !activity) {
+        stateReadFailed = true;
+        for (const file of target.target.files) {
+          files.push({ name: file.name, path: file.path });
+        }
+        continue;
+      }
+      const statuses = summarizeCisFiles(
+        target.target.files.map((file) => ({
+          name: file.name,
+          path: file.path,
+        })),
+        parsed.map((item) => ({
+          filePath: item.filePath,
+          outcome: item.outcome,
+          reconCode: item.reconCode,
+          parsed: item.parsed,
+          parsedAt: item.parsedAt,
+        })),
+        activity.liveClaim,
+      );
+      for (const file of statuses) {
+        files.push({
+          name: file.name,
+          path: file.path ?? undefined,
+          state: file.state,
+          ...(file.reason ? { reason: file.reason } : {}),
+        });
+      }
+    } catch (err) {
+      // A storage listing failure must not hide the submission itself. The row
+      // proves they sent something, which is the more important fact, so the
+      // arrival still goes back with whatever names we could read.
+      console.error(
+        "[upload] CIS file listing failed",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  return {
+    files,
+    receivedAt,
+    ...(stateReadFailed ? { stateReadFailed: true } : {}),
+  };
+}

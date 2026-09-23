@@ -28,7 +28,7 @@ export const isAllowedMime = (mime: string): boolean => MIME_SET.has(mime);
  * `{lead_id}/{batch}/` prefix. Bounds the length; falls back to a generic name if
  * nothing usable remains.
  */
-export function sanitiseFilename(name: string): string {
+export function sanitizeFilename(name: string): string {
   const segments = name.split(/[\\/]/); // drop any directory components
   const base = (segments.at(-1) ?? name)
     .replace(/[^A-Za-z0-9._-]+/g, "-") // control chars, spaces, anything exotic -> dash
@@ -102,7 +102,7 @@ export function validateStatementFiles(
 
   for (const file of files) {
     if (!isAllowedMime(file.type)) {
-      return "Files must be a PDF, JPG or PNG.";
+      return "Files must be a PDF.";
     }
     if (file.size > perFileBytes) {
       return `Each file must be ${MAX_STATEMENT_FILE_MB}MB or smaller.`;
@@ -111,7 +111,7 @@ export function validateStatementFiles(
   }
 
   if (sum > totalBytes) {
-    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+    return `Your files add up to too much: keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
   }
   return null;
 }
@@ -137,7 +137,7 @@ export function validateCombinedTotalSize(
   const totalBytes = MAX_STATEMENT_TOTAL_MB * 1024 * 1024;
   const sum = files.reduce((acc, file) => acc + file.size, 0);
   if (sum > totalBytes) {
-    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+    return `Your files add up to too much: keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
   }
   return null;
 }

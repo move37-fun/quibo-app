@@ -69,18 +69,25 @@ export interface ErasureTarget {
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   // ---- Removed by the cascade -------------------------------------------
   {
+    name: "cis_review_confirmations",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Customer confirmation of CIS-derived tax inputs and expense claims; delete with the lead and its parsed CIS evidence.",
+  },
+  {
     name: "cis_documents",
     kind: "table",
     linkedBy: "lead_id",
     disposition: "cascade",
-    why: "UTR/NI (encrypted) and statement metadata. The FILES are separate — see the cis-statements bucket below.",
+    why: "UTR/NI (encrypted) and statement metadata. The FILES are separate. See the cis-statements bucket below.",
   },
   {
     name: "bank_statement_uploads",
     kind: "table",
     linkedBy: "lead_id",
     disposition: "cascade",
-    why: "Account/period metadata. The FILES are separate — see the bank-statements bucket below.",
+    why: "Account/period metadata. The FILES are separate. See the bank-statements bucket below.",
   },
   {
     name: "return_declarations",
@@ -117,33 +124,40 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id (SET NULL)",
     disposition: "orphaned",
-    why: "Analytics rows survive with lead_id nulled. Payloads carry trade/town and calculator figures, never identity — nulling arguably anonymises them, but that is a judgement to record rather than assume.",
+    why: "Rows survive with lead_id nulled. TWO KINDS NOW LIVE HERE, and only one is analytics. Browser telemetry (calc_done, page_view, lead_captured) carries trade/town and calculator figures, never identity. Since 2026-09-15 the table ALSO carries `station_viewed` rows written server-side by lib/events/station-visit.ts: per-lead journey progress, no consent gate and no browser session, identified only by lead_id. Nulling that FK removes the only identity on them, so nulling arguably anonymises both kinds, but that is a judgement to record rather than assume.",
   },
 
   // ---- No foreign key: nothing touches these -----------------------------
   {
     name: "auth.users",
     kind: "table",
-    linkedBy: "email (no FK — matched, not referenced)",
+    linkedBy: "email (no FK: matched, not referenced)",
     disposition: "explicit",
-    why: "BOTH capture paths pre-create this account: the Facebook lead-form automation at intake, and — since 2026-09-07 — web capture through the calculator (app/api/leads → lib/leads/provision.ts). So it exists for effectively every lead, including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session. ⚠️ KNOWN RESIDUE ON THE FACEBOOK PATH ONLY, DOCUMENTED RATHER THAN FIXED: createCustomerAccount runs BEFORE the lead insert there (lib/lead-form/intake.ts), so a save failure leaves an auth.users row with NO leads row at all. This entry matches on email, so an erasure request that starts from a lead cannot find it — there is nothing to start from. The web path deliberately runs provisioning AFTER a successful insert and so cannot produce that residue. Such a row holds only the email and the name from the form, and the erasure mechanism (still unbuilt — docs/consent-withdrawal.md) will have to sweep auth.users by email independently of `leads` rather than deriving the address from one.",
+    why: "BOTH capture paths pre-create this account: the Facebook lead-form automation at intake, and, since 2026-09-07, web capture through the calculator (app/api/leads → lib/leads/provision.ts). So it exists for effectively every lead, including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session. ⚠️ KNOWN RESIDUE ON THE FACEBOOK PATH ONLY, DOCUMENTED RATHER THAN FIXED: createCustomerAccount runs BEFORE the lead insert there (lib/lead-form/intake.ts), so a save failure leaves an auth.users row with NO leads row at all. This entry matches on email, so an erasure request that starts from a lead cannot find it. There is nothing to start from. The web path deliberately runs provisioning AFTER a successful insert and so cannot produce that residue. Such a row holds only the email and the name from the form, and the erasure mechanism (still unbuilt: docs/consent-withdrawal.md) will have to sweep auth.users by email independently of `leads` rather than deriving the address from one.",
   },
   {
     name: "parsed_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "THE FULL PARSED TRANSACTION SET — the most sensitive derived data we hold, and completely untouched by a lead delete.",
+    why: "THE FULL PARSED TRANSACTION SET: the most sensitive derived data we hold, and completely untouched by a lead delete.",
   },
   {
     name: "parsed_cis_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "EVERY FIGURE OFF THEIR CIS STATEMENTS — gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
+    why: "EVERY FIGURE OFF THEIR CIS STATEMENTS: gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
   },
   {
-    name: "categorise_proposals",
+    name: "cis_statement_pipeline_steps",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Automatic CIS parse lease and terminal evidence. It contains operational file identity and must be erased with the lead's derived document records.",
+  },
+  {
+    name: "categorize_proposals",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
@@ -157,18 +171,39 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "What the customer told us about their own spending and circumstances.",
   },
   {
-    name: "return_authorisations",
+    name: "transaction_dispositions",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "Snapshotted return figures. Append-only, so erasure needs the trigger bypassed or the policy revisited — this is a design decision, not a detail.",
+    why: "One row per payment the customer decided about. `line_key` holds the date, the merchant narrative and the amount IN CLEAR (it is a JSON tuple, not a hash), so a row is a readable line of their bank statement whether or not the statement itself survives. Append-only, so erasure needs the trigger bypassed - the same design decision return_authorizations already carries.",
+  },
+  {
+    name: "statement_file_decisions",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Records which uploaded financial documents the customer chose to hold outside the claim. It includes the private storage path and is append-only.",
+  },
+  {
+    name: "statement_review_completions",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Marks a completed document review, including cases where every failed file was held and no proposal exists.",
+  },
+  {
+    name: "return_authorizations",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Snapshotted return figures. Append-only, so erasure needs the trigger bypassed or the policy revisited. This is a design decision, not a detail.",
   },
   {
     name: "tr2_refusals",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "Carries no PII beyond the lead reference, so nulling the reference is sufficient — the build-priority count must survive erasure.",
+    why: "Carries no PII beyond the lead reference, so nulling the reference is sufficient. The build-priority count must survive erasure.",
   },
 
   // ---- Files: referenced by path, never removed by any row delete --------
@@ -184,7 +219,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "storage",
     linkedBy: "object path prefix {lead_id}/",
     disposition: "explicit",
-    why: "As above — the subbie's actual bank statements.",
+    why: "As above: the subbie's actual bank statements.",
   },
 
   // ---- Must be retained --------------------------------------------------
@@ -193,14 +228,14 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id (no FK) + contact_e164",
     disposition: "retain",
-    why: "RETAIN, and this is the entry whose reasoning inverts. It is the SUPPRESSION RECORD: deleting it would forget that this person replied STOP, so the next cohort import would message them again — the erasure itself would cause the breach it was meant to honour. Kept under Art. 17(3)(b), the same footing as admin_audit_log. Holds a phone number and no other identity data, which is the minimum needed to keep honouring the refusal, and lib/whatsapp/opt-in-lookup.ts reads it by number precisely so a STOP still binds when no lead row survives.",
+    why: "RETAIN, and this is the entry whose reasoning inverts. It is the SUPPRESSION RECORD: deleting it would forget that this person replied STOP, so the next cohort import would message them again. The erasure itself would cause the breach it was meant to honour. Kept under Art. 17(3)(b), the same footing as admin_audit_log. Holds a phone number and no other identity data, which is the minimum needed to keep honouring the refusal, and lib/whatsapp/opt-in-lookup.ts reads it by number precisely so a STOP still binds when no lead row survives.",
   },
   {
     name: "admin_audit_log",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "retain",
-    why: "RETAIN. An audit trail that deletes itself proves nothing, and this one records staff access to a customer's data — precisely what a complaint would ask about. Holds no PII beyond a lead reference.",
+    why: "RETAIN. An audit trail that deletes itself proves nothing, and this one records staff access to a customer's data, precisely what a complaint would ask about. Holds no PII beyond a lead reference.",
   },
   {
     name: "payments",
@@ -214,7 +249,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "id",
     disposition: "explicit",
-    why: "The row itself — name, email, phone, consent evidence. Deleted LAST, because every cascade above hangs off it and the explicit deletes need its id.",
+    why: "The row itself: name, email, phone, consent evidence. Deleted LAST, because every cascade above hangs off it and the explicit deletes need its id.",
   },
 ] as const;
 

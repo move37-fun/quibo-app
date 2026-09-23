@@ -13,7 +13,7 @@ import { getBankFeedStore } from "@/lib/bank-feed/store";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Connect your bank — Quibo",
+  title: "Connect your bank | Quibo",
   description:
     "Securely connect your bank through UK Open Banking so Quibo can find your claimable expenses.",
   // No private link should be indexed.
@@ -63,7 +63,7 @@ function ConsentPanel({ token }: { token: string }) {
           FCA-regulated Open Banking provider, to pick your bank.
         </li>
         <li>
-          You log in with your own bank — <strong>never with us</strong>. We
+          You log in with your own bank, <strong>never with us</strong>. We
           never see your banking password.
         </li>
         <li>
@@ -77,7 +77,7 @@ function ConsentPanel({ token }: { token: string }) {
       </ol>
 
       <p className="text-muted-foreground mt-5 text-sm">
-        We only read transactions — we can never move money, and the connection
+        We only read transactions: we can never move money, and the connection
         closes as soon as we&apos;ve read them.
       </p>
 
@@ -147,7 +147,7 @@ export default async function ConnectPage({
           />
         ) : (
           <MessagePanel
-            title="Thanks — your bank is already connected"
+            title="Thanks. Your bank is already connected"
             body="This link has already been used. If you think something's missing, just message Quibo."
           />
         )}

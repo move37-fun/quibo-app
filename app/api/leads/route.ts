@@ -4,14 +4,27 @@
  * Runs on the Cloudflare Worker (server). Validates the payload and writes via
  * the active LeadStore (Supabase when configured, in-memory otherwise). The
  * browser never holds a database key — see lib/supabase/server.ts.
+ *
+ * ONE LEAD PER EMAIL (Stage 2, 15 Sep 2026). A validated capture is now one of two
+ * things, decided by whether the address is already on file:
+ *   - never seen  → insert, provision the account and token, 201 `{ ok, id, account, token? }`
+ *   - already held → no insert, no provision, text the existing journey link, 200
+ *                    `{ ok: true, returning: true, maskedMobile }`
+ * Before this, every submission inserted, so a subbie who came back through the
+ * calculator ended up with a second lead row, a second upload token and a claim
+ * split across two records that no staff view joins back together.
  */
 
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
+import { estimateLinkFor } from "@/lib/estimate/link";
 import { looksLikeEmail } from "@/lib/leads/email";
+import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
 import { provisionCapturedLead } from "@/lib/leads/provision";
+import { sendReturnLink } from "@/lib/leads/return-link";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
+import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -74,6 +87,73 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { ok: false, error: "Please choose which tax year you're claiming for." },
       { status: 400 },
+    );
+  }
+
+  // The monthly figure the calculator collected, so a later link chooser (Task 4)
+  // has something to choose on. Parsed with the SAME helper the lead-form route
+  // uses (lib/leads/monthly-pay.ts) so the two capture paths can't disagree about
+  // what a valid figure is. Absent stays NULL (the calculator sends it on every
+  // capture, but this endpoint has no other caller enforcing that); present but
+  // unusable is refused rather than silently dropped, because a figure we drop
+  // here is one the estimate page would have to ask for again.
+  const monthlyPay = parsedMonthlyPay(body.monthlyPay);
+  if (!monthlyPay.ok) {
+    return NextResponse.json(
+      { ok: false, error: monthlyPay.error },
+      { status: 400 },
+    );
+  }
+
+  // ONE LEAD PER EMAIL (Stage 2). Placed after validation and before the insert:
+  // after, so a request that was never going to be captured cannot buy a database
+  // read on this public, unauthenticated route; before, so a known address never
+  // reaches `save` at all.
+  //
+  // `findLeadByEmail` returns null BOTH for an address never seen and for a query
+  // error, deliberately (see its interface doc). That routes a transient read
+  // failure to the insert branch, because a duplicate lead is recoverable by hand
+  // and a refused capture is a lead the campaign paid for and lost.
+  const existing = await getLeadStore().findLeadByEmail(body.email.trim());
+
+  if (existing) {
+    // NOT AN INSERT, AND NOT A PROVISION. `provisionCapturedLead` would mint a
+    // second upload token on a lead that already has a live one, which is half the
+    // duplication this stage exists to remove: a credential nobody asked for, that
+    // revoking the first one does not close.
+    //
+    // ⛔ THE MOBILE COMES FROM `existing`, NEVER FROM `body.mobile`. This is the
+    // single most dangerous line in the route. If a POSTed number could reach the
+    // send, anyone could type a stranger's email address alongside their own phone
+    // and have that stranger's journey link texted to them — and that link opens a
+    // claim holding a UTR, an NI number, parsed bank statements and bank details.
+    // The request supplies the address to look up and nothing else.
+    const { maskedMobile } = await sendReturnLink({
+      leadId: existing.id,
+      mobile: existing.mobile,
+      declaredMonthlyPay: existing.declaredMonthlyPay,
+    });
+
+    // THE BODY NEVER VARIES WITH WHETHER A MESSAGE WENT. `sendReturnLink` reports
+    // `sent: false` for a lead with no mobile, an unset BASE_URL and a Twilio
+    // failure, and that flag is deliberately not read here: a response that moved
+    // with it would be an oracle for probing which addresses we hold, and the
+    // throttle branch (which returns `sent: true` without sending) would read as a
+    // different outcome from a fresh send. Same reasoning, and the same shape, as
+    // the throttle branch of app/api/upload/sign-in-link/route.ts.
+    //
+    // NO `id` AND NO `token`. The token is the credential; it reaches the subbie by
+    // SMS on a number we already hold, never in a body returned to whoever typed the
+    // address. `maskedMobile` is the one new thing the client learns, and it is
+    // `•••123` at most: enough for the right person to recognise their own phone.
+    //
+    // The 200-versus-201 asymmetry against the insert branch below is ACCEPTED and
+    // recorded in the spec: deduplicating at all reveals whether an address is known
+    // to Quibo, because one journey continues where the other begins. Do not try to
+    // mask it, and do not widen it.
+    return NextResponse.json(
+      { ok: true, returning: true, maskedMobile },
+      { status: 200 },
     );
   }
 
@@ -141,6 +221,10 @@ export async function POST(request: Request) {
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),
     assetDisposals: asOptionalNumber(body.assetDisposals),
+    // The monthly figure the calculator collected (already validated above via
+    // parsedMonthlyPay). Undefined (→ null on save) when the request sent none —
+    // the estimate page reads that as "ask them", never as zero.
+    declaredMonthlyPay: monthlyPay.value,
   };
 
   const result = await getLeadStore().save(lead);
@@ -155,9 +239,11 @@ export async function POST(request: Request) {
   //
   // `ok && id` is the whole condition: there is no duplicate branch to consider,
   // because `duplicateEvidenceRef` fires on `consentEvidenceRef`, which only the
-  // lead-form and cohort-import writers set. Web capture has no dedupe, so every
-  // submission inserts, and provisioning per insert mints exactly one token per
-  // lead row — which is the invariant that keeps staff revocation meaningful.
+  // lead-form and cohort-import writers set. Web capture's own deduplication now
+  // happens EARLIER — the returning branch above returns before reaching here, so
+  // everything that gets this far is a genuine insert, and provisioning per insert
+  // still mints exactly one token per lead row, which is the invariant that keeps
+  // staff revocation meaningful.
   //
   // NEVER FATAL: a saved lead is a 201 whatever this does. provisionCapturedLead
   // does not throw, and the catch is belt-and-braces on that promise rather than a
@@ -170,6 +256,55 @@ export async function POST(request: Request) {
           name: lead.name,
         }).catch(() => undefined)
       : undefined;
+
+  // WHATSAPP THE JOURNEY LINK, ONCE, AS SOON AS WE HAVE A MOBILE (Gabriel, 22 Sep
+  // 2026). Until now a web-captured subbie was shown their link on the done screen and
+  // never sent one: closing the tab lost it, and the only way back was a staff-minted
+  // link or the sign-in link they had to ask for.
+  //
+  // ⛔ THE SHARED SENDER, NEVER A LOCAL COPY. lib/whatsapp/intake-send.ts owns the
+  // three consent gates (a template exists, the wording named the channel, they have
+  // not withdrawn). Inlining them here is how one of the two doors quietly stops
+  // honouring a STOP.
+  //
+  // `whatsappNamedInConsent: true` is the same fact `whatsappOptIn: true` above rests
+  // on and is justified in the same place: WEB_CONSENT_STATEMENT names WhatsApp as one
+  // of the channels, and `consent` is already required true to get here. It is passed
+  // explicitly rather than defaulted so that changing that statement to drop the
+  // channel is a visible edit at this line.
+  //
+  // ⚠️ NOT ON THE RETURNING BRANCH, which returned long before this line. A returning
+  // subbie is re-texted their existing link over SMS by lib/leads/return-link.ts, on
+  // its own ten-minute throttle; that channel choice is a deliberate product decision
+  // recorded there, and the returning branch is explicitly not a conversion.
+  //
+  // NEVER FATAL, exactly like the provisioning above: `sendIntakeLink` never throws
+  // and reports failure in its result, and the `.catch()` is belt-and-braces on the
+  // promise. A saved lead is a 201 whatever Twilio does.
+  if (provisioned?.token) {
+    // The estimate page when they declared a figure, the upload page otherwise, and
+    // both fall back to the upload link. Mirrors lib/lead-form/intake.ts's choice so
+    // the two doors send people to the same kind of page; `estimateLinkFor` returns
+    // null only when BASE_URL is unset, which the mint above would already have failed
+    // on.
+    const link =
+      lead.declaredMonthlyPay !== undefined
+        ? (estimateLinkFor(provisioned.token) ?? provisioned.link)
+        : provisioned.link;
+
+    if (link) {
+      await sendIntakeLink({
+        leadId: result.id as string,
+        mobile: lead.mobile,
+        name: lead.name,
+        // "" means "declared nothing", which routes to the figure-free template.
+        declaredMonthlyPay: String(lead.declaredMonthlyPay ?? ""),
+        link,
+        whatsappNamedInConsent: true,
+        source: "web_capture",
+      }).catch(() => undefined);
+    }
+  }
 
   // The token goes to the browser that just captured, so it can offer the upload
   // door immediately. It is the CREDENTIAL — it must never be logged from here.

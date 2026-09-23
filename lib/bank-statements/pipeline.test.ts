@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `runParseFile` and `runCategorise` are the orchestrations the two admin AI routes
+ * `runParseFile` and `runCategorize` are the orchestrations the two admin AI routes
  * used to hold inline, so these tests cover the invariants that used to be pinned
  * through an HTTP handler: the fail-closed audit row, log-before-transmit ordering,
  * the read-failure/no-rows distinction, the re-send guards, and the `stored` flag.
  *
  * Mocked: the flags, the env reader, the audit writer, both transports, the
  * persistence layers, the storage store and the admin lead-row reader. Left REAL on
- * purpose: `summariseParsedFiles` / `assessBatchForGrouping`, the parse/reconcile
- * library, `groupMoneyOut`, `categoriseGroups` and `summariseProposals` — so the
+ * purpose: `summarizeParsedFiles` / `assessBatchForGrouping`, the parse/reconcile
+ * library, `groupMoneyOut`, `categorizeGroups` and `summarizeProposals` — so the
  * fixtures below have to be genuine model responses. A hand-made statement that
  * failed to parse would make a test pass for the wrong reason (`invalid_response`
  * rather than the outcome under test), and a hand-made proposal row would be dropped
@@ -32,15 +32,15 @@ vi.mock("@/config/ai-parse", () => ({
   },
 }));
 
-vi.mock("@/config/expense-categorise", () => ({
-  get EXPENSE_CATEGORISE_ENABLED() {
+vi.mock("@/config/expense-categorize", () => ({
+  get EXPENSE_CATEGORIZE_ENABLED() {
     return state.categoriseEnabled;
   },
 }));
 
 /**
- * Spread over the real module rather than replaced: the REAL `categoriseGroups` and
- * `summariseProposals` read `NEVER_ALLOWABLE` and `expenseCategoryById` from here, and
+ * Spread over the real module rather than replaced: the REAL `categorizeGroups` and
+ * `summarizeProposals` read `NEVER_ALLOWABLE` and `expenseCategoryById` from here, and
  * stubbing those would leave the deny-list ordering and the category check asserting
  * nothing but this file's opinion. Only the sign-off flag is overridden.
  */
@@ -76,12 +76,12 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
     sendCardStatementForParse(input),
 }));
 
-const sendGroupsForCategorise = vi.fn();
-vi.mock("@/lib/anthropic/categorise-groups", () => ({
-  // A fixed test value distinct from the real CATEGORISE_MODEL, and from
+const sendGroupsForCategorize = vi.fn();
+vi.mock("@/lib/anthropic/categorize-groups", () => ({
+  // A fixed test value distinct from the real CATEGORIZE_MODEL, and from
   // PARSE_MODEL above, so a drift in any one cannot mask a drift in another.
-  CATEGORISE_MODEL: "claude-opus-5-categorise-test",
-  sendGroupsForCategorise: (input: unknown) => sendGroupsForCategorise(input),
+  CATEGORIZE_MODEL: "claude-opus-5-categorise-test",
+  sendGroupsForCategorize: (input: unknown) => sendGroupsForCategorize(input),
 }));
 
 const recordParsedStatement = vi.fn();
@@ -100,7 +100,7 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
 
 /**
  * The lead's tax year is read through `fetchById`, NOT `getLeadStore` — see
- * `runCategorise`'s own doc comment for why that deviation is deliberate.
+ * `runCategorize`'s own doc comment for why that deviation is deliberate.
  */
 const fetchById = vi.fn();
 vi.mock("@/lib/admin/data", () => ({
@@ -120,7 +120,7 @@ vi.mock("@/lib/bank-statements/store", () => ({
 }));
 
 import { parseBankStatementResponse } from "@/lib/statement-parse/bank-statement";
-import { runCategorise, runParseFile } from "./pipeline";
+import { runCategorize, runParseFile } from "./pipeline";
 
 const BATCH = "batch-1";
 const NEWER_BATCH = "batch-2";
@@ -193,7 +193,7 @@ const MONEY_IN_ONLY_JSON = modelResponse({
 
 /**
  * A stored `parsed_statements` row whose transcription reconciles, so the REAL
- * `summariseParsedFiles` reads the file as `reconciled`. Built through the real parser
+ * `summarizeParsedFiles` reads the file as `reconciled`. Built through the real parser
  * for the same reason the fixtures are real: a fabricated statement would be reported
  * `failed`, and the re-send guard would never fire.
  */
@@ -207,12 +207,35 @@ function reconciledRowFor(filePath: string, json: string = RECONCILING_JSON) {
     outcome: "reconciled" as const,
     reconCode: null,
     // This whole module is the bank-statement pipeline (see the file header) —
-    // every fixture row it builds is a bank row. summariseParsedFiles now
+    // every fixture row it builds is a bank row. summarizeParsedFiles now
     // routes a row by this PERSISTED field, so a fixture omitting it would
     // silently fall out of the bank pass and read as unparsed.
     sourceType: "bank" as const,
     detail: null,
     parsed: parsed.value,
+    model: "claude-opus-5-test",
+    usage: null,
+    parsedAt: "2026-09-01T00:00:00.000Z",
+  };
+}
+
+/**
+ * A stored `parsed_statements` row for a FAILED credit-card transcription — no
+ * `parsed` value, so `summarizeFiles` falls back to the stored `reconCode`/`detail`
+ * rather than re-deriving a `Reconciled<T>`. Used to hold the card family entirely
+ * `unreadable` (Task 3's per-family verdict) alongside a bank family that reconciles
+ * and chains, so `runCategorize` can be exercised against a partial `ready` verdict.
+ */
+function failedCardRowFor(filePath: string) {
+  return {
+    batchId: BATCH,
+    leadId: LEAD,
+    filePath,
+    outcome: "failed" as const,
+    reconCode: "balance_mismatch",
+    sourceType: "credit_card" as const,
+    detail: "closing balance did not match",
+    parsed: null,
     model: "claude-opus-5-test",
     usage: null,
     parsedAt: "2026-09-01T00:00:00.000Z",
@@ -231,7 +254,7 @@ function brokenChainRows() {
 }
 
 /**
- * A stored `categorise_proposals` row the REAL `summariseProposals` cannot rebuild —
+ * A stored `categorize_proposals` row the REAL `summarizeProposals` cannot rebuild —
  * `proposed` with no category, so it is dropped rather than coerced into a question
  * with nothing in it. It leaves `proposals` empty while `attempted` stays true, which
  * is the distinction the re-send guard turns on: a batch whose rows ALL failed to
@@ -257,8 +280,8 @@ function unusableProposalRow() {
 
 /**
  * A well-formed categorise response for the one group RECONCILING_JSON produces:
- * `normaliseNarrative("Fuel")` is "fuel", and "fuel" matches no NEVER_ALLOWABLE
- * entry, so the REAL `categoriseGroups` honours the assignment.
+ * `normalizeNarrative("Fuel")` is "fuel", and "fuel" matches no NEVER_ALLOWABLE
+ * entry, so the REAL `categorizeGroups` honours the assignment.
  */
 const PROPOSALS_JSON = JSON.stringify({
   assignments: [
@@ -973,7 +996,7 @@ describe("runParseFile", () => {
   });
 });
 
-describe("runCategorise", () => {
+describe("runCategorize", () => {
   /**
    * The READY baseline every test below breaks exactly one part of: one file, one
    * reconciled statement with a readable period, no newer batch, a tax year on the
@@ -996,8 +1019,8 @@ describe("runCategorise", () => {
     recordProposals.mockReset();
     recordProposals.mockResolvedValue(true);
 
-    sendGroupsForCategorise.mockReset();
-    sendGroupsForCategorise.mockResolvedValue({
+    sendGroupsForCategorize.mockReset();
+    sendGroupsForCategorize.mockResolvedValue({
       ok: true,
       text: PROPOSALS_JSON,
       usage: null,
@@ -1006,16 +1029,16 @@ describe("runCategorise", () => {
 
   /* ── step 2: the two gates ── */
 
-  it("refuses `disabled` while EXPENSE_CATEGORISE_ENABLED is off, reading nothing", async () => {
+  it("refuses `disabled` while EXPENSE_CATEGORIZE_ENABLED is off, reading nothing", async () => {
     // The gate lives HERE, not only in the route, so a background caller inherits it
     // rather than having to remember it.
     state.categoriseEnabled = false;
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({ kind: "refused", code: "disabled", status: 404 });
     expect(getBatch).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("refuses `disabled` while EXPENSE_TAXONOMY_SIGNED_OFF is off", async () => {
@@ -1025,7 +1048,7 @@ describe("runCategorise", () => {
     state.taxonomySignedOff = false;
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({ kind: "refused", code: "disabled", status: 404 });
     expect(getBatch).not.toHaveBeenCalled();
   });
@@ -1036,7 +1059,7 @@ describe("runCategorise", () => {
     state.apiKey = undefined;
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "not_configured",
@@ -1052,9 +1075,9 @@ describe("runCategorise", () => {
     getBatch.mockResolvedValue(null);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({ kind: "refused", code: "not_found", status: 404 });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   /* ── step 6: the lead's tax year, never defaulted ── */
@@ -1069,7 +1092,7 @@ describe("runCategorise", () => {
     });
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "lead_missing_tax_year",
@@ -1078,39 +1101,32 @@ describe("runCategorise", () => {
     expect(fetchById).not.toHaveBeenCalled();
   });
 
-  /* ── step 6b: this batch must be the lead's CURRENT one ── */
+  /* ── the removed step 6b: a batch's POSITION in the lead's list no longer matters ── */
 
-  it("refuses a batch that a newer one has superseded", async () => {
-    // listBatchIdsForLead is newest-first; categorising an older batch would propose
-    // against statements the customer has already replaced.
+  it("categorises a batch that a newer one supersedes", async () => {
+    // THE FIRST ACCOUNT OF EVERY MULTI-ACCOUNT SUBMIT LOOKS EXACTLY LIKE THIS.
+    // One submit posts one batch per account, each kicking off its own pipeline, and
+    // categorisation lands long after parsing — so account 1 always reaches this step
+    // with account 2 already newest. It used to be refused `batch_superseded` every
+    // time, which is why its spend became groups nobody could ever be asked about.
+    // `loadCaseProposals` now reads every batch, so this work is necessary, not waste.
     listBatchIdsForLead.mockResolvedValue([NEWER_BATCH, BATCH]);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
-    ).resolves.toEqual({
-      kind: "refused",
-      code: "batch_superseded",
-      status: 409,
-    });
-    // Checked before the lead's tax year is even read — nothing about the lead can
-    // make categorising a superseded batch worth doing.
-    expect(fetchById).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
+    ).resolves.toMatchObject({ kind: "ok" });
+    // It got PAST the position check rather than merely returning a different
+    // refusal: the narratives were actually transmitted.
+    expect(sendGroupsForCategorize).toHaveBeenCalled();
   });
 
-  it("reports a batches read failure as 503, not as superseded", async () => {
-    // null is a READ FAILURE, not an empty list. Conflating them would refuse a
-    // perfectly good batch with a message sending someone to look for a newer upload
-    // that does not exist.
-    listBatchIdsForLead.mockResolvedValue(null);
+  it("never reads the lead's batch list while categorising", async () => {
+    // The guard is gone at the SOURCE, not merely bypassed. A re-added position check
+    // would have to read this list first, so asserting the read never happens is what
+    // fails if someone restores it; asserting only on the outcome would not.
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
 
-    await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
-    ).resolves.toEqual({
-      kind: "refused",
-      code: "batches_read_failed",
-      status: 503,
-    });
+    expect(listBatchIdsForLead).not.toHaveBeenCalled();
   });
 
   it("reports a lead read failure as its own 503, never an unhandled throw", async () => {
@@ -1120,13 +1136,13 @@ describe("runCategorise", () => {
     fetchById.mockRejectedValue(new Error("connection reset"));
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "lead_read_failed",
       status: 503,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("refuses a lead with no tax year rather than defaulting one", async () => {
@@ -1136,13 +1152,13 @@ describe("runCategorise", () => {
     fetchById.mockResolvedValue({ tax_year: null });
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "lead_missing_tax_year",
       status: 409,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   /* ── step 7: every file reconciled AND the batch chains ── */
@@ -1153,9 +1169,9 @@ describe("runCategorise", () => {
     getParsedStatementsForBatch.mockResolvedValue(null);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({ kind: "refused", code: "read_failed", status: 503 });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("refuses an incomplete batch and says how far it got", async () => {
@@ -1171,14 +1187,14 @@ describe("runCategorise", () => {
     ]);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toMatchObject({
       kind: "refused",
       code: "batch_incomplete",
       status: 409,
       detail: { reconciled: 1, files: 2 },
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("refuses a fully reconciled batch that does not join up", async () => {
@@ -1190,7 +1206,7 @@ describe("runCategorise", () => {
     getParsedStatementsForBatch.mockResolvedValue(brokenChainRows());
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toMatchObject({
       kind: "refused",
       code: "batch_unchained",
@@ -1198,7 +1214,7 @@ describe("runCategorise", () => {
     });
     // No audit row and no transmission: the refusal is reached before either.
     expect(logAdminAction).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("refuses a lone undated statement as batch_period_unreadable, NOT unchained", async () => {
@@ -1211,12 +1227,59 @@ describe("runCategorise", () => {
     ]);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toMatchObject({
       kind: "refused",
       code: "batch_period_unreadable",
       status: 409,
     });
+  });
+
+  /**
+   * Task 3, 15 Sep 2026 — a `ready` verdict may now carry `blocked` families
+   * alongside its usable `chains` (Task 2). This function does not read `blocked`
+   * at all: `candidateLinesForVerdict(verdict)` only ever walks `verdict.chains`, so
+   * a blocked family simply contributes no candidate lines rather than refusing the
+   * whole batch. See pipeline-steps.test.ts for the SAME verdict reaching a
+   * `nextStep` decision to categorise, and pipeline-runner.test.ts for the ops alert
+   * that fires alongside it.
+   */
+  it("categorises a partial verdict, writing proposals for the usable family only", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        makeFile(FILE_PATH),
+        makeFile(FILE_B, 100, "application/pdf", "credit_card"),
+      ],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(FILE_PATH),
+      failedCardRowFor(FILE_B),
+    ]);
+
+    await expect(
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
+    ).resolves.toEqual({
+      kind: "ok",
+      report: {
+        batchId: BATCH,
+        merchants: 1,
+        proposed: 1,
+        personal: 0,
+        unplaceable: 0,
+        neverAllowable: 0,
+        stored: true,
+      },
+    });
+    // Only the bank chain's merchant reaches the model — the blocked card family
+    // contributes no candidate lines at all, so there is nothing of its to appear.
+    expect(recordProposals).toHaveBeenCalledWith([
+      expect.objectContaining({
+        merchantKey: "fuel",
+        category: "motor_and_fuel",
+      }),
+    ]);
   });
 
   /* ── step 8: group every money-out line ── */
@@ -1227,10 +1290,10 @@ describe("runCategorise", () => {
     ]);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({ kind: "refused", code: "no_money_out", status: 409 });
     expect(logAdminAction).not.toHaveBeenCalled();
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   /* ── step 9: already attempted, and not forced ── */
@@ -1241,13 +1304,13 @@ describe("runCategorise", () => {
     getProposalsForBatch.mockResolvedValue([unusableProposalRow()]);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "already_categorised",
       status: 409,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("names the batch in the metadata of a denied row", async () => {
@@ -1255,7 +1318,7 @@ describe("runCategorise", () => {
     // or failed row attributable to one of them.
     getProposalsForBatch.mockResolvedValue([unusableProposalRow()]);
 
-    await runCategorise({ batchId: BATCH, force: false, actor: null });
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
 
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1272,7 +1335,7 @@ describe("runCategorise", () => {
     logAdminAction.mockResolvedValue(false);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "already_categorised",
@@ -1281,19 +1344,19 @@ describe("runCategorise", () => {
   });
 
   it("reports a proposals read failure as 503, not as never attempted", async () => {
-    // Without this branch a read failure would crash summariseProposals rather than
+    // Without this branch a read failure would crash summarizeProposals rather than
     // refuse, and — worse — a transient blip would fall through as "never attempted"
     // and authorise a fresh transmission.
     getProposalsForBatch.mockResolvedValue(null);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "proposals_read_failed",
       status: 503,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("re-transmits when forced, writing no denied row", async () => {
@@ -1301,14 +1364,14 @@ describe("runCategorise", () => {
     // being tested is not enough.
     getProposalsForBatch.mockResolvedValue([unusableProposalRow()]);
 
-    const result = await runCategorise({
+    const result = await runCategorize({
       batchId: BATCH,
       force: true,
       actor: null,
     });
 
     expect(result.kind).toBe("ok");
-    expect(sendGroupsForCategorise).toHaveBeenCalledTimes(1);
+    expect(sendGroupsForCategorize).toHaveBeenCalledTimes(1);
     expect(logAdminAction).not.toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "denied" }),
     );
@@ -1320,13 +1383,13 @@ describe("runCategorise", () => {
     logAdminAction.mockResolvedValue(false);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "audit_unavailable",
       status: 503,
     });
-    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
   it("logs before it transmits", async () => {
@@ -1336,12 +1399,12 @@ describe("runCategorise", () => {
       calls.push("audit");
       return true;
     });
-    sendGroupsForCategorise.mockImplementation(async () => {
+    sendGroupsForCategorize.mockImplementation(async () => {
       calls.push("send");
       return { ok: true, text: PROPOSALS_JSON, usage: null };
     });
 
-    await runCategorise({ batchId: BATCH, force: false, actor: null });
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
 
     expect(calls).toEqual(["audit", "send"]);
   });
@@ -1349,7 +1412,7 @@ describe("runCategorise", () => {
   it("never puts a merchant key, narrative or amount in the audit metadata", async () => {
     // merchantKey is transcribed customer narrative. Only the group count, the model
     // and the batch id (a uuid) may appear.
-    await runCategorise({ batchId: BATCH, force: false, actor: null });
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
 
     const entry = logAdminAction.mock.calls[0][0] as {
       subjectId: unknown;
@@ -1367,13 +1430,13 @@ describe("runCategorise", () => {
   });
 
   it("reports a transport failure as 502 and writes a failed audit row", async () => {
-    sendGroupsForCategorise.mockResolvedValue({
+    sendGroupsForCategorize.mockResolvedValue({
       ok: false,
       error: "network blip",
     });
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "transport_failed",
@@ -1399,14 +1462,14 @@ describe("runCategorise", () => {
   it("reports an invalid response as 502 and writes a failed audit row", async () => {
     // A structural failure means the model was not answering the question asked, so
     // it fails the whole batch rather than persisting a partial answer.
-    sendGroupsForCategorise.mockResolvedValue({
+    sendGroupsForCategorize.mockResolvedValue({
       ok: true,
       text: JSON.stringify({ assignments: [] }),
       usage: null,
     });
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "refused",
       code: "invalid_response",
@@ -1423,7 +1486,7 @@ describe("runCategorise", () => {
 
   it("stores one row per merchant and reports the counts", async () => {
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toEqual({
       kind: "ok",
       report: {
@@ -1457,12 +1520,12 @@ describe("runCategorise", () => {
     recordProposals.mockResolvedValue(false);
 
     await expect(
-      runCategorise({ batchId: BATCH, force: false, actor: null }),
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
     ).resolves.toMatchObject({ kind: "ok", report: { stored: false } });
   });
 
   it("passes the actor straight through to the audit row", async () => {
-    // runCategorise does not know how identity was established — that is what lets a
+    // runCategorize does not know how identity was established — that is what lets a
     // background runner hand it a system actor.
     const actor = {
       id: "u-1",
@@ -1472,7 +1535,7 @@ describe("runCategorise", () => {
       avatar_url: null,
     };
 
-    await runCategorise({ batchId: BATCH, force: false, actor });
+    await runCategorize({ batchId: BATCH, force: false, actor });
 
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: "categorise_proposed", actor }),
@@ -1482,7 +1545,7 @@ describe("runCategorise", () => {
   it("passes systemActor straight through, for the background runner's automatic runs", async () => {
     // Same relay-only behaviour as runParseFile's equivalent test — this function
     // does not interpret systemActor, only forwards it to logAdminAction.
-    await runCategorise({
+    await runCategorize({
       batchId: BATCH,
       force: false,
       actor: null,

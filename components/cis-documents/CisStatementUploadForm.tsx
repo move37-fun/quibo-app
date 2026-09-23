@@ -44,6 +44,7 @@ import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
+  STATEMENT_PERIOD_LABEL,
 } from "@/config/uploads";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
@@ -78,12 +79,55 @@ export function CisStatementUploadForm({
   ownership,
   onDone,
   onSkip,
+  doneHref,
 }: {
   ownership: CisStatementOwnership;
-  /** Continue to the next step (the bank-statement upload). */
-  onDone: () => void;
-  /** Skip path — the link stays live, so this is not a dead end. */
-  onSkip: () => void;
+  /**
+   * Advance to the next step (the bank-statement upload) once the statements
+   * are sent. Called DIRECTLY on success — advancing is the confirmation, so
+   * there is no "Statements received" screen in between (James, 11 Sep 2026).
+   *
+   * ⛔ OPTIONAL, AND OMITTING IT IS THE ONLY CORRECT CALL FROM A SERVER
+   * COMPONENT. `app/upload/[token]/page.tsx` is a Server Component, and
+   * passing ANY function across that boundary — a no-op arrow included —
+   * throws "Event handlers cannot be passed to Client Component props" at
+   * render time, which reaches the browser as the masked React error #441 and
+   * a 500. It type-checks, and jsdom tests render this component directly
+   * rather than through an RSC boundary, so neither tsc nor the suite can see
+   * it. Omit the prop; never stub it.
+   */
+  onDone?: () => void;
+  /**
+   * Skip path — the link stays live, so this is not a dead end. Optional for
+   * the same RSC reason as `onDone`; where it is absent there is nothing to
+   * skip PAST (on the tokenised page the way onward is the page's own
+   * control, not a skip inside this form), so the control is not rendered at
+   * all rather than rendered inert.
+   */
+  onSkip?: () => void;
+  /**
+   * Where to go when the statements land, for a host that cannot pass a
+   * function.
+   *
+   * ⛔ A STRING, NEVER A CALLBACK, and that is a hard constraint rather than a
+   * style choice: the stepped CIS page is a Server Component, and any function
+   * crossing that boundary throws at render as the masked React error #441 —
+   * which type-checks, and which the jsdom tests cannot see because they
+   * render this form directly rather than across an RSC boundary.
+   *
+   * A DOCUMENT navigation, never a soft one: `/upload` paths are credentials,
+   * and a soft navigation carries a resident fbevents.js onto the destination.
+   *
+   * ⛔ DELIBERATELY NOT THE SAME PROP AS `StatementUploadForm.nextHref`, though
+   * both carry a token path and both exist because a Server Component cannot pass
+   * a function. This one NAVIGATES on success and suppresses the "Statements
+   * received" panel entirely, because that extra screen was the reported defect:
+   * where there is a next step, arriving at it already says the statements landed.
+   * The bank form's prop does the opposite on purpose, keeping its panel and
+   * rendering the link inside it, because "Add another account" is a real and
+   * common next action there. Do not unify them.
+   */
+  doneHref?: string;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move focus
@@ -143,6 +187,22 @@ export function CisStatementUploadForm({
       setServerError(result.error ?? "Something went wrong. Please try again.");
       return;
     }
+    // ADVANCING IS THE CONFIRMATION (James, 11 Sep 2026): where there is a next
+    // step, moving to it already tells the subbie the statements arrived, so a
+    // separate "Statements received" screen is a click that says nothing new.
+    // The stepped journey gave this step a next step (16 Sep 2026), which is
+    // what `doneHref` carries.
+    if (onDone) {
+      onDone();
+      return;
+    }
+    if (doneHref) {
+      window.location.assign(doneHref);
+      return;
+    }
+    // Only where there is genuinely nowhere to go: the flag-off index page,
+    // whose way onward is its own control. Then this panel is the only
+    // acknowledgement the subbie ever gets, so it still renders.
     setSent(true);
   }
 
@@ -154,15 +214,14 @@ export function CisStatementUploadForm({
           <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
         <h2 className="mt-4 text-xl font-bold">Statements received</h2>
+        {/* Copy is written for the ONE surface this panel still renders on: the
+            tokenised CIS page. The bank upload used to sit directly below it
+            there; since 14 Sep 2026 it is the next page, reached by the control
+            beneath this panel. */}
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          They&apos;re with us securely. Next we&apos;ll ask for the bank
-          statements that show what you spent on work.
+          They&apos;re with us securely. Next we&apos;ll ask for your bank
+          statements.
         </p>
-        <div className="mt-5">
-          <Button type="button" onClick={onDone} className="w-auto">
-            Continue →
-          </Button>
-        </div>
       </div>
     );
   }
@@ -175,15 +234,15 @@ export function CisStatementUploadForm({
         <h2 className="text-2xl font-bold">Send us your CIS statements</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           These are the monthly payment and deduction statements your contractor
-          gives you — they show what you were paid and how much CIS came off. We
-          need the ones covering 6 April 2025 to 5 April 2026.
+          gives you: they show what you were paid and how much CIS came off. We
+          need the ones covering {STATEMENT_PERIOD_LABEL}.
         </p>
 
         <FormItem className="mt-4">
           <FormLabel>
             Statements{" "}
             <span className="text-muted-foreground font-normal">
-              (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+              (PDF only: up to {MAX_STATEMENT_FILES} files,{" "}
               {MAX_STATEMENT_FILE_MB}MB each)
             </span>
           </FormLabel>
@@ -191,7 +250,7 @@ export function CisStatementUploadForm({
             id="cis-statement-upload-hint"
             className="text-muted-foreground -mt-1 text-xs leading-relaxed"
           >
-            Usually one a month, so twelve for the year — but send whatever you
+            Usually one a month, so twelve for the year, but send whatever you
             have. You can add them in batches; they build up in the list below.
           </p>
           <FormControl>
@@ -265,14 +324,20 @@ export function CisStatementUploadForm({
               "Send my statements"
             )}
           </Button>
-          <Button
-            type="button"
-            variant="subtle-link"
-            className="w-full"
-            onClick={onSkip}
-          >
-            I&apos;ll do this later
-          </Button>
+          {/* Only where there IS somewhere to skip to. On the tokenised page
+              the way onward is the page's own continue control, not a skip
+              inside this form, so a skip control here would move nothing —
+              and rendering it inert is worse than not rendering it. */}
+          {onSkip ? (
+            <Button
+              type="button"
+              variant="subtle-link"
+              className="w-full"
+              onClick={onSkip}
+            >
+              I&apos;ll do this later
+            </Button>
+          ) : null}
         </div>
       </form>
     </Form>

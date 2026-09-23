@@ -30,8 +30,6 @@
  * NOT here — they are SA100 boxes 4–7, and the handover payload deliberately carries no bank
  * detail at all (see the allow-list in lib/filing/online-handover.ts) — so the copy tells them
  * to enter those in HMRC's own journey rather than leaving the refund destination unmentioned.
- *
- * Mirrors HmrcBoxGuide's row layout so the two box surfaces read as one design language.
  */
 
 import { Check, Download, ReceiptText } from "lucide-react";
@@ -99,7 +97,7 @@ export function ReturnReadyView({
         {/* Software, not agent — the one claim on this page we must never soften. */}
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           Two ways to get it to HMRC, both below. Either way you check it and
-          you file it — we don&apos;t file on your behalf.
+          you file it. We don&apos;t file on your behalf.
         </p>
       </div>
 
@@ -118,8 +116,8 @@ export function ReturnReadyView({
             up: we cannot know when they will actually post, so the button stays either way. */}
         <p className="text-muted-foreground mt-1 text-xs">
           We fill in the official SA100 and SA103S for you to check, sign and
-          post. Deadline <strong>{SA_PAPER_FILING_DEADLINE}</strong> — after
-          that a posted return counts as late, so you&apos;d need to file online
+          post. Deadline <strong>{SA_PAPER_FILING_DEADLINE}</strong>. After that
+          a posted return counts as late, so you&apos;d need to file online
           instead.
         </p>
         <div className="mt-3 flex flex-col items-stretch gap-2">
@@ -171,7 +169,7 @@ export function ReturnReadyView({
           You&apos;ll need your HMRC online account
         </p>
         <p className="text-muted-foreground mt-1 text-xs">
-          If you haven&apos;t set one up yet, start that first — it isn&apos;t
+          If you haven&apos;t set one up yet, start that first. It isn&apos;t
           instant, so don&apos;t leave it to the last week.
         </p>
         {/* Reports the "online" route BEFORE the new tab opens, so the signal survives the
@@ -219,7 +217,7 @@ export function ReturnReadyView({
         <p className="font-semibold">Where your refund goes</p>
         <p className="text-muted-foreground mt-1">
           This list is the self-employment part of your return. HMRC asks
-          separately where to send your refund — your bank or building society
+          separately where to send your refund: your bank or building society
           name, the account holder&apos;s name, the sort code and the account
           number. Type those in when HMRC&apos;s own questions reach them.
         </p>
@@ -231,9 +229,10 @@ export function ReturnReadyView({
       </p>
 
       {/* Same subtle-link/block shape as the "Back" control everywhere else in
-          components/file-help/ (see HmrcBoxGuide.tsx). A subbie who spots a mistake in their
+          components/file-help/ (see PrepareReturnForm.tsx). A subbie who spots a mistake in their
           UTR/NI/address has no other route back to the form — a reload lands them on the
-          declaration gate instead (`clampStep` never restores `prepare_return`). */}
+          declaration gate instead (`PreparedReturnFlow` keeps `confirmed` and `pane` as local
+          component state, never restored from a URL or session, so a reload starts it over). */}
       <Button variant="subtle-link" onClick={onBack} className="w-full mt-6">
         Back
       </Button>
@@ -241,7 +240,7 @@ export function ReturnReadyView({
   );
 }
 
-/** One row. `render={<li />}` is load-bearing — see HmrcBoxGuide's BoxRow. */
+/** One row, rendered inside the `<ul>`s above — `render={<li />}` is load-bearing: an `Item` here must be a real `<li>` to be a valid list child. */
 function HandoverRowItem({ row }: { row: HandoverRow }) {
   return (
     <Item render={<li />} variant="outline" className="rounded-2xl p-4">
@@ -266,8 +265,8 @@ function HandoverRowItem({ row }: { row: HandoverRow }) {
           <CopyFigureButton value={row.action.copyValue} />
         ) : row.action.kind === "blank" ? (
           <p className="text-muted-foreground text-xs font-semibold">
-            Leave this box empty — the form only wants it filled in if you made
-            a profit.
+            Leave this box empty: the form only wants it filled in if you made a
+            profit.
           </p>
         ) : null}
       </ItemFooter>

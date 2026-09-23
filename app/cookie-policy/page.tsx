@@ -28,7 +28,7 @@ import { Navbar } from "@/components/site/Navbar";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Cookie Policy — Quibo",
+  title: "Cookie Policy | Quibo",
   description:
     "How Quibo uses cookies and the Meta Pixel: strictly necessary vs analytics & advertising cookies, what the Meta Pixel does, and how to change your choice at any time.",
 };
@@ -89,18 +89,18 @@ export default function CookiePolicy() {
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">The cookies we use</h2>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            <strong>Strictly necessary</strong> — always on. These make the site
+            <strong>Strictly necessary</strong>: always on. These make the site
             work. They can&apos;t be switched off, and we don&apos;t need your
             consent for them because the site can&apos;t run without them. There
             are two, plus one thing that isn&apos;t a cookie at all:
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
-              <strong>quibo_consent</strong> — records your cookie choice so we
+              <strong>quibo_consent</strong>: records your cookie choice so we
               don&apos;t ask again on every page. Lasts 6 months (182 days).
             </li>
             <li>
-              <strong>qb_sid</strong> — set only when you submit your details to
+              <strong>qb_sid</strong>: set only when you submit your details to
               get your exact figure, never just for browsing. It links your
               claim to this browser, so that when you send us your bank
               statements we can attach them to the right claim. Deleted when you
@@ -114,7 +114,7 @@ export default function CookiePolicy() {
             </li>
           </ul>
           <p className="text-muted-foreground mt-6 max-w-xl">
-            <strong>Analytics &amp; advertising</strong> — off until you turn
+            <strong>Analytics &amp; advertising</strong>: off until you turn
             them on. These help us understand how people find and use Quibo, and
             measure the performance of our advertising. They only run if you
             accept them, and you can change your mind at any time. This category
@@ -122,13 +122,13 @@ export default function CookiePolicy() {
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
-              <strong>qb_asid</strong> — set only if you accept this category.
-              It joins up the pages you see within a single visit, so we can
-              tell where people get stuck. Deleted when you close your browser.
-              If you don&apos;t accept, it is never set: we still count the
-              visit, but we can&apos;t link it to anything else you do.
+              <strong>qb_asid</strong>: set only if you accept this category. It
+              joins up the pages you see within a single visit, so we can tell
+              where people get stuck. Deleted when you close your browser. If
+              you don&apos;t accept, it is never set: we still count the visit,
+              but we can&apos;t link it to anything else you do.
             </li>
-            <li>The Meta (Facebook) Pixel — see below.</li>
+            <li>The Meta (Facebook) Pixel: see below.</li>
           </ul>
         </div>
       </section>

@@ -2,7 +2,7 @@
  * Deterministic narrative rules that pick a card's QUESTION SHAPE.
  *
  * Same pattern as `NEVER_ALLOWABLE` in config/expense-categories.ts and
- * `matchCardBillPayment` in lib/expense-categorise/card-bill-payment.ts:
+ * `matchCardBillPayment` in lib/expense-categorize/card-bill-payment.ts:
  * case-insensitive substring matching, no model call, testable against held-out
  * narratives. Neither of these decides ALLOWABILITY — the nine signed-off
  * `ExpenseCategoryId` values do that, and these only choose which question a

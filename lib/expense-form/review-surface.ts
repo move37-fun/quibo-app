@@ -15,11 +15,12 @@
  * decides what to do with a failed read; this function only derives.
  */
 
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Disposition } from "@/lib/dispositions/store";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer, Question } from "@/lib/live-questions/types";
-import { splitByScope } from "./answer-scope";
+import { type ScopedAnswerList, splitByScope } from "./answer-scope";
 import { buildExpenseForm } from "./build";
 import type { ExpenseForm } from "./types";
 
@@ -38,6 +39,20 @@ export interface ReviewSurfaceInput {
   locks: readonly MethodLock[];
   knownVehicles: readonly Vehicle[];
   taxYear: string;
+  /**
+   * This lead's PER-LINE decisions, from `DispositionStore.listDispositions`.
+   *
+   * ⚠️ The caller must have already refused on `null`, exactly as for
+   * `answerScopes`: "we could not read what this customer decided per line" is
+   * not "they decided nothing", and reading it as the latter silently reverts
+   * every ledger correction to the merchant group's own answer while the screen
+   * carries on rendering. The type here is non-nullable so that refusal cannot
+   * be forgotten inside this function.
+   *
+   * Handed to `buildQuestions` AND to `buildExpenseForm` (which passes it on to
+   * `applyAnswers` internally), so both screens ask and claim from one map.
+   */
+  dispositions?: ReadonlyMap<string, Disposition>;
 }
 
 export interface ReviewSurface {
@@ -46,8 +61,11 @@ export interface ReviewSurface {
    * never the raw list — to `applyAnswers`, `editableAnswers` and
    * `recomputeInputFromAnswers`, which is the placement that stops a stale
    * answer reaching the figure while the cards correctly re-ask it.
+   *
+   * Branded, so "never the raw list" is a compile error at `caseFigureFrom`
+   * rather than a sentence in this doc — see `ScopedAnswerList`.
    */
-  scopedAnswers: readonly Answer[];
+  scopedAnswers: ScopedAnswerList;
   /** A since-widened group's answers, offered back as "you previously said…". */
   staleAnswers: ReadonlyMap<string, Answer>;
   /** Everything still outstanding, cards and runner alike. */
@@ -70,8 +88,14 @@ export interface ReviewSurface {
 /**
  * Every `questionId` a `CardField` could write to, across every card
  * `buildExpenseForm` produced — "what the form CAN ask".
+ *
+ * ⚠️ EXPORTED FOR ITS TEST, not for production callers — `deriveReviewSurface`
+ * below is the only one. It is the half of `runnerQuestions` that decides
+ * whether a question is asked twice on one page, and asserting that through
+ * rendered output tests it far less directly; a test that re-implemented this
+ * walk would assert nothing about the real one.
  */
-function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
+export function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const card of form.cards) {
     for (const field of card.fields) {
@@ -97,15 +121,20 @@ export function deriveReviewSurface(input: ReviewSurfaceInput): ReviewSurface {
     input.answerScopes,
   );
 
+  // ONE map for both derivations below — see `ReviewSurfaceInput.dispositions`.
+  const dispositions = input.dispositions ?? new Map();
+
   const questions = buildQuestions(
     input.proposals,
     scopedAnswers,
     input.locks,
     input.knownVehicles,
+    dispositions,
   );
 
   const expenseForm = buildExpenseForm({
     proposals: input.proposals,
+    dispositions,
     // Already filtered above, with the stale half passed through so a re-asked
     // field can offer the old value as a suggestion.
     answers: scopedAnswers,

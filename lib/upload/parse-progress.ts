@@ -29,12 +29,24 @@
  * PURE, so the boundary is testable with no database and no render.
  */
 
+import { expenseCategoryById } from "@/config/expense-categories";
 import {
   assessBatchForGrouping,
+  type BlockedFamily,
   type FileParseStatus,
+  mergeBlockedFamilies,
 } from "@/lib/bank-statements/parsed-status";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
+import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import type { CandidateLine } from "@/lib/expense-categorize/types";
+import {
+  failureReasonFor,
+  type ParseFailureReason,
+} from "@/lib/upload/parse-failure-reason";
 
 /**
  * One file, as its owner sees it.
@@ -45,12 +57,49 @@ import { groupCandidates } from "@/lib/expense-categorise/merchant";
  * read. Both are answered by sending that file again — never by retrying the parse,
  * which would fail identically.
  */
-export type CustomerFileState = "waiting" | "read" | "unreadable" | "missing";
+export type CustomerFileState =
+  | "waiting"
+  | "read"
+  | "unreadable"
+  | "missing"
+  | "held";
 
 export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   state: CustomerFileState;
+  /** Opaque action handle; contains neither a storage path nor a batch id. */
+  holdRef?: string;
+  /**
+   * Why a `failed` file could not be used, from the closed set
+   * `failureReasonFor` maps a recon code onto — or null for every other
+   * state. NEVER the raw `reconCode`/`detail`: those can quote transcribed
+   * statement content and must not cross this boundary (see the module doc).
+   */
+  reason: ParseFailureReason | null;
+  /**
+   * Which document family this file belongs to, for grouping only.
+   *
+   * The batch already records `sourceType` per file at upload, so this asserts
+   * nothing new. It exists so the screen can group without inferring a family
+   * from a filename, which would be wrong the first time someone calls a bank
+   * statement "card-jan.pdf".
+   */
+  family: "bank" | "credit_card";
+  /** Spend payments found in a reconciled statement, never their narratives or values. */
+  paymentCount?: number;
+  /** Printed statement period, present only after the file reconciles. */
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  /** Which arithmetic identity earned the reconciliation brand. */
+  reconciliationKind?: "bank_balance" | "card_balance";
+}
+
+export interface SortingCount {
+  key: string;
+  label: string;
+  /** Number of spend payments in the groups under this label. */
+  payments: number;
 }
 
 /**
@@ -59,12 +108,16 @@ export interface CustomerFileView {
  * ---------------------------------------------------------------------------
  * DELIBERATELY BATCH-LEVEL, NEVER PER FILE.
  * ---------------------------------------------------------------------------
- * Categorisation does not run file by file. It runs once over the WHOLE batch's
- * grouped merchant lines, and `assessBatchForGrouping` only reaches `ready` when
- * every file has reconciled AND the balance chain joins up. So there is no such
- * thing as "this statement has been categorised", and a per-row badge claiming
- * otherwise would be inventing a state the pipeline cannot report — the same
- * mistake as a percentage, one level up.
+ * Categorisation does not run file by file. It runs once over the grouped
+ * merchant lines from whichever document family (or families) `assessBatchForGrouping`
+ * finds usable — a family is usable only when every one of ITS OWN files has
+ * reconciled AND ITS OWN balance chain joins up (unchanged since this module was
+ * written). What changed, Task 2, 15 Sep 2026, is that one family's failure no
+ * longer blocks a sibling family that did chain: no gate moved and no tolerance
+ * was introduced, only that a blocked family no longer discards a usable one. So
+ * there is no such thing as "this statement has been categorised", and a per-row
+ * badge claiming otherwise would be inventing a state the pipeline cannot report
+ * — the same mistake as a percentage, one level up.
  *
  * FOUR STATES, each backed by an artefact we can point at — or by the honest
  * admission that we could not look:
@@ -82,7 +135,45 @@ export interface CustomerFileView {
  * and never a claim; only the live-questions step produces `Confirmed`. Copy driven
  * by this must not imply anything has been agreed.
  */
-export type CategoriseState = "pending" | "running" | "done" | "unknown";
+export type CategorizeState = "pending" | "running" | "done" | "unknown";
+
+/**
+ * The CIS statements we already hold, as the route reads them.
+ *
+ * `listCisFiles` returns a storage listing, so every entry carries a `path` — and a
+ * path plus a service-role signer IS a read of the document. The input type admits it
+ * so the route can hand the listing straight over, and the projection below drops it.
+ * The upload token never appears here at all: it is used to build the prefix and goes
+ * no further, exactly as `loadCaseDocuments` treats it one surface across.
+ */
+export interface CisArrivalInput {
+  files: readonly {
+    name: string;
+    path?: string;
+    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    reason?: "unreadable" | "could_not_check" | "generic";
+  }[];
+  /** Whichever arrival marker fired, or null when neither carried a time. */
+  receivedAt: string | null;
+  stateReadFailed?: boolean;
+}
+
+/**
+ * The CIS statements we hold, as their owner sees them.
+ *
+ * ⚠️ AN EMPTY `files` WITH A `receivedAt` IS A REAL AND WANTED STATE, not a bug: the
+ * row proves the subbie sent something even when the storage listing failed, and that
+ * is the more important fact. Silence would read as "we never got them".
+ */
+export interface CisArrivalView {
+  files: readonly {
+    name: string;
+    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    reason?: "unreadable" | "could_not_check" | "generic";
+  }[];
+  receivedAt: string | null;
+  stateReadFailed?: boolean;
+}
 
 export interface ParseProgress {
   files: readonly CustomerFileView[];
@@ -97,8 +188,65 @@ export interface ParseProgress {
   spendLines: number;
   /** Merchants those lines grouped into. A COUNT. */
   merchants: number;
-  /** How far the categorising has got. See `CategoriseState`. */
-  categorised: CategoriseState;
+  /** Customer-safe payment counts rebuilt from current groups and stored proposals. */
+  sorting: readonly SortingCount[];
+  /**
+   * How far the categorising has got. See `CategorizeState`.
+   *
+   * ⚠️ LIVE WIRE CONTRACT, DELIBERATELY LEFT BRITISH. This key is serialised
+   * straight onto `GET /api/upload/parse-status` and read back by
+   * `components/upload/ParseProgressList.tsx`, so renaming it is a breaking
+   * change to a response body, not a local rename: a browser tab already open
+   * when the rename deploys would poll the new route, find no `categorised`,
+   * and sit on a progress list that never advances. Same treatment as the
+   * `authorisedCase` request-body key in `app/api/prepared-return/route.ts`,
+   * which keeps a read-side fallback for the same window. Rename in the
+   * contract release, on both sides at once. See
+   * docs/superpowers/plans/2026-09-14-american-english-code.md, Task 8.
+   */
+  categorised: CategorizeState;
+  /**
+   * Document families `assessBatchForGrouping` could not use, i.e. the SAME
+   * `verdict.blocked` `BlockedDocumentsNotice` reads on the dashboard's question
+   * doors — never re-derived from a count of failed files, so this can never
+   * disagree with what was actually left out of `spendLines`/`merchants` above.
+   *
+   * ⚠️ WHY THIS FIELD EXISTS. Once one family's own chain joins, `spendLines` and
+   * `merchants` are now computed from the usable family (or families) ALONE
+   * (Task 2, 15 Sep 2026: a blocked family no longer discards a usable one), so a
+   * batch with a blocked card family shows real, non-zero bank-only figures next
+   * to eleven "Read and checked" card rows whose spend is in neither count.
+   * Without this field the screen has the counts and the per-file rows but
+   * nothing that says the two disagree — see the disclosure `ParseProgressList`
+   * renders from it.
+   *
+   * `BlockedFamily` is the SAME closed, privacy-safe shape the admin/customer
+   * boundary already uses elsewhere: `source` plus a closed-set `reason`, never a
+   * reconCode, a detail, a storage path or a figure. Empty whenever nothing was
+   * blocked, so it is safe to render unconditionally.
+   */
+  blockedFamilies: readonly BlockedFamily[];
+  /**
+   * The CIS statements we hold, or null when none arrived and when we could not look.
+   *
+   * ⚠️ NULL COVERS BOTH, DELIBERATELY, and that is not the null-is-never-zeros rule
+   * being broken: this field renders as no section at all, so neither case claims
+   * anything. A `{ files: [], receivedAt: null }` would be the broken shape, because
+   * it asserts an arrival with nothing behind it.
+   *
+   * ⚠️ CIS DOES HAVE A PARSE PIPELINE NOW, and this said the opposite until
+   * 21 Sep 2026 — "CIS HAS NO PARSE PIPELINE, so there is no state to poll for
+   * here. Nothing in this field may be fed into `outstanding()`". Automated CIS
+   * parsing gave it `cis_statement_pipeline_steps`, a kickoff, a lease and a
+   * sweep, so each file carries a real `reading` / `reconciled` state, and both
+   * `outstanding()` and the `read` / `total` counts now consult it.
+   *
+   * ⛔ THE HAZARD THE OLD RULE NAMED IS STILL REAL, and is handled by
+   * `stateReadFailed` rather than by excluding the family: a file whose state
+   * could not be read must never be polled for or counted, or a case with
+   * nothing scheduled waits for ever. Both readers guard on the same flag.
+   */
+  cis: CisArrivalView | null;
 }
 
 const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
@@ -106,18 +254,22 @@ const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
   reconciled: "read",
   failed: "unreadable",
   no_file: "missing",
+  held: "held",
 };
 
 /**
  * Project a batch's files and parse statuses into the customer shape.
  *
- * `statuses` is index-aligned with `files` — that is what `summariseParsedFiles`
+ * `statuses` is index-aligned with `files` — that is what `summarizeParsedFiles`
  * returns — and the alignment is preserved rather than compacted, for the same
  * reason the admin projection preserves it: dropping an entry shifts every later
  * index and pairs a name with a different file's state.
  */
 export function buildParseProgress(
-  files: readonly { name?: string }[],
+  // `sourceType` is optional: it is read from the same per-file metadata the
+  // batch already holds (StatementSourceType, "bank" | "credit_card"), and a
+  // row written before that field existed carries none.
+  files: readonly { name?: string; sourceType?: StatementSourceType }[],
   statuses: readonly FileParseStatus[],
   /**
    * Whether any proposal row exists for this batch, as `proposalsAttempted` reads it
@@ -128,39 +280,239 @@ export function buildParseProgress(
    * Defaults to null, the state that claims nothing.
    */
   proposalsExist: boolean | null = null,
+  /**
+   * The CIS statements already received, as the route read them, or null when none
+   * arrived and when the row could not be read.
+   *
+   * PASSED IN RATHER THAN READ, for the same reason as `statuses` and
+   * `proposalsExist`: this module stays pure and the boundary stays testable with no
+   * database. The projection below is the boundary doing its job, dropping the
+   * storage path the listing carries.
+   */
+  cis: CisArrivalInput | null = null,
 ): ParseProgress {
-  const views = files.map((file, i) => ({
-    name: file.name ?? `File ${i + 1}`,
-    // A missing status is `no_file`: an index the summariser had nothing for is an
-    // entry with nothing to read, which is exactly what that state means.
-    state: STATE_FOR[statuses[i]?.kind ?? "no_file"],
-  }));
+  return buildMergedParseProgress([{ files, statuses }], proposalsExist, cis);
+}
 
-  // ONLY over the statuses the batch's own file list accounts for. A mismatched pair
-  // would otherwise let the grouping see files that are not in the list rendered
-  // beside it.
-  const aligned = statuses.slice(0, files.length);
+/**
+ * One batch's own files and their parse states, index-aligned.
+ *
+ * ⛔ THE BATCH BOUNDARY IS LOAD-BEARING. DO NOT FLATTEN SEVERAL BATCHES INTO ONE
+ * ENTRY. `assessBatchForGrouping` chains every member of a document family as ONE
+ * run: a bank statement's closing balance must equal the next one's opening, and
+ * periods must not overlap. Statements from two different accounts are all
+ * `source: "bank"`, and two accounts covering the same tax year overlap by
+ * construction, so one flattened list yields a chain that can NEVER join. The
+ * screen then reports zero payments and zero merchants beside files marked "Read
+ * and checked", renders no blocked-documents disclosure to explain it (a
+ * non-`ready` verdict carries no `blocked` list), and stops polling early because
+ * `categorised` degrades to `pending`. Measured, not theorised, in review on
+ * 16 Sep 2026 against the real reconcilers.
+ */
+export interface ParseProgressBatch {
+  files: readonly {
+    name?: string;
+    sourceType?: StatementSourceType;
+    holdRef?: string;
+  }[];
+  statuses: readonly FileParseStatus[];
+  /** Stored proposal rows for this batch, when their table read succeeded. */
+  proposals?: readonly ProposalRecord[];
+}
+
+function fileEvidence(
+  status: FileParseStatus | undefined,
+): Pick<
+  CustomerFileView,
+  "paymentCount" | "periodStart" | "periodEnd" | "reconciliationKind"
+> {
+  if (status?.kind !== "reconciled") return {};
+  if (status.source === "bank") {
+    return {
+      paymentCount: status.statement.transactions.filter(
+        (line) => line.moneyOutPence !== null,
+      ).length,
+      periodStart: status.statement.periodStart,
+      periodEnd: status.statement.periodEnd,
+      reconciliationKind: "bank_balance",
+    };
+  }
+  return {
+    paymentCount: status.statement.transactions.filter(
+      (line) => line.purchasePence !== null,
+    ).length,
+    periodStart: status.statement.periodStart,
+    periodEnd: status.statement.periodEnd,
+    reconciliationKind: "card_balance",
+  };
+}
+
+function sortingCounts(
+  groups: ReturnType<typeof groupCandidates>,
+  rows: readonly ProposalRecord[],
+): readonly SortingCount[] {
+  const usableRows = rows.filter(
+    (row) =>
+      typeof row.merchantKey === "string" && typeof row.proposedAt === "string",
+  );
+  if (usableRows.length === 0) return [];
+
+  const summary = summarizeProposals(groups, usableRows);
+  const counts = new Map<string, SortingCount>();
+  const add = (key: string, label: string, payments: number) => {
+    const existing = counts.get(key);
+    counts.set(key, {
+      key,
+      label,
+      payments: (existing?.payments ?? 0) + payments,
+    });
+  };
+
+  for (const proposal of summary.proposals) {
+    const payments = proposal.group.lines.length;
+    if (proposal.outcome.kind === "proposed") {
+      const category = expenseCategoryById(proposal.outcome.category);
+      add(
+        proposal.outcome.category,
+        category?.label ?? "Need your help",
+        payments,
+      );
+    } else if (proposal.outcome.kind === "unplaceable") {
+      add("needs_help", "Need your help", payments);
+    } else {
+      add("not_claimed", "Not claimed", payments);
+    }
+  }
+
+  const groupByKey = new Map(groups.map((group) => [group.merchantKey, group]));
+  for (const merchantKey of summary.missingMerchantKeys) {
+    add(
+      "needs_help",
+      "Need your help",
+      groupByKey.get(merchantKey)?.lines.length ?? 0,
+    );
+  }
+
+  return [...counts.values()];
+}
+
+/**
+ * The same projection over EVERY batch a lead has sent, newest first.
+ *
+ * One submit posts one batch per account, so this is the shape the tokenised
+ * progress screen actually needs. Each batch is assessed on its OWN chain and the
+ * results are merged, which is precisely what `loadCaseProposals` does, so the
+ * progress screen and the questions screen cannot disagree about a subbie's own
+ * documents. `buildParseProgress` above is the one-batch case of this.
+ */
+export function buildMergedParseProgress(
+  batches: readonly ParseProgressBatch[],
+  proposalsExist: boolean | null = null,
+  cis: CisArrivalInput | null = null,
+): ParseProgress {
+  const views = batches.flatMap((batch) =>
+    batch.files.map((file, i) => {
+      const status = batch.statuses[i];
+      return {
+        name: file.name ?? `File ${i + 1}`,
+        // A missing status is `no_file`: an index the summariser had nothing for is an
+        // entry with nothing to read, which is exactly what that state means.
+        state: STATE_FOR[status?.kind ?? "no_file"],
+        ...(file.holdRef ? { holdRef: file.holdRef } : {}),
+        // Mapped server-side from the closed set in parse-failure-reason.ts —
+        // never the raw reconCode/detail, which can quote transcribed content.
+        reason:
+          status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+        // Defaulted to "bank", which is what every pre-card row is: `sourceType`
+        // did not exist before credit-card intake, so an older upload carries
+        // none.
+        family: file.sourceType ?? "bank",
+        ...fileEvidence(status),
+      };
+    }),
+  );
 
   // Costs no model call and no read — arithmetic over statements already in memory
-  // (see assessBatchForGrouping's own note). `ready` requires every file reconciled
-  // AND the chain to join up, so both counts stay 0 until the batch is complete: a
-  // partial figure would move as later files parsed, which reads as a number being
-  // revised rather than a total being reached.
-  const verdict = assessBatchForGrouping(aligned);
-  let spendLines = 0;
-  let merchants = 0;
-  if (verdict.kind === "ready") {
-    const lines = candidateLinesForVerdict(verdict);
-    spendLines = lines.length;
-    merchants = groupCandidates(lines).length;
+  // (see assessBatchForGrouping's own note). `ready` now requires only at least
+  // ONE family's chain to join up (Task 2, 15 Sep 2026: a family's failure no
+  // longer blocks another family's), so these counts reflect the USABLE families
+  // only — a batch with a blocked card family still shows the bank family's spend,
+  // and grows again once the card family also clears. Both counts still stay 0
+  // while NO family is usable yet, which reads as a total being reached rather
+  // than a partial figure being revised.
+  //
+  // ⛔ PER BATCH, NEVER OVER THE CONCATENATION. See `ParseProgressBatch`: two
+  // accounts' bank statements in one chain can never join, and the counts would
+  // collapse to zero for exactly the subbie this function now serves.
+  const lines: CandidateLine[] = [];
+  const blockedLists: (readonly BlockedFamily[])[] = [];
+  let anyReady = false;
+  for (const batch of batches) {
+    // ONLY over the statuses this batch's own file list accounts for. A mismatched
+    // pair would otherwise let the grouping see files that are not in the list
+    // rendered beside it.
+    const verdict = assessBatchForGrouping(
+      batch.statuses.slice(0, batch.files.length),
+    );
+    if (verdict.kind !== "ready") continue;
+    anyReady = true;
+    lines.push(...candidateLinesForVerdict(verdict));
+    blockedLists.push(verdict.blocked);
   }
+
+  // The SAME dedupe `loadCaseProposals` applies before grouping, so the count this
+  // screen shows is the count of payments the questions screen will actually ask
+  // about. Without it a re-sent statement would be advertised here and then
+  // silently collapse one screen later.
+  const deduped = dedupeCandidateLines(lines);
+  const spendLines = deduped.length;
+  const groups = groupCandidates(deduped);
+  const merchants = groups.length;
+  const proposalRows = batches.flatMap((batch) => batch.proposals ?? []);
+
+  /**
+   * CIS statements count towards "N of M statements read", alongside the bank
+   * and card files above.
+   *
+   * ⚠️ THIS CHANGED ON 21 SEP 2026, AND THE OLD REASON FOR EXCLUDING THEM IS
+   * NOW FALSE. `ParseProgress.cis` still carried "CIS HAS NO PARSE PIPELINE, so
+   * there is no state to poll for here", which stopped being true when CIS
+   * parsing was automated: there is a `cis_statement_pipeline_steps` table, a
+   * kickoff, a lease and a sweep, and each file carries its own `reading` /
+   * `reconciled` state. A subbie who sent twelve CIS statements and eight bank
+   * ones was reading "8 of 8" while twelve of their documents were still being
+   * worked on.
+   *
+   * ⛔ ONLY FILES WHOSE STATE WE ACTUALLY READ. A file with no `state`, or any
+   * file at all when `stateReadFailed`, is UNKNOWN rather than unread: counting
+   * it into `total` without it ever being able to reach `read` would freeze the
+   * count at "3 of 4" for ever and hold `everythingRead` false with nothing left
+   * to happen. This is the same `stateReadFailed` guard `outstanding()` applies
+   * on the screen, deliberately, so the count and the polling cannot disagree
+   * about whether anything is still in flight.
+   *
+   * `reconciled` is the only CIS state that counts as read, mirroring `read`
+   * for a bank file: `held` and `failed` are no more "read" here than they are
+   * there, and inventing a looser rule for one family is how two surfaces start
+   * disagreeing about the same document.
+   */
+  const cisCounted =
+    cis && !cis.stateReadFailed ? cis.files.filter((f) => f.state) : [];
 
   return {
     files: views,
-    read: views.filter((v) => v.state === "read").length,
-    total: views.length,
+    read:
+      views.filter((v) => v.state === "read").length +
+      cisCounted.filter((f) => f.state === "reconciled").length,
+    total: views.length + cisCounted.length,
     spendLines,
     merchants,
+    sorting: sortingCounts(groups, proposalRows),
+    // Only a `ready` verdict carries a `blocked` list at all — `incomplete` and
+    // `unchained` mean no family is usable yet, so there is nothing PARTIAL to
+    // disclose (the counts above are already 0 in both). Straight off the
+    // verdict, never re-derived, for the same reason `spendLines`/`merchants` are.
+    blockedFamilies: mergeBlockedFamilies(blockedLists),
     // ORDERED SO THE EVIDENCE WINS, and so the absence of evidence is not mistaken
     // for evidence of absence. An unreadable table answers `unknown` BEFORE
     // anything else is consulted. Then a stored proposal row is a fact about work
@@ -173,8 +525,24 @@ export function buildParseProgress(
         ? "unknown"
         : proposalsExist
           ? "done"
-          : verdict.kind === "ready"
-            ? "running"
-            : "pending",
+          : anyReady && groups.length === 0
+            ? "done"
+            : anyReady
+              ? "running"
+              : "pending",
+    // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
+    // field later cannot carry it across this boundary by default — the same
+    // allow-list discipline `onlineHandoverFrom` uses on the filing side.
+    cis: cis
+      ? {
+          files: cis.files.map((file) => ({
+            name: file.name,
+            ...(file.state ? { state: file.state } : {}),
+            ...(file.reason ? { reason: file.reason } : {}),
+          })),
+          receivedAt: cis.receivedAt,
+          ...(cis.stateReadFailed ? { stateReadFailed: true } : {}),
+        }
+      : null,
   };
 }

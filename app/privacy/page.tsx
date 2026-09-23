@@ -28,7 +28,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Quibo",
+  title: "Privacy Policy | Quibo",
   description:
     "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, our planned FCA-regulated Open Banking connection, lawful basis, sharing, retention and your rights.",
 };
@@ -67,7 +67,7 @@ function SubprocessorItem({ entry }: { entry: Subprocessor }) {
   const isDormantAnthropic = entry.name === ANTHROPIC_NAME && !AI_PARSE_ENABLED;
   return (
     <li>
-      <strong>{entry.name}</strong> — {entry.purpose}.{" "}
+      <strong>{entry.name}</strong>: {entry.purpose}.{" "}
       {isPlanned ? "Would be processed" : "Processed"} in {entry.location}.
       {requiresTransferSafeguard(entry) && entry.transferMechanism
         ? ` ${isPlanned ? "Would be covered" : "Covered"} by ${entry.transferMechanism}.`
@@ -104,8 +104,8 @@ export default function Privacy() {
           <p className="text-muted-foreground mt-5 max-w-xl text-lg">
             This explains, in plain English, what data Quibo collects, why we
             use it, who we share it with and the control you have over it. Quibo
-            is software that helps you prepare and file your own CIS tax refund
-            — you stay in control the whole way, and the refund is paid straight
+            is software that helps you prepare and file your own CIS tax refund.
+            You stay in control the whole way, and the refund is paid straight
             into your own account.
           </p>
         </div>
@@ -138,11 +138,28 @@ export default function Privacy() {
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">What we collect</h2>
+          {/*
+            A CLOSED ENUMERATION, and the one a subbie is sent to from the Facebook
+            form's own privacy link — so it has to name every field that form asks
+            for, not just the ones the calculator asks for.
+
+            "the rough monthly pay you tell us" is `leads.declared_monthly_pay`,
+            written only by the lead-form intake path (lib/lead-form/intake.ts), and
+            it lands here DELIBERATELY AHEAD OF COLLECTION: the campaign 3 form gains
+            its fourth question next, and you disclose before you collect, never
+            after. This is the opposite case from the built-but-dark VENDOR trap in
+            .claude/rules/privacy.md — that one names a recipient we are not yet
+            sharing with; this one names a field we are about to ask for.
+
+            "or answer one of our ads" widens the opening clause for the same reason:
+            that form is not the calculator, and the old wording covered only people
+            who arrived through it.
+          */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            When you use the calculator and ask us to follow up, we collect the
-            lead details you give us: your name, email address, mobile number,
-            your trade, the consent you give us, and any referral code you
-            arrived with.
+            When you use the calculator, or answer one of our ads, and ask us to
+            follow up, we collect the lead details you give us: your name, email
+            address, mobile number, your trade, the rough monthly pay you tell
+            us, the consent you give us, and any referral code you arrived with.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             If you go on to become a customer and ask us to prepare a refund
@@ -151,7 +168,7 @@ export default function Privacy() {
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
               your bank transaction data, accessed through FCA-regulated UK Open
-              Banking, once our bank connection launches — no bank is connected
+              Banking, once our bank connection launches: no bank is connected
               today (see below);
             </li>
             <li>any bank statement images you upload;</li>
@@ -170,7 +187,7 @@ export default function Privacy() {
           Bank data and Open Banking
         </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          This feature has not launched yet — no bank is connected today.
+          This feature has not launched yet: no bank is connected today.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           When you choose to connect your bank, we read your transactions
@@ -190,10 +207,10 @@ export default function Privacy() {
         <p className="text-muted-foreground mt-4 max-w-xl">
           We read your transactions once, at the moment you connect, and close
           the connection straight away. There is no ongoing access to your
-          account and nothing keeps running in the background afterwards — if we
+          account and nothing keeps running in the background afterwards. If we
           ever need to look again, we have to ask you to connect again. We never
           see or store your bank login details. Your bank data is encrypted at
-          rest and we keep it to the minimum needed to prepare your claim — we
+          rest and we keep it to the minimum needed to prepare your claim. We
           don&apos;t pull in more than the work requires.
         </p>
       </section>
@@ -205,7 +222,7 @@ export default function Privacy() {
             Why we use your data
           </h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We rely on your <strong>consent</strong> to send you marketing — the
+            We rely on your <strong>consent</strong> to send you marketing: the
             follow-up about your estimate and what you could be owed. You can
             withdraw that consent whenever you like.
           </p>
@@ -244,7 +261,7 @@ export default function Privacy() {
         <p className="text-muted-foreground mt-4 max-w-xl">
           One of these is a person, not a piece of software. ABLM Associates Ltd
           are chartered certified accountants, and one of their accountants
-          checks the expenses and figures we prepare for you — that is how we
+          checks the expenses and figures we prepare for you. That is how we
           make sure a claim is right before you sign it. They review your case
           inside our own system, rather than us emailing your documents out.
         </p>
@@ -265,7 +282,7 @@ export default function Privacy() {
 
         <p className="text-muted-foreground mt-4 max-w-xl">
           We <strong>never sell your data</strong>. And your refund is always
-          paid into your own bank account — it is never nominated to us.
+          paid into your own bank account. It is never nominated to us.
         </p>
       </section>
 
@@ -280,8 +297,8 @@ export default function Privacy() {
           Some of the providers handling your data today are based outside the
           UK, or are US-owned, which means your data can be transferred abroad.
           Where that happens we rely on the safeguards UK data protection law
-          requires — the Standard Contractual Clauses together with the UK
-          International Data Transfer Addendum — so your data keeps the same
+          requires (the Standard Contractual Clauses together with the UK
+          International Data Transfer Addendum), so your data keeps the same
           protection it has here.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
@@ -319,7 +336,7 @@ export default function Privacy() {
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-3 pl-5">
             <li>
-              <strong>Our workings</strong> — the figures that go in each box of
+              <strong>Our workings</strong>: the figures that go in each box of
               your return, and how we arrived at them. We keep these for{" "}
               <strong>{RETURN_RECORD_RETENTION_PERIOD}</strong> after the end of
               the tax year they cover, because that is how long HMRC can ask
@@ -327,12 +344,12 @@ export default function Privacy() {
               show how your figures were reached. After that we delete them.
             </li>
             <li>
-              <strong>Your CIS deduction statements</strong> — the proof of the
+              <strong>Your CIS deduction statements</strong>: the proof of the
               tax already taken off you. We keep these for the same period, for
               the same reason: they are the evidence the whole claim rests on.
             </li>
             <li>
-              <strong>Your bank statements and receipts</strong> — we use these
+              <strong>Your bank statements and receipts</strong>: we use these
               to work out your figures, and they are not part of the record
               above. We do not undertake to hold them for you, so keep your own
               copies: if HMRC asks to see them, it asks you, not us. You can ask
