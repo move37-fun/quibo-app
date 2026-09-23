@@ -58,6 +58,7 @@ import {
 } from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { requiresPaymentSelection } from "@/lib/expense-form/payment-selection";
 import {
   applyWorkUse,
   asWorkUsePercent,
@@ -76,6 +77,7 @@ import { parseAmountToPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions } from "./CategoryOptions";
+import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
 
 export interface ExpenseCardViewProps {
@@ -139,6 +141,8 @@ export interface ExpenseCardViewProps {
    * difference is information, not noise.
    */
   hideTitle?: boolean;
+  paymentSelection?: boolean;
+  financeProvider?: string | null;
 }
 
 /**
@@ -162,6 +166,8 @@ function GroupLedgerDisclosure({
   rows,
   ownership,
   ownerCardId,
+  paymentCategory,
+  financeProvider,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
@@ -176,6 +182,8 @@ function GroupLedgerDisclosure({
   // comment for why those two are not the same set) has no control for a
   // pointer aimed here to land on.
   ownerCardId: string | undefined;
+  paymentCategory?: ExpenseCategoryId;
+  financeProvider?: string | null;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -183,6 +191,16 @@ function GroupLedgerDisclosure({
   if (group.lines.length === 0) return null;
 
   const count = group.lines.length;
+  if (paymentCategory && ownership) {
+    return (
+      <PaymentSelection
+        rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
+        category={paymentCategory}
+        financeProvider={financeProvider}
+        ownership={ownership}
+      />
+    );
+  }
 
   return (
     <Collapsible data-slot="group-lines">
@@ -265,7 +283,10 @@ function confirmAnswerDraft(
     kind: confirmQuestionId.startsWith("confirm_batch:")
       ? "confirm_batch"
       : "confirm_group",
-    accepted: !isChoiceNoneValue(card.presentationCategory, rawValue),
+    accepted:
+      card.presentationCategory === "vehicle" && rawValue === "no"
+        ? false
+        : !isChoiceNoneValue(card.presentationCategory, rawValue),
     category: card.claimCategory,
   };
 }
@@ -1794,6 +1815,8 @@ export function ExpenseCardView({
   ledgerRows = [],
   ownership,
   hideTitle = false,
+  paymentSelection = false,
+  financeProvider = null,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
   // Computed once for the card, from the SAME draft map `visibleCardFields`
@@ -1841,6 +1864,18 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
+            financeProvider={financeProvider}
+            paymentCategory={
+              paymentSelection &&
+              requiresPaymentSelection(card.claimCategory) &&
+              ledgerRows.some(
+                (row) =>
+                  row.merchantKey === group.merchantKey &&
+                  row.notEditableReason === null,
+              )
+                ? card.claimCategory
+                : undefined
+            }
             // ⛔ SUPPRESSED WHEN THE CARD HAS NO FOCUSABLE FIELD, NOT WHENEVER
             // `askedBelow` IS TRUE. The two sets overlap but are not equal:
             // `askedBelow` is `.some()` over the card's outstanding question

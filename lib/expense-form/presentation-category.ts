@@ -57,7 +57,7 @@ export function presentationCategoryFor(
       }
       return matchSubsistenceSuppression(group.exampleDescription) !== null
         ? "subsistence"
-        : "other";
+        : "travel";
     // `use_of_home` has no merchant group of its own — a bank line for an energy
     // bill is not a use-of-home claim, and the flat rate comes from declared
     // hours. It is reached through "Anything else?" instead. See the spec's §10.
@@ -65,15 +65,4 @@ export function presentationCategoryFor(
     case "other":
       return "other";
   }
-}
-
-/**
- * Whether this presentation category produces NO card.
- *
- * A suppressed group is still preserved in the review record as *not included* —
- * never as "legally disallowed", which is Rich's explicit wording. Removing a
- * question from the screen must never auto-approve or auto-reject the cost.
- */
-export function isSuppressed(presentation: PresentationCategory): boolean {
-  return presentation === "subsistence";
 }

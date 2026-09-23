@@ -30,12 +30,8 @@ const ACCOUNTANCY: readonly string[] = [
 ];
 
 /**
- * Everyday food and grocery merchants, whose spend must NOT get a card.
- *
- * ERRS TOWARD SUPPRESSING, the opposite of the matcher above. A standalone food
- * card invites a claim on groceries; genuine travel meals reach the return
- * through the accommodation card's linked costs instead, so suppressing here
- * loses nothing that route does not recover.
+ * Everyday food and grocery merchants, shown together in the Food section.
+ * Every payment starts unticked, so the merchant's name never makes it a claim.
  *
  * ⚠️ No bare "co-op" (a housing association and a funeral director share the
  * name) and no bare "market". `NEVER_ALLOWABLE`'s docblock makes the same point:
@@ -91,9 +87,8 @@ export function matchAccountancy(text: string): string | null {
 }
 
 /**
- * The food-merchant entry that matched, or null. A match means SUPPRESS the
- * card — the group is still preserved in the review record as not included,
- * never as legally disallowed.
+ * The food-merchant entry that matched, or null. The historical function name
+ * is retained for callers; a match now places the card in Food.
  */
 export function matchSubsistenceSuppression(text: string): string | null {
   if (firstMatch(text, SUBSISTENCE_EXCEPTIONS) !== null) return null;

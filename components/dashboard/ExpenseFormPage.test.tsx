@@ -183,6 +183,28 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("includes an outright van purchase in the review total and names its source", () => {
+    const reviewForm = form();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+        vanPurchasePence={200_000}
+      />,
+    );
+    const summary = screen.getByLabelText("Your work costs summary");
+    expect(
+      within(summary).getByText(
+        `£${((reviewForm.draftTotalPence + 200_000) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}`,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(summary).getByText(
+        /Includes £2,000.00 for your van bought outright/,
+      ),
+    ).toBeTruthy();
+  });
   it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
     const built = buildExpenseForm({
       proposals: [
@@ -820,13 +842,13 @@ describe("ExpenseFormPage", () => {
         />,
       );
 
-      // The specimen holds three outstanding cards — the same three the
+      // The specimen now includes Food, so it holds four outstanding cards — the same four the
       // confirm message counts, which is the point of sharing one derivation.
-      expect(screen.getByText("3 things to check")).toBeTruthy();
+      expect(screen.getByText("4 things to check")).toBeTruthy();
       // Not the post-press message, which must still wait for the press.
       expect(
         screen.queryByText(
-          "3 questions still to answer. They’re in the list above.",
+          "4 questions still to answer. They’re in the list above.",
         ),
       ).toBeNull();
     });
@@ -893,7 +915,7 @@ describe("ExpenseFormPage", () => {
       expect(refresh).toHaveBeenCalled();
       expect(
         screen.getByText(
-          "3 questions still to answer. They’re in the list above.",
+          "4 questions still to answer. They’re in the list above.",
         ),
       ).toBeTruthy();
     });

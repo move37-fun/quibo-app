@@ -1055,6 +1055,39 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("saves one van's finance provider and rejects a purchase outside the tax year", async () => {
+    const finance = {
+      questionId: `van_details:${OWNED_VEHICLE.id}`,
+      kind: "van_details",
+      vehicleId: OWNED_VEHICLE.id,
+      onFinance: true,
+      financeProvider: "Close Brothers",
+      boughtMonth: null,
+      purchasePence: null,
+    };
+    const accepted = await POST(post({ leadId: "lead-1", answer: finance }));
+    expect(accepted.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: finance }),
+    );
+
+    saveAnswer.mockClear();
+    const outsideYear = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...finance,
+          onFinance: false,
+          financeProvider: null,
+          boughtMonth: "2024-05",
+          purchasePence: 695_000,
+        },
+      }),
+    );
+    expect(outsideYear.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
   it("rejects an acquisition cost on a car NOT bought this year", async () => {
     // A cost on a car bought earlier would be read as a pool balance it isn't.
     const res = await POST(

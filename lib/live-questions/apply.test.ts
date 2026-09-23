@@ -20,9 +20,15 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import { cardStatusFor } from "@/lib/expense-form/status";
-import { applyAnswers } from "./apply";
+import { applyAnswers as applyCurrentAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
 import { type Answer, questionId } from "./types";
+
+// These fixtures include historical car and multiple-vehicle cases. Their
+// claim logic remains available for saved returns; the live journey enforces
+// one van by default.
+const applyAnswers = (...args: Parameters<typeof applyCurrentAnswers>) =>
+  applyCurrentAnswers(args[0], args[1], args[2], args[3], args[4], false);
 
 function proposal(
   merchantKey: string,
@@ -1074,6 +1080,9 @@ describe("applyAnswers with more than one vehicle", () => {
   };
 
   it("leaves motor spend OUTSTANDING while nobody has said which vehicle it was for", () => {
+    expect(
+      applyCurrentAnswers([motor], [...mixed, accepted]).outstanding[0]?.kind,
+    ).toBe("vehicle_roster");
     // Neither claimed nor excluded. Claiming it would claim spend the mileage
     // rate already covers; excluding it would silently lose a real cost on the
     // actuals car. The customer is the only one who can say which.

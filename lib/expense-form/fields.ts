@@ -473,9 +473,25 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
         CHOICE_OPTIONS.toolsBusinessUse,
       );
 
-    // Never rendered — `isSuppressed` keeps this category off the page.
     case "subsistence":
-      return [];
+    case "travel":
+      return [
+        field(ctx, {
+          id: "business_use",
+          questionId: confirmQuestionIdFor(ctx),
+          label:
+            ctx.presentation === "subsistence"
+              ? "Were any of these meals for work travel?"
+              : "Were any of these payments for work travel?",
+          control: "choice",
+          help:
+            ctx.presentation === "subsistence"
+              ? `${found} Only meals while working away from your normal area may qualify. Regular lunches and household shopping do not. Tick eligible payments individually.`
+              : `${found} Tick only the journeys that were for work.`,
+          when: null,
+          options: CHOICE_OPTIONS.paymentWorkUse,
+        }),
+      ];
   }
 }
 

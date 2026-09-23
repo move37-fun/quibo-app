@@ -28,12 +28,13 @@ import {
   exclusionReasonFor,
 } from "./exclusion-reason";
 import { fieldsFor } from "./fields";
+import { matchSubsistenceSuppression } from "./matchers";
 import {
   applyWorkUse,
   asPrivateUsePercent,
   workUsePercentFromPrivate,
 } from "./percent";
-import { isSuppressed, presentationCategoryFor } from "./presentation-category";
+import { presentationCategoryFor } from "./presentation-category";
 import { cardStatusFor, type StatusResult } from "./status";
 import {
   ALWAYS_OPEN_CARD_ID,
@@ -177,6 +178,20 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
     // No group_work_amount is ever recorded for accommodation — the card has
     // no amount field at all (task 17 removed the unanswerable `trip_costs`
     // field; its own help text now points a subbie at "Anything else?").
+    amountFieldId: null,
+    all: "yes",
+    some: null,
+    none: "no",
+  },
+  travel: {
+    fieldId: "business_use",
+    amountFieldId: null,
+    all: "yes",
+    some: null,
+    none: "no",
+  },
+  subsistence: {
+    fieldId: "business_use",
     amountFieldId: null,
     all: "yes",
     some: null,
@@ -629,6 +644,9 @@ function excludedCard(
   // "is it asked below?" against the same set `buildExpenseForm` already built.
   caseOutstandingQuestionIds: ReadonlySet<string>,
 ): ExpenseCard {
+  const food =
+    reason === "personal" &&
+    matchSubsistenceSuppression(p.group.exampleDescription) !== null;
   const fields = withCategoryAnswers(
     fieldsFor({
       presentation: "other",
@@ -657,9 +675,9 @@ function excludedCard(
   );
   return {
     id: p.group.merchantKey,
-    presentationCategory: "other",
-    claimCategory: "other",
-    title: p.group.exampleDescription,
+    presentationCategory: food ? "subsistence" : "other",
+    claimCategory: food ? "travel_and_subsistence" : "other",
+    title: food ? "Food" : p.group.exampleDescription,
     merchants: [p.group.exampleDescription],
     groups: [p.group],
     statementTotalPence: p.group.totalPence,
@@ -958,19 +976,6 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     }
 
     const presentation = presentationCategoryFor(claimCategory, p.group);
-    // Suppressed: no card at all. The group is still preserved in the review
-    // record as NOT INCLUDED — never as legally disallowed.
-    //
-    // ⚠️ ONLY FOR A GENUINE `proposed` PROPOSAL. Suppression exists to keep
-    // routine food-and-shopping noise off the page; a group the
-    // customer has explicitly RESCUED out of `personal`/`unplaceable`/
-    // `never_allowable` into a suppressed-looking category is not noise —
-    // it is a correction they made on purpose, and suppressing it here would
-    // vanish that claim from the page while `applyAnswers` still confirms
-    // it, the same failure mode as the motor case above. Plain `proposed`
-    // suppression (a subsistence merchant nobody has touched) is unchanged.
-    if (p.outcome.kind === "proposed" && isSuppressed(presentation)) continue;
-
     // Resolved ONCE and used by all three consumers below — the prefill, the
     // stale-answer suggestion, and the field the card writes to — so the id
     // read back can never drift from the id written. That drift is exactly
@@ -1175,7 +1180,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       status.status === "excluded"
         ? vehicleCardExclusionReason(groups, motorExclusionReasons)
         : null;
-    const fields = fieldsFor({
+    const vehicleFields = fieldsFor({
       presentation: "vehicle",
       // A vehicle card's fields never key on a merchant — the empty string
       // is deliberate, not a placeholder standing in for a real key.
@@ -1197,6 +1202,44 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // reached through the group's own card and never through this one.
       rescued: false,
     });
+    const groupConfirmFields: CardField[] = proposals.flatMap((proposal) => {
+      if (
+        vehicleExclusionReason === "claimed_elsewhere" ||
+        proposal.outcome.kind !== "proposed" ||
+        !groups.some(
+          (group) => group.merchantKey === proposal.group.merchantKey,
+        )
+      )
+        return [];
+      const id = confirmQuestionIdForOutcome(
+        proposal.outcome,
+        proposal.group.merchantKey,
+      );
+      const answer = byId.get(id);
+      return [
+        {
+          id: `motor_confirm:${proposal.group.merchantKey}`,
+          questionId: id,
+          label: `Were any ${proposal.group.exampleDescription} payments for your van?`,
+          control: "choice" as const,
+          help: "Select each work payment below. Any payment you leave unticked stays out of your claim.",
+          when: null,
+          options: [
+            { value: "yes", label: "Yes" },
+            { value: "no", label: "No" },
+          ],
+          answer:
+            answer?.kind === "confirm_batch" || answer?.kind === "confirm_group"
+              ? {
+                  kind: "choice" as const,
+                  value: answer.accepted ? "yes" : "no",
+                }
+              : null,
+          suggestion: null,
+        },
+      ];
+    });
+    const fields = [...vehicleFields, ...groupConfirmFields];
 
     cards.push({
       id: vehicle?.id ?? "vehicle",

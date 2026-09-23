@@ -51,6 +51,20 @@ export const FORM_COPY = {
     "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
   /**
+   * What qualifies as a work food cost, shown on the Food group's tooltip and
+   * again inside the panel where the payments are actually ticked.
+   *
+   * ⚠️ ONE CONSTANT, TWO SURFACES, DELIBERATELY. The two used to be separate
+   * literals in `CategoryCardGroup`, which is the drift this object's own
+   * `allAnswered` comment argues against: subsistence is the grey area Aaron
+   * flagged, so the sentence a subbie reads before opening the group and the
+   * one they read while selecting payments must not be able to disagree.
+   * The panel adds the instruction; the qualification itself stays here.
+   */
+  foodQualifies:
+    "Meals while working away from your normal area may qualify. Regular lunches and household shopping do not.",
+  foodSelectHint: "Select each eligible payment.",
+  /**
    * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
    * cards by category rather than by status (`ExpenseFormPage`), which deleted
    * the "Still being checked" section these two headed. Kept because
@@ -205,18 +219,9 @@ export const FORM_COPY = {
   // add it again. Say where it went.
   claimedElsewhere:
     "This is already included a different way (through the mileage rate or the working-from-home rate), so we've left it out here to avoid claiming it twice.",
-  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
-  // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
-  // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
-  // so a subbie reading that question had nowhere to put an answer. Linking
-  // the trip's own parsed food and travel lines is a separate PR (spec §8);
-  // until then "Anything else?" is the honest route — named here via the
-  // SAME `ANYTHING_ELSE` constant `anythingElse` above is built from (not a
-  // `{placeholder}` substituted elsewhere: unlike `denyListWarning`'s
-  // `{matched}`, which defers to a per-card runtime value `fields.ts` cannot
-  // know, this value is fully known here, statically, so there is nothing to
-  // defer), so the two strings cannot drift apart.
-  accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+  // Travel and Food have their own payment lists. This copy also gives a route
+  // for a cost that did not appear on a statement at all.
+  accommodationTripCosts: `Check any matching travel and Food payments in their sections. For costs we missed, use “${ANYTHING_ELSE}” below.`,
   // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
   // figure we could not use blanked BOTH linked boxes on every keystroke past
   // the limit and said nothing, so a subbie who remembers a bigger real spend
@@ -252,9 +257,8 @@ export const CARD_TITLES: Record<PresentationCategory, string> = {
   vehicle: "Vehicle costs",
   accountancy: "Accountant",
   accommodation: "Overnight stay",
-  // Never rendered — a suppressed card produces no view. Present so the review
-  // record can name the group as not included.
-  subsistence: "Food & shopping",
+  travel: "Travel",
+  subsistence: "Food",
   other: "Other work costs",
 };
 
@@ -327,14 +331,15 @@ export const CHOICE_OPTIONS = {
     { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
-  vehicleKind: [
-    { value: "van", label: "A van" },
-    { value: "car", label: "A car" },
-  ],
+  vehicleKind: [{ value: "van", label: "A van" }],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
     { value: "not_sure", label: "Not sure yet" },
+  ],
+  paymentWorkUse: [
+    { value: "yes", label: "Yes, some were for work" },
+    { value: "no", label: "No, none were for work" },
   ],
   /**
    * The phone card's confirmation. Two states only, plus "not sure": the work

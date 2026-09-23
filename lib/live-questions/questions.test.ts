@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { Vehicle } from "./method-lock";
-import { buildQuestions } from "./questions";
+import { buildQuestions as buildCurrentQuestions } from "./questions";
 import { type Answer, questionId } from "./types";
+
+// The historical car and multiple-vehicle calculation paths remain readable
+// for already-saved cases. New journey calls use the default one-van gate.
+const buildQuestions = (...args: Parameters<typeof buildCurrentQuestions>) =>
+  buildCurrentQuestions(args[0], args[1], args[2], args[3], args[4], false);
 
 function proposal(merchantKey: string, outcome: Proposal["outcome"]): Proposal {
   return asProposal({
@@ -103,6 +108,11 @@ describe("buildQuestions", () => {
   });
 
   it("asks a method for each rostered vehicle once the roster is known", () => {
+    expect(
+      buildCurrentQuestions([motor], [rosterAnswer(VAN, CAR)], []).map(
+        (q) => q.kind,
+      ),
+    ).toEqual(["vehicle_roster"]);
     const questions = buildQuestions([motor], [rosterAnswer(VAN, CAR)], []);
     expect(questions.map((q) => q.kind)).toEqual([
       "motor_method",
@@ -1167,22 +1177,18 @@ describe("the vehicle roster is unconditional", () => {
     );
   });
 
-  it("still refuses the no-vehicle answer when there IS motor spend", () => {
-    // That spend has to belong to something, so the way out is not offered...
+  it("accepts no van even when statements contain motor payments", () => {
     const roster = buildQuestions([motor], []).find(
       (q) => q.kind === "vehicle_roster",
     );
-    expect(roster).toMatchObject({ allowNone: false });
+    expect(roster).toMatchObject({ allowNone: true });
 
-    // ...and an empty roster posted anyway is self-healing: asked again rather
-    // than accepted, so the fuel can never be stranded unattributable. This is
-    // what lets the API accept an empty roster without itself checking for
-    // motor spend.
+    // Motor payments stay out of the claim under the customer's no-van answer.
     expect(
       buildQuestions([motor], [noVehicles]).some(
         (q) => q.kind === "vehicle_roster",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("carries a car to its capital-allowance questions on ZERO bank lines", () => {

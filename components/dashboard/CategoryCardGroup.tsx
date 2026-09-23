@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -8,6 +8,11 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
@@ -66,6 +71,8 @@ export interface CategoryCardGroupProps {
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   ledgerRows?: readonly LedgerRow[];
   ownership: AnswerOwnership;
+  paymentSelection?: boolean;
+  financeProvider?: string | null;
 }
 
 export function CategoryCardGroup({
@@ -77,6 +84,8 @@ export function CategoryCardGroup({
   onSavePair,
   ledgerRows,
   ownership,
+  paymentSelection = false,
+  financeProvider = null,
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
@@ -95,6 +104,15 @@ export function CategoryCardGroup({
   // the shape used to flip; that latch is gone, and with it the one
   // render-phase ref mutation in this file.
   const flatten = cards.length === 1;
+
+  // ⛔ KEYED OFF THE PRESENTATION CATEGORY, NEVER OFF `title`. `title` is
+  // `CARD_TITLES[presentation]`, display copy that has already been renamed
+  // once this release ("Food & shopping" to "Food"); matching it by string
+  // means the next rename silently drops the guidance on the one grey-area
+  // category that most needs it, with nothing failing to say so.
+  const isFood = cards.some(
+    (card) => card.presentationCategory === "subsistence",
+  );
 
   // ⚠️ NEVER AN EMPTY STRING. A closed row showing only a title and a total
   // reads as a static summary line rather than a control, which is what the
@@ -153,6 +171,8 @@ export function CategoryCardGroup({
       onSavePair={onSavePair}
       ledgerRows={ledgerRows}
       ownership={ownership}
+      paymentSelection={paymentSelection}
+      financeProvider={financeProvider}
       // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
       // category title (`CARD_TITLES[presentationCategory]`), so repeating it
       // under this group's own trigger is pure noise — but a VEHICLE card
@@ -173,22 +193,65 @@ export function CategoryCardGroup({
           exists. Same coupling here.
           An explicit `aria-label` because the two spans concatenate without
           whitespace, so the computed name was "Boots & clothing1 to answer". */}
-      <CollapsibleTrigger
-        className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <ChevronDown
-            aria-hidden
-            className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
-          />
-          <span className="truncate">{title}</span>
-        </span>
-        <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
-          {merchantSummary} · {statusSummary} · {formatPence(total)}
-        </span>
-      </CollapsibleTrigger>
+      {/* ⛔ THE TOOLTIP TRIGGER IS A SIBLING OF THE COLLAPSIBLE TRIGGER, NEVER A
+          CHILD OF IT. Both render a <button>, and a button inside a button is
+          invalid HTML that React will not nest reliably — the inner one
+          swallows the click, so tapping "what counts?" would toggle the panel
+          instead of explaining anything. */}
+      <div className="flex items-center gap-1">
+        <CollapsibleTrigger
+          // ⛔ THE HOOK `ExpenseFormPage` FOCUSES ITS OUTSTANDING CATEGORY BY.
+          // It used to find this with `:scope > [data-slot=
+          // "collapsible-trigger"]`, a DIRECT child of the group — which the
+          // tooltip's wrapper below silently broke, leaving the Confirm button
+          // focusing nothing (the exact dead-button report that focus move
+          // exists to answer). An explicit marker survives re-wrapping, and
+          // unlike the direct-child form it still cannot match the merchant
+          // disclosures nested deeper in the panel, because only this trigger
+          // carries it.
+          data-category-trigger=""
+          className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <ChevronDown
+              aria-hidden
+              className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
+            />
+            <span className="truncate">{title}</span>
+          </span>
+          <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
+            {merchantSummary} · {statusSummary} · {formatPence(total)}
+          </span>
+        </CollapsibleTrigger>
+        {/* ⚠️ A REAL TOOLTIP, NOT A `title` ATTRIBUTE. This journey arrives by
+            WhatsApp and is read on a phone, where a native `title` never
+            appears at all — and on the trigger it sat on, its own `aria-label`
+            overrode it for screen readers too, so the guidance reached nobody.
+            Base UI opens this popup on tap as well as hover and focus. */}
+        {isFood ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={`What counts as ${title}?`}
+                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 shrink-0 cursor-pointer rounded-md p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-3"
+                >
+                  <Info aria-hidden className="size-4" />
+                </button>
+              }
+            />
+            <TooltipContent>{FORM_COPY.foodQualifies}</TooltipContent>
+          </Tooltip>
+        ) : null}
+      </div>
       <CollapsibleContent className="flex flex-col gap-4 pt-2">
+        {isFood ? (
+          <p className="text-muted-foreground px-2 text-sm">
+            {FORM_COPY.foodQualifies} {FORM_COPY.foodSelectHint}
+          </p>
+        ) : null}
         {cards.map((card) => (
           <MerchantSection key={card.id} card={card} flatten={flatten}>
             {view(card)}

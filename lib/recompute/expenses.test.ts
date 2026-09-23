@@ -89,6 +89,67 @@ function privateUseAnswer(
 }
 
 describe("computeExpenseComponents", () => {
+  it("counts an outright van purchase once at the van's work-use share", () => {
+    const van = { id: "van-1", label: "White Transit", kind: "van" as const };
+    const purchase: Answer = {
+      questionId: "van_details:van-1",
+      kind: "van_details",
+      vehicleId: van.id,
+      onFinance: false,
+      financeProvider: null,
+      boughtMonth: "2025-09",
+      purchasePence: 695_000,
+    };
+    const base: Answer[] = [
+      rosterAnswer([van]),
+      methodAnswer(van.id, "actuals"),
+      privateUseAnswer(van.id, 20),
+    ];
+    const outright = computeExpenseComponents(
+      emptyApplied(),
+      [...base, purchase],
+      "2025/26",
+      12,
+    );
+    expect(outright.vanPurchasePence).toBe(556_000);
+    expect(outright.totalPence).toBe(556_000);
+
+    const financed = computeExpenseComponents(
+      emptyApplied(),
+      [
+        ...base,
+        {
+          ...purchase,
+          onFinance: true,
+          financeProvider: "Close Brothers",
+          boughtMonth: null,
+          purchasePence: null,
+        },
+      ],
+      "2025/26",
+      12,
+    );
+    expect(financed.vanPurchasePence).toBe(0);
+    const beforeYear = computeExpenseComponents(
+      emptyApplied(),
+      [...base, { ...purchase, boughtMonth: "before", purchasePence: null }],
+      "2025/26",
+      12,
+    );
+    expect(beforeYear.vanPurchasePence).toBe(0);
+    const mileage = computeExpenseComponents(
+      emptyApplied(),
+      [
+        rosterAnswer([van]),
+        methodAnswer(van.id, "mileage"),
+        privateUseAnswer(van.id, 20),
+        purchase,
+      ],
+      "2025/26",
+      12,
+    );
+    expect(mileage.vanPurchasePence).toBe(0);
+  });
   it("includes CIS materials only after an explicit customer claim", () => {
     const declared: Answer = {
       questionId: "cis_materials_declared",

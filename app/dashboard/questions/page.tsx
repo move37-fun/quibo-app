@@ -52,6 +52,7 @@ import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { VanSetup } from "@/components/upload/VanSetup";
 import { isBillingEligible } from "@/config/billing";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -82,8 +83,10 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
 
 export const dynamic = "force-dynamic";
 
@@ -362,6 +365,11 @@ export default async function QuestionsPage({
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+  const vanSetup = vanSetupState(scopedAnswers, knownVehicles);
+  const vanPurchasePence = vanPurchaseClaimPence(
+    scopedAnswers,
+    selectedCase.taxYear ?? "",
+  );
 
   // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
   // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
@@ -474,10 +482,27 @@ export default async function QuestionsPage({
     // `changePanel` is withheld then.
     const correctionForm = alreadyAuthorized ? null : (
       <div id="expense-review">
+        {vanSetup.decided ? (
+          <VanSetup
+            ownership={sessionOwnership}
+            van={vanSetup.van}
+            decided={vanSetup.decided}
+            privateUsePercent={vanSetup.privateUsePercent}
+            details={vanSetup.details}
+            taxYear={selectedCase.taxYear}
+          />
+        ) : null}
         <ExpenseFormPage
           ownership={sessionOwnership}
           form={expenseForm}
           ledgerRows={ledgerRows}
+          presentation="review"
+          vanPurchasePence={vanPurchasePence}
+          financeProvider={
+            vanSetup.details?.onFinance
+              ? vanSetup.details.financeProvider
+              : null
+          }
         />
       </div>
     );
@@ -727,10 +752,27 @@ export default async function QuestionsPage({
         batchId={sourceBatchId}
         fileNames={sourceFileNames}
       >
+        {vanSetup.decided ? (
+          <VanSetup
+            ownership={sessionOwnership}
+            van={vanSetup.van}
+            decided={vanSetup.decided}
+            privateUsePercent={vanSetup.privateUsePercent}
+            details={vanSetup.details}
+            taxYear={selectedCase.taxYear}
+          />
+        ) : null}
         <ExpenseFormPage
           ownership={sessionOwnership}
           form={expenseForm}
           ledgerRows={ledgerRows}
+          presentation="review"
+          vanPurchasePence={vanPurchasePence}
+          financeProvider={
+            vanSetup.details?.onFinance
+              ? vanSetup.details.financeProvider
+              : null
+          }
         />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches

@@ -240,7 +240,7 @@ describe("QuestionRunner", () => {
     expect(input.value).toBe("");
   });
 
-  it("names each vehicle the customer lists, and posts null ids for new ones", () => {
+  it("names the single work van and posts a null id for a new one", () => {
     // Ids are minted by the API, never by the client — the method lock hangs
     // off them, so a client-supplied id would let one customer's regulated
     // choice be recorded against another's vehicle.
@@ -258,22 +258,20 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
+    fireEvent.click(screen.getByText("Yes"));
     fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
-      target: { value: "Blue Astra" },
+      target: { value: "White Transit" },
     });
-    // No kind is pre-selected — it must be chosen explicitly, see the next test.
-    fireEvent.click(screen.getByText("Car"));
-    fireEvent.click(screen.getByText("Add"));
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      vehicles: [{ id: null, label: "Blue Astra", kind: "car" }],
+      vehicles: [{ id: null, label: "White Transit", kind: "van" }],
     });
   });
 
-  it("refuses to add a vehicle until its kind is chosen", () => {
+  it("requires a yes or no van answer, while the nickname is optional", () => {
     // NO default segment: car and van now decide a capital allowance, not just
     // a mileage rate, so pre-selecting either would state something the
     // customer never said — the same reasoning as SegmentedRadio's own
@@ -291,17 +289,14 @@ describe("QuestionRunner", () => {
         onAnswer={async () => true}
       />,
     );
-    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
-      target: { value: "Blue Astra" },
-    });
-    const addButton = () => screen.getByText("Add") as HTMLButtonElement;
-    expect(addButton().disabled).toBe(true);
-
-    fireEvent.click(screen.getByText("Van or pickup"));
-    expect(addButton().disabled).toBe(false);
+    const continueButton = () =>
+      screen.getByText("Continue") as HTMLButtonElement;
+    expect(continueButton().disabled).toBe(true);
+    fireEvent.click(screen.getByText("Yes"));
+    expect(continueButton().disabled).toBe(false);
   });
 
-  it("lets a returning subbie tick a vehicle they already told us about", () => {
+  it("keeps a returning subbie's existing van id", () => {
     // THIS TICK IS the "same vehicle as last year?" answer — it is what carries
     // the method lock forward to the right van rather than to the person.
     const onAnswer = vi.fn(async () => true);
@@ -318,7 +313,7 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByText("Yes"));
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
@@ -334,7 +329,7 @@ describe("QuestionRunner", () => {
   // Continue is disabled until a vehicle is listed, so without this button a
   // subbie with no vehicle sits on a dead-end screen — which is exactly why the
   // roster used to be gated on categorised motor spend.
-  it("lets a subbie with no vehicle say so when allowNone is set", () => {
+  it("lets a subbie say they have no van", () => {
     const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
@@ -352,9 +347,8 @@ describe("QuestionRunner", () => {
 
     // By ROLE, not by text: the card's description mentions the same words, so
     // a text query matches two nodes.
-    fireEvent.click(
-      screen.getByRole("button", { name: /didn't use a vehicle/i }),
-    );
+    fireEvent.click(screen.getByText("No"));
+    fireEvent.click(screen.getByText("Continue"));
 
     // An EMPTY roster is the answer — a settled "no", not a skipped question.
     expect(onAnswer).toHaveBeenCalledWith({
@@ -367,7 +361,7 @@ describe("QuestionRunner", () => {
   // The mirror: with motor spend on the case that spend has to belong to a
   // vehicle, so the way out is not offered. Rendering it anyway would let a
   // subbie strand their own fuel unattributable.
-  it("hides the no-vehicle way out when allowNone is false", () => {
+  it("offers the no-van answer even when the statements have motor payments", () => {
     render(
       <QuestionRunner
         questions={[
@@ -382,15 +376,13 @@ describe("QuestionRunner", () => {
       />,
     );
 
-    expect(
-      screen.queryByRole("button", { name: /didn't use a vehicle/i }),
-    ).toBeNull();
+    expect(screen.getByText("No")).toBeTruthy();
   });
 
   // The question that stops a rider being paid at the car rate. Without it the
   // roster would record a motorcycle as a van and recompute would price its
   // miles at 45p against HMRC's 24p.
-  it("records a motorcycle as such when the rider picks that segment", () => {
+  it("offers only the one-van journey", () => {
     const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
@@ -406,17 +398,15 @@ describe("QuestionRunner", () => {
       />,
     );
 
-    fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: "Honda" },
-    });
-    fireEvent.click(screen.getByText("Motorcycle"));
-    fireEvent.click(screen.getByText("Add"));
+    expect(screen.queryByText("Car")).toBeNull();
+    expect(screen.queryByText("Motorcycle")).toBeNull();
+    fireEvent.click(screen.getByText("Yes"));
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      vehicles: [{ id: null, label: "Honda", kind: "motorcycle" }],
+      vehicles: [{ id: null, label: "Your van", kind: "van" }],
     });
   });
 
@@ -1483,9 +1473,8 @@ describe("QuestionRunner back-navigation", () => {
       />,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /didn't use a vehicle/i }),
-    );
+    fireEvent.click(screen.getByText("No"));
+    fireEvent.click(screen.getByText("Continue"));
 
     // The next question arrives, and there is nothing on the Back path.
     await screen.findByRole("spinbutton");

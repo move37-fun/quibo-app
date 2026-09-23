@@ -165,7 +165,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
   },
   {
     id: "travel_and_subsistence",
-    label: "Travel & subsistence",
+    label: "Travel, accommodation & food",
     rule: "Allowable, and a grey area. Where it is derived from bank statements, include it and ask the customer to confirm.",
     hint: "Train, bus, tram and taxi fares, congestion and toll charges, overnight accommodation for a job, food while working away.",
     needsCustomerApportionment: false,

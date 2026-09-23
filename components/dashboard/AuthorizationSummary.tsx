@@ -329,6 +329,11 @@ export function AuthorizationSummary({
       label: "Vehicle running costs",
       pence: result.expenses.missingVehiclePence,
     },
+    {
+      key: "van-purchase",
+      label: "Van bought outright (work-use share)",
+      pence: result.expenses.vanPurchasePence ?? 0,
+    },
   ].filter((a) => a.pence > 0);
 
   /**
