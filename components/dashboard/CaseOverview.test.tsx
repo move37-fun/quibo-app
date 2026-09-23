@@ -35,7 +35,7 @@ describe("CaseOverview", () => {
 
   it("points an AUTHORISED case at its prepared return", () => {
     // The second break: /dashboard/return's only link used to be gated on
-    // AuthorisationFlow's in-memory `state === "done"`, so authorising and
+    // AuthorizationFlow's in-memory `state === "done"`, so authorising and
     // closing the tab lost the return for good. Now it comes from the
     // authorisation artefact, which survives a reload.
     render(
@@ -43,7 +43,7 @@ describe("CaseOverview", () => {
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
-        authorised
+        authorized
         preparedReturnHref="/dashboard/return?case=lead-9"
       />,
     );
@@ -60,7 +60,7 @@ describe("CaseOverview", () => {
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
-        authorised
+        authorized
         preparedReturnHref={null}
       />,
     );
@@ -111,7 +111,7 @@ describe("CaseOverview", () => {
     // (lib/live-questions/questions.ts). Gating this card on proposalCount > 0
     // instead used to hide such a question's only route in behind "nothing to
     // answer right now" for every case nobody has run categorise on — which is
-    // every case while EXPENSE_CATEGORISE_ENABLED defaults off.
+    // every case while EXPENSE_CATEGORIZE_ENABLED defaults off.
     render(
       <CaseOverview
         leadId="lead-7"

@@ -14,10 +14,19 @@
  * used to read "INTRODUCTORY_FEE_AMOUNT is £10 and is the ONLY reachable price … never
  * mention the £49/£99 bands here". Rich ended the £10 launch offer in the Gmail thread
  * "Update", so the bands are now what a new lead is assigned and the £10 is what no new
- * lead can reach — the exact reverse. This panel is the ONLY customer-facing surface that
- * names a price, so leaving it on the old constant would have quoted £10 to a subbie who
- * is then charged £49 or £99. Read the bands from config (never hardcode a figure) and
- * keep them in step with app/terms/page.tsx, which publishes the same two.
+ * lead can reach — the exact reverse. Leaving it on the old constant would have quoted £10
+ * to a subbie who is then charged £49 or £99. Read the bands from config (never hardcode a
+ * figure).
+ *
+ * ⛔ THIS IS NOT THE ONLY SURFACE THAT NAMES A PRICE, AND SAYING SO HERE FOR THREE WEEKS IS
+ * WHAT MADE CLAUDE.md AND .claude/rules/billing.md REPEAT IT (corrected 16 Sep 2026). Four
+ * customer-facing surfaces publish the price list and all four move together: this panel,
+ * app/terms/page.tsx §2, app/page.tsx's FAQ answer, and components/TrustStrip.tsx's "Fixed
+ * fee from £49". ⚠️ Only this one reads config — the other three are hard-coded literals, so
+ * changing a constant moves this panel and nothing else. The close
+ * (app/upload/[token]/return, CardMandateForm, AuthorizationFlow) is a different kind and is
+ * NOT on that list: it shows this customer's own stored payments.amount_pence via
+ * feeToShowPence, which cannot re-derive a band.
  *
  * VALUE BEFORE PRICE, on purpose: the three steps say what the subbie gets before the fee
  * is named, and the fee is named with its trigger ("only when your return is ready") so
@@ -67,14 +76,6 @@ import { formatGBP } from "@/lib/format";
 // (nullable — an unknown token or a lead with no email on file gets the same
 // non-distinguishing { ok: true, maskedEmail: null } shape, by design, so this
 // state has to render sensibly with nothing to show).
-//
-// ⚠️ A SECOND COPY EXISTS: `SignInLinkState` in
-// components/calculator/steps/DoneStep.tsx, which points back here. Same route, same
-// outcomes — so if you change this union, or the copy for any of these states, or the
-// `rate_limited`-before-`!ok` branch order in the fetch below (load-bearing: the cap
-// clears itself within the hour and a generic failure would send someone to support),
-// change it there too. Kept as two copies on purpose; extracting a shared module was
-// reviewed and declined.
 type SendState =
   | { kind: "idle" }
   | { kind: "sending" }
@@ -91,8 +92,7 @@ export function NextStepsPanel({
    * Whether the customer dashboard (and its sign-in surface) exists in this
    * environment. Evaluated SERVER-side in app/upload/[token]/page.tsx
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled through CisUploadForm, exactly
-   * like DoneStep's and LoginForm's own `accountsEnabled` — never read from
-   * client env.
+   * like LoginForm's own `accountsEnabled` — never read from client env.
    *
    * Absent/false ⇒ no button at all: pressing "See my refund" would send a real
    * email pointing at a route that 404s, which is worse than not offering it.
@@ -116,6 +116,8 @@ export function NextStepsPanel({
         error?: string;
         maskedEmail?: string | null;
       };
+      // Checked BEFORE `!json.ok`, load-bearing: the cap clears itself within the hour, and
+      // a generic failure would send someone to support for something that fixes itself.
       if (json.error === "rate_limited") {
         setState({ kind: "rateLimited" });
         return;
@@ -133,7 +135,7 @@ export function NextStepsPanel({
   return (
     <div className="border-border bg-card rounded-3xl border p-8 shadow-sm shadow-black/5">
       <h2 className="text-xl font-bold">
-        Got them — here&apos;s what happens next
+        Got them. Here&apos;s what happens next
       </h2>
       <ol className="text-muted-foreground mt-5 space-y-3 text-sm">
         <li>
@@ -147,7 +149,7 @@ export function NextStepsPanel({
           <span className="text-foreground font-semibold">
             2. You answer a few questions.
           </span>{" "}
-          A handful of things only you know — your van, working from home,
+          A handful of things only you know: your van, working from home,
           materials.
         </li>
         <li>
@@ -170,7 +172,7 @@ export function NextStepsPanel({
           sales close rather than an answer. */}
       <p className="text-muted-foreground mt-5 text-sm">
         Your documents are saved against your claim, and the link we sent you
-        stays live for 90 days — so you can come back any time, with nothing to
+        stays live for 90 days, so you can come back any time, with nothing to
         keep open and nothing to send twice.
       </p>
 
@@ -188,15 +190,15 @@ export function NextStepsPanel({
         It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
         {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
         {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
-        when your return is ready — the moment we hand you the completed return
+        when your return is ready: the moment we hand you the completed return
         to file with HMRC. If we never produce one, you pay nothing.
       </p>
 
       {!accountsEnabled ? (
         // Dashboard dark: no button, no promise of a destination that doesn't
-        // exist. Mirrors DoneStep's own fallback for the same flag.
+        // exist.
         <p className="text-muted-foreground mt-6 text-sm">
-          We&apos;ll be in touch to take you through the rest — keep an eye on
+          We&apos;ll be in touch to take you through the rest. Keep an eye on
           your email, and check your junk folder if you don&apos;t see it.
         </p>
       ) : state.kind === "sent" ? (
@@ -210,7 +212,7 @@ export function NextStepsPanel({
         </p>
       ) : state.kind === "rateLimited" ? (
         <p className="mt-6 text-sm" role="status">
-          We&apos;ve sent a few of these just now — give it a minute and try
+          We&apos;ve sent a few of these just now. Give it a minute and try
           again.
         </p>
       ) : (

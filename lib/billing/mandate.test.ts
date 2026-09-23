@@ -232,3 +232,67 @@ describe("createMandate — one Stripe Customer per person", () => {
     );
   });
 });
+
+/**
+ * The token path (Stage 4): the holder of an upload link saves a card without
+ * ever signing in, so there is no verified profile to attach the mandate to.
+ *
+ * ⛔ Resolving one from the lead's email instead is forbidden, which is why
+ * `profileId` is NULL here rather than looked up: `createCustomerAccount`
+ * reports success for an account that already exists, so one mistyped address
+ * at capture would attach a stranger's card record to this claim.
+ */
+describe("createMandate — no profile to attach the mandate to", () => {
+  it("does not look up a Customer to reuse when there is no profile to key on", async () => {
+    const result = await createMandate({
+      leadId: "lead-1",
+      profileId: null,
+      claimPence: 82_900,
+    });
+
+    // THE assertion. `customerForProfile(null)` would be a lookup against a
+    // column whose nulls belong to unrelated leads, so the answer it returned
+    // would be some other subbie's Stripe Customer.
+    expect(h.paymentStore.customerForProfile).not.toHaveBeenCalled();
+    // And the mandate still completes, on a freshly minted Customer — skipping
+    // the reuse lookup must not turn into skipping the Customer.
+    expect(result.ok).toBe(true);
+    expect(h.stripeMock.customers.create).toHaveBeenCalled();
+  });
+
+  it("traces the Customer back to the lead, and invents no profile id for it", async () => {
+    await createMandate({
+      leadId: "lead-1",
+      profileId: null,
+      claimPence: 82_900,
+    });
+
+    expect(h.stripeMock.customers.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          // The only id a Stripe-side human can trace this Customer by, since
+          // there is no profile.
+          leadId: "lead-1",
+          // ⚠️ EMPTY STRING, NEVER THE TEXT "null". Stripe metadata values must
+          // be strings, so a `String(input.profileId)` would write a profile id
+          // that reads as real and resolves to nothing.
+          profileId: "",
+        }),
+      }),
+    );
+  });
+
+  it("writes no profile id onto the payment row", async () => {
+    await createMandate({
+      leadId: "lead-1",
+      profileId: null,
+      claimPence: 82_900,
+    });
+
+    const [mandate] = h.paymentStore.createMandate.mock.calls[0];
+    // `?? null` rather than `toBeUndefined`: the store already coerces an absent
+    // profile to NULL, so either is correct, while the string "null" is the
+    // failure this pins and would pass a looser check.
+    expect(mandate.profileId ?? null).toBeNull();
+  });
+});

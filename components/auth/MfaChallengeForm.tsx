@@ -14,6 +14,7 @@
  * fetching it here keeps the page from carrying one more prop for no gain.
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -112,6 +113,22 @@ export function MfaChallengeForm({
       >
         {status === "verifying" ? "Verifying…" : "Verify"}
       </Button>
+      {/* ⛔ THE ONLY WAY OUT OF A REAL LOCKOUT, SO IT IS ALWAYS RENDERED.
+          The no-factor branch above tells the customer to "get in touch", and
+          recovery genuinely is a human step: Supabase issues no recovery codes,
+          so an admin has to clear the factor. Until this link existed there was
+          nothing on the screen to press, on the one screen a customer reaches
+          when they cannot sign in to their own claim at all.
+
+          Not conditional on `message`: someone whose authenticator is simply
+          gone never gets an error to read, because they never submit a code. */}
+      <p className="text-sm text-muted-foreground">
+        Lost your authenticator app?{" "}
+        <Link href="/contact" className="underline">
+          Get in touch
+        </Link>{" "}
+        and we will check who you are and get you back in.
+      </p>
     </form>
   );
 }

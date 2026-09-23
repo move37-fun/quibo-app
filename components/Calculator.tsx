@@ -1,31 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { DoneCaseProgress } from "@/components/calculator/DoneCaseProgress";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
-import {
-  DoneStep,
-  type SignInLinkState,
-} from "@/components/calculator/steps/DoneStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
-import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
-import { DeclarationGate } from "@/components/declaration/DeclarationGate";
-import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
-import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
-import {
-  LEAVE_PREPARE_RETURN_WARNING,
-  PrepareReturnForm,
-} from "@/components/file-help/PrepareReturnForm";
-import { Button } from "@/components/ui/button";
+import { JourneyRailClient } from "@/components/journey/JourneyRailClient";
 import { Card } from "@/components/ui/card";
-import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -43,7 +28,6 @@ import {
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import { parseMoney } from "@/lib/format";
-import { getOrCreateFunctionalSessionId } from "@/lib/session";
 
 /* ------------------------------------------------------------------ */
 /* Container                                                           */
@@ -54,7 +38,6 @@ export function Calculator({
   expenseRate,
   town,
   paperPostEnabled,
-  accountsEnabled,
 }: {
   trade: Trade;
   /**
@@ -70,13 +53,16 @@ export function Calculator({
   /**
    * Staging-only gate for the paper-post PII flow. Evaluated SERVER-SIDE in page.tsx
    * (readEnv of PAPER_POST_FLOW_ENABLED) and prop-drilled here — never read from client
-   * env. Absent/false ⇒ the "prepare my return" CTA and step are not rendered at all.
+   * env. Still feeds the journey rail's `formReachable` below even though the calculator
+   * itself no longer renders anything behind this gate; the prepared-return step it used
+   * to unlock lives on the dashboard and the upload-token page now.
    */
   paperPostEnabled?: boolean;
   /**
-   * Whether self-serve accounts exist. Same server-side-only treatment as
-   * `paperPostEnabled` (CUSTOMER_DASHBOARD_ENABLED, read in page.tsx), because a
-   * client-read flag would offer a /signup that 404s.
+   * Whether self-serve accounts exist. NOT read by the calculator any more — the
+   * sign-in-link CTA this gated was removed with the rest of the post-capture UI —
+   * but still accepted here (rather than removed from the type) because page.tsx
+   * passes it and JSX prop checking would otherwise reject that call site.
    */
   accountsEnabled?: boolean;
 }) {
@@ -92,36 +78,52 @@ export function Calculator({
   // inside `track()` (and only with consent), and the functional `qb_sid` is
   // minted at capture by CaptureStep. See lib/session.ts.
   //
-  // Set once the lead is captured; needed to bind the bank-statement upload step to it.
-  const [leadId, setLeadId] = useState<string | null>(null);
-  // True once a lead has been captured. Distinct from leadId, which stays null when a
-  // capture returns no id (see onCaptured) — the flow still moved past capture, and a
-  // restore has to know that.
-  const [captured, setCaptured] = useState(false);
-  // ⚠️ THE 90-DAY UPLOAD TOKEN IS NO LONGER HELD HERE AT ALL, and that is deliberate.
+  // ⛔ THERE IS NO `captured` STATE ANY MORE, AND REINTRODUCING ONE WOULD BRING
+  // BACK A DEAD END. It meant "a lead was captured in this session", was persisted,
+  // and was read on restore to paint the acknowledgement instead of the form. Its
+  // stated job was to stop a refresh creating a second lead; web capture's dedupe
+  // (15 Sep 2026) took that job, and what remained was a screen telling a subbie
+  // whose capture HAD minted a token that a link was coming, with no link on it and
+  // nothing to press. A reload now lands on the form, which is the recovery path:
+  // see the note on `captured` in lib/calculator/resume.ts.
   //
-  // It used to live in state to authenticate the sign-in-link request. Because it is
-  // a credential, resume.ts's allow-list correctly refused to persist it — so a reload
-  // lost it, and with it the done screen's sign-in button, while the case-progress
-  // panel (keyed on the persisted `leadId`) carried on rendering. A healthy-looking
-  // screen with the subbie's only route back gone: finding 14.
+  // Whether to paint the in-place acknowledgement instead of CaptureStep. Deliberately
+  // NOT persisted: it describes ONE submission in this mount, never a durable fact
+  // about the session. It flips true ONLY in the no-token fallback, which is the only
+  // outcome that stays on this screen: a capture that got a token is about to navigate
+  // away, and painting "we'll be in touch shortly with a link" over those frames would
+  // tell a subbie who IS getting a link the opposite of what is happening.
   //
-  // The fix was NOT to persist it. The button is keyed on `leadId` + `accountReady`,
-  // both of which already survive a reload, and app/api/upload/sign-in-link resolves
-  // the token server-side from the lead. Nothing in the calculator reads the token any
-  // more, so it is not stored — a credential that never enters client state cannot
-  // leak from it. `CaptureStep` still returns one; we simply do not keep it.
+  // ⚠️ It used to read "EVERY capture outcome", which the returning branch made false:
+  // that one creates no lead and deliberately stores nothing. See `returning` below.
+  // The restore effect used to set it too, which is the dead end described above.
+  const [showAcknowledgement, setShowAcknowledgement] = useState(false);
+  // Set only when the capture recognised an address ALREADY ON FILE: no lead was
+  // created, no token reached the browser, and the journey link went by SMS to the
+  // number we already hold. `null` means "this was an ordinary capture"; the object's
+  // own `maskedMobile` is null when the lead has no mobile, which is a different
+  // fact and gets different wording.
+  //
+  // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
+  // carries no PII and a masked mobile is still personal data. A cold reload lands
+  // back on the capture FORM: a returning subbie already has their SMS and can simply
+  // leave, while someone who mistyped a stranger's address can correct it. Do not
+  // "fix" either half by adding the mask to the allow-list or by persisting this
+  // state. Every capture outcome now restores to the form, so this branch is no
+  // longer the exception it once was.
+  const [returning, setReturning] = useState<{
+    maskedMobile: string | null;
+  } | null>(null);
+  // The 90-day upload token is never held in state: `onCaptured` uses it once, for
+  // the document navigation to /upload/[token], and nothing else in the calculator
+  // reads it — the sign-in-link CTA this token used to authenticate was removed
+  // with the rest of the post-capture UI, so there is no remaining reason to keep
+  // it. `CaptureStep` still returns one; we simply do not store it.
+  //
+  // Whether provisioning created an auth account for this capture (reported by
+  // `onCaptured`) is, likewise, no longer held anywhere here: the sign-in CTA it
+  // used to gate is gone, and resume storage no longer carries it either.
 
-  // Whether provisioning actually created the auth account for this capture, as
-  // reported by the capture response. REPORTED, never assumed: provisionCapturedLead
-  // never throws, so a GoTrue outage saves the lead, creates no account and still
-  // returns 201 — and the done screen may only promise an account when this is true.
-  const [accountReady, setAccountReady] = useState(false);
-  // Where the on-demand sign-in link has got to. Lives here rather than in DoneStep
-  // because the fetch does — the token never leaves this component.
-  const [signInLinkState, setSignInLinkState] = useState<SignInLinkState>({
-    kind: "idle",
-  });
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
@@ -137,31 +139,6 @@ export function Calculator({
   // Do not re-point a new question at it without reading the note in InputStep —
   // the reason it moved is that the SA100 is signed and posted, not estimated.
   const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
-  // Which filing routes have already fired filing_route_chosen THIS CALCULATOR SESSION.
-  // Task 7b's Back button gave the choice screen its first repeatable path — without
-  // this guard, going back and re-choosing the same route (or bouncing to the box list
-  // and back) would re-fire it and inflate the only metric this event exists to produce.
-  // A Set (not a boolean) because "online" and "post" are independent and either could
-  // legitimately fire once each if the subbie explores both before settling on one.
-  //
-  // Scope is DELIBERATELY the whole session, not one PrepareReturnForm instance — this
-  // ref lives on Calculator, so it survives a full exit back to "file_help" and a fresh
-  // re-entry through the declaration gate (a brand new, blank PrepareReturnForm). The
-  // event counts SUBBIES choosing a route, not button presses or form instances: a
-  // subbie who leaves the step, re-confirms the declaration and comes back to pick the
-  // same route again is still the same person making the same choice about the same
-  // return, so that second choice is deliberately NOT recorded — recording it would
-  // inflate the metric exactly as the simpler back-and-forth case would. It resets only
-  // when Calculator itself remounts, i.e. a genuinely new subbie session.
-  const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
-
-  // Same once-per-session contract as firedFilingRoutesRef above, for the account
-  // prompt on the done screen. "Help me file my return" and Back is a repeatable
-  // route back to that screen, and a subbie who bounces through it is still one
-  // person shown one offer — counting the second would inflate the denominator of
-  // the gate's conversion rate. Resets only when Calculator remounts, i.e. a
-  // genuinely new session.
-  const accountPromptShownRef = useRef(false);
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
@@ -189,34 +166,12 @@ export function Calculator({
     ? (parseMoney(submitted.assetDisposals) ?? undefined)
     : undefined;
 
-  // True while PrepareReturnForm holds typed, unsaved answers. A ref rather than
-  // state: it is read inside the popstate handler, and making it state would
-  // re-render the whole calculator on the first keystroke of a 20-field form.
-  const prepareDirtyRef = useRef(false);
-  const setPrepareDirty = useCallback((dirty: boolean) => {
-    prepareDirtyRef.current = dirty;
-  }, []);
-
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
-  const { step, pane, setStep, setPane, restore } = useStepUrl(
-    () => ({
-      // The union goes straight through — the clamp decides what it supports.
-      outcome,
-      captured,
-      hasLeadId: leadId !== null,
-      paperPostEnabled: paperPostEnabled ?? false,
-    }),
-    // Only "prepare_return" can veto a Back, and only while something is typed.
-    // Every other step rebuilds from sessionStorage, so leaving one costs nothing
-    // — a confirm there would be a false alarm on a cold funnel. This step is the
-    // exception because resume.ts's allow-list forbids storing PII, so its work
-    // is genuinely unrecoverable once the form unmounts.
-    (from) =>
-      from !== "prepare_return" ||
-      !prepareDirtyRef.current ||
-      window.confirm(LEAVE_PREPARE_RETURN_WARNING),
-  );
+  // ResumeContext is now just `{ outcome }` — everything past "capture" lives
+  // behind the upload token, so clampStep no longer needs `captured`, `hasLeadId`
+  // or `paperPostEnabled` to decide what a restored session can show.
+  const { step, setStep, restore } = useStepUrl(() => ({ outcome }));
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.
@@ -264,11 +219,24 @@ export function Calculator({
       // estimated against rest-of-UK, which is exactly what the default restores.
       setRegion(stored.region ?? DEFAULT_TAX_REGION);
       setShowAdvanced(stored.showAdvanced);
-      setCaptured(stored.captured);
-      if (stored.leadId) setLeadId(stored.leadId);
-      // Absent on any session stored before the sign-in CTA was made reload-proof;
-      // false is the pre-existing behaviour for those, so they lose nothing.
-      setAccountReady(stored.accountReady ?? false);
+      // ⛔ A COLD RELOAD RESTORES THE CAPTURE FORM, EVEN AFTER A CAPTURE. It used
+      // to read `stored.captured` here and paint the acknowledgement instead, to
+      // stop a refresh creating a second lead. Two things ended that:
+      //
+      //  1. Web capture DEDUPLICATES (15 Sep 2026). Re-submitting an address on
+      //     file inserts nothing, re-enters the returning branch, and the
+      //     ten-minute throttle stops even a second SMS. There is no duplicate
+      //     left to guard against.
+      //  2. The screen it chose was WRONG. `CaptureAcknowledgement` says "we will
+      //     be in touch shortly with a link", which is the no-token fallback's
+      //     wording. A capture that HAD minted a token restored to it too, so a
+      //     subbie already holding their link was told one was coming, on a screen
+      //     with no link, no back and no way to ask again. A dead end.
+      //
+      // The form is the RECOVERY path, not a regression: submitting the same
+      // address again answers "we have sent your link to the mobile ending ...".
+      // That is exactly why the returning branch stores nothing (see `returning`),
+      // and this now matches it. Do not "fix" a reload by remembering the capture.
       // So "Edit my numbers" shows what they actually typed, not empty fields.
       form.reset(stored.figures);
     }
@@ -283,42 +251,39 @@ export function Calculator({
           region: stored.region,
         })
       : ({ kind: "none" } as const);
-    restore({
-      outcome: rebuilt,
-      captured: stored?.captured ?? false,
-      hasLeadId: Boolean(stored?.leadId),
-      paperPostEnabled: paperPostEnabled ?? false,
-    });
+    restore({ outcome: rebuilt });
   }, []);
 
   // Mirror the resumable slice into sessionStorage. Only the SUBMITTED figures (never
-  // live keystrokes) and never any PII — the allow-list lives in resume.ts.
+  // live keystrokes) and never any PII — the allow-list lives in resume.ts. No lead
+  // handle is written here any more (v3): the calculator ends at capture, so nothing
+  // downstream of it runs in this browser and there is no id left to round-trip.
   useEffect(() => {
     if (!submitted) return;
     writeResumeState({
-      v: 2,
+      v: 3,
       slug: resumeSlug,
       figures: submitted,
       taxYear,
       region,
       showAdvanced,
-      captured,
-      leadId: leadId ?? undefined,
-      // A boolean fact about the past, and NOT the token beside it — that stays in
-      // memory as a credential. Persisting this is what lets the sign-in CTA survive
-      // a reload; the server resolves the token from the leadId instead.
-      accountReady,
     });
-  }, [
-    resumeSlug,
-    submitted,
-    taxYear,
-    region,
-    showAdvanced,
-    captured,
-    leadId,
-    accountReady,
-  ]);
+  }, [resumeSlug, submitted, taxYear, region, showAdvanced]);
+
+  // Drop the returning acknowledgement on the way OUT of the capture step, so
+  // re-entering capture always shows the form.
+  //
+  // It describes ONE submission, not a durable state of the session. Left set, it
+  // turned a mistyped address into a dead end by a second door: press Back to the
+  // estimate,
+  // click "Want your exact figure?" again, and the screen says "You have already
+  // started" with no form to correct, for the rest of the page view. That is the same
+  // trap not persisting it was meant to remove, so it is cleared here rather than at
+  // that one call site: keyed on `step`, it also covers the browser Back/Forward pair,
+  // which moves the step by popstate without going through `setStep` at all.
+  useEffect(() => {
+    if (step !== "capture") setReturning(null);
+  }, [step]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -441,136 +406,31 @@ export function Calculator({
     );
   }
 
-  /**
-   * What the done screen needs in order to draw the sign-in-link CTA at all.
-   *
-   * ⚠️ PASSED IN, NEVER READ FROM STATE, and that is the whole point of the type.
-   * `goToDone` is called from the same handler that calls `setAccountReady` (the
-   * capture with no lead id), where reading that state variable would see the
-   * PRE-update value and silently decide the opposite way.
-   * A required parameter forces every call site to say what it knows at that moment;
-   * the upload-step call sites legitimately read state, because theirs was set in an
-   * earlier render.
-   */
-  type SignInOffer = { accountReady: boolean; leadId: string | null };
-
-  /**
-   * Whether DoneStep will actually render the sign-in-link button for this offer.
-   *
-   * The conditions have to match DoneStep's own gate exactly — that is what keeps
-   * `account_prompt_shown` counting offers that were actually made. If another is
-   * ever added there, it belongs here in the same commit.
-   *
-   * ⚠️ THE THIRD CONDITION USED TO BE THE UPLOAD TOKEN, and swapping it for `leadId`
-   * is the fix for finding 14, not a tidy-up. The token is in-memory only — never
-   * persisted, because it is a credential — so a reload withdrew the button while
-   * `DoneCaseProgress`, keyed on the PERSISTED `leadId`, kept rendering: the screen
-   * looked healthy with the subbie's only route back silently gone. `leadId` and
-   * `accountReady` both survive a reload now, and the server resolves the token
-   * itself from the leadId (app/api/upload/sign-in-link/route.ts).
-   */
-  function signInCtaDrawn(offer: SignInOffer): boolean {
-    // `offer.leadId`, never the state variable — same reason as `accountReady`: the
-    // capture call site runs in the handler that set it, where state still holds the
-    // PRE-update value.
-    return (accountsEnabled ?? false) && offer.accountReady && !!offer.leadId;
-  }
-
-  /**
-   * Advance to the done screen, recording that the account prompt was shown.
-   *
-   * EVERY transition into "done" goes through here, and the RESTORE path
-   * deliberately does not — that is the whole design. Firing from a render or an
-   * effect keyed on `step === "done"` would count a refresh as a fresh prompt,
-   * inflating the denominator of the gate's conversion rate; the restore effect's
-   * stated contract is that events record what a subbie did, not what we
-   * re-rendered.
-   *
-   * IT FIRES ONLY WHEN THE CTA IS ACTUALLY DRAWN, which is the committed rule rather
-   * than a tightening of it. docs/signup-gate-position.md: the event "stays silent
-   * when accounts are dark, since recording a 'shown' with no CTA rendered would
-   * count visitors as having declined an offer never made." `accountsEnabled` was
-   * only ever the IMPLEMENTATION of that principle, back when it was the CTA's single
-   * condition; DoneStep now needs a reported account and a live upload token too, so
-   * the condition here is `signInCtaDrawn` and not the flag alone.
-   *
-   * The two ways the CTA goes missing with accounts lit are worth naming, because the
-   * second is the one that would have distorted the metric hardest:
-   *   • A RELOAD loses the in-memory token (never persisted — it is a credential), so
-   *     a subbie who refreshes on the upload step and then skips is offered nothing.
-   *   • A PROVISIONING FAILURE leaves `accountReady` false, and that correlates with
-   *     exactly the hours it matters: a GoTrue outage would have inflated the `shown`
-   *     denominator at the same time as it suppressed real clicks, so the gate's
-   *     conversion rate would read worse for two compounding reasons at once.
-   */
-  function goToDone(offer: SignInOffer) {
-    if (signInCtaDrawn(offer) && !accountPromptShownRef.current) {
-      accountPromptShownRef.current = true;
-      track(
-        "account_prompt_shown",
-        { product: trade.id, source: trade.slug, town },
-        { leadId: leadId ?? undefined },
-      );
-    }
-    setStep("done");
-  }
-
-  /**
-   * Email a fresh magic link to the address captured moments ago.
-   *
-   * ON DEMAND, NEVER AT CAPTURE — auth email is capped at 30/hour project-wide and
-   * shared with /login, and a link minted at capture would be dead before anyone
-   * tapped it (magic links expire in about an hour). See app/api/upload/sign-in-link,
-   * which the upload page's NextStepsPanel calls the same way.
-   *
-   * The LEAD ID is what authenticates this request (the token authenticates the
-   * tokenised page's copy of it), so it is posted to our own route and never logged.
-   * It only ever causes mail to go to the address already on that lead — no read
-   * access — and the route throttles per lead so the shared 30/hour auth-email budget
-   * cannot be burned through it. `rate_limited` is checked BEFORE the generic `!ok`
-   * branch and kept as its own state: the cap clears itself within the hour, and a
-   * generic failure would send someone to support over it.
-   *
-   * `ok: true` is NOT proof mail was sent — a bogus, expired or revoked token gets
-   * the same non-distinguishing `{ ok: true, maskedEmail: null }`, which is why the
-   * confirmation renders with nothing to show rather than asserting an address.
-   */
-  async function sendSignInLink(lead: string) {
-    setSignInLinkState({ kind: "sending" });
-    try {
-      const res = await fetch("/api/upload/sign-in-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // `leadId`, not `token` — the route accepts either, and the token is
-        // in-memory only so it is gone after a reload. NextStepsPanel on the
-        // tokenised page still posts `token`; both resolve to the same lead and get
-        // the same response. See finding 14.
-        body: JSON.stringify({ leadId: lead }),
-      });
-      const json = (await res.json()) as {
-        ok: boolean;
-        error?: string;
-        maskedEmail?: string | null;
-      };
-      if (json.error === "rate_limited") {
-        setSignInLinkState({ kind: "rateLimited" });
-        return;
-      }
-      if (!json.ok) {
-        setSignInLinkState({ kind: "error" });
-        return;
-      }
-      setSignInLinkState({
-        kind: "sent",
-        maskedEmail: json.maskedEmail ?? null,
-      });
-    } catch {
-      setSignInLinkState({ kind: "error" });
-    }
-  }
-
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
+      {/* THE WHOLE JOURNEY, FROM THE FIRST SCREEN. Gabriel, 11 Sep 2026: a train
+          station map, so a subbie can see how close they are and the job looks less
+          daunting. It starts on the input step deliberately, before any engagement,
+          because the reassurance only works if the shape is visible before they
+          commit.
+
+          `positionFromStep` returns null on the `vat` and `region` gates, so the
+          rail draws nothing there: those are dead ends, not stops on the line, and
+          a rail promising more would contradict the screen.
+
+          The rail takes no lead id: the calculator itself never reaches past
+          capture any more — every screen that used to come after it (CIS and
+          bank-statement upload, the questions, the prepared return) lives behind
+          the upload token instead, on /upload/[token]. There is no lead to place
+          before capture, and once one exists the subbie has already left this page.
+
+          The rail owns its own bottom margin, because it is the only thing that
+          knows whether it drew anything at all. */}
+      <JourneyRailClient
+        step={step}
+        formReachable={paperPostEnabled ?? false}
+      />
+
       {step === "input" && (
         <InputStep
           form={form}
@@ -607,381 +467,180 @@ export function Calculator({
 
       {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
-      {step === "capture" && (
-        <CaptureStep
-          trade={trade}
-          town={town}
-          refValue={ref}
-          taxYear={taxYear}
-          region={region}
-          // Capture-only capital items, remembered from the input step (undefined
-          // if not entered) — sent with the lead, never used in the estimate.
-          assetPurchases={assetPurchases}
-          assetDisposals={assetDisposals}
-          onBack={() => setStep("result")}
-          onCaptured={({ leadId: id, account, token }) => {
-            // `captured` is what a restore reads: the flow moved past capture even
-            // when no id came back.
-            setCaptured(true);
-            setLeadId(id || null);
-            // The capture also returns the upload token; it is deliberately NOT
-            // destructured or kept — see the note where its state used to live. The
-            // flag is what the done screen is allowed to promise, and unlike the token
-            // it IS persisted (a boolean, no credential), so the sign-in offer
-            // survives a reload.
-            setAccountReady(account);
-            // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
-            //
-            // `fbevents.js` has no uninstall API, so once it is resident it survives a
-            // SOFT navigation — and Meta's automatic collection would then transmit the
-            // URL of the page it was carried to. That URL IS the credential here. A
-            // document navigation discards the page and the pixel with it, which is the
-            // only reason the consent gate on /upload (finding 15) actually holds.
-            // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
-            // this mistake; Calculator.test.tsx guards this imperative one.
-            //
-            // The token is USED here and still never STORED: it goes straight into the
-            // navigation and never enters component state (finding 14's rule).
-            if (id && token) {
-              window.location.assign(`/upload/${token}`);
-              return;
-            }
-            // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
-            // best-effort and never throws, so a capture can return a lead id and no
-            // token (a GoTrue outage, a mint failure). Those subbies keep the in-flow
-            // path rather than landing on /upload/undefined having just handed over
-            // their details.
-            if (id) setStep("cis");
-            // The freshly received outcome, not the state set two lines above —
-            // that state is not visible until the next render. Both are falsy on
-            // this branch (no id ⇒ nothing was provisioned), which is exactly why
-            // no prompt may be recorded here.
-            else goToDone({ accountReady: account, leadId: id || null });
-          }}
-        />
-      )}
-
-      {step === "cis" && leadId && (
-        <CisStatementUploadForm
-          ownership={{
-            kind: "session",
-            leadId,
-            // Read from the cookie, not from state: this step is reachable by a
-            // RESTORE after a reload, and resume persists `leadId` but not the session
-            // id, so state would be empty on that path. Capture already minted it.
-            sessionId: getOrCreateFunctionalSessionId(),
-          }}
-          // Rich's order — CIS statements, then bank statements.
-          onDone={() => setStep("upload")}
-          onSkip={() => setStep("upload")}
-        />
-      )}
-
-      {step === "upload" && leadId && (
-        <StatementUploadForm
-          // In-calculator upload: the browser holds both halves of the session proof.
-          // The tokenised upload page passes the other member of this union instead.
+      {step === "capture" &&
+        (returning ? (
+          // An address already on file: the ending for a recognised subbie, and a
+          // LIVE-ONLY one. It shows for the rest of this page view and nothing
+          // persists it, so a reload deliberately returns to the capture form below
+          // rather than to either acknowledgement, precisely so that a mistyped
+          // address can be corrected.
+          <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
+        ) : showAcknowledgement ? (
+          // Reached ONE way: the tokenless-capture fallback below, live in this
+          // mount. That subbie's lead is saved but no link was minted, so there is
+          // genuinely nowhere else to send them and the form must not reappear.
           //
-          // Read from the cookie rather than from state: this step is reachable
-          // by a RESTORE after a reload, and resume persists `leadId` but not the
-          // session id, so state would be empty on that path. Capture already
-          // minted it, so this is a plain read — and if it somehow isn't there,
-          // minting is still right, because the upload is the very service the
-          // cookie exists for.
-          ownership={{
-            kind: "session",
-            leadId,
-            sessionId: getOrCreateFunctionalSessionId(),
-          }}
-          // Both paths end the concierge flow at the "done" screen; capture with no
-          // leadId already skipped straight to "done" (see onCaptured), so this
-          // block only renders with a lead.
-          // Wrapped rather than passed by reference so the offer is explicit — and
-          // so a future argument from StatementUploadForm can never be read as one.
-          onDone={() => goToDone({ accountReady, leadId })}
-          onSkip={() => goToDone({ accountReady, leadId })}
-        />
-      )}
-
-      {step === "done" && (
-        <DoneStep
-          trade={trade}
-          // ONLY WITH A LEAD TO ASK ABOUT. A capture that returned no id skips
-          // straight to this screen (see onCaptured), and there is nothing to read a
-          // stage from — so no panel at all, rather than one that says we are
-          // waiting for documents.
-          //
-          // `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts
-          // persists the id and deliberately excludes the token as a credential.
-          // ⚠️ That asymmetry USED TO SPLIT THIS SCREEN IN TWO — the panel keyed on
-          // the id, the sign-in button on the token, so "a refresh loses the button
-          // and keeps the progress". Finding 14 closed that: both are keyed on the
-          // id now, and BOTH SURFACES BELOW ARE TOO.
-          //
-          // THE COARSE STAGE ABOVE THE PER-FILE LIST, matching /upload/[token]'s
-          // order exactly (CaseProgress, then ParseProgressList). Where is my case,
-          // then what happened to each document — summary before detail, and the
-          // same two answers in the same two places wherever a subbie lands.
-          //
-          // Each returns null independently on failure, so a lead with a stage but
-          // no batch draws one panel rather than a gap.
-          progress={
-            leadId ? (
-              <div className="space-y-4">
-                <DoneCaseProgress leadId={leadId} />
-                <ParseProgressList leadId={leadId} />
-              </div>
-            ) : undefined
-          }
-          accountsEnabled={accountsEnabled ?? false}
-          // What provisioning reported for this capture — false after a reload,
-          // which is honest: the response is gone and no account can be named.
-          accountReady={accountReady}
-          signInLinkState={signInLinkState}
-          // WITHHELD WITHOUT A TOKEN, which is what makes DoneStep draw no button.
-          // The token authenticates the route, so a handler without one could only
-          // fail — and it is never persisted, so a reload lands here.
-          // Keyed on `leadId`, NOT `uploadToken` — the fix for finding 14. Both
-          // survive a reload now (leadId via resume.ts, accountReady beside it),
-          // where the token does not, so the button no longer disappears from a
-          // refreshed done screen that still shows the case progress. Must keep
-          // matching `signInCtaDrawn` above or `account_prompt_shown` stops counting
-          // offers that were actually made.
-          onSendSignInLink={
-            leadId && accountReady
-              ? () => void sendSignInLink(leadId)
-              : undefined
-          }
-          // Fired here, not in DoneStep: that file may not call track(), and the
-          // payload needs trade/town it never receives — the same reason
-          // file_help_opened and prepared_return_opened are fired from this
-          // component.
-          //
-          // NO GUARD IS NEEDED HERE, because DoneStep only calls this on a FIRST
-          // press: `sent` replaces the button, `sending` disables it, and
-          // `rateLimited`/`error` keep it but no longer report, since their copy
-          // asks the subbie to try again. So a rate-limited hour cannot push this
-          // numerator past the once-per-session `account_prompt_shown` it is read
-          // against. No ref is needed on top of that: within one calculator session
-          // the button is unreachable once `sent`, and a RELOAD loses the upload
-          // token, so the CTA is not drawn at all — which is also why `shown` stays
-          // silent there. The guard's whole practical effect is the retry.
-          onAccountPrompt={() => {
-            track(
-              "account_prompt_clicked",
-              { product: trade.id, source: trade.slug, town },
-              { leadId: leadId ?? undefined },
-            );
-          }}
-          onFileHelp={() => {
-            // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
-            // intro component doesn't receive. Mirrors the calc_vat_gate transition —
-            // track, then advance. leadId is string | null in state; coalesce for context.
-            track(
-              "file_help_opened",
-              { product: trade.id, source: trade.slug, town },
-              { leadId: leadId ?? undefined },
-            );
-            setStep("file_help");
-          }}
-        />
-      )}
-
-      {step === "file_help" && (
-        <FileHelpIntro
-          // leadId may be null (a capture with no id skips straight to "done"); the shell
-          // doesn't read it yet, so "" satisfies the string prop until collection is built.
-          leadId={leadId ?? ""}
-          // Through goToDone like every other door into "done", so the
-          // once-per-session guard sees this route too. Coming back from file-help
-          // is a REPEAT view of the prompt, so it records nothing — but it must go
-          // through the one function, or "every transition" stops being true.
-          // State is safe to read here: it was set in an earlier render, not beside
-          // this call (unlike the capture branch above).
-          onDone={() => goToDone({ accountReady, leadId })}
-          onShowBoxGuide={() => {
-            // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
-            // monetary/tax figure (that's why it's fired here, not in the child).
-            track(
-              "hmrc_box_guide_opened",
-              { product: trade.id, source: trade.slug, town },
-              { leadId: leadId ?? undefined },
-            );
-            setStep("box_guide");
-          }}
-          // Route into the DOCUMENT journey — what the "prepare my return" CTA became
-          // when the self-reported branch closed (finding 13). No estimate precondition,
-          // because the whole point is that the figures come from statements rather than
-          // from anything already in state. Sends them to the bank-statement step, which
-          // is repeatable, so a subbie who already uploaded can land here again harmlessly.
-          //
-          // ⚠️ REQUIRES A LEAD, unlike the CTA it replaced. `{step === "upload" && leadId}`
-          // renders NOTHING without one, and file_help IS reachable with a null leadId —
-          // onCaptured sends a capture with no id straight to "done", from which this
-          // screen is one click away. Offering it there would land the subbie on a blank
-          // screen. clampStep makes the same call for the same reason: a ?step=upload
-          // token with no lead floors to "done".
-          onSendStatements={
-            SELF_REPORTED_FILING_OPEN || !leadId
-              ? undefined
-              : () => {
-                  // Bare internal event — trade/town only, NEVER a monetary/tax figure.
-                  track(
-                    "file_help_send_statements",
-                    { product: trade.id, source: trade.slug, town },
-                    { leadId: leadId ?? undefined },
-                  );
-                  setStep("upload");
-                }
-          }
-          // The prepare-return CTA (leads to a choice of filing route, post or online) is
-          // offered ONLY when the flow is enabled AND we hold real expenses: the generator
-          // needs the subbie's actual total expenses, and Aaron's rule forbids the
-          // trade-average default feeding a filing return (see config/hmrc-boxes.ts /
-          // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
-          //
-          // ⛔ AND undefined for EVERYONE today: SELF_REPORTED_FILING_OPEN is false, so
-          // this whole branch is dark and `onSendStatements` above carries the offer.
-          // Do not re-open it by deleting that conjunct without reading BOTH finding 7
-          // and finding 13 — they pull in opposite directions.
-          onPrepareReturn={
-            SELF_REPORTED_FILING_OPEN &&
-            paperPostEnabled &&
-            estimate &&
-            !estimate.expensesWereDefaulted
-              ? () => {
-                  // Bare internal event — trade/town only, NEVER a monetary/tax/personal figure.
-                  track(
-                    "prepared_return_opened",
-                    { product: trade.id, source: trade.slug, town },
-                    { leadId: leadId ?? undefined },
-                  );
-                  // Route via the declaration gate FIRST — the return can't be prepared until
-                  // the four statements are confirmed (DeclarationGate → then "prepare_return").
-                  setStep("declaration");
-                }
-              : undefined
-          }
-        />
-      )}
-
-      {/* Declaration gate — shown BEFORE the prepare-return PII step. The subbie must confirm
-          the four fixed statements (config/declaration.ts) before we prepare anything. Reuses
-          DeclarationGate unmodified: it records the confirmation via /api/return-declaration,
-          then onConfirmed advances to "prepare_return". Same triple-guard as that step so it's
-          unreachable in production. Copy is overridden to "prepare" (not "submit") framing —
-          Quibo prepares, the subbie files. */}
-      {step === "declaration" &&
-        paperPostEnabled &&
-        estimate &&
-        !estimate.expensesWereDefaulted && (
-          <>
-            <DeclarationGate
-              framed={false}
-              heading="Before we prepare your return"
-              intro="Please confirm each of these. All four are required before we prepare your return."
-              ctaLabel="Confirm and continue"
-              leadId={leadId ?? undefined}
-              product={trade.id}
-              source={trade.slug}
-              onConfirmed={() => setStep("prepare_return")}
-            />
-            <Button
-              type="button"
-              variant="subtle-link"
-              onClick={() => setStep("file_help")}
-              className="w-full mt-3"
-            >
-              Back
-            </Button>
-          </>
-        )}
-
-      {/* Prepare-return PII step — collects the SA100 details, then ends in a choice of filing
-          route (post the printed SA100+SA103S, or a box-by-box online handover; both come from
-          the same prepareSa103sReturn call). Triple-guarded (gate prop + non-null estimate + real
-          expenses) so it is unreachable in production even if the step were forced: the CTA that
-          sets it is dark, and this block renders nothing when paperPostEnabled is off. Figures
-          are derived from the estimate the SAME way the box guide does — total allowable expenses
-          folded into one figure as turnover − net profit (valid only because expenses weren't
-          defaulted). */}
-      {step === "prepare_return" &&
-        paperPostEnabled &&
-        estimate &&
-        !estimate.expensesWereDefaulted && (
-          <PrepareReturnForm
-            figures={{
-              turnover: estimate.breakdown.totalPaidBeforeDeductions,
-              totalAllowableExpenses:
-                estimate.breakdown.totalPaidBeforeDeductions -
-                estimate.breakdown.profit,
-              cisDeducted: estimate.breakdown.cisDeducted,
-              // The estimate has no vehicle, method or acquisition question —
-              // a real nil, not a stand-in for a figure we hold.
-              capitalAllowances: 0,
-              zeroEmissionCarAllowance: 0,
-              otherBusinessIncome: 0,
-            }}
+          // ⚠️ It used to be reached a second way, from the cold-reload restore
+          // effect, which repainted this after a refresh for ANY captured session.
+          // That put a subbie who HAD been given a link on a screen promising one,
+          // with no way forward. The restore now returns them to the form instead.
+          <CaptureAcknowledgement />
+        ) : (
+          <CaptureStep
+            trade={trade}
+            town={town}
+            refValue={ref}
             taxYear={taxYear}
-            // Carried ONLY so a TR2 refusal can be attributed to this lead — a
-            // return we cannot prepare is a qualified lead, not a dead end.
-            // Null when they reached here without capturing, which is allowed.
-            leadId={leadId ?? undefined}
-            // NO region prop, deliberately, since 2026-09-03. This used to read the
-            // estimate's breakdown so the return matched the bands on screen — sound
-            // while the subbie CHOSE the region, but that question is gone from this
-            // form, so the breakdown now says rest-of-UK for everyone. Passing it
-            // would put a band table nobody confirmed onto a return they sign and
-            // post. Omitting it makes PrepareReturnForm ask. The DASHBOARD route
-            // still passes a region — there it is evidence-backed and re-asking
-            // would let a customer contradict the figures they authorised.
-            // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
-            // by contract, so capitalise it for the form; the field stays editable because the
-            // generic "other" trade would otherwise describe everyone as "Subcontractor".
-            businessDescription={
-              trade.name.charAt(0).toUpperCase() + trade.name.slice(1)
-            }
-            onBack={() => setStep("file_help")}
-            // The step's three screens each get their own history entry, so the
-            // browser's Back walks them instead of unmounting the form (see
-            // PREPARE_PANES). Owned here because this component owns the URL.
-            pane={pane}
-            onPane={setPane}
-            // Feeds the popstate veto above. `useCallback` so the form's reporting
-            // effect doesn't re-run on every parent render.
-            onDirtyChange={setPrepareDirty}
-            // Fired HERE, not in the form: the payload needs trade/town, which the form
-            // doesn't receive — the same reason file_help_opened and prepared_return_opened
-            // are fired from this component. The form reports only which route was picked.
-            // Guarded so each route reports at most once per CALCULATOR SESSION, not per
-            // PrepareReturnForm instance (see firedFilingRoutesRef above for why) — the
-            // child fires again on every choice, including a repeat one after Back or a
-            // full exit-and-return. "post" fires on the subbie's CLICK, before the PDF
-            // request resolves, so this measures intent to file that way, not a delivered
-            // file.
-            onRouteChosen={(route) => {
-              if (firedFilingRoutesRef.current.has(route)) return;
-              firedFilingRoutesRef.current.add(route);
-              track(
-                "filing_route_chosen",
-                { product: trade.id, source: trade.slug, town, route },
-                { leadId: leadId ?? undefined },
-              );
+            region={region}
+            // The same figure ResultStep displays — the estimate's own source of
+            // truth (see the monthlyPay="" fallback below it, mirrored here).
+            monthlyPay={submitted?.monthlyPay ?? ""}
+            // Capture-only capital items, remembered from the input step (undefined
+            // if not entered) — sent with the lead, never used in the estimate.
+            assetPurchases={assetPurchases}
+            assetDisposals={assetDisposals}
+            onBack={() => setStep("result")}
+            onCaptured={(outcome) => {
+              // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
+              // the link went by SMS server-side, so the only thing left to do is say
+              // where it went. Handled first because there is no token here by
+              // construction, and the outcome union makes reading one a compile error
+              // rather than an empty string.
+              //
+              // ⛔ RECORDS NOTHING DURABLE, AND MUST NOT. This branch reached that
+              // conclusion first, and it has since been applied to the whole step:
+              // the persisted `captured` flag existed to stop a refresh producing a
+              // SECOND LEAD, which it had to do "while /api/leads still has no
+              // dedupe" (Stage 1). That dedupe shipped, so no lead is created here,
+              // a re-submission of the same address re-enters this same branch, and
+              // the ten-minute throttle means not even a second SMS goes out. The
+              // flag bought nothing and cost a great deal: persisted, the restore
+              // effect turned it into the generic acknowledgement, parking a subbie
+              // who mistyped a STRANGER'S address permanently in that browser, told
+              // they already have a claim they never made. Recording nothing means a
+              // reload returns them to the form, where a genuine returner can simply
+              // leave (they have their SMS) and a mistyper can correct the address.
+              if (outcome.returning) {
+                setReturning({ maskedMobile: outcome.maskedMobile });
+                return;
+              }
+              const { leadId: id, token } = outcome;
+              // Nothing is recorded about having captured. The id is used only below,
+              // to decide which branch to take, and is never held in state or storage:
+              // it was the credential that let the token-free journey exist. `account`
+              // is no longer read at all (the sign-in CTA it used to gate is gone, and
+              // resume storage no longer round-trips it).
+              //
+              // ⛔ This used to `setCaptured(true)`, persisted, so a later reload
+              // painted the acknowledgement. That made a dead end for the subbie who
+              // took the happy path: see the restore effect above.
+              // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
+              //
+              // `fbevents.js` has no uninstall API, so once it is resident it survives a
+              // SOFT navigation — and Meta's automatic collection would then transmit the
+              // URL of the page it was carried to. That URL IS the credential here. A
+              // document navigation discards the page and the pixel with it, which is the
+              // only reason the consent gate on /upload (finding 15) actually holds.
+              // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
+              // this mistake; Calculator.test.tsx guards this imperative one.
+              //
+              // The token is USED here and still never STORED: it goes straight into the
+              // navigation and never enters component state (finding 14's rule).
+              if (id && token) {
+                // REPLACE, NOT ASSIGN. assign pushed the token page on top of the
+                // calculator, so Back returned into the post-capture flow with the
+                // token gone (it is memory-only) and stranded the subbie on an ending
+                // with no route onward. Replacing the capture entry means Back leaves
+                // the flow to the estimate screen instead. Still a document
+                // navigation: fbevents.js has no uninstall API, and this URL IS the
+                // credential.
+                window.location.replace(`/upload/${token}`);
+                return;
+              }
+              // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
+              // best-effort and never throws, so a capture can return a lead id and no
+              // token (a GoTrue outage, a mint failure).
+              //
+              // NO STEP CHANGE. The lead is saved, so there is nothing more to ask and
+              // nothing to move to: the post-capture steps are gone, and the token page
+              // is unreachable without the token this branch did not get. Staying on
+              // "capture" and swapping the form for an acknowledgement is the honest
+              // ending. Set here rather than above so it stays false on the token
+              // branch, which navigates away instead. Nothing persists it, so a later
+              // reload returns even this subbie to the form, where re-submitting the
+              // same address re-enters the returning branch and tells them where
+              // their link went.
+              setShowAcknowledgement(true);
             }}
           />
-        )}
+        ))}
+    </Card>
+  );
+}
 
-      {/* Guard on non-null estimate (same as "result"). The only way in is the
-          box-guide CTA on "file_help", reachable only after "result" set the estimate,
-          so a null here can't normally occur; the guard just means we render nothing
-          rather than crash if it somehow does. */}
-      {step === "box_guide" && estimate && (
-        <HmrcBoxGuide
-          estimate={estimate}
-          taxYear={taxYear}
-          onBack={() => setStep("file_help")}
-        />
-      )}
+/**
+ * The ending for an address ALREADY ON FILE (Stage 2). No lead was created and no
+ * token reached the browser: /api/leads texted the journey link to the number we
+ * already hold, so all this screen can do is tell the right person where to look.
+ *
+ * ⚠️ SHOW THE MASK ONCE, HERE. The capture route is unauthenticated, so anyone who
+ * guesses an address on file learns these three digits; that is the spec'd shape and
+ * is bounded by a per-lead throttle, but it must not be amplified. Keep it out of the
+ * heading, out of any `title` attribute, out of every analytics payload and out of
+ * every URL.
+ */
+function ReturningAcknowledgement({
+  maskedMobile,
+}: {
+  /** Server-masked, e.g. `•••123`; null when the lead has no mobile on file. */
+  maskedMobile: string | null;
+}) {
+  // The sentence supplies its own wording ("ending"), so the server's bullets would
+  // read as part of the number. Stripping every non-digit rather than a fixed prefix
+  // keeps this correct if the mask's shape ever changes, and yields "" for a null or
+  // digitless mask, which selects the fallback below.
+  const lastDigits = maskedMobile?.replace(/\D/g, "") ?? "";
+  return (
+    <Card className="p-6">
+      <h2 className="text-xl font-semibold">You have already started</h2>
+      {/* ⛔ A NULL MASK MEANS NOTHING WAS SENT, SO DO NOT SAY IT WAS.
+          `sendReturnLink` returns `{ sent: false, maskedMobile: null }` from its
+          "nothing we can text" branch, which covers a lead with no mobile and one
+          whose stored free-text number cannot be normalised to E.164. This screen
+          used to answer that with "We have sent your link to the mobile we have on
+          file", which asserts both a send that was declined and a number we do not
+          hold, to someone who would then wait for a text that was never going to
+          arrive. The mask is already null-or-present in the response, so wording
+          the two cases differently discloses nothing new. */}
+      <p className="mt-2 text-muted-foreground">
+        {lastDigits
+          ? `We have sent your link to the mobile ending ${lastDigits}.`
+          : "We do not have a mobile number we can text, so we have not been able to send your link."}
+      </p>
+      {/* NEVER TERMINAL. Even when the text did go, it can fail after we hand it to
+          Twilio, and BASE_URL being unset sends nothing while still returning a
+          mask. This screen held no control at all, so any of those left the subbie
+          with their claim on file and no way to reach it. */}
+      <p className="mt-3 text-sm text-muted-foreground">
+        {lastDigits ? "Not received it? " : ""}
+        <Link href="/contact" className="underline">
+          Get in touch
+        </Link>{" "}
+        and we will get it to you.
+      </p>
+    </Card>
+  );
+}
+
+/** The ending for a capture that saved a lead but could not mint an upload link. */
+function CaptureAcknowledgement() {
+  return (
+    <Card className="p-6">
+      <h2 className="text-xl font-semibold">We have got your details</h2>
+      <p className="mt-2 text-muted-foreground">
+        Thanks. We will be in touch shortly with a link to send us your
+        documents. There is nothing else you need to do right now.
+      </p>
     </Card>
   );
 }

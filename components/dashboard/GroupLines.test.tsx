@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { formatPence, sumPence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
 import { StatementOpenerProvider } from "./StatementOpener";
@@ -250,7 +250,10 @@ describe("GroupLines", () => {
 
     it("offers one per payment when the page provided an opener", () => {
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId="batch-1"
+        >
           <GroupLines group={withSources} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -274,7 +277,10 @@ describe("GroupLines", () => {
       };
 
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId="batch-1"
+        >
           <GroupLines group={single} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -289,7 +295,10 @@ describe("GroupLines", () => {
     // statement having gone missing.
     it("offers none when there is no batch to address", () => {
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId={null}>
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId={null}
+        >
           <GroupLines group={withSources} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -302,7 +311,10 @@ describe("GroupLines", () => {
     // A batch parsed before this shipped carries no source file on its lines.
     it("offers none for a payment with no known source file", () => {
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId="batch-1"
+        >
           <GroupLines group={screwfix} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -332,7 +344,10 @@ describe("GroupLines", () => {
       vi.stubGlobal("open", open);
 
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId="batch-1"
+        >
           <GroupLines group={withSources} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -346,7 +361,10 @@ describe("GroupLines", () => {
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe("/api/dashboard/documents/file-url");
       expect(JSON.parse(String((init as RequestInit).body))).toEqual({
-        leadId: "lead-1",
+        // ⚠️ THE SHARED OWNERSHIP DISCRIMINANT since 22 Sep 2026, not a bare
+        // lead id: the same proof the answers, dispositions and authorise
+        // routes take, so the token journey can open a document too.
+        ownership: { kind: "session", leadId: "lead-1" },
         groupId: "batch-1",
         kind: "statement",
         index: 1,
@@ -370,7 +388,10 @@ describe("GroupLines", () => {
       vi.stubGlobal("open", open);
 
       render(
-        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          batchId="batch-1"
+        >
           <GroupLines group={withSources} category="materials" />
         </StatementOpenerProvider>,
       );
@@ -380,5 +401,82 @@ describe("GroupLines", () => {
       expect(await screen.findByText(/file is no longer there/i)).toBeTruthy();
       expect(open).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * NAMING THE DOCUMENT, 22 Sep 2026.
+ *
+ * "Statement" told a subbie with four accounts nothing about which one a
+ * payment came off, which is exactly what the control exists to answer. The
+ * name comes from the page, so the fallback matters as much as the name.
+ */
+describe("GroupLines — which document a payment came from", () => {
+  const withSource = {
+    merchantKey: "screwfix",
+    exampleDescription: "SCREWFIX 402",
+    totalPence: 4820,
+    lines: [
+      {
+        date: "2025-04-12",
+        description: "SCREWFIX 402",
+        moneyOutPence: 4820,
+        sourceFileIndex: 1,
+      },
+    ],
+  };
+
+  it("names the document when the page supplied one", () => {
+    render(
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+        fileNames={["jan.pdf", "current-account-april.pdf"]}
+      >
+        <GroupLines group={withSource} category="materials" />
+      </StatementOpenerProvider>,
+    );
+    fireEvent.click(screen.getByText(/1 payment/i));
+
+    // Index 1, so the SECOND name: an off-by-one here would label a payment
+    // with a document it did not come from.
+    expect(
+      screen.getByRole("button", { name: "Open current-account-april.pdf" })
+        .textContent,
+    ).toBe("current-account-april.pdf");
+  });
+
+  it("falls back to the old word when the page supplied no names", () => {
+    // A page that has not been taught to pass them renders exactly what it
+    // rendered before, rather than a nameless control.
+    render(
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+      >
+        <GroupLines group={withSource} category="materials" />
+      </StatementOpenerProvider>,
+    );
+    fireEvent.click(screen.getByText(/1 payment/i));
+
+    expect(screen.getByRole("button", { name: "Statement" })).toBeTruthy();
+  });
+
+  it("falls back rather than naming the wrong document when the list is short", () => {
+    // ⛔ A NAMES LIST OUT OF STEP WITH THE BATCH MUST NOT GUESS. Index 1
+    // against a one-name list is the shape that would otherwise wrap round or
+    // print "undefined" beside a real payment.
+    render(
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+        fileNames={["jan.pdf"]}
+      >
+        <GroupLines group={withSource} category="materials" />
+      </StatementOpenerProvider>,
+    );
+    fireEvent.click(screen.getByText(/1 payment/i));
+
+    expect(screen.getByRole("button", { name: "Statement" })).toBeTruthy();
   });
 });

@@ -1,9 +1,9 @@
 ---
 paths:
-  - "lib/expense-categorise/**"
+  - "lib/expense-categorize/**"
   - "lib/live-questions/**"
   - "lib/expense-form/**"
-  - "config/expense-categorise.ts"
+  - "config/expense-categorize.ts"
   - "config/expense-categories.ts"
   - "app/api/dashboard/answers/**"
   # The categorise route lives beside the parse route; document-intake.md also claims this prefix.
@@ -20,12 +20,12 @@ paths:
 > The invariants that join them stay in [CLAUDE.md](../../CLAUDE.md): an unreconciled statement cannot
 > reach categorisation (`Reconciled<T>`), and categorisation emits `Proposal`, never `Confirmed`.
 
-## Expense categorisation — wired behind EXPENSE_CATEGORISE_ENABLED
+## Expense categorisation — wired behind EXPENSE_CATEGORIZE_ENABLED
 
-[lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the spend lines of a reconciled bank **or credit-card** statement (credit card since 2026-09-08 — see below). The library itself keeps the same posture as statement parsing: **pure**, no network, no secrets. Unlike when this heading said UNWIRED, it is no longer unimported — the transport lives in [lib/anthropic/categorise-groups.ts](../../lib/anthropic/categorise-groups.ts), reached through the admin route `POST /api/admin/bank-statements/[batchId]/categorise`, gated by `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](../../config/expense-categorise.ts)), which is unset (off) by default and deliberately separate from `AI_PARSE_ENABLED` — enabling parse must never silently enable this second, distinct disclosure. Proposals land in the append-only `categorise_proposals` table via [lib/bank-statements/proposal-store.ts](../../lib/bank-statements/proposal-store.ts). Two things hold unchanged from when this library sent nothing anywhere: `Reconciled<T>` still makes an unreconciled statement a compile error before it can reach `groupCandidates`, and `Proposal` is still never a claim — only the live-questions step (below) can mint a `Confirmed`.
+[lib/expense-categorize/](../../lib/expense-categorize/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the spend lines of a reconciled bank **or credit-card** statement (credit card since 2026-09-08 — see below). The library itself keeps the same posture as statement parsing: **pure**, no network, no secrets. Unlike when this heading said UNWIRED, it is no longer unimported — the transport lives in [lib/anthropic/categorize-groups.ts](../../lib/anthropic/categorize-groups.ts), reached through the admin route `POST /api/admin/bank-statements/[batchId]/categorize`, gated by `EXPENSE_CATEGORIZE_ENABLED` ([config/expense-categorize.ts](../../config/expense-categorize.ts)), which is unset (off) by default and deliberately separate from `AI_PARSE_ENABLED` — enabling parse must never silently enable this second, distinct disclosure. Proposals land in the append-only `categorize_proposals` table via [lib/bank-statements/proposal-store.ts](../../lib/bank-statements/proposal-store.ts). Two things hold unchanged from when this library sent nothing anywhere: `Reconciled<T>` still makes an unreconciled statement a compile error before it can reach `groupCandidates`, and `Proposal` is still never a claim — only the live-questions step (below) can mint a `Confirmed`.
 
 **Where the two families converge.** `candidateLinesFromBank` / `candidateLinesFromCard`
-([candidate-lines.ts](../../lib/expense-categorise/candidate-lines.ts)) each take a
+([candidate-lines.ts](../../lib/expense-categorize/candidate-lines.ts)) each take a
 `Reconciled<T>` for their own family and normalise it into the shared `CandidateLine`
 shape — deliberately **after** both families have cleared their own gate, since before
 reconciliation the two arithmetic identities are inverted and cannot be mixed (see the
@@ -43,22 +43,22 @@ the claim year and shrinks the refund.
 
 ### The route's wiring — five things worth knowing before running it
 
-- **Two gates, only one of them currently closed.** `EXPENSE_CATEGORISE_ENABLED` gates the transport and `EXPENSE_TAXONOMY_SIGNED_OFF` gates the taxonomy it proposes against; either false 404s the route, and neither substitutes for the other — one says "we are permitted to transmit", the other says "the categories we'd transmit against are sound". `EXPENSE_TAXONOMY_SIGNED_OFF` has been `true` since 5 Aug 2026, so in practice `EXPENSE_CATEGORISE_ENABLED` — unset (off) by default — is the gate actually holding this route closed.
-- **Audit BEFORE transmission, fail-closed.** Same posture as the parse route: the transmission is the disclosure and cannot be recalled, so `logAdminAction` is called and checked *before* `sendGroupsForCategorise` runs — a failed audit write returns `503 audit_unavailable` and nothing is sent. The narrower "already categorised, no `force`" refusal at step 9 is the opposite deliberately: that audit write is best-effort, because a refusal discloses nothing and withholding it would protect nothing.
-- **The whole batch or nothing, and "whole" means CHAINED as well as complete.** Every file the batch holds must be `reconciled` (re-derived via `summariseParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete`. That alone is NOT "not a partial year" — an earlier version of this bullet claimed it was, and a batch with a hole is exactly a partial year that passed it. So the verdict comes from `assessBatchForGrouping` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)), which additionally runs `reconcileBankBatch` on the bank members and `reconcileCardBatch` on the card members **separately** — the two chains never join each other, since a bank statement's closing balance has no relationship to a card's new balance: April–June plus August–March passes every individual file's gate while understating a year (**under-claim**), and the same statement under two filenames reconciles twice while `groupCandidates` has no dedup (**over-claim**). Both are `409 batch_unchained`. A **lone** statement whose period dates could not be read is refused too — nothing then proves it covers the year — but under its own code, `409 batch_period_unreadable`, because with one statement there is no pair that could fail to join and "these statements don't join up" sent operators hunting a month that was never missing. The verdict carries that distinction as `{ kind: "unchained", reason }`; `period_unreadable` is deliberately limited to a batch of ONE, since with two or more an unreadable period also means an adjacent pair went unchecked, which is the missing-month case again. That one function is shared by all three surfaces that ask the question — this route, `loadCaseProposals` for the customer read, and `categoriseDisabledReason` for the button — rather than re-implemented, for the same reason `summariseParsedFiles` is shared: what a second copy would drift about is whether a customer's spend figures are complete.
-- **A SUPERSEDED batch is refused (`409 batch_superseded`).** `loadCaseProposals` takes the newest batch only, so categorising an older one is an irreversible, audited, chargeable disclosure of every merchant narrative for proposals no screen will ever read — the admin sees a success report while the customer's dashboard says "we're still reading your statements", and that spend is then never asked about. The route compares the batch id against `listBatchIdsForLead(leadId)[0]`; a `null` read there is `503 batches_read_failed`, never a guess in either direction. The refusal is in the route, not only in the disabled button, because curl works and a stale tab is a second caller.
+- **Two gates, only one of them currently closed.** `EXPENSE_CATEGORIZE_ENABLED` gates the transport and `EXPENSE_TAXONOMY_SIGNED_OFF` gates the taxonomy it proposes against; either false 404s the route, and neither substitutes for the other — one says "we are permitted to transmit", the other says "the categories we'd transmit against are sound". `EXPENSE_TAXONOMY_SIGNED_OFF` has been `true` since 5 Aug 2026, so in practice `EXPENSE_CATEGORIZE_ENABLED` — unset (off) by default — is the gate actually holding this route closed.
+- **Audit BEFORE transmission, fail-closed.** Same posture as the parse route: the transmission is the disclosure and cannot be recalled, so `logAdminAction` is called and checked *before* `sendGroupsForCategorize` runs — a failed audit write returns `503 audit_unavailable` and nothing is sent. The narrower "already categorised, no `force`" refusal at step 9 is the opposite deliberately: that audit write is best-effort, because a refusal discloses nothing and withholding it would protect nothing.
+- **The whole batch or nothing, and "whole" means CHAINED as well as complete.** Every file the batch holds must be `reconciled` (re-derived via `summarizeParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete`. That alone is NOT "not a partial year" — an earlier version of this bullet claimed it was, and a batch with a hole is exactly a partial year that passed it. So the verdict comes from `assessBatchForGrouping` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)), which additionally runs `reconcileBankBatch` on the bank members and `reconcileCardBatch` on the card members **separately** — the two chains never join each other, since a bank statement's closing balance has no relationship to a card's new balance: April–June plus August–March passes every individual file's gate while understating a year (**under-claim**), and the same statement under two filenames reconciles twice while `groupCandidates` has no dedup (**over-claim**). Both are `409 batch_unchained`. A **lone** statement whose period dates could not be read is refused too — nothing then proves it covers the year — but under its own code, `409 batch_period_unreadable`, because with one statement there is no pair that could fail to join and "these statements don't join up" sent operators hunting a month that was never missing. The verdict carries that distinction as `{ kind: "unchained", reason }`; `period_unreadable` is deliberately limited to a batch of ONE, since with two or more an unreadable period also means an adjacent pair went unchecked, which is the missing-month case again. That one function is shared by all three surfaces that ask the question — this route, `loadCaseProposals` for the customer read, and `categorizeDisabledReason` for the button — rather than re-implemented, for the same reason `summarizeParsedFiles` is shared: what a second copy would drift about is whether a customer's spend figures are complete.
+- ⛔ **A SUPERSEDED BATCH IS NO LONGER REFUSED, and `409 batch_superseded` / `503 batches_read_failed` NO LONGER EXIST** (16 Sep 2026). The refusal used to compare the batch id against `listBatchIdsForLead(leadId)[0]`, on the grounds that `loadCaseProposals` read the newest batch only, so categorising an older one disclosed every merchant narrative for proposals no screen would ever read. That premise is gone: `loadCaseProposals` now merges every batch. **And the guard had become the bug** — every batch insert kicks off its own pipeline and categorisation lands long after parsing, so on a multi-account submit the first account always reached this step with the second already newest, and was refused every time. Its spend became groups with no proposals behind them, which the customer could see and could never be asked about. The batch's position in the lead's own list now decides nothing; `categorizeDisabledReason` dropped its matching `isNewest` gate, though `isNewest` itself survives as a fact worth showing an operator. Everything else that refuses a categorise is untouched.
 - **A lead with no tax year is REFUSED, not defaulted.** A subbie can claim four years back with no year ever shown on screen, so guessing one would be an invisible misattribution on every proposal row the batch produces. The route returns `409 lead_missing_tax_year` rather than stalling. **The gap that used to make this reachable is closed at the source**: `leads.tax_year` is NOT NULL and mandatory at capture since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), and the historical cohort/Meta-import rows (the plausible First-20 case this warned about) were backfilled. Keep the refusal anyway and don't read it as dead code — the year arrives here via `fetchById`'s untyped `Record<string, unknown>` with nothing in between re-checking it, and a batch whose `leadId` is null still has no year to read, taking the same 409.
 
 | Module | Responsibility |
 | --- | --- |
-| [types.ts](../../lib/expense-categorise/types.ts) | Domain types; the `Proposal`/`Confirmed` brands |
-| [candidate-lines.ts](../../lib/expense-categorise/candidate-lines.ts) | `candidateLinesFromBank` / `candidateLinesFromCard` — per-family normalisation into the shared `CandidateLine` shape, run after each family's own gate |
-| [merchant.ts](../../lib/expense-categorise/merchant.ts) | `normaliseNarrative` + `groupCandidates` (renamed from `groupMoneyOut`) — deterministic, model-free grouping, family-blind |
-| [protocol.ts](../../lib/expense-categorise/protocol.ts) | Prompt contract (the cacheable-prefix/variable-batch split), leak markers, response JSON schema |
-| [categorise.ts](../../lib/expense-categorise/categorise.ts) | Response validation, deny-list enforcement, proposal assembly |
-| [card-bill-payment.ts](../../lib/expense-categorise/card-bill-payment.ts) | `matchCardBillPayment` — recognises a bank line settling a credit-card bill; emits `never_allowable` |
+| [types.ts](../../lib/expense-categorize/types.ts) | Domain types; the `Proposal`/`Confirmed` brands |
+| [candidate-lines.ts](../../lib/expense-categorize/candidate-lines.ts) | `candidateLinesFromBank` / `candidateLinesFromCard` — per-family normalisation into the shared `CandidateLine` shape, run after each family's own gate |
+| [merchant.ts](../../lib/expense-categorize/merchant.ts) | `normalizeNarrative` + `groupCandidates` (renamed from `groupMoneyOut`) — deterministic, model-free grouping, family-blind |
+| [protocol.ts](../../lib/expense-categorize/protocol.ts) | Prompt contract (the cacheable-prefix/variable-batch split), leak markers, response JSON schema |
+| [categorize.ts](../../lib/expense-categorize/categorize.ts) | Response validation, deny-list enforcement, proposal assembly |
+| [card-bill-payment.ts](../../lib/expense-categorize/card-bill-payment.ts) | `matchCardBillPayment` — recognises a bank line settling a credit-card bill; emits `never_allowable` |
 
-**Three stages.** `candidateLinesFromBank`/`candidateLinesFromCard` each take a `Reconciled<T>` for their own family — so an unreconciled statement cannot reach this library, a compile error rather than a convention — before `groupCandidates` deterministically buckets every spend line by normalised merchant key, largest spend first; no model involved, and no longer aware of which column was a cost, since that decision was made per-family upstream (see "Where the two families converge" above). `buildCategorisePrompt`/`renderGroupsForPrompt` then ask a model which of the nine `config/expense-categories.ts` kinds each merchant represents, sending only the merchant key, one example narrative and a transaction count — never an amount, and never Aaron's allowability wording (that lives in each category's `rule` field, explicitly kept out of the prompt; the model sees only `hint`). `categoriseGroups(groups, rawResponse)` then validates the raw model response and applies `matchNeverAllowable` / `matchCardBillPayment` **before** honouring the model's answer. ⚠️ **This does NOT save a model call** — `categoriseGroups` runs at the categorise step of `lib/bank-statements/pipeline.ts`, strictly after every group in the batch has already been sent to the model (`sendGroupsForCategorise` is what transmits, and it runs first); the deny lists are applied to the response that comes back, so what they buy is that no confidence level can **override** the deny list, never that a denied merchant's spend is withheld from the model in the first place.
+**Three stages.** `candidateLinesFromBank`/`candidateLinesFromCard` each take a `Reconciled<T>` for their own family — so an unreconciled statement cannot reach this library, a compile error rather than a convention — before `groupCandidates` deterministically buckets every spend line by normalised merchant key, largest spend first; no model involved, and no longer aware of which column was a cost, since that decision was made per-family upstream (see "Where the two families converge" above). `buildCategorizePrompt`/`renderGroupsForPrompt` then ask a model which of the nine `config/expense-categories.ts` kinds each merchant represents, sending only the merchant key, one example narrative and a transaction count — never an amount, and never Aaron's allowability wording (that lives in each category's `rule` field, explicitly kept out of the prompt; the model sees only `hint`). `categorizeGroups(groups, rawResponse)` then validates the raw model response and applies `matchNeverAllowable` / `matchCardBillPayment` **before** honouring the model's answer. ⚠️ **This does NOT save a model call** — `categorizeGroups` runs at the categorise step of `lib/bank-statements/pipeline.ts`, strictly after every group in the batch has already been sent to the model (`sendGroupsForCategorize` is what transmits, and it runs first); the deny lists are applied to the response that comes back, so what they buy is that no confidence level can **override** the deny list, never that a denied merchant's spend is withheld from the model in the first place.
 
 **A fourth outcome: `personal`.** The classifier can say a merchant is private or
 household spending, which is neither a category nor an admission that it could not
@@ -79,11 +79,11 @@ asked, and still runs first. A `low`-confidence personal call degrades to
 > ⛔ **`NEVER_ALLOWABLE` is filled but deliberately NARROW — know what it does not catch.** Aaron confirmed the list on 5 Aug 2026 ("Never allowable list is correct") and [config/expense-categories.ts](../../config/expense-categories.ts) now carries it, with `EXPENSE_TAXONOMY_SIGNED_OFF` **`true`**. It covers fines and penalties, the trader's own drawings or wages, and their personal tax and NI. Entries are matched with `text.includes`, so they are specific multi-word strings chosen for **precision over coverage** — a bare `"fine"` would deny "Fine Foods", a bare `"drawings"` would deny the draughtsman supplier a subbie genuinely pays, and `"congestion charge"` would deny the base charge, which *is* allowable travel. A false positive here under-claims: the safe direction, but still a wrong return.
 >
 > ⛔ **A credit-card bill payment is `never_allowable` too — a DEDICATED matcher
-> (`matchCardBillPayment`, [card-bill-payment.ts](../../lib/expense-categorise/card-bill-payment.ts)), not more `NEVER_ALLOWABLE` entries.** Aaron, 2026-09-04: "The repayment of the
+> (`matchCardBillPayment`, [card-bill-payment.ts](../../lib/expense-categorize/card-bill-payment.ts)), not more `NEVER_ALLOWABLE` entries.** Aaron, 2026-09-04: "The repayment of the
 > credit card is just settling the credit card liability... shouldn't be an allowable
 > expense." Card issuer names are open-ended, unlike the fixed, signed-off deny list, so
 > a bare issuer name there would create false hits the same way a bare `"fine"` would
-> (`categoriseGroups` checks `matchNeverAllowable(group) ?? matchCardBillPayment(group)` —
+> (`categorizeGroups` checks `matchNeverAllowable(group) ?? matchCardBillPayment(group)` —
 > both emit the same `never_allowable` outcome, so nothing downstream tells them apart).
 > **This exclusion must NEVER ship without card-statement intake.** Excluding the bank-side
 > bill payment while not reading the card statement it settles loses every card-bought
@@ -109,25 +109,33 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 
 | Module | Responsibility |
 | --- | --- |
-| [types.ts](../../lib/live-questions/types.ts) | `QuestionKind` (24 members), `Question` (22 kinds — deliberately two short, see below) and `Answer` (24 kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
+| [types.ts](../../lib/live-questions/types.ts) | `QuestionKind` (25 members), `Question` (22 kinds — deliberately three short, see below) and `Answer` (25 kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
 | [questions.ts](../../lib/live-questions/questions.ts) | `buildQuestions` — the outstanding set, a pure function of `(proposals, answers, locks, knownVehicles)` |
 | [apply.ts](../../lib/live-questions/apply.ts) | `applyAnswers` — confirmed / excluded / outstanding, the three-bucket split that keeps "declined" distinct from "not asked yet" |
 | [cash.ts](../../lib/live-questions/cash.ts) | `isCashWithdrawal` — an amount-blind categoriser can't tell an ATM line from a merchant, so this gets its own question kind |
 | [method-lock.ts](../../lib/live-questions/method-lock.ts) | The mileage-vs-actuals choice, keyed on the **VEHICLE** per HMRC's published rule, and never switchable for that vehicle once made |
 | [adopt.ts](../../lib/live-questions/adopt.ts) | `findAdoptableCases` — binds a signed-in customer's verified email to their `leads` rows; see its module doc for the enumeration risk every caller must guard against |
 | [store.ts](../../lib/live-questions/store.ts) | Append-only persistence for answers and the per-vehicle method locks, plus the (non-append-only, non-deletable) `vehicles` roster |
-| [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins a lead's newest bank-statement batch to its categorise proposals for the questions page; `unavailable` on any read failure, never folded into `none` |
+| [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins EVERY bank-statement batch a lead has sent (not just the newest, since 16 Sep 2026) to its categorise proposals for the questions page, deduped at line level; `unavailable` on any read failure, never folded into `none` |
 
 **Three separate counts, deliberately not reconciled to one number.** `QuestionKind`
-(the string union) carries 24 members. `Question` (the object-type union the runner
-renders) covers only 22 of them: `group_work_amount` and `additional_expenses` are
-`QuestionKind` members with **no** `Question` counterpart, on purpose — `buildQuestions`
-never returns either, because the one-page expense-form card
-([lib/expense-form/](../../lib/expense-form/), below) asks them directly rather than
-through the question runner's per-kind screens. `Answer` (what the route persists)
-covers all 24, because both card-asked kinds still need a stored answer shape. Do not
-"fix" the 22 vs 24 gap by adding a `Question` member for either kind — that would give
-the runner a screen for a question it must never ask.
+(the string union) carries 25 members. `Question` (the object-type union the runner
+renders) covers only 22 of them: `group_work_amount`, `additional_expenses` and
+`deny_list_correction` are `QuestionKind` members with **no** `Question` counterpart, on
+purpose — `buildQuestions` never returns any of the three, because the one-page
+expense-form card ([lib/expense-form/](../../lib/expense-form/), below) asks them
+directly rather than through the question runner's per-kind screens. `Answer` (what the
+route persists) covers all 25, because every card-asked kind still needs a stored answer
+shape. Do not "fix" the 22 vs 25 gap by adding a `Question` member for any of them — that
+would give the runner a screen for a question it must never ask.
+
+⚠️ **Those three figures count KINDS, not members, and a raw `grep` gets both wrong.**
+`Question` spans 22 kinds across **20** members and `Answer` spans 25 across **24**,
+because a single member may carry two kind strings (`kind: "confirm_batch" |
+"confirm_group"`, and in `Question` also `kind: "place_unknown" | "cash_withdrawal"`) —
+so a member count under-reports. In the other direction, `types.ts`'s doc comments quote
+kind names in prose, so counting quoted strings over the raw file over-reports. Strip
+comments first, and say which of the two a sentence is claiming.
 
 **The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
 
@@ -196,13 +204,13 @@ resident pixel onto a page whose URL IS the credential.
 
 **The route trusts nothing from its own body.** `lead_id` is re-checked against `findAdoptableCases(profile.email)` — the session's own verified email, never anything read from the request — before any row is written; a claimed id outside that set 404s rather than confirming or denying its existence. The batch sweep writes **one row per merchant group**, never one row for the whole screen, which is what keeps `question_id` derivable per merchant for the backup pack.
 
-**What this does NOT mean.** Categorisation above is now wired, so `app/dashboard/questions/page.tsx` calls `buildQuestions` with the real `Proposal[]` that [lib/live-questions/case-proposals.ts](../../lib/live-questions/case-proposals.ts) `loadCaseProposals` joins from the case's newest reconciled batch — a real customer whose categorised batch produced proposals is now asked real per-merchant questions, not only the case-level ones. The limit that survives: `EXPENSE_CATEGORISE_ENABLED` is off by default, so a lead nobody has run the admin categorise route against is still asked only the **unconditional** questions — `turnover_declared`, `cis_materials_declared`, `disposal_proceeds`, and since 25 Aug 2026 **`vehicle_roster`**, which was previously gated on the categoriser having produced a `motor_and_fuel` group and so was unreachable for exactly those leads (0 parsed statements on quibo-live, so it had never opened for anyone); an empty roster is the "I didn't use a vehicle" answer, offered only where there is no motor spend to strand — and, separately, a lead with no `tax_year` can never have been categorised at all (the route refuses rather than guessing one — and since 12 Aug 2026 no such lead can be captured either). `loadCaseProposals` also never folds a read failure into "nothing outstanding": it returns `unavailable`, and the page renders a distinct retry card rather than the empty state.
+**What this does NOT mean.** Categorisation above is now wired, so `app/dashboard/questions/page.tsx` calls `buildQuestions` with the real `Proposal[]` that [lib/live-questions/case-proposals.ts](../../lib/live-questions/case-proposals.ts) `loadCaseProposals` joins from EVERY reconciled batch the case has (not just the newest, since 16 Sep 2026) — a real customer whose categorised batches produced proposals is now asked real per-merchant questions, not only the case-level ones. The limit that survives: `EXPENSE_CATEGORIZE_ENABLED` is off by default, so a lead nobody has run the admin categorise route against is still asked only the **unconditional** questions — `turnover_declared`, `cis_materials_declared`, `disposal_proceeds`, and since 25 Aug 2026 **`vehicle_roster`**, which was previously gated on the categoriser having produced a `motor_and_fuel` group and so was unreachable for exactly those leads (0 parsed statements on quibo-live, so it had never opened for anyone); an empty roster is the "I didn't use a vehicle" answer, offered only where there is no motor spend to strand — and, separately, a lead with no `tax_year` can never have been categorised at all (the route refuses rather than guessing one — and since 12 Aug 2026 no such lead can be captured either). `loadCaseProposals` also never folds a read failure into "nothing outstanding": it returns `unavailable`, and the page renders a distinct retry card rather than the empty state.
 
 **`app/dashboard/page.tsx` reads the exact same `(proposals, answers, lock)` triple.** The overview's `proposalCount`/`outstanding` are computed by calling `loadCaseProposals` then `buildQuestions` the same way the questions page does — not a second, hand-kept notion of "how many questions" that could drift from what the runner actually shows. Its **"N questions waiting for you" card is the only route into `/dashboard/questions`** (`components/dashboard/CaseOverview.tsx`'s own comment says so), so this wiring is what makes the runner reachable by a real customer at all, not only by typing the URL. It also gates on the same `EXPENSE_TAXONOMY_SIGNED_OFF` flag as the questions page, so the two agree about when the whole flow is reachable rather than one 404ing behind a CTA the other still offers.
 
-**The CTA is keyed on `outstanding.length`, never on `proposalCount`, and that distinction is load-bearing.** `buildQuestions` asks `turnover_declared` (and `cis_materials_declared`, `disposal_proceeds`, `vehicle_roster`) unconditionally, with ZERO merchant proposals — a subbie with a clean or uncategorised statement still has real questions waiting. ⚠️ `use_of_home_hours` is NO LONGER one of them (8 Sep 2026): it left the unconditional set and is reached only through the "Anything else?" card, so do not cite it as the example here. `CaseOverview` therefore shows its "N questions waiting" card (and CTA) whenever `outstanding.length > 0`, REGARDLESS of `proposalCount`; the "still reading your statements" copy is reserved for the genuine case where BOTH are zero. Gating the card on `proposalCount > 0` instead — the shape it shipped in briefly — hid that one question's only route in behind "nothing to answer right now" for every lead nobody has run the admin categorise route against, which is every lead while `EXPENSE_CATEGORISE_ENABLED` defaults off.
+**The CTA is keyed on `outstanding.length`, never on `proposalCount`, and that distinction is load-bearing.** `buildQuestions` asks `turnover_declared` (and `cis_materials_declared`, `disposal_proceeds`, `vehicle_roster`) unconditionally, with ZERO merchant proposals — a subbie with a clean or uncategorised statement still has real questions waiting. ⚠️ `use_of_home_hours` is NO LONGER one of them (8 Sep 2026): it left the unconditional set and is reached only through the "Anything else?" card, so do not cite it as the example here. `CaseOverview` therefore shows its "N questions waiting" card (and CTA) whenever `outstanding.length > 0`, REGARDLESS of `proposalCount`; the "still reading your statements" copy is reserved for the genuine case where BOTH are zero. Gating the card on `proposalCount > 0` instead — the shape it shipped in briefly — hid that one question's only route in behind "nothing to answer right now" for every lead nobody has run the admin categorise route against, which is every lead while `EXPENSE_CATEGORIZE_ENABLED` defaults off.
 
-**`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
+**`missingMerchantKeys` is rendered, not discarded.** A merchant group `categorizeGroups` proposed but whose stored row `summarizeProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
 
 > **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron, and **nothing files**. A customer can now authorise their figure and that authorisation is persisted with the figure snapshotted — but nothing acts on it downstream. `applyAnswers` IS called at runtime (the questions page and the authorise route both run it), so `Confirmed` values are minted in-process; they are still never persisted as claims and never reach a return.
 
@@ -292,7 +300,11 @@ at their figure, and — because `editableAnswers` deliberately no longer offers
 ([answer-scope.ts](../../lib/expense-form/answer-scope.ts)) buckets the group's confirmation
 (`confirm_batch` OR `confirm_group` — **both** prefixes, and the first was missing until the
 whole-branch review, which made staleness unreachable for the majority high-confidence path),
-`group_work_amount` and `apportionment` answers by merchant key, and marks the WHOLE bucket stale
+`group_work_amount`, `apportionment` and `deny_list_correction` answers by merchant key — the
+five prefixes in `GROUP_SCOPED_QUESTION_ID_PREFIXES`, which is the ONE list (module-private;
+the exported door onto it is `groupScopedMerchantKey`, so the write side that stamps a scope
+cannot disagree with the read side that compares it) — and marks
+the WHOLE bucket stale
 if any one member's recorded scope no longer covers the group's current transaction set. Judged
 per-question instead, a mixed state over-claims: the confirmation still in scope with
 `group_work_amount` filtered out reads as "accepted, no amount answer" — indistinguishable from
@@ -305,7 +317,7 @@ choice in the safe direction, not an oversight.
 correction.** It lived inside `buildExpenseForm`, which the questions page reaches ONLY on the
 outstanding-questions branch — so `buildQuestions` (which decides whether that branch is taken)
 and `applyAnswers` → `recompute` (which produces the figure) both ran unfiltered, and
-`POST /api/dashboard/authorise`, which SNAPSHOTS the figures into `return_authorisations`, never
+`POST /api/dashboard/authorize`, which SNAPSHOTS the figures into `return_authorizations`, never
 read the scopes at all. `splitByScope` is therefore called once per surface, where `listAnswers`
 feeds a derivation, and `buildExpenseForm` takes an already-filtered list plus the `stale` map
 for its "you previously said…" suggestions. **One surface deliberately does not filter:**
@@ -381,12 +393,90 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Letting a card and the runner each defer to the other** — the token questions page
+  offers an outstanding question through exactly three doors (a sweep card, a batched
+  `confirm_batch` screen, the runner remainder), and nothing checked that every question
+  reached one of them. `askedBelowFrom` ([build.ts](../../lib/expense-form/build.ts)) used
+  to read an EMPTY per-card outstanding set as "asked below", which is right for a
+  materials card whose questions `buildQuestions` withheld and **wrong for the card
+  holding the withholding question itself**. With motor spend and no vehicle named,
+  `buildQuestions` early-returns with `vehicle_roster` alone; the vehicle card carries a
+  field for it, so `deriveReviewSurface` dropped it from `runnerQuestions` (a card can ask
+  it) while `statementSweepCards` dropped the card (it says it is asked below). Result:
+  `/upload/<token>/questions` rendered the lone "Anything else?" card beside a counter
+  reading "Left: 1", on a case that had parsed, reconciled and categorised perfectly —
+  which is why it read as a broken pipeline and every DB check came back healthy. Fixed
+  21 Sep 2026 by giving `askedBelowFrom` the case's own outstanding set. **Do instead:**
+  when you add a presentation that renders a SUBSET of the cards, assert the invariant
+  rather than the branch — every `surface.questions` entry must be answerable through the
+  runner or through a card that presentation actually renders
+  ([review-surface.test.ts](../../lib/expense-form/review-surface.test.ts) pins it). And
+  remember `askedBelow` is not decoration: it is an input to `statementSweepCards`, so a
+  wrong `true` silently removes a card from the screen rather than merely adding a line of
+  copy to it.
+
+- **Reading `loadCaseProposals`'s `ready` as "the whole batch was used"** — since 15 Sep 2026 it
+  returns a **partial** set, deliberately. `assessBatchForGrouping` now decides usability per
+  document family, so a subbie whose bank statements reconciled and whose credit-card statements
+  did not gets proposals built from the bank family alone. This file's own comment used to swear
+  the opposite ("never a partial set of proposals: showing a customer merchant totals derived from
+  it would ask them to confirm spend that is understated ... with nothing on the screen to say
+  so"), and that comment was RIGHT about the danger while being wrong about the behaviour. The
+  error direction is an **under**-claim, never a fabricated figure, which is exactly why nobody
+  notices it: the subbie simply gets less back than they are owed. **Do instead:** treat
+  `blockedFamilies` on the `ready` variant as part of the contract, not as decoration. It rides
+  the verdict already in hand and must never be re-derived from a count of failed files, because
+  the two can disagree about what was actually excluded from a customer's claim. And if you add a
+  surface that asks a subbie to confirm figures, mount `BlockedDocumentsNotice`
+  ([components/dashboard/BlockedDocumentsNotice.tsx](../../components/dashboard/BlockedDocumentsNotice.tsx))
+  on it: that notice is the entire compensating control for the refusal that was removed, and both
+  question doors carry it precisely so the signed-in and tokenised journeys cannot drift about what
+  a subbie is told about their own evidence.
+
+- **Assuming "one batch" means "this subbie's statements"** — it means ONE ACCOUNT, and has
+  since 11 Sep 2026. `StatementUploadForm` posts one batch per account (a batch carries a
+  single `accountLabel` and period, and `MAX_STATEMENT_TOTAL_MB` is sized for one request),
+  so a subbie naming three accounts creates three batches, each kicking off its own
+  pipeline via `saveBatch` -> `kickOffStatementPipeline`. Three places then took **the
+  newest batch only** — `loadCaseProposals`, `POST /api/upload/parse-status`, and the
+  categorise step's `batch_superseded` refusal — so one account was asked about while the
+  others were stored, parsed, disclosed to Anthropic, charged for, and never mentioned
+  again. An **under-claim behind three healthy-looking surfaces**, which is the failure
+  mode nobody reports because the figure is merely smaller than it should be. Fixed
+  16 Sep 2026 by merging every batch. **Do instead:** when you read `listBatchIdsForLead`,
+  decide explicitly whether you want the CASE (every batch) or one named UPLOAD, and never
+  reach for `[0]` as though it meant the former.
+
+- **Deduping merged batches by anything other than the LINE** — the obvious guard, one
+  batch per `account_label`, cannot work: the label is optional in the form, and
+  `readBatch` selects `id, lead_id, uploaded_at, files` and does not select it at all. So
+  identity is the payment (date + normalised narrative + pence), in `dedupeCandidateLines`.
+  ⚠️ **It fails towards UNDER-claiming deliberately, and it leaves one OVER-claim open:**
+  a subbie who re-uploads the same period as a DIFFERENTLY FORMATTED export has every
+  payment in it counted twice, because the narratives differ so the lines do not collapse.
+  The newest-only rule used to make that impossible by construction. Nothing replaces it
+  yet, and the per-family "add more" controls will make re-sending common. **Do instead:**
+  read that function's own doc before changing the key, and if this needs closing, close it
+  with a cross-batch period-overlap check (`period_start`/`period_end` are on the batch
+  rows) rather than by widening the key, which would collapse genuinely distinct payments.
+
+- **Concatenating several batches' statuses into one `assessBatchForGrouping` call** — it
+  chains every member of a document family as ONE run (each closing balance must equal the
+  next opening, and periods must not overlap). Statements from two different accounts are
+  all `source: "bank"`, and two accounts over one tax year overlap by construction, so a
+  flattened list yields a chain that can NEVER join: zero spend lines and zero merchants
+  beside files marked read, no `blockedFamilies` to explain it (a non-`ready` verdict
+  carries none), and a `categorised` of `pending` that stops the progress screen polling.
+  This shipped for one commit on 16 Sep 2026 and was caught by measurement, not review of
+  the reasoning, which read as sound. **Do instead:** assess PER BATCH and merge the
+  results, as `loadCaseProposals` and `buildMergedParseProgress` both now do.
+
 - **Describing the deny list (`matchNeverAllowable` / `matchCardBillPayment`) as saving a
   model call, or short-circuiting before one runs** — it does not, and code that reasons
-  as though it does will misjudge cost and latency. `categoriseGroups(groups,
+  as though it does will misjudge cost and latency. `categorizeGroups(groups,
   rawResponse)` takes the RAW MODEL RESPONSE as its second argument and runs at the
   categorise step of [lib/bank-statements/pipeline.ts](../../lib/bank-statements/pipeline.ts),
-  strictly after `sendGroupsForCategorise` has already transmitted every group in the
+  strictly after `sendGroupsForCategorize` has already transmitted every group in the
   batch. What the deny list actually does is **override** the model's answer once it comes
   back — no confidence level can talk denied spend past it — never withhold a merchant
   from the request in the first place.
@@ -400,13 +490,13 @@ with the code they concern. Append a new one here when it belongs to this area.
   two constructors to `groupCandidates` bypasses the point of doing the family split
   before the `Reconciled<T>` boundary.
 
-- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at two of the five `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
+- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at four of the seven `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
 
 - **Assuming a force re-categorise re-asks the merchants it re-categorised** — it does
   not, and that is correct: `questionId` is merchant-keyed
   ([lib/live-questions/types.ts](../../lib/live-questions/types.ts)) precisely so an
   answer survives a re-parse, and `buildQuestions` skips any question already answered.
-  So an admin re-running `POST .../categorise` with `force: true` can move a merchant
+  So an admin re-running `POST .../categorize` with `force: true` can move a merchant
   from `tools_and_equipment` to `motor_and_fuel`, and the customer who already answered
   that merchant is **never asked again**. While the answer recorded `category: null`
   ("no override"), `effectiveCategory` fell back to the *stored* proposal — so the claim
@@ -429,10 +519,21 @@ with the code they concern. Append a new one here when it belongs to this area.
   drops spend they rescued — and both render perfectly.
 
 - **Trusting the compiler to catch a new `QuestionKind` everywhere** — adding one
-  is FOUR edits (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
-  the producer `buildQuestions`, the renderer `QuestionRunner`, and the server
+  is FOUR edits at minimum (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
+  the producer `buildQuestions`, a presenter, and the server
   validator `isValidAnswer` in [app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)),
-  and only three of them are compiler-enforced. `SingleQuestion`'s `never`
+  and only three of them are compiler-enforced. ⚠️ **Which presenter is not a
+  given.** A runner-asked kind needs a `Question` member and a `QuestionRunner`
+  case; a CARD-asked kind — `group_work_amount`, `additional_expenses` and
+  `deny_list_correction`, the three `QuestionKind`s with no `Question` counterpart
+  — deliberately gets neither, and is presented by
+  [lib/expense-form/fields.ts](../../lib/expense-form/fields.ts) instead. Adding a
+  `Question` member for one of those would give the runner a screen it must never
+  show. ⚠️ **And a MERCHANT-KEYED kind is a fifth edit that nothing enforces**: it
+  must also join `GROUP_SCOPED_QUESTION_ID_PREFIXES`
+  ([lib/expense-form/answer-scope.ts](../../lib/expense-form/answer-scope.ts)), or
+  its answers carry no scope, read stale on the very next render, and are re-asked
+  for ever. `SingleQuestion`'s `never`
   exhaustiveness check catches a missing renderer case at build time, and the
   `Question`/`Answer` unions catch a missing producer or type at the same time —
   but `isValidAnswer` is a `switch (v.kind)` over an untyped request body
@@ -475,6 +576,6 @@ with the code they concern. Append a new one here when it belongs to this area.
 
 | Stage | State |
 | --- | --- |
-| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **WIRED and now ENABLED**, behind TWO gates that must both hold: `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](config/expense-categorise.ts)), unset (off) *in code* but **SET in staging and production** (12 Aug 2026), and `EXPENSE_TAXONOMY_SIGNED_OFF` ([config/expense-categories.ts](config/expense-categories.ts)), `true` since 5 Aug 2026. **No longer admin-triggered only, for the same reason as the parse row above** — it fires automatically behind `AUTO_PIPELINE_ENABLED`, off in code, **SET on staging since 9 Sep 2026** and still unset in production — and inert without the `PIPELINE_TOKEN` secret, since the kickoff returns early when it is missing; the admin route stays as the fallback, bypassed rather than removed. Still a **separate** var from `AI_PARSE_ENABLED` — a distinct disclosure, so enabling one never implies the other. Transmitted via `POST /api/admin/bank-statements/[batchId]/categorise`, which writes the append-only `categorise_proposals` table. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
-| Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT and WIRED** — `QuestionRunner` + `POST /api/dashboard/answers`, now fed real proposals for the case's newest reconciled batch via `loadCaseProposals`. Gated the same way as the categorise route: `EXPENSE_TAXONOMY_SIGNED_OFF` false 404s this page too. Two limits stay true regardless: `EXPENSE_CATEGORISE_ENABLED` defaults off, so a lead nobody has run the admin categorise route against is asked nothing beyond the **unconditional** questions — `turnover_declared`, `cis_materials_declared`, `disposal_proceeds` and, since 25 Aug 2026, **`vehicle_roster`** (`use_of_home_hours` left this set on 8 Sep 2026 — it is reached through the "Anything else?" card instead) (which used to hang on the categoriser having produced a `motor_and_fuel` group, so a subbie who runs a vehicle in cash was never asked and silently lost both the mileage claim and any capital allowance — an empty roster is now the "no vehicle" answer, offered only when there is no motor spend to strand); and a lead with no `tax_year` is **refused, not defaulted**, by the categorise route, so such a lead can never have been categorised at all — that refusal is now belt-and-braces, since `leads.tax_year` is **NOT NULL and mandatory at capture** (12 Aug 2026) with the historical import rows backfilled. |
+| Categorisation ([lib/expense-categorize/](lib/expense-categorize/)) | **WIRED and now ENABLED**, behind TWO gates that must both hold: `EXPENSE_CATEGORIZE_ENABLED` ([config/expense-categorize.ts](config/expense-categorize.ts)), unset (off) *in code* but **SET in staging and production** (12 Aug 2026), and `EXPENSE_TAXONOMY_SIGNED_OFF` ([config/expense-categories.ts](config/expense-categories.ts)), `true` since 5 Aug 2026. **No longer admin-triggered only, for the same reason as the parse row above** — it fires automatically behind `AUTO_PIPELINE_ENABLED`, off in code, **SET on staging since 9 Sep 2026** and still unset in production — and inert without the `PIPELINE_TOKEN` secret, since the kickoff returns early when it is missing; the admin route stays as the fallback, bypassed rather than removed. Still a **separate** var from `AI_PARSE_ENABLED` — a distinct disclosure, so enabling one never implies the other. Transmitted via `POST /api/admin/bank-statements/[batchId]/categorize`, which writes the append-only `categorize_proposals` table. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
+| Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT and WIRED** — `QuestionRunner` + `POST /api/dashboard/answers`, now fed real proposals from EVERY reconciled batch the case has via `loadCaseProposals` (the newest alone until 16 Sep 2026). Gated the same way as the categorise route: `EXPENSE_TAXONOMY_SIGNED_OFF` false 404s this page too. Two limits stay true regardless: `EXPENSE_CATEGORIZE_ENABLED` defaults off, so a lead nobody has run the admin categorise route against is asked nothing beyond the **unconditional** questions — `turnover_declared`, `cis_materials_declared`, `disposal_proceeds` and, since 25 Aug 2026, **`vehicle_roster`** (`use_of_home_hours` left this set on 8 Sep 2026 — it is reached through the "Anything else?" card instead) (which used to hang on the categoriser having produced a `motor_and_fuel` group, so a subbie who runs a vehicle in cash was never asked and silently lost both the mileage claim and any capital allowance — an empty roster is now the "no vehicle" answer, offered only when there is no motor spend to strand); and a lead with no `tax_year` is **refused, not defaulted**, by the categorise route, so such a lead can never have been categorised at all — that refusal is now belt-and-braces, since `leads.tax_year` is **NOT NULL and mandatory at capture** (12 Aug 2026) with the historical import rows backfilled. |
 | Export to Aaron | **Not built.** |

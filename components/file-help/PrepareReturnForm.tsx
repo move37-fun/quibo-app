@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * "Prepare my return" form (client island) — the PII-collection step reached from
- * FileHelpIntro, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
+ * "Prepare my return" form (client island) — the PII-collection step reached only through
+ * DeclarationGate's onConfirmed, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
  * details the generator needs (name / UTR / NI / address), then POSTs them together with the
  * figures already in calculator state to /api/prepared-return.
  *
@@ -31,8 +31,8 @@
  * handle to pass instead. The tax year and figures are passed in from the parent; they were
  * chosen/derived upstream, so this step does not re-ask for them.
  *
- * Mirrors CaptureForm's react-hook-form + zod conventions and the FileHelpIntro / HmrcBoxGuide
- * success-panel layout so it stays in the existing design language.
+ * Mirrors CaptureForm's react-hook-form + zod conventions so it stays in the existing
+ * design language.
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -94,6 +94,7 @@ import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /** The optional repayment block (SA100 boxes 4–7) — all four, or none. */
 const BANK_FIELDS = [
@@ -134,7 +135,7 @@ const prepareSchema = z
     region: z.string(),
     fullName: z.string().trim().min(1, "Please enter your full name."),
     utr: z.string().trim().refine(isValidUtr, {
-      message: "That UTR doesn't look right — it should be 10 digits.",
+      message: "That UTR doesn't look right. It should be 10 digits.",
     }),
     nino: z.string().trim().refine(isValidNino, {
       message: "That National Insurance number doesn't look right.",
@@ -218,7 +219,7 @@ const prepareSchema = z
         code: "custom",
         path: ["region"],
         message:
-          "We can't prepare a return for Scotland yet — Scotland sets its own income tax rates.",
+          "We can't prepare a return for Scotland yet. Scotland sets its own income tax rates.",
       });
     }
     // All nine TR2 questions must be answered. HMRC requires an X in Yes or No against every
@@ -302,27 +303,9 @@ const prepareSchema = z
 
 type PrepareValues = z.infer<typeof prepareSchema>;
 
-/**
- * Shown when a Back would leave this step with answers typed into it.
- *
- * Says what is lost and why, because the honest reason is unusual and the subbie
- * would otherwise read it as the app being broken — the exact impression Rich
- * warned about. Deliberately NOT a journey-wide warning: every other step of the
- * calculator resumes from the URL and sessionStorage (PR #199), so the same
- * sentence anywhere else would be false, and false in the alarming direction on a
- * cold funnel where lead volume is the scarce input.
- *
- * Lives here, next to the form it describes, and is exported for Calculator.tsx,
- * which owns the history and therefore owns the veto.
- */
-export const LEAVE_PREPARE_RETURN_WARNING =
-  "Leaving this page will clear the details you've typed. " +
-  "We don't save them anywhere — that's deliberate, because they include your " +
-  "UTR and National Insurance number. Leave anyway?";
-
 export function PrepareReturnForm({
   figures,
-  authorisedCase,
+  ownership,
   leadId,
   taxYear,
   region,
@@ -337,26 +320,33 @@ export function PrepareReturnForm({
    * The filing figures to SHOW. From the calculator's estimate on the calculator
    * route, and from the authorised snapshot on the dashboard route.
    *
-   * Display only when `authorisedCase` is set: the route re-reads the money
+   * Display only when `ownership` is set: the route re-reads the money
    * server-side in that mode and ignores whatever this posts, so these two can
    * never disagree on the printed return even though both travel in the body.
    */
   figures: FilingFigures;
   /**
-   * Prepare the return from the figures this customer already AUTHORISED,
-   * rather than from the posted ones.
+   * Prepare the return from the figures this case already has AUTHORISED,
+   * rather than from the posted ones — and prove which case that is.
    *
-   * Set only by the dashboard route, where a real, evidence-backed box 20
-   * exists. Absent in the calculator, whose estimate is the subbie's own
-   * assertion and has no authorisation behind it.
+   * ⛔ ONE PROP, NOT TWO. It replaced `authorizedCase?: { leadId }` on 16 Sep
+   * 2026, when the route grew a second door. Both members mean the same claim
+   * ("prepare from the snapshot for this case"), and keeping a lead-shaped prop
+   * beside a proof-shaped one is how the two ends of a wire drift apart.
+   *
+   * Two callers set it: the signed-in dashboard's `{ kind: "session", leadId }`,
+   * and the tokenised journey's `{ kind: "token", token }`. It is a CLAIM, never
+   * a credential — the route re-derives the lead from whichever member arrives.
+   * Absent in the anonymous mode, whose figures are the caller's own assertion
+   * with no authorisation behind them.
    */
-  authorisedCase?: { leadId: string };
+  ownership?: CaseOwnership;
   /**
    * The calculator's captured lead, when there is one.
    *
    * Used for ONE thing: attributing a TR2 refusal, so a return we could not
    * prepare becomes a lead somebody can follow up rather than a dead end. Not
-   * needed on the dashboard route, where `authorisedCase` already carries a
+   * needed on the dashboard route, where `authorizedCase` already carries a
    * verified lead. Undefined is ordinary — this step is reachable without
    * capture.
    */
@@ -381,7 +371,7 @@ export function PrepareReturnForm({
   region?: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
-  /** Return to the FileHelpIntro step. */
+  /** Go back a step. The only current caller, PreparedReturnFlow, returns to the dashboard case page. */
   onBack: () => void;
   /**
    * Which of this step's three screens to show, owned by the parent so each has
@@ -398,9 +388,8 @@ export function PrepareReturnForm({
   onDirtyChange?: (dirty: boolean) => void;
   /**
    * Told which route the subbie picked, so the PARENT can fire the analytics event with
-   * trade/town — this component never builds an event payload, exactly as FileHelpIntro
-   * doesn't (see Calculator.tsx's "Fire from here" comment). Optional: the form works
-   * without a listener.
+   * trade/town — this component never builds an event payload itself. Optional: the form
+   * works without a listener.
    */
   onRouteChosen?: (route: "online" | "post") => void;
 }) {
@@ -580,7 +569,7 @@ export function PrepareReturnForm({
       // neither — it ignores the body's figures entirely whenever this is
       // present. Keeping both in one shape means the request is identical on
       // both routes apart from this key.
-      ...(authorisedCase ? { authorisedCase } : {}),
+      ...(ownership ? { ownership } : {}),
       // Only so a refusal can be attributed to a lead — the route reads it
       // nowhere else, and prefers the verified authorised case when both exist.
       ...(leadId ? { leadId } : {}),
@@ -704,9 +693,8 @@ export function PrepareReturnForm({
         </h2>
         <p className="text-muted-foreground mt-2 text-sm">
           You chose the {taxYear} tax year, but we can only prepare the official
-          SA100 and SA103S for {supported} at the moment — those are the forms
-          we hold. For {taxYear} you can file free at gov.uk, or ask an
-          accountant.
+          SA100 and SA103S for {supported} at the moment. Those are the forms we
+          hold. For {taxYear} you can file free at gov.uk, or ask an accountant.
         </p>
         <Button
           type="button"
@@ -761,7 +749,7 @@ export function PrepareReturnForm({
         <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. Once they're ready, you choose how to file — we
+          from your figures. Once they're ready, you choose how to file. We
           don't file on your behalf.
         </p>
 
@@ -870,12 +858,12 @@ export function PrepareReturnForm({
           </p>
           <p className="text-muted-foreground mt-2">
             We need your UTR, National Insurance number, date of birth and
-            address because HMRC requires them on your tax return — we
-            can&apos;t file without them.
+            address because HMRC requires them on your tax return. We can&apos;t
+            file without them.
           </p>
           <p className="text-muted-foreground mt-2">
-            We keep <strong>our workings</strong> — the figures that go in each
-            box, and how we got to them — for{" "}
+            We keep <strong>our workings</strong> (the figures that go in each
+            box, and how we got to them) for{" "}
             <strong>{RETURN_RECORD_RETENTION_PERIOD}</strong> after the end of
             the tax year they cover. That's how long HMRC can ask questions
             about a return, so it's how long we need to be able to show how your
@@ -895,8 +883,8 @@ export function PrepareReturnForm({
               <strong>Keep your own bank statements and receipts.</strong>{" "}
               <span className="text-muted-foreground">
                 We use them to work out your figures, but they&apos;re not part
-                of the record above — so don&apos;t throw them away. If HMRC
-                asks to see them, it asks you.
+                of the record above, so don&apos;t throw them away. If HMRC asks
+                to see them, it asks you.
               </span>
             </p>
           )}
@@ -1085,7 +1073,7 @@ export function PrepareReturnForm({
               "When did you trade?", which gets it for free. */}
           <FieldDescription className="-mt-1.5">
             Page TR 2 of the return asks these nine questions, and HMRC needs an
-            answer to every one. Answer them honestly — if any answer other than
+            answer to every one. Answer them honestly. If any answer other than
             Self-employment is Yes, your return needs extra pages we can&apos;t
             prepare yet, and we&apos;ll tell you who to speak to. Most
             subcontractors answer Yes to Self-employment and No to the rest.
@@ -1115,7 +1103,7 @@ export function PrepareReturnForm({
           <FieldDescription>
             Optional. Fill this in and we&apos;ll complete the bank boxes on
             your return. Leave it blank and HMRC will arrange your refund
-            another way — you can also write it on by hand later.
+            another way. You can also write it on by hand later.
           </FieldDescription>
           <FieldGroup>
             <TextField

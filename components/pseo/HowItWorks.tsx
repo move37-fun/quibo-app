@@ -11,11 +11,11 @@ const STEPS = [
     // and this copy renders on every pSEO trade and town page, i.e. exactly where
     // the ads land, so leaving it would have told a subbie to look up a year's
     // figure on the page whose whole job is to ask for one month's.
-    body: "Tell us what you usually get paid a month and see what you could be owed — free, in about a minute, no sign-up to see your estimate.",
+    body: "Tell us what you usually get paid a month and see what you could be owed: free, in about a minute, no sign-up to see your estimate.",
   },
   {
     title: "Sign up free",
-    body: "Like your number? Leave your details and we'll set you up. No card, no commitment — checking your estimate is free, and you only pay if we prepare your return.",
+    body: "Like your number? Leave your details and we'll set you up. No card, no commitment. Checking your estimate is free, and you only pay if we prepare your return.",
   },
   {
     title: "Upload your statements",
@@ -26,7 +26,7 @@ const STEPS = [
   },
   {
     title: "Refund to your account",
-    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee when we hand you the finished return — never a cut of your refund.",
+    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee when we hand you the finished return, never a cut of your refund.",
   },
 ];
 
@@ -36,7 +36,7 @@ export function HowItWorks() {
       <div className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
         <p className="text-muted-foreground mt-2">
-          You stay in control the whole way — we do the digging and the
+          You stay in control the whole way: we do the digging and the
           paperwork, you file your own claim.
         </p>
 

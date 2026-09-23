@@ -49,8 +49,8 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     const offenders: string[] = [];
     walk(BANK_RESPONSE_JSON_SCHEMA, (key, value) => {
       if (!amountKeys.includes(key)) return;
-      const serialised = JSON.stringify(value);
-      if (/"type"\s*:\s*"number"|"type"\s*:\s*"integer"/.test(serialised)) {
+      const serialized = JSON.stringify(value);
+      if (/"type"\s*:\s*"number"|"type"\s*:\s*"integer"/.test(serialized)) {
         offenders.push(key);
       }
     });
@@ -132,9 +132,9 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     // The schema is a new surface that reaches the model. A description reading
     // "must balance against the closing balance" would be exactly the leak
     // RECONCILIATION_LEAK_MARKERS exists to prevent.
-    const serialised = JSON.stringify(BANK_RESPONSE_JSON_SCHEMA).toLowerCase();
+    const serialized = JSON.stringify(BANK_RESPONSE_JSON_SCHEMA).toLowerCase();
     const leaked = RECONCILIATION_LEAK_MARKERS.filter((marker) =>
-      serialised.includes(marker.toLowerCase()),
+      serialized.includes(marker.toLowerCase()),
     );
     expect(leaked).toEqual([]);
   });
@@ -284,8 +284,8 @@ describe("CARD_RESPONSE_JSON_SCHEMA", () => {
       }
       const obj = node as Record<string, unknown>;
       if (amountKeys.includes(key)) {
-        const serialised = JSON.stringify(obj);
-        if (/"type"\s*:\s*"number"|"type"\s*:\s*"integer"/.test(serialised)) {
+        const serialized = JSON.stringify(obj);
+        if (/"type"\s*:\s*"number"|"type"\s*:\s*"integer"/.test(serialized)) {
           offenders.push(key);
         }
       }
@@ -311,9 +311,9 @@ describe("CARD_RESPONSE_JSON_SCHEMA", () => {
   });
 
   it("never leaks the reconciliation rule through a field description", () => {
-    const serialised = JSON.stringify(CARD_RESPONSE_JSON_SCHEMA).toLowerCase();
+    const serialized = JSON.stringify(CARD_RESPONSE_JSON_SCHEMA).toLowerCase();
     const leaked = RECONCILIATION_LEAK_MARKERS.filter((marker) =>
-      serialised.includes(marker.toLowerCase()),
+      serialized.includes(marker.toLowerCase()),
     );
     expect(leaked).toEqual([]);
   });

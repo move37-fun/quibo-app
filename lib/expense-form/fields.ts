@@ -29,7 +29,8 @@
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import { questionId } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
-import { CHOICE_OPTIONS, formatPence } from "./copy";
+import { CHOICE_OPTIONS, FORM_COPY, formatPence } from "./copy";
+import type { ExclusionReason } from "./exclusion-reason";
 import type { CardAnswerValue, CardField, PresentationCategory } from "./types";
 
 export interface FieldContext {
@@ -37,6 +38,36 @@ export interface FieldContext {
   merchantKey: string;
   merchants: readonly string[];
   statementTotalPence: Pence;
+  /**
+   * WHICH CORRECTION CONTROL this card carries, or null for a card that needs
+   * none. Read FIRST in `fieldsFor` — it wins over `presentation` for the
+   * reasons that have their own control. See the dispatch's own comment for
+   * which reasons those are and which deliberately fall through.
+   *
+   * ⚠️ NOT strictly "why this card is excluded", which is what it used to say.
+   * For an excluded card the two coincide. For a RESCUED one they do not: the
+   * group is claimable (`ExpenseCard.exclusionReason` is null on it, as the
+   * card type requires) and still needs the classifier's own control, so it can
+   * be corrected again. `build.ts` passes `correctionReasonFor`'s
+   * outcome-derived value there — see that function's doc for the one-way
+   * correction this closes.
+   */
+  exclusionReason: ExclusionReason | null;
+  /**
+   * True when the customer has ALREADY answered this card's correction with a
+   * real category, so the control is their route BACK rather than their first
+   * answer.
+   *
+   * It changes only the help text, and it has to: `FORM_COPY.denyListWarning`
+   * is written in the past tense about a group we LEFT OUT ("We left this out
+   * because the payment mentions “{matched}”…"), and its `{matched}` is
+   * substituted by `ExpenseCardView` only when the CARD reads
+   * `exclusionReason: "never_allowable"` — which a rescued card does not. So on
+   * a rescued card that string is both untrue and rendered with a literal
+   * `{matched}` in it. `FORM_COPY.correctionMade` replaces it for all three
+   * category controls.
+   */
+  rescued: boolean;
   /** Null for a non-vehicle card. */
   vehicleId: string | null;
   /**
@@ -140,10 +171,15 @@ function split(
       label: amountLabel,
       control: "money",
       help: "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
-      when: { field: choiceId, equals: "some" },
+      // `equalsIfAnswered: "all"` (Task 20) keeps this box visible through a
+      // correction FROM "Some" TO "All for work" — see `CardField.when`'s doc.
+      when: { field: choiceId, equals: "some", equalsIfAnswered: "all" },
       minMinor: 0,
       // Bounded by what was actually spent: a work part cannot exceed the total.
       maxMinor: ctx.statementTotalPence,
+      // A subbie who knows the share but not the figure can type the share
+      // instead. The amount stays what is stored — see `linkedShareTotalPence`.
+      linkedShareTotalPence: ctx.statementTotalPence,
     }),
   ];
 }
@@ -178,11 +214,107 @@ function workUsePercent(ctx: FieldContext, help: string): CardField {
     when: null,
     min: 0,
     max: 100,
+    // The mirror of the money field's own flag: a subbie who knows the figure
+    // but not the share can type the figure. The PERCENTAGE stays what is
+    // stored — this card's claim is a share of a total that moves as more
+    // statements land, so storing the amount would freeze a stale figure, and
+    // an amount posted here would be a `group_work_amount`, which switches
+    // apportionment off entirely (`claimFrom`, lib/live-questions/apply.ts).
+    linkedShareTotalPence: ctx.statementTotalPence,
   });
 }
 
 export function fieldsFor(ctx: FieldContext): readonly CardField[] {
   const found = `We found ${formatPence(ctx.statementTotalPence)} at ${listMerchants(ctx.merchants)}.`;
+
+  // ⚠️ EXCLUSION REASON WINS OVER PRESENTATION, and only for the reasons that
+  // need their own control. `declined` deliberately falls through to the
+  // ordinary switch below: a customer's own "None for work" is reversed with the
+  // very same all/some/none control they used, prefilled to NONE by
+  // `priorAnswersForGroup` — there is nothing extra to build for it.
+  switch (ctx.exclusionReason) {
+    case "personal":
+      return [
+        field(ctx, {
+          id: "personal_category",
+          questionId: questionId("personal_spend", ctx.merchantKey),
+          label: "Was any of this for work?",
+          control: "category",
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : FORM_COPY.personalWarning,
+          when: null,
+        }),
+      ];
+    case "never_allowable":
+      return [
+        field(ctx, {
+          id: "deny_list_category",
+          questionId: questionId("deny_list_correction", ctx.merchantKey),
+          label: FORM_COPY.denyListCorrect,
+          control: "category",
+          // The matched phrase is substituted by the CARD, which has the
+          // outcome; this module is not given it.
+          //
+          // ⚠️ ONLY WHILE THE GROUP IS STILL LEFT OUT. `denyListWarning` says
+          // "We left this out because…", which a RESCUED group has not been,
+          // and `ExpenseCardView` substitutes its `{matched}` only for a card
+          // reading `exclusionReason: "never_allowable"` — which a rescued card
+          // does not — so leaving it here would render a literal `{matched}`
+          // under an untrue sentence. See `FieldContext.rescued`.
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : FORM_COPY.denyListWarning,
+          when: null,
+        }),
+      ];
+    case "cash_withdrawal":
+      return [];
+    // ⚠️ ADDED DURING TASK 4's FIX ROUND — a sixth reason this plan was written
+    // without. An accepted (or unanswered) `proposed` group that `applyAnswers`
+    // excludes through a DOUBLE-CLAIM REFUSAL: the mileage lock already claiming
+    // this spend as part of a flat rate, or the use-of-home flat rate already
+    // covering it. Before it existed such a card was stamped
+    // `exclusionReason: null`, which the field's own doc defines as *claimable* —
+    // so the card read as claimable while its status said excluded, and any
+    // renderer keyed on the reason showed it no explanation at all.
+    //
+    // NO CONTROL, and that is the point: unlike every other reason here, there
+    // is nothing for the customer to correct. The cost is not disallowed and was
+    // not misread — it is genuinely claimed, by a different mechanism. Offering
+    // a category picker would invite them to claim it twice. The card needs a
+    // truthful sentence and nothing else, and "this is already claimed a
+    // different way" is a different sentence from "you declined this".
+    //
+    // ⛔ WHOLE-GROUP ONLY, AND THAT IS WHY `return []` IS STILL RIGHT. Per-line
+    // dispositions let ONE cluster of a group be refused while another survives,
+    // and stripping the controls off such a card would leave the subbie looking
+    // at a live `ready_for_draft` figure with nothing on the card to change —
+    // which reads as a card-layer bug rather than the refusal it is. That case
+    // never arrives here: `exclusionReasonFor` returns NULL for a partly-refused
+    // group (see its `claimedByApply` parameter), so it falls through to the
+    // presentation switch below and keeps its ordinary fields. Do not "handle"
+    // the partial case here by returning fields for this reason — that would
+    // put a picker on a genuinely fully-refused card.
+    case "claimed_elsewhere":
+      return [];
+    case "place_unknown":
+      return [
+        field(ctx, {
+          id: "place_unknown_category",
+          questionId: questionId("place_unknown", ctx.merchantKey),
+          label: "What was this payment for?",
+          control: "category",
+          help: ctx.rescued
+            ? FORM_COPY.correctionMade
+            : "We couldn't tell what this one was. Tell us and we'll put it in the right place.",
+          when: null,
+        }),
+      ];
+    case "declined":
+    case null:
+      break;
+  }
 
   switch (ctx.presentation) {
     case "tools_materials":
@@ -204,8 +336,31 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
         "Cost of safety clothing or uniform only",
       );
 
+    // ⚠️ TWO FIELDS, AND THE CONFIRMATION IS THE ONE THAT CLEARS THE CARD.
+    // This case returned the percentage alone, which writes
+    // `apportionment:<key>` — but the question holding a phone card open is the
+    // group's CONFIRMATION (`confirm_batch:`/`confirm_group:`), which nothing
+    // here asked. The card was therefore structurally unable to clear itself:
+    // the subbie typed a work share, it saved, and the "Needs your answer"
+    // badge never moved, with the real question only reachable through the
+    // runner below. See the build tests covering this.
+    //
+    // The percentage is NOT gated on the confirmation (`when: null`). Gating it
+    // would hide the field from `visibleCardFields`, which is what the save
+    // route judges answerability from, so an apportionment posted before the
+    // confirmation had landed would start 400ing. Both stay visible; a declined
+    // group simply never reaches a claim, which `applyAnswers` already handles.
     case "phone":
       return [
+        field(ctx, {
+          id: "phone_business_use",
+          questionId: confirmQuestionIdFor(ctx),
+          label: "Do you use this for work?",
+          control: "choice",
+          help: `${found} Phone and internet costs can be claimed for the work share.`,
+          when: null,
+          options: CHOICE_OPTIONS.phoneBusinessUse,
+        }),
         workUsePercent(
           ctx,
           "Choose the share used for work calls and data. We work out the personal share for you.",
@@ -274,12 +429,25 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           label: "Business accounts part of the fee",
           control: "money",
           help: "Use only the amount for the business accounts or bookkeeping.",
-          when: { field: "service", equals: "both" },
+          // `equalsIfAnswered: "business_accounts"` (Task 20) keeps this box
+          // visible through a correction FROM "Both" TO "Business accounts /
+          // bookkeeping" — see `CardField.when`'s doc.
+          when: {
+            field: "service",
+            equals: "both",
+            equalsIfAnswered: "business_accounts",
+          },
           minMinor: 0,
           maxMinor: ctx.statementTotalPence,
         }),
       ];
 
+    // ⚠️ Task 17: `trip_costs` (control `linked_costs`) used to follow this
+    // field, asking "Any travel or meals for this trip?" with NO way to
+    // answer it — linking the trip's own parsed lines needs a new `Answer`
+    // kind and is a separate PR (spec §8). Until then this field's `help`
+    // points the subbie at "Anything else?" instead, which is a route that
+    // actually exists.
     case "accommodation":
       return [
         field(ctx, {
@@ -287,17 +455,9 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           questionId: confirmQuestionIdFor(ctx),
           label: "Was this an overnight work trip?",
           control: "choice",
-          help: `${found} Confirm whether it was for staying away for work.`,
+          help: `${found} Confirm whether it was for staying away for work. ${FORM_COPY.accommodationTripCosts}`,
           when: null,
           options: CHOICE_OPTIONS.overnightWork,
-        }),
-        field(ctx, {
-          id: "trip_costs",
-          questionId: null,
-          label: "Any travel or meals for this trip?",
-          control: "linked_costs",
-          help: "Confirm costs for this particular trip. Add a missing item only if it is not already listed.",
-          when: { field: "overnight_work", equals: "yes" },
         }),
       ];
 
@@ -326,6 +486,15 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
  * ⚠️ The SERVER recomputes this on save and refuses an answer to a field that is
  * not visible. The client reveals live for responsiveness only; without the
  * server check a group answered "None for work" could still carry a work amount.
+ *
+ * ⚠️ `equalsIfAnswered` (Task 20) is the SECOND branch below, deliberately
+ * gated on `answers.has(f.id)` rather than on the gate value alone — a FRESH
+ * "All for work" (no prior answer for THIS field) must still hide the money
+ * box, so the extra reveal only fires once this field already carries a
+ * value. `priorAnswersForGroup` (build.ts) sets that prior value whenever a
+ * `group_work_amount` answer exists, independent of which choice value it
+ * derives — so this is exactly "does a corrected figure already exist for
+ * this field", not "was ALL just selected".
  */
 export function visibleCardFields(
   fields: readonly CardField[],
@@ -334,6 +503,12 @@ export function visibleCardFields(
   return fields.filter((f) => {
     if (f.when === null) return true;
     const gate = answers.get(f.when.field);
-    return gate?.kind === "choice" && gate.value === f.when.equals;
+    if (gate?.kind !== "choice") return false;
+    if (gate.value === f.when.equals) return true;
+    return (
+      f.when.equalsIfAnswered !== undefined &&
+      gate.value === f.when.equalsIfAnswered &&
+      answers.has(f.id)
+    );
   });
 }

@@ -52,7 +52,7 @@
   // What actually protects a customer now is the COHORT, not the flag:
   // isBillingEligible requires BOTH BILLING_ENABLED and PAID_COHORT, and
   // resolveCohortForLead hands out FREE_COHORT until DISTINCT leads in
-  // return_authorisations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
+  // return_authorizations reaches FREE_CLIENT_ALLOWANCE (20). That assignment is
   // WRITE-ONCE and resolution FAILS CLOSED (null, never the paid cohort, when the
   // count cannot be read). quibo-live held 0 such rows as of 13 Aug 2026.
   //
@@ -273,7 +273,7 @@
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
         // WHAT THIS DOES AND DOESN'T DO. Both gates guard ADMIN-TRIGGERED routes
-        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorise) — nothing
+        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorize) — nothing
         // fires on its own, so enabling them transmits nothing until a staff member acts
         // on a specific batch. The disclosure itself was already made and published:
         // Anthropic is `status: "active"` in config/subprocessors.ts and rendered on
@@ -322,7 +322,7 @@
         // here because both were decided together, not because they are one switch.
         // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
         // since Aaron's 5 Aug 2026 sign-off.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Run the parse-and-categorise pipeline with NO operator click, so a subbie's
         // upload reaches their questions unattended. ON for production 2026-09-10; it
         // has run on staging since 9 Sep (#503). The two gates above only unlock the
@@ -584,10 +584,10 @@
         // Expense categorisation ON for staging — the second, distinct disclosure
         // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
         // on purpose so enabling one never implies the other. Admin-triggered via
-        // POST /api/admin/bank-statements/[batchId]/categorise; also requires
+        // POST /api/admin/bank-statements/[batchId]/categorize; also requires
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
-        "EXPENSE_CATEGORISE_ENABLED": "true",
+        "EXPENSE_CATEGORIZE_ENABLED": "true",
         // Automatic parse-and-categorise ON for staging — the operator click comes out
         // of the journey, so a customer's upload drives the pipeline itself. Enabled
         // 9 Sep 2026 so campaign 3's journey can be rehearsed genuinely unattended
@@ -621,7 +621,7 @@
         // without it.
         //
         // ⚠️ WHAT A REHEARSAL ON PRODUCTION COSTS, now that it is lit there too.
-        // Since #267 `return_authorisations` is the counter behind the billing
+        // Since #267 `return_authorizations` is the counter behind the billing
         // cohort, and since #336 the launch cohort is priced at £10 rather than
         // free — so a walk-through that reaches "authorise" on production writes an
         // append-only row against a write-once cohort AND charges a real card.
@@ -639,6 +639,55 @@
         // is a separate switch for the Google button). That is intended: a customer
         // needs an account before any of the above is reachable by anyone but staff.
         "CUSTOMER_DASHBOARD_ENABLED": "true",
+        // The stepped tokenised journey, ON FOR STAGING ONLY (config/token-journey.ts).
+        //
+        // ⛔ DELIBERATELY ABSENT FROM THE PRODUCTION BLOCK ABOVE, and that asymmetry is
+        // the point of the flag. With it unset, /upload/[token] serves today's CIS page,
+        // the new /cis and /review routes 404 before doing any work, no navigation guard
+        // runs, and the bank step's onward destination stays /upload/<token>/questions.
+        // Every task in Stage 3 carries a test for BOTH worlds for that reason.
+        //
+        // ⚠️ THE FLAG DOES NOT MEAN "PRODUCTION IS UNCHANGED", and an earlier version of
+        // this comment said exactly that. It was wrong, and it is the kind of wrong a
+        // deployer relies on. Four things ship to production UNGATED, because they answer
+        // Gabriel's 15 Sep staging report rather than the stepped route shape:
+        //   · ParseProgressList groups files into collapsible sections per document
+        //     family, with a spinner while a file is being read and a tick when it is
+        //     done;
+        //   · the bank step hides the CIS section (it belongs to the step before) and its
+        //     onward control becomes a Next button, disabled until categorisation
+        //     finishes, in place of the old anchor that appeared only once it had;
+        //   · the questions step gains a read-only documents panel, so a subbie can still
+        //     see what happened to their files;
+        //   · loadCaseArtefacts does one extra head-count per artefact read.
+        // All four are wanted. What was not wanted was a comment claiming they were not
+        // there.
+        //
+        // What it turns on: /upload/[token] stops being the CIS page and becomes a
+        // redirector to whichever step the subbie's artefacts say they are on; the CIS
+        // form moves to /upload/[token]/cis and gains a control for "I have no CIS
+        // statements", which is recorded durably so it survives a return visit; and
+        // /upload/[token]/review becomes a step of its own, with a Next that waits for
+        // categorisation rather than a rail link the subbie has to discover.
+        //
+        // ⛔ AND SINCE STAGE 4 (16 Sep 2026) IT GATES THE PAYMENT ROUTE TOO. This flag
+        // now decides whether /upload/[token]/return exists — the close, which shows the
+        // watermarked return, takes a card, authorises the figure and charges the filing
+        // fee, then collects the declaration and the SA100 identity and hands over the
+        // clean return, all on the link with no sign-in anywhere. Turning it off does not
+        // merely rearrange the document steps: it removes the only door to payment that
+        // does not require a magic link, and the questions step falls back to offering the
+        // dashboard sign-in instead. Note the ONE asymmetry: POST /api/upload/return-preview
+        // does NOT read this flag, so in production the route serves a stamped preview
+        // while the page that would show it 404s.
+        //
+        // ⚠️ MOVE IT TO PRODUCTION ONLY AFTER A REAL WALK-THROUGH ON STAGING. The
+        // redirector decides where every arriving subbie lands, and the links already in
+        // people's phones point at the route it now governs, so a wrong answer here does
+        // not degrade gracefully: it sends a paying customer to the wrong step, or to a
+        // 404, on the one link they have. Stage 4 raises the stakes rather than changing
+        // them: the walk-through now has to reach a real card.
+        "TOKEN_JOURNEY_STEPPED": "true",
         // "Continue with Google" ON for staging — config/google-auth.ts. Same reasoning
         // as the production block above; verified against quibo-test on 17 Aug 2026:
         // provider enabled with client id 917257362462-… (a DIFFERENT client from

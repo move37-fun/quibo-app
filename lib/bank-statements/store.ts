@@ -4,7 +4,15 @@
  * A subbie uploads their bank statements (images / PDFs), one account/batch at a time,
  * immediately after the calculator → lead-capture step. Each submission is ONE batch
  * (one account + period) and becomes its own row — a lead can come back and add another
- * account later (repeatable, many rows per lead). This is deliberately separate from the
+ * account later (repeatable, many rows per lead).
+ *
+ * ⚠️ "ONE AT A TIME" IS A FACT ABOUT THIS MODULE, NOT ABOUT THE FORM. Since 11 Sep 2026
+ * the upload form stacks several accounts on one page and posts them SEQUENTIALLY, one
+ * request each. That deliberately did not change the contract here: a batch still
+ * carries a single accountLabel and period, which is the reason the accounts cannot be
+ * merged into one request, along with MAX_STATEMENT_TOTAL_MB, which is sized for one
+ * request rather than one sitting. Do not "optimise" the form into a single multi-account
+ * POST without changing both. This is deliberately separate from the
  * CIS document flow (lib/cis-documents/store.ts): different payload (account/period, not
  * UTR/NI), different entry model (in-session self-serve, not an ops-minted link), and
  * different cardinality (repeatable, not single-use). It reuses the same primitives:
@@ -64,11 +72,10 @@ import {
   memoryCisDocumentStore,
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
-import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   type StatementSourceType,
-  sanitiseFilename,
+  sanitizeFilename,
   type UploadFile,
   validateCombinedTotalSize,
   validateStatementFiles,
@@ -419,7 +426,7 @@ function validateCaseSubmission(
  */
 function fileMetadata(file: UploadFile, path: string) {
   return {
-    name: sanitiseFilename(file.name),
+    name: sanitizeFilename(file.name),
     type: file.type,
     size: file.size,
     path,
@@ -449,7 +456,7 @@ class MemoryBankStatementStore implements BankStatementStore {
       leadId: input.leadId,
       accountLabel: input.accountLabel,
       files: input.files.map((f) => ({
-        name: sanitiseFilename(f.name),
+        name: sanitizeFilename(f.name),
         size: f.size,
       })),
     });
@@ -472,7 +479,7 @@ class MemoryBankStatementStore implements BankStatementStore {
         leadId: input.leadId,
         accountLabel: input.accountLabel,
         files: input.files.map((f) => ({
-          name: sanitiseFilename(f.name),
+          name: sanitizeFilename(f.name),
           size: f.size,
         })),
       },
@@ -503,7 +510,7 @@ class MemoryBankStatementStore implements BankStatementStore {
         leadId,
         accountLabel: input.accountLabel,
         files: input.files.map((f) => ({
-          name: sanitiseFilename(f.name),
+          name: sanitizeFilename(f.name),
           size: f.size,
         })),
       },
@@ -649,7 +656,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: ReturnType<typeof fileMetadata>[] = [];
     for (const [index, file] of input.files.entries()) {
-      const safeName = sanitiseFilename(file.name);
+      const safeName = sanitizeFilename(file.name);
       // The index is part of the path, not just the filename, because the page 5
       // upload form runs TWO independent drop zones (bank + card), each deduping
       // client-side by name:size:lastModified WITHIN its own zone only — nothing
@@ -710,20 +717,16 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       };
     }
 
-    // Both side effects live HERE, at the one point all three doors converge, and not
-    // on the routes. Per-route wiring has already produced exactly this bug once:
-    // notifyOpsDocumentsReceived was called from the token and CIS doors only, so it
-    // was silent for a signed-in customer uploading from their own dashboard — the
-    // main self-serve path. Awaited and self-swallowing: the upload has already
-    // succeeded and must be reported as such regardless.
-    try {
-      await notifyOpsDocumentsReceived(leadId, "bank");
-    } catch (err) {
-      console.error(
-        "[bank-statements] ops alert failed",
-        err instanceof Error ? err.message : String(err),
-      );
-    }
+    // ⚠️ ONE side effect lives here now; there were two. The "documents received" ops
+    // text went with the SMS notifications (Sep 2026), so nothing tells a human that a
+    // subbie's statements have landed — the wait now starts unannounced, and the only
+    // way to notice is to open /admin. The pipeline kickoff below is untouched.
+    //
+    // Keep whatever replaces it HERE, at the one point all three doors converge, and
+    // not on the routes: per-route wiring produced exactly that bug once, when the
+    // alert was called from the token and CIS doors only and stayed silent for a
+    // signed-in customer uploading from their own dashboard. Awaited and
+    // self-swallowing: the upload has already succeeded and is reported as such.
     try {
       await kickOffStatementPipeline(String(row.id));
     } catch (err) {

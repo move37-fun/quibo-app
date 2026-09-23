@@ -87,7 +87,7 @@ export interface PaymentStore {
    * SERVER already knows, instead of accepting a `paymentId` from the request. A
    * client-supplied payment id would let one customer name another customer's
    * mandate and charge their card — the same instinct as
-   * `/api/dashboard/authorise` recomputing the figure rather than trusting it.
+   * `/api/dashboard/authorize` recomputing the figure rather than trusting it.
    */
   latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
   /**

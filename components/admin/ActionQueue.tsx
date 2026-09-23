@@ -69,8 +69,8 @@ export function ActionQueue({ queue }: { queue: Queue }) {
       <CardContent>
         {allClear ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            Nothing outstanding — no unanswered messages, no failed payments,
-            and every lead&apos;s paperwork is accounted for.
+            Nothing outstanding: no unanswered messages, no failed payments, and
+            every lead&apos;s paperwork is accounted for.
           </p>
         ) : (
           <div className="space-y-6">

@@ -26,11 +26,13 @@ import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
 import { normalizeE164 } from "@/lib/admin/phone";
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import { getAllMessages } from "@/lib/whatsapp/conversations";
 import {
   contactOf,
@@ -103,13 +105,18 @@ export interface LeadDetail {
    * itself (consent_method, consent_at, consent_statement_version).
    */
   importBatch: Record<string, unknown> | null;
+  /**
+   * Journey counts for the progress card. `null` when the read failed, which the
+   * card must render as unknown rather than as "nothing done".
+   */
+  artifacts: JourneyArtifacts | null;
 }
 
 /**
  * Compute one batch's parse-state summary, degrading to the read-failure shape if
  * summarisation throws.
  *
- * WHY the try/catch: `summariseParsedFiles` (via `reconcileBankStatement`) does
+ * WHY the try/catch: `summarizeParsedFiles` (via `reconcileBankStatement`) does
  * unguarded property access assuming the stored `parsed_statements.parsed` jsonb is
  * exactly `ParsedBankStatement` — there is no runtime validation of what comes back
  * out of that column. That was already true where this call originally lived (the
@@ -124,7 +131,7 @@ export interface LeadDetail {
  * Extracted from `getLeadDetail` so this guard is unit-testable without mocking the
  * whole aggregation (Supabase reads, profiles, WhatsApp thread, ...).
  *
- * Also computes `alreadyCategorised`, via the SAME `summariseProposals` the
+ * Also computes `alreadyCategorized`, via the SAME `summarizeProposals` the
  * categorise route's own re-send guard uses (lib/bank-statements/proposal-status.ts
  * names this function — the admin lead detail — as one of its three intended
  * callers). `attempted` is derived purely from the row count, so the `groups` arg
@@ -132,7 +139,7 @@ export interface LeadDetail {
  * re-deriving `groupCandidates` from the reconciled chains just for this boolean —
  * that would cost a second read/computation for a value the function already gives
  * for free. A `getProposalsForBatch` read failure degrades to `false` (unknown, not
- * "definitely not attempted"): the CategoriseButton is one caller among several
+ * "definitely not attempted"): the CategorizeButton is one caller among several
  * (curl, another tab), so an over-eager confirm is a false negative here, never a
  * suppressed refusal — the route's own guard still fires either way.
  *
@@ -148,7 +155,7 @@ export interface LeadDetail {
  * position in the lead's newest-first list, and re-reading `listBatchIdsForLead`
  * here would cost a query per batch to learn something the caller already has.
  */
-export async function summariseBatchParse(
+export async function summarizeBatchParse(
   batchId: string,
   files: BankFile[],
   isNewest: boolean,
@@ -157,20 +164,20 @@ export async function summariseBatchParse(
     getParsedStatementsForBatch(batchId),
     getProposalsForBatch(batchId),
   ]);
-  const alreadyCategorised =
-    proposalRows !== null && summariseProposals([], proposalRows).attempted;
+  const alreadyCategorized =
+    proposalRows !== null && summarizeProposals([], proposalRows).attempted;
   if (rows === null) {
     return {
       batchId,
       files: [],
       readFailed: true,
-      alreadyCategorised,
+      alreadyCategorized,
       chain: "unknown",
       isNewest,
     };
   }
   try {
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       files.map((f) => f.path ?? null),
       rows,
     );
@@ -179,13 +186,26 @@ export async function summariseBatchParse(
       batchId,
       files: toBankParseFiles(files, statuses),
       readFailed: false,
-      alreadyCategorised,
+      alreadyCategorized,
       // `incomplete` maps to "broken" only in the sense that the button stays
-      // disabled; the files check above it in categoriseDisabledReason reports that
+      // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
+      //
+      // `ready` splits into "held" and "partial": `verdict.blocked` names every
+      // family that could not be used alongside the usable ones (Task 2/3 of the
+      // partial-categorisation plan taught `assessBatchForGrouping` to return
+      // `ready` even when only some families chain), so a batch with one good
+      // family and one blocked one carries a DIFFERENT label IN THE DATA than a
+      // batch where nothing is blocked at all — see the comment on
+      // `BankBatchParse.chain`. ⚠️ That distinction governs `categorizeDisabledReason`
+      // only (both labels return `null`, opening the button the same way); no admin
+      // screen prints either label today, so this is not yet something an operator
+      // can see.
       chain:
         verdict.kind === "ready"
-          ? "held"
+          ? verdict.blocked.length > 0
+            ? "partial"
+            : "held"
           : verdict.kind === "incomplete"
             ? "broken"
             : verdict.reason,
@@ -202,7 +222,7 @@ export async function summariseBatchParse(
       batchId,
       files: [],
       readFailed: true,
-      alreadyCategorised,
+      alreadyCategorized,
       chain: "unknown",
       isNewest,
     };
@@ -210,7 +230,7 @@ export async function summariseBatchParse(
 }
 
 /**
- * Why CategoriseButton should be disabled for one batch, and the human-readable
+ * Why CategorizeButton should be disabled for one batch, and the human-readable
  * reason to show — or `null` when the route will actually accept the request.
  *
  * Models every ALWAYS-REFUSE path the categorise route checks before it needs
@@ -232,28 +252,32 @@ export async function summariseBatchParse(
  * fed only server-rendered summary props, no DB call — does not have. Giving it
  * that data just to light up a button would mean shipping line-item detail to
  * the client for no other reason, which is a worse trade than leaving this one
- * case to the route: `CategoriseButton`'s `messageFor` already renders
+ * case to the route: `CategorizeButton`'s `messageFor` already renders
  * `no_money_out` as a clear, count-free message rather than a broken-looking
  * failure, so nothing here needs to pre-empt it.
  *
- * Extracted (beside `summariseBatchParse`) so each condition is independently
+ * Extracted (beside `summarizeBatchParse`) so each condition is independently
  * testable without rendering the page.
  */
-export function categoriseDisabledReason(
+export function categorizeDisabledReason(
   parse: BankBatchParse | undefined,
   taxYear: string | null | undefined,
 ): string | null {
   if (!parse) {
-    return "This batch's state hasn't loaded — retry.";
+    return "This batch's state hasn't loaded. Retry.";
   }
-  if (!parse.isNewest) {
-    return "A newer upload supersedes this batch — categorise that one instead.";
-  }
+  // ⚠️ `isNewest` DELIBERATELY DOES NOT DISABLE THIS BUTTON any more (16 Sep 2026).
+  // It is still true, and still worth showing an operator, but since
+  // `loadCaseProposals` began merging every batch a lead sent, an older batch's
+  // proposals ARE read — so categorising one is necessary work rather than a
+  // pointless disclosure. Re-adding a gate here would strand the first account of
+  // every multi-account submit exactly as the pipeline's own removed check did:
+  // see WHY A SUPERSEDED BATCH IS NO LONGER REFUSED in lib/bank-statements/pipeline.ts.
   if (!taxYear) {
     return "This lead has no tax year on file, so it cannot be categorised yet.";
   }
   if (parse.readFailed) {
-    return "Couldn't check this batch's reconciled state — retry.";
+    return "Couldn't check this batch's reconciled state. Retry.";
   }
   if (
     parse.files.length === 0 ||
@@ -266,13 +290,16 @@ export function categoriseDisabledReason(
     // than sending an operator to hunt the missing month the message below
     // describes — with a single statement there is no pair to join, so that
     // wording was never true here.
-    return "Couldn't read this statement's period dates — re-parse the file.";
+    return "Couldn't read this statement's period dates. Re-parse the file.";
   }
-  if (parse.chain !== "held") {
+  if (parse.chain !== "held" && parse.chain !== "partial") {
     // Every file reconciled and the batch still doesn't join up — a missing
     // month, an overlap, or a balance break. Names no file, date or balance:
     // the batch-chain route is where an operator reads which pair is at fault.
-    return "These statements don't join up — check the batch chain first.";
+    // `partial` reaches this button just as `held` does: at least one family
+    // chains, and Tasks 2/3 made that enough to categorise on — the two labels
+    // differ only in whether every family did, not in whether the button opens.
+    return "These statements don't join up. Check the batch chain first.";
   }
   return null;
 }
@@ -317,6 +344,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     notes,
     auditRows,
     profiles,
+    artifacts,
   ] = await Promise.all([
     fetchWhere("bank_statement_uploads", "lead_id", id, {
       orderBy: "uploaded_at",
@@ -333,6 +361,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       select: "id, created_at, actor_id, actor_email, action, outcome",
     }),
     listProfiles(),
+    loadCaseArtefacts(id),
   ]);
 
   // Parse state per batch. One read per batch rather than a single lead-wide query: it
@@ -347,7 +376,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // one, so the two must stay in step.
   const bankParse: BankBatchParse[] = await Promise.all(
     bankStatements.map((b, index) =>
-      summariseBatchParse(
+      summarizeBatchParse(
         String(b.id),
         (Array.isArray(b.files) ? b.files : []) as BankFile[],
         index === 0,
@@ -429,5 +458,6 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     auditTrail,
     waContact,
     waWindowOpen,
+    artifacts,
   };
 }

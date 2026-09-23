@@ -11,7 +11,7 @@
  * how that happened; do not "simplify" this back into two.
  */
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import { type Answer, questionId } from "./types";
 
 /**
@@ -50,8 +50,19 @@ export function decidingAnswer(
     );
   }
 
-  // never_allowable is never asked as a category question: the deny list is
-  // regulated content the customer does not overrule.
+  if (outcome.kind === "never_allowable") {
+    return byId.get(questionId("deny_list_correction", group.merchantKey));
+  }
+
+  // Reached only by an outcome kind with no category answer of its own.
+  // ⚠️ never_allowable is handled ABOVE and is no longer a dead end: the deny
+  // list is regulated content whose RULE the customer does not overrule, but
+  // whose MATCH — a substring test against a bank narrative — they can correct.
+  // The correction itself is never asked (no `deny_list_correction` member of
+  // the `Question` union, and an unanswered deny-list group produces zero
+  // questions); it is answerable only from its card. Its FOLLOW-UPS are asked
+  // once it is rescued, though — questions.ts does not skip the outcome
+  // outright, and this function is how it decides that (spec §4.3).
   return undefined;
 }
 
@@ -69,6 +80,8 @@ export function decidingAnswer(
  *    back to, so it stays null.
  *  - on `personal_spend` it means "not a business cost", like place_unknown —
  *    the whole point of the question is that leaving it out is the default.
+ *  - on `deny_list_correction` it means "agreed, leave it out": the customer
+ *    read the phrase that matched and did not dispute it.
  */
 export function effectiveCategory(
   outcome: Proposal["outcome"],
@@ -86,6 +99,13 @@ export function effectiveCategory(
     // Their answer decides outright: null excludes, a category rescues. There is
     // no proposed category behind a `personal` outcome to fall back to, which is
     // also why an UNANSWERED personal proposal returns null below and claims
+    // nothing.
+    return answer.category;
+  }
+  if (answer?.kind === "deny_list_correction") {
+    // Identical semantics to `personal_spend`: null excludes, a category
+    // rescues. There is no proposed category behind a `never_allowable` outcome
+    // to fall back to, so an uncorrected group returns null below and claims
     // nothing.
     return answer.category;
   }

@@ -118,13 +118,13 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 // The artefact that says the customer has already approved their figure. Null
 // by default — the state every other test in this file is in.
 const latestForLead = vi.fn().mockResolvedValue(null);
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: (leadId: string) => latestForLead(leadId),
   }),
 }));
 
-import { asProposal } from "@/lib/expense-categorise/types";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { scopeDigest } from "@/lib/expense-form/scope";
 import DashboardPage from "./page";
 
@@ -209,7 +209,7 @@ describe("/dashboard", () => {
     // with ZERO proposals (lib/live-questions/questions.ts) — before the fix,
     // CaseOverview hid the CTA whenever proposalCount === 0, so a real
     // customer with an uncategorised (or clean) statement — every customer,
-    // while EXPENSE_CATEGORISE_ENABLED defaults off — was told there was
+    // while EXPENSE_CATEGORIZE_ENABLED defaults off — was told there was
     // nothing to answer while these questions sat unreachable.
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
@@ -540,11 +540,28 @@ describe("/dashboard", () => {
     expect(container.querySelector('input[type="file"]')).toBeTruthy();
   });
 
+  it("gives an unmatched email BOTH routes it names, not just one", async () => {
+    // This card carries two different instructions, for two different people.
+    // "Check what you're owed" was built for the second (nobody has started a
+    // claim). The first, for a subbie whose details we already hold under
+    // another address, said "get in touch" and had nothing to press, which is
+    // the same dead end this card's own comment says it exists to fix ("no
+    // link, no form and no mailto"). Only half of it was ever built.
+    findAdoptableCases.mockResolvedValue([]);
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({}),
+    });
+    const { container } = render(element);
+
+    expect(container.querySelector('a[href="/contact"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/#trades"]')).toBeTruthy();
+  });
+
   it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
     // The break this closes: /dashboard/return's only link lived in
-    // AuthorisationFlow's in-memory `state === "done"`, so a customer who
+    // AuthorizationFlow's in-memory `state === "done"`, so a customer who
     // authorised and closed the tab could never reach their return again.
-    // Reading `return_authorisations` instead makes it survive a reload.
+    // Reading `return_authorizations` instead makes it survive a reload.
     latestForLead.mockResolvedValue({
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",

@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -51,6 +52,119 @@ describe("ParseProgressList", () => {
     ).toBeTruthy();
   });
 
+  it("renders the review destination as reading and sorting bands", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "current-account.pdf",
+            state: "read",
+            reason: null,
+            family: "bank",
+            paymentCount: 12,
+            periodStart: "2025-04-06",
+            periodEnd: "2025-05-05",
+            reconciliationKind: "bank_balance",
+          },
+          {
+            name: "visa.pdf",
+            state: "read",
+            reason: null,
+            family: "credit_card",
+            paymentCount: 4,
+            periodStart: "2025-04-01",
+            periodEnd: "2025-04-30",
+            reconciliationKind: "card_balance",
+          },
+        ],
+        read: 2,
+        total: 2,
+        spendLines: 16,
+        merchants: 3,
+        sorting: [
+          { key: "materials", label: "Materials", payments: 11 },
+          { key: "needs_help", label: "Need your help", payments: 5 },
+        ],
+        categorised: "done",
+      }),
+    );
+
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy(),
+    );
+    expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
+    expect(
+      screen.getByText(/12 payments · Apr 2025 to May 2025/i),
+    ).toBeTruthy();
+    // ⛔ THE MIDDLE BAND IS GONE (22 Sep 2026, Gabriel): "Checking it adds up"
+    // explained our own arithmetic to someone who had not asked, between the
+    // two cards they had. Asserted absent rather than simply unasserted, so
+    // re-adding it is a failing test rather than a silent return.
+    expect(
+      screen.queryByRole("heading", { name: "Checking it adds up" }),
+    ).toBeNull();
+    expect(screen.queryByText(/opening balance \+ money in/i)).toBeNull();
+    expect(screen.queryByText(/previous balance \+ purchases/i)).toBeNull();
+    expect(screen.getByText("Materials 11")).toBeTruthy();
+    expect(screen.getByText("Need your help 5")).toBeTruthy();
+    expect(
+      screen.getByText(
+        // No statement count in this sentence any more: `read` now includes CIS
+        // statements, which contribute no spend lines, so "across N statements"
+        // would attribute bank payments to documents that produced none.
+        "We read 16 payments. 3 things need a decision from you.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Start reviewing" })
+        .getAttribute("href"),
+    ).toBe("/upload/tok/questions");
+  });
+
+  it("lets the customer hold a failed file from the review destination", async () => {
+    const failed = progress({
+      files: [
+        {
+          name: "may.pdf",
+          state: "unreadable",
+          reason: "does_not_add_up",
+          family: "bank",
+          holdRef: "opaque-file-ref",
+        },
+      ],
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => failed } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ok: true }),
+      } as Response)
+      .mockResolvedValue({ ok: true, json: async () => failed } as Response);
+
+    render(<ParseProgressList token="tok" presentation="destination" />);
+    const button = await screen.findByRole("button", {
+      name: "Carry on without it",
+    });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/upload/statement-files/hold");
+    expect(JSON.parse(String(init.body))).toEqual({
+      token: "tok",
+      fileRef: "opaque-file-ref",
+    });
+  });
+
   it("renders one row per file, with its own state", async () => {
     answer(
       progress({
@@ -71,8 +185,48 @@ describe("ParseProgressList", () => {
     expect(screen.getByText("april.pdf")).toBeTruthy();
     expect(screen.getByText(/read and checked/i)).toBeTruthy();
     expect(screen.getByText(/waiting to be read/i)).toBeTruthy();
-    expect(screen.getByText(/couldn’t read this one/i)).toBeTruthy();
+    // The unreadable row's own line is the action, not a diagnosis (see the
+    // "the failure reason" tests below for that).
+    expect(screen.getByText(/we’ll try the new copy/i)).toBeTruthy();
     expect(screen.getByText(/didn’t reach us/i)).toBeTruthy();
+  });
+
+  it("shows fiscal-month coverage from read statement dates", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "spring.pdf",
+            state: "read",
+            family: "bank",
+            periodStart: "2025-04-06",
+            periodEnd: "2025-07-05",
+          },
+        ],
+        read: 1,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    expect(
+      await screen.findByRole("region", {
+        name: "Statement coverage for 2025/26",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("April: covered")).toBeTruthy();
+    expect(screen.getByText("July: missing")).toBeTruthy();
+    expect(screen.getByText("April to June covered.")).toBeTruthy();
+    expect(screen.getByText("July to March missing.")).toBeTruthy();
+  });
+
+  it("hides coverage until a parsed date range exists", async () => {
+    answer(progress());
+
+    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(screen.queryByText("Your statement coverage")).toBeNull();
   });
 
   it("offers a re-upload for a terminal file, never a retry", async () => {
@@ -85,6 +239,77 @@ describe("ParseProgressList", () => {
     );
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+  });
+
+  describe("the failure reason", () => {
+    it("renders the mapped sentence for an unreadable row", async () => {
+      answer(
+        progress({
+          files: [
+            {
+              name: "may.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/we could not check it adds up/i)).toBeTruthy(),
+      );
+      // The state line's own "send it again" call to action still renders
+      // alongside it, never replaced by the reason.
+      expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders no reason for a read row", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read", reason: null }],
+          read: 1,
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/read and checked/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/we could not/i)).toBeNull();
+      expect(screen.queryByText(/too blurry/i)).toBeNull();
+    });
+
+    it("never claims a figures_missing row could not be read — it WAS read fine", async () => {
+      // ⛔ THE CRITICAL REGRESSION. `missing_balances` — every one of a
+      // customer's card statements can hit this — means the document was
+      // transcribed perfectly and simply lacks the balance the check needs.
+      // The row must never contradict that by also saying it couldn't be
+      // read, or a subbie re-scans an already-fine document instead of
+      // sending the summary page that would actually fix it.
+      answer(
+        progress({
+          files: [
+            {
+              name: "visa.pdf",
+              state: "unreadable",
+              reason: "figures_missing",
+            },
+          ],
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/could not check it adds up/i)).toBeTruthy(),
+      );
+      const text = container.textContent ?? "";
+      expect(text).not.toMatch(/could not read/i);
+      expect(text).not.toMatch(/couldn.t read/i);
+    });
   });
 
   it("reports the counts once there are some", async () => {
@@ -114,6 +339,95 @@ describe("ParseProgressList", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/payments found/i)).toBeNull();
+  });
+
+  describe("a partial batch", () => {
+    // FIX 1: a batch where one document family is usable and another is
+    // blocked — the counts below are real, but built from fewer files than the
+    // batch holds, and that must never be readable as covering all of them.
+    it("discloses which family was blocked ALONGSIDE the partial counts", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 17,
+          total: 18,
+          spendLines: 214,
+          merchants: 19,
+          blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/17 of 18 statements read/i)).toBeTruthy(),
+      );
+      // The claim the counts alone would otherwise make.
+      expect(screen.getByText(/214 payments found/i)).toBeTruthy();
+      // The disclosure that stops it being read as covering all 18.
+      expect(
+        screen.getByText(/some of your documents could not be used/i),
+      ).toBeTruthy();
+      expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    });
+
+    it("renders nothing extra when nothing was blocked", async () => {
+      answer(
+        progress({
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          blockedFamilies: [],
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/could not be used/i);
+    });
+
+    it("names the family but states no figure, amount or shortfall", async () => {
+      answer(
+        progress({
+          read: 17,
+          total: 18,
+          spendLines: 214,
+          merchants: 19,
+          blockedFamilies: [{ source: "bank", reason: "broken" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(
+          screen.getByText(/some of your documents could not be used/i),
+        ).toBeTruthy(),
+      );
+      // The disclosure card's own text must carry no digit and no currency sign —
+      // the counts sit elsewhere on the same screen, not inside this notice.
+      const notice = screen
+        .getByText(/some of your documents could not be used/i)
+        .closest('[data-slot="card"]');
+      expect(notice?.textContent ?? "").not.toMatch(/£|\$|\d/);
+    });
+
+    it("tolerates an older response with no blockedFamilies field at all", async () => {
+      // A tab left open across a deploy keeps polling the OLD route shape until
+      // it next reloads — this must degrade to "nothing blocked", not throw.
+      answer(progress({ read: 1, total: 1, spendLines: 3, merchants: 2 }));
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/could not be used/i);
+    });
   });
 
   it("says it picked the batch back up only when it did", async () => {
@@ -169,9 +483,13 @@ describe("ParseProgressList", () => {
     );
   });
 
-  it("promises no timeframe", async () => {
-    // CASE_RESPONSE_TIME is null until Aaron sets one, and nothing here may invent
-    // a duration on top of that.
+  it("promises no turnaround of our own, even while quoting the AI's", async () => {
+    // ⚠️ NARROWED, NOT RELAXED (22 Sep 2026). This used to ban the word
+    // "minute" outright, because the only duration in play was
+    // CASE_RESPONSE_TIME: a promise about OUR response, which is null until
+    // Aaron sets one and must not be invented. The AI's own running time is a
+    // measurement of a machine we operate, so it is now quoted, and the ban
+    // that remains is the one that was ever load-bearing.
     answer(
       progress({
         restarted: true,
@@ -179,6 +497,7 @@ describe("ParseProgressList", () => {
         total: 1,
         spendLines: 3,
         merchants: 2,
+        categorised: "done",
       }),
     );
 
@@ -186,8 +505,94 @@ describe("ParseProgressList", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.textContent ?? "").not.toMatch(
-      /minute|hour|working day|shortly|by tomorrow/i,
+      /working day|by tomorrow|hear back|get back to you|we.ll be in touch/i,
     );
+  });
+
+  describe("how long the AI will be", () => {
+    const reading = (over: Record<string, unknown> = {}) =>
+      progress({
+        files: [
+          { name: "march.pdf", state: "waiting" },
+          { name: "april.pdf", state: "waiting" },
+          { name: "may.pdf", state: "waiting" },
+          { name: "june.pdf", state: "waiting" },
+        ],
+        read: 0,
+        total: 4,
+        ...over,
+      });
+
+    it("quotes an estimate scaled to the batch while it is still reading", async () => {
+      answer(reading());
+
+      render(<ParseProgressList token="tok" />);
+
+      // 4 statements at PARSE_SECONDS_PER_STATEMENT (20s) is 80 seconds,
+      // rounded UP to two minutes.
+      expect(
+        await screen.findByText(
+          "Reading 4 statements usually takes about 2 minutes.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("shows it at the top of the review destination too", async () => {
+      answer(reading());
+
+      render(<ParseProgressList token="tok" presentation="destination" />);
+
+      expect(
+        await screen.findByText(
+          "Reading 4 statements usually takes about 2 minutes.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("takes it away once there is nothing left to wait for", async () => {
+      // The whole point of the line is that it describes work in flight. Left
+      // above a finished batch it would say we are still reading, which is the
+      // false impression this screen is built to avoid.
+      answer(
+        reading({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
+      );
+      expect(container.textContent ?? "").not.toMatch(/usually takes/i);
+    });
+
+    it("keeps quoting it while the sorting step is still running", async () => {
+      // Reading finishes a visible stretch before the work does. An estimate
+      // that vanished at `read === total` would leave the spinner on the
+      // sorting card with nothing saying how long it runs for.
+      answer(
+        reading({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          total: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      expect(
+        await screen.findByText(
+          "Reading 1 statement usually takes about a minute.",
+        ),
+      ).toBeTruthy();
+    });
   });
 
   it("posts the token in the body, never in the URL", async () => {
@@ -260,45 +665,6 @@ describe("ParseProgressList", () => {
     vi.useRealTimers();
   });
 
-  describe("driven by a lead id instead of a token", () => {
-    it("posts the lead id in the body, never in the URL", async () => {
-      answer(progress());
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("/api/upload/parse-status");
-      expect(url).not.toContain("lead-1234");
-      expect(JSON.parse(String(init.body))).toEqual({ leadId: "lead-1234" });
-    });
-
-    it("never sends a token field alongside it", async () => {
-      // Only ever ONE credential leaves the browser. The route prefers the token
-      // when both arrive; this makes sure it is never asked to choose.
-      answer(progress());
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(JSON.parse(String(init.body))).not.toHaveProperty("token");
-    });
-
-    it("renders the same file list it renders for a token", async () => {
-      // THE RELOAD CASE, which is the whole reason the lead id is accepted: the
-      // done screen has no token after a refresh and this list is its main content.
-      answer(
-        progress({ files: [{ name: "march.pdf", state: "read" }], read: 1 }),
-      );
-
-      render(<ParseProgressList leadId="lead-1234" />);
-
-      await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
-      expect(screen.getByText(/read and checked/i)).toBeTruthy();
-    });
-  });
-
   describe("the categorise line", () => {
     // ⚠️ Scoped to THIS LINE's own copy, never to the panel's whole text. The AI
     // disclosure above the list already says "suggests a category for each one" and
@@ -343,6 +709,44 @@ describe("ParseProgressList", () => {
       await waitFor(() =>
         expect(screen.getByText(/sorting the payments/i)).toBeTruthy(),
       );
+    });
+
+    it("shows a spinner beside the sorting line while it runs, not a progress claim", async () => {
+      // A disabled Next control under a static line reads as a frozen page.
+      // The spinner says "something is running" and nothing about how much.
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "running",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const status = await screen.findByText(/sorting the payments/i);
+      expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    });
+
+    it("shows no sorting line, and so no spinner, once categorising is done", async () => {
+      answer(
+        progress({
+          files: [{ name: "march.pdf", state: "read" }],
+          read: 1,
+          categorised: "done",
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
+      );
+      expect(screen.queryByText(/sorting the payments/i)).toBeNull();
+      // Direct assertion on the spinner itself, not just the paragraph it lives
+      // in — this must still fail if a future refactor ever rendered the
+      // spinner unconditionally (e.g. moved out of the "running" paragraph).
+      expect(document.querySelector('[data-slot="spinner"]')).toBeNull();
     });
 
     it("names the places ready to check once it is done", async () => {
@@ -484,9 +888,34 @@ describe("ParseProgressList", () => {
       render(<ParseProgressList token="tok" />);
 
       await waitFor(() => expect(screen.getByText("may.pdf")).toBeTruthy());
-      // Exactly one button on the whole panel, and it is the batch-level one.
-      expect(screen.getAllByRole("button")).toHaveLength(1);
+      // Exactly one BATCH-LEVEL control, and it is "Check again" — the
+      // bank-statements group's own disclosure trigger is ALSO a <button>
+      // (see DocumentFamilyGroup.tsx) but is a collapse toggle, never a
+      // retry, so it is named out explicitly rather than raising the bare
+      // button count this test used to assert.
+      expect(
+        screen.getAllByRole("button", { name: /check again/i }),
+      ).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
       expect(screen.getByText(/send it again below/i)).toBeTruthy();
+    });
+
+    it("renders Check again through the shared Button, so it matches Next", async () => {
+      answer(
+        progress({
+          categorised: "running",
+          files: [{ name: "a.pdf", state: "waiting" }],
+        }),
+      );
+
+      render(<ParseProgressList token="tok" />);
+
+      const button = await screen.findByRole("button", {
+        name: /check again/i,
+      });
+      // The shared Button stamps its own slot; a hand-rolled <button> does not.
+      expect(button.getAttribute("data-slot")).toBe("button");
     });
   });
 });
@@ -509,7 +938,10 @@ describe("ParseProgressList — the link onward", () => {
       categorised: "done",
     });
 
-  it("offers the review link once everything is sorted", async () => {
+  // ⚠️ RENAMED (FIX 8, 15 Sep 2026): this asserts the LEGACY "check what we
+  // found" anchor, which points at /questions — not the /review route the
+  // old name could be misread as testing.
+  it("offers the legacy 'check what we found' link to /questions once everything is sorted", async () => {
     answer(done());
 
     render(<ParseProgressList token="tok" />);
@@ -542,22 +974,6 @@ describe("ParseProgressList — the link onward", () => {
     ).toBeNull();
   });
 
-  it("offers NO link on the lead-id credential", async () => {
-    // ⛔ The destination proves ownership by the TOKEN. A bare lead id is not
-    // an ownership proof and must never be put in a URL, so the calculator's
-    // done screen — which only has one — keeps the sign-in route instead.
-    answer(done());
-
-    render(<ParseProgressList leadId="lead-1234" />);
-
-    await waitFor(() =>
-      expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
-    );
-    expect(
-      screen.queryByRole("link", { name: /check what we found/i }),
-    ).toBeNull();
-  });
-
   it("uses a plain anchor, never a client-side navigation", async () => {
     // ⛔ fbevents.js has no uninstall API, so a SOFT navigation would carry a
     // resident pixel onto a destination whose URL IS the credential — undoing
@@ -574,5 +990,803 @@ describe("ParseProgressList — the link onward", () => {
     expect(
       container.querySelector('a[href="/upload/tok/questions"]'),
     ).toBeTruthy();
+  });
+
+  describe("one card, three families", () => {
+    const threeFamilies = () =>
+      progress({
+        files: [
+          { name: "current-account.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+        cis: {
+          files: [{ name: "cis-april.pdf", state: "reconciled" }],
+          receivedAt: "2026-09-10T09:00:00.000Z",
+        },
+      });
+
+    /**
+     * ⛔ THE ORDER IS THE REQUIREMENT, NOT JUST THE GROUPING. *"The card should
+     * have three collapsible groups in this order: Bank statements, CIS
+     * statements, then credit card statements."* (Gabriel, 21 Sep 2026.)
+     * Asserting only that all three exist would pass against the old layout's
+     * order and against any future reshuffle, so this reads their positions off
+     * the rendered document rather than checking presence three times.
+     */
+    it("orders the groups bank, CIS, then credit card", async () => {
+      answer(threeFamilies());
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      // Read in document order off the rendered text, so a reshuffle fails
+      // here rather than being absorbed by three independent presence checks.
+      const text = container.textContent ?? "";
+      const bankAt = text.indexOf("Bank statements");
+      const cisAt = text.indexOf("CIS statements");
+      const cardAt = text.indexOf("Credit card statements");
+      expect(bankAt).toBeGreaterThan(-1);
+      expect(cisAt).toBeGreaterThan(bankAt);
+      expect(cardAt).toBeGreaterThan(cisAt);
+    });
+
+    /**
+     * The CIS group used to live in its own `<section data-slot="cis-received">`
+     * ABOVE the bank card, so "one card" is pinned by that section being gone
+     * AND by all three families sharing one ancestor — either alone would pass
+     * against a half-done move.
+     */
+    it("puts all three groups inside a single card", async () => {
+      answer(threeFamilies());
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(container.querySelector('[data-slot="cis-received"]')).toBeNull();
+
+      const cisGroup = screen.getByRole("button", { name: /cis statements/i });
+      const bankGroup = screen.getByRole("button", {
+        name: /bank statements/i,
+      });
+      const card = cisGroup.closest(".bg-card");
+      expect(card).not.toBeNull();
+      expect(card?.contains(bankGroup)).toBe(true);
+    });
+
+    /**
+     * *"Add a loading animation next to each CIS statement, like the ones for
+     * credit card and bank statements."* The spinner is `FileStateMark`'s
+     * `waiting` arm, whose accessible name is "Reading <file>" — so this fails
+     * against a CIS row that renders text only, which is what it did before.
+     */
+    it("marks a CIS statement still being read with the shared spinner", async () => {
+      answer(
+        progress({
+          files: [],
+          total: 0,
+          cis: {
+            files: [
+              { name: "cis-april.pdf", state: "reading" },
+              { name: "cis-may.pdf", state: "reconciled" },
+            ],
+            receivedAt: "2026-09-10T09:00:00.000Z",
+          },
+        }),
+      );
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      const spinner = screen.getByLabelText("Reading cis-april.pdf");
+      expect(spinner.classList.contains("animate-spin")).toBe(true);
+      // The read one gets the tick, not a second spinner.
+      expect(screen.getByLabelText("cis-may.pdf has been read")).toBeTruthy();
+      expect(container.querySelectorAll(".animate-spin")).toHaveLength(1);
+    });
+
+    /**
+     * ⛔ THE ENDPOINT IS THE ASSERTION. A CIS batch posted to
+     * `/api/bank-statements/submit-by-token` would be stored as a BANK
+     * statement and reconciled against the bank identity — it uses the same
+     * `files` field name, so a test that only checked the field would pass
+     * against exactly that bug.
+     */
+    it("sends added CIS statements to the CIS route, not the bank one", async () => {
+      answer(threeFamilies());
+
+      render(<ParseProgressList token="tok" showAddMore />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add more CIS statements" }),
+      );
+
+      // The trigger's aria-label and the drop zone's own prompt read the same,
+      // so target the file input specifically rather than by accessible name.
+      const input = await waitFor(() => {
+        const node = document.querySelector('input[type="file"]');
+        if (!node) throw new Error("no file input yet");
+        return node;
+      });
+      fireEvent.change(input, {
+        target: {
+          files: [new File(["x"], "cis-june.pdf", { type: "application/pdf" })],
+        },
+      });
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (call) => call[0] === "/api/cis-documents/statements-by-token",
+          ),
+        ).toBe(true),
+      );
+      const posted = fetchMock.mock.calls.find(
+        (call) => call[0] === "/api/cis-documents/statements-by-token",
+      );
+      const body = posted?.[1]?.body as FormData;
+      expect(body.get("token")).toBe("tok");
+      expect((body.getAll("files")[0] as File).name).toBe("cis-june.pdf");
+    });
+  });
+
+  describe("the CIS statements we already hold", () => {
+    const cis = (over: Record<string, unknown> = {}) => ({
+      files: [{ name: "cis-april.pdf" }, { name: "cis-may.pdf" }],
+      receivedAt: "2026-09-10T09:00:00.000Z",
+      ...over,
+    });
+
+    it("names them, so a subbie who just uploaded can see they landed", async () => {
+      answer(progress({ cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(screen.getByText("cis-may.pdf")).toBeTruthy();
+      expect(screen.getByText(/sent 10 september 2026/i)).toBeTruthy();
+    });
+
+    it("still says we have them when the names could not be listed", async () => {
+      // The row proves the arrival; the listing merely failed. Silence here would
+      // read as "we never got them".
+      answer(progress({ cis: cis({ files: [] }) }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText(/we’ve got your cis statements/i)).toBeTruthy(),
+      );
+      // FIX 4, 15 Sep 2026: the heading directly above that reassurance must
+      // not contradict it by reading "CIS statements (0)".
+      expect(
+        screen.getByRole("button", { name: /cis statements/i }).textContent,
+      ).not.toContain("(0)");
+    });
+
+    it("still shows the card, and the AI disclosure, when nothing else arrived", async () => {
+      /**
+       * ⚠️ THIS TEST ASSERTED THE OPPOSITE UNTIL 21 SEP 2026, on a premise that
+       * had gone stale: "CIS statements go through no parse pipeline, so the AI
+       * disclosure and the per-file states below it would both be claims about
+       * work that is not happening." CIS parsing was automated — there is a
+       * pipeline, a lease and a sweep — so the disclosure is TRUE for a CIS-only
+       * case, and withholding it would be the dishonest direction: a subbie
+       * whose only documents are being sent to a model would be shown no notice
+       * that any model was involved.
+       *
+       * It also had to change mechanically: the CIS group now lives inside the
+       * one document card, which is gated on `hasBank || cis`, so a CIS-only
+       * case renders that card rather than a separate one.
+       */
+      answer(progress({ files: [], total: 0, cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+
+      await waitFor(() =>
+        expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
+      );
+      expect(screen.getByText(/our ai reads every statement/i)).toBeTruthy();
+      // No bank files, so no "0 of 0 statements read" under it: that line is
+      // still gated on there being something to report.
+      expect(screen.queryByText(/statements read/i)).toBeNull();
+    });
+
+    it("renders nothing at all when neither half has anything", async () => {
+      answer(progress({ files: [], total: 0, cis: null }));
+
+      const { container } = render(<ParseProgressList token="tok" />);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(container.firstChild).toBeNull();
+    });
+
+    it("never polls on CIS files carrying no state", async () => {
+      /**
+       * ⚠️ THE REASON IS NARROWER THAN IT WAS. This said "there is no CIS
+       * pipeline, so a second request could never learn anything new", which
+       * stopped being true when CIS parsing was automated: a CIS file that is
+       * `waiting` or `reading` DOES get polled for, exactly like a bank one.
+       * What must never be polled for is a file with no state at all, and a
+       * response flagged `stateReadFailed` — nothing is scheduled to change
+       * either, so a case holding only those would poll for ever. The fixture
+       * below is the stateless kind, which is what this pins.
+       */
+      vi.useFakeTimers();
+      answer(progress({ files: [], total: 0, cis: cis() }));
+
+      render(<ParseProgressList token="tok" />);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
+    });
+  });
+});
+
+/**
+ * THE NEXT GATE — added 15 Sep 2026 when the auto-advance effect above was
+ * deleted (both production mounters already passed `autoAdvance={false}`, so
+ * its removal changed no live behaviour; see the deleted "auto-advance"
+ * describe block this replaces). "The subbie should press Next" is now
+ * delivered by this prop instead of by a navigation fired on mount.
+ */
+describe("the Next gate (nextHref)", () => {
+  it("renders no Next at all without a nextHref", async () => {
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText(/payments/i)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    // A plausible wrong implementation renders Next unconditionally once
+    // categorisation is done, ignoring the prop entirely — that mutant would
+    // still pass the line above, so it must also render no disabled Next.
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
+
+  it("disables Next until categorisation reports done", async () => {
+    answer(progress({ categorised: "running" }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+
+    const next = await screen.findByRole("button", { name: /next/i });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    // A plausible wrong implementation renders the enabled <a> regardless of
+    // the gate — this rules that mutant out from the other side.
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+  });
+
+  it("enables Next once categorisation reports done", async () => {
+    answer(progress({ categorised: "done", read: 1, total: 1 }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+
+    const next = await screen.findByRole("link", { name: /next/i });
+    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    // The disabled button must be GONE, not merely enabled: a mutant that
+    // renders both would still pass a bare "link exists" assertion.
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
+
+  it("keeps Next disabled on `unknown`, which is a failed read and not a finished one", async () => {
+    answer(progress({ categorised: "unknown" }));
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+
+    const next = await screen.findByRole("button", { name: /next/i });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+  });
+
+  // CONTROLLER RULING 8: ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE. Without
+  // this, `/upload/[token]/bank` would show BOTH the legacy "Check what we
+  // found" anchor (straight to /questions) AND the new Next button (to
+  // /review) once the stepped flag is on — and they would disagree about
+  // where a subbie goes next.
+  it("replaces the legacy 'Check what we found' anchor rather than adding to it", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read" }],
+        read: 1,
+        total: 1,
+        merchants: 19,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" nextHref="/upload/tok/review" />);
+
+    await screen.findByRole("link", { name: /next/i });
+    // A plausible wrong implementation renders the Next control ADDITIVELY,
+    // leaving the old anchor in place beside it — that mutant would still
+    // pass a bare "Next exists" assertion, so this checks the anchor by its
+    // own distinct name instead.
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+  });
+
+  // THE THIRD STATE. `nextHref` is deliberately `string | null | undefined`,
+  // and `null` is not a tidier way of writing "omitted": omitted means legacy
+  // behaviour (the anchor), `null` means TERMINAL (neither control).
+  //
+  // The questions step needs it. It mounts this panel read-only so a subbie can
+  // still see what happened to their documents, and the legacy anchor points at
+  // `/questions` — so on that page it rendered a primary button linking to the
+  // page the reader was already on. The guard was `!nextHref`, which is true
+  // for `null` as well as for omitted, so this case needs its own test: a
+  // mutant that reverts to falsiness passes every OTHER test in this block.
+  it("renders NEITHER control when the caller says the step is terminal", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read" }],
+        read: 1,
+        total: 1,
+        merchants: 19,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" nextHref={null} />);
+
+    // Wait for the panel to actually paint, so the two absence assertions below
+    // cannot pass simply because nothing has rendered yet.
+    await screen.findByText(/march\.pdf/i);
+    expect(
+      screen.queryByRole("link", { name: /check what we found/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
+});
+
+/**
+ * TASK 7, 15 SEP 2026: "On the Bank documents page, please hide the CIS
+ * statements that were sent in the previous step." (Gabriel, staging.)
+ * `progress.cis` is untouched either way — only whether THIS mount draws the
+ * section changes.
+ */
+describe("showCis", () => {
+  const withCis = () =>
+    progress({
+      cis: {
+        files: [{ name: "cis-april.pdf" }],
+        receivedAt: "2026-09-10T09:00:00.000Z",
+      },
+    });
+
+  it("renders the CIS section by default", async () => {
+    answer(withCis());
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("cis-april.pdf")).toBeTruthy();
+  });
+
+  it("hides the CIS section when showCis is false, the bank page's own mount", async () => {
+    answer(withCis());
+    render(<ParseProgressList token="tok" showCis={false} />);
+
+    // The bank half still renders (its own "waiting to be read" row), so this
+    // proves the CIS section specifically was suppressed rather than the
+    // component rendering nothing at all.
+    await waitFor(() =>
+      expect(screen.getByText(/waiting to be read/i)).toBeTruthy(),
+    );
+    expect(screen.queryByText("cis-april.pdf")).toBeNull();
+    expect(screen.queryByText(/cis statements/i)).toBeNull();
+  });
+
+  // Without this, `showCis={false}` on a lead with CIS but no bank statements
+  // yet would render an empty shell rather than the "nothing to report" null
+  // the component promises everywhere else.
+  it("renders nothing at all when CIS is the only thing held and showCis is false", async () => {
+    answer(
+      progress({
+        files: [],
+        total: 0,
+        cis: {
+          files: [{ name: "cis-april.pdf" }],
+          receivedAt: "2026-09-10T09:00:00.000Z",
+        },
+      }),
+    );
+
+    const { container } = render(
+      <ParseProgressList token="tok" showCis={false} />,
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+/**
+ * FIX 3, 15 Sep 2026: the questions step mounts its own copy of
+ * `BlockedDocumentsNotice`, built from a different source (the categorise
+ * verdict, not this poll response), so this mount's own copy must be
+ * suppressible to avoid two notices that could disagree.
+ */
+describe("showBlocked", () => {
+  const blocked = () =>
+    progress({
+      files: [{ name: "march.pdf", state: "read" }],
+      read: 1,
+      total: 1,
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+    });
+
+  it("renders its own blocked-documents notice by default", async () => {
+    answer(blocked());
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+  });
+
+  it("still renders it on the review destination, where its old card was deleted", async () => {
+    // ⛔ THE REGRESSION THIS EXISTS FOR. The notice used to sit inside
+    // "Checking it adds up"; removing that card (22 Sep 2026) would have taken
+    // the only report of an unusable document with it, turning a named failure
+    // into a silent one.
+    answer(blocked());
+    render(<ParseProgressList token="tok" presentation="destination" />);
+
+    expect(
+      await screen.findByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+  });
+
+  it("suppresses its own notice when showBlocked is false, the questions page's own mount", async () => {
+    answer(blocked());
+    render(<ParseProgressList token="tok" showBlocked={false} />);
+
+    // The bank half still renders, so this proves the notice specifically
+    // was suppressed rather than the component rendering nothing at all.
+    await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
+  });
+});
+
+/**
+ * TASK 7: `CustomerFileView.family` groups the per-file list into up to three
+ * collapsible sections — see DocumentFamilyGroup.tsx. A family with no files
+ * renders no group at all.
+ */
+describe("grouped by family", () => {
+  it("puts a bank file under 'Bank statements' and a credit-card file under 'Credit card statements'", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    // `DocumentFamilyGroup` is now a thin wrapper over `CollapsibleSection`
+    // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
+    // root rather than `document-family-group`.
+    const bankGroup = (
+      await screen.findByRole("button", { name: /bank statements/i })
+    ).closest('[data-slot="collapsible-section"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /credit card statements/i })
+      .closest('[data-slot="collapsible-section"]');
+
+    // Each file sits under ITS OWN group, never the other's — a plausible
+    // wrong implementation renders both files under a single shared list
+    // that merely carries two headings above it.
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(bankGroup?.textContent).not.toContain("visa.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(cardGroup?.textContent).not.toContain("march.pdf");
+  });
+
+  /**
+   * ⛔ THE DEFAULT IS THE WHOLE POINT OF THESE TWO. This component has four
+   * mounts, and one of them is the bank step, which renders the full
+   * `StatementUploadForm` forty lines below it. A default-on "Add more" would
+   * put two ways to send a bank statement on that one screen, the smaller of
+   * which drops the account label and period the bigger one asks for — and it
+   * would arrive there by default rather than by anyone deciding it should.
+   *
+   * ⚠️ Note the query: "Add more bank statements" also matches a loose
+   * /bank statements/i, which is the disclosure trigger's own name, so the
+   * group queries elsewhere in this file only stay unambiguous while
+   * `showAddMore` is off. Ask for the full name when both are rendered.
+   */
+  it("offers no Add more control unless the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByRole("button", { name: "Toggle Bank statements" });
+    expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
+  });
+
+  it("offers Add more under BOTH families when the caller asks for one", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "march.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 2,
+        total: 2,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" showAddMore />);
+
+    // Each control sits inside ITS OWN family's panel. A single shared button,
+    // or two both scoped to the same family, would post a card statement as a
+    // bank statement — which reconciles perfectly while recording every
+    // purchase as income.
+    const bankGroup = (
+      await screen.findByRole("button", { name: /add more bank statements/i })
+    ).closest('[data-slot="collapsible-section"]');
+    const cardGroup = screen
+      .getByRole("button", { name: /add more credit card statements/i })
+      .closest('[data-slot="collapsible-section"]');
+
+    expect(bankGroup?.textContent).toContain("march.pdf");
+    expect(cardGroup?.textContent).toContain("visa.pdf");
+    expect(bankGroup).not.toBe(cardGroup);
+  });
+
+  it("renders no credit-card group at all when nothing is one", async () => {
+    answer(
+      progress({
+        files: [{ name: "march.pdf", state: "read", family: "bank" }],
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    await screen.findByText("march.pdf");
+    expect(
+      screen.queryByRole("button", { name: /credit card statements/i }),
+    ).toBeNull();
+  });
+
+  it("counts each group by how many of ITS OWN files it holds, not the batch total", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", family: "bank" },
+          { name: "feb.pdf", state: "read", family: "bank" },
+          { name: "visa.pdf", state: "read", family: "credit_card" },
+        ],
+        read: 3,
+        total: 3,
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("Bank statements (2)")).toBeTruthy();
+    expect(screen.getByText("Credit card statements (1)")).toBeTruthy();
+  });
+
+  // A response from before `family` existed at all (a tab open across the
+  // deploy that shipped it) must not lose files out of every group.
+  it("defaults a file with no family at all to the bank group", async () => {
+    answer(progress({ files: [{ name: "march.pdf", state: "read" }] }));
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByRole("button", { name: /bank statements/i }),
+    ).toBeTruthy();
+    expect(screen.getByText("march.pdf")).toBeTruthy();
+  });
+});
+
+/**
+ * TASK 7: *"There should be a small loading animation next to each file
+ * being analyzed by AI. Once it has been analyzed, a checkmark or something
+ * similar can be shown, similar to websites like TinyPNG."* (Gabriel,
+ * staging, 15 Sep 2026.)
+ */
+describe("the per-file state mark", () => {
+  it("shows a spinner beside a file still being read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    expect(await screen.findByLabelText(/reading jan.pdf/i)).toBeTruthy();
+  });
+
+  it("shows a tick beside a file that has been read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        ],
+        read: 1,
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    expect(await screen.findByLabelText(/jan.pdf has been read/i)).toBeTruthy();
+  });
+
+  it("shows neither on a file that could not be used", async () => {
+    answer(
+      progress({
+        files: [
+          {
+            name: "jan.pdf",
+            state: "unreadable",
+            reason: "figures_missing",
+            family: "credit_card",
+          },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    await screen.findByText("jan.pdf");
+    expect(screen.queryByLabelText(/reading jan.pdf/i)).toBeNull();
+    expect(screen.queryByLabelText(/jan.pdf has been read/i)).toBeNull();
+  });
+
+  // The spinner must be an ANIMATION THAT CAN BE TURNED OFF, never one that
+  // cannot: `motion-reduce:animate-none` is the Tailwind idiom this repo
+  // already uses for other CSS-driven spinners.
+  it("marks the spinner motion-reduce-safe", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+      }),
+    );
+    render(<ParseProgressList token="tok" />);
+    const spinner = await screen.findByLabelText(/reading jan.pdf/i);
+    expect(spinner.getAttribute("class") ?? "").toContain(
+      "motion-reduce:animate-none",
+    );
+  });
+});
+
+/**
+ * The questions step's two requests (Gabriel, staging, 21 Sep 2026): land the
+ * document groups collapsed, and stop the heading saying we are still reading
+ * once we have finished.
+ */
+describe("ParseProgressList — the finished state", () => {
+  /** Everything read and categorised: what the questions step normally shows. */
+  const finished = () =>
+    progress({
+      files: [
+        { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        {
+          name: "visa.pdf",
+          state: "read",
+          reason: null,
+          family: "credit_card",
+        },
+      ],
+      read: 2,
+      total: 2,
+      spendLines: 16,
+      merchants: 3,
+      categorised: "done",
+    });
+
+  it("collapses every family when the mount asks for it", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" familiesDefaultOpen={false} />);
+
+    // The headings stay: this collapses the lists, it does not remove them,
+    // and a subbie must still be able to open one.
+    await screen.findByText("Bank statements (1)");
+    expect(screen.getByText("Credit card statements (1)")).toBeTruthy();
+    expect(screen.queryByText("jan.pdf")).toBeNull();
+    expect(screen.queryByText("visa.pdf")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /toggle bank statements/i }),
+    );
+    expect(screen.getByText("jan.pdf")).toBeTruthy();
+  });
+
+  // ⛔ THE OTHER HALF, AND THE ONE A PLAUSIBLE WRONG IMPLEMENTATION BREAKS:
+  // hard-coding `defaultOpen={false}` on the groups themselves would pass the
+  // test above while silently collapsing the review and bank steps, whose
+  // whole subject IS the list.
+  it("leaves them open on every other mount", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("jan.pdf")).toBeTruthy();
+    expect(screen.getByText("visa.pdf")).toBeTruthy();
+  });
+
+  it("says the statements have been read once reading and checking are done", async () => {
+    answer(finished());
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(
+      await screen.findByText(/statements we’ve read and checked/i),
+    ).toBeTruthy();
+    expect(screen.queryByText("Reading your statements")).toBeNull();
+    // The disclosure survives the tense change: it is what `Proposal` vs
+    // `Confirmed` guarantees, so it is as true after categorising as during.
+    expect(
+      screen.getByText(/nothing goes on your return until you say so/i),
+    ).toBeTruthy();
+  });
+
+  // ⚠️ BOTH HALVES OF THE GATE, ONE TEST EACH. A heading announcing that we
+  // have read everything while a file is still in flight is the copy defect
+  // this journey spent 15 Sep 2026 removing, and either condition alone would
+  // let it through.
+  it("keeps the present tense while a file is still being read", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+          { name: "feb.pdf", state: "waiting", reason: null, family: "bank" },
+        ],
+        read: 1,
+        total: 2,
+        categorised: "done",
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("Reading your statements")).toBeTruthy();
+    expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
+  });
+
+  it("keeps the present tense while categorising is still running", async () => {
+    answer(
+      progress({
+        files: [
+          { name: "jan.pdf", state: "read", reason: null, family: "bank" },
+        ],
+        read: 1,
+        total: 1,
+        categorised: "running",
+      }),
+    );
+
+    render(<ParseProgressList token="tok" />);
+
+    expect(await screen.findByText("Reading your statements")).toBeTruthy();
+    expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
   });
 });

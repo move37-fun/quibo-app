@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the collaborators `summariseBatchParse` calls, rather than the whole
+// Mock the collaborators `summarizeBatchParse` calls, rather than the whole
 // aggregator's Supabase reads (fetchById/fetchWhere/listProfiles/...): this keeps the
 // test scoped to the guards under review — degrading a throw/read-failure to a safe
 // shape — without standing up the entire lead-detail read path.
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   getParsedStatementsForBatch: vi.fn(),
 }));
-// assessBatchForGrouping feeds `chain`. Mocked alongside summariseParsedFiles for
+// assessBatchForGrouping feeds `chain`. Mocked alongside summarizeParsedFiles for
 // the same reason: its own gap/overlap behaviour is unit-tested next to
 // reconcileBankBatch (lib/bank-statements/parsed-status.test.ts), so what is under
-// test here is only that summariseBatchParse surfaces its verdict as a boolean.
+// test here is only that summarizeBatchParse surfaces its verdict as a boolean.
 vi.mock("@/lib/bank-statements/parsed-status", () => ({
-  summariseParsedFiles: vi.fn(),
+  summarizeParsedFiles: vi.fn(),
   assessBatchForGrouping: vi.fn(),
 }));
-// getProposalsForBatch feeds alreadyCategorised. Mocked (not left to hit the real
+// getProposalsForBatch feeds alreadyCategorized. Mocked (not left to hit the real
 // Supabase client) so its default null-vs-[] behaviour is under this test's control,
 // same as the parse-side collaborators above.
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
@@ -106,46 +106,55 @@ import type {
 } from "@/lib/admin/bank-parse-view";
 import type { CisDocumentParse } from "@/lib/admin/cis-parse-view";
 import {
-  categoriseDisabledReason,
+  categorizeDisabledReason,
   getLeadDetail,
-  summariseBatchParse,
+  summarizeBatchParse,
 } from "@/lib/admin/lead-detail";
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
+
+/** A branded stub statement — only its presence matters for these fixtures, never its fields. */
+const BRANDED_STATEMENT = {
+  closingBalancePence: 0,
+} as unknown as Reconciled<ParsedBankStatement>;
 
 const mockGetRows = vi.mocked(getParsedStatementsForBatch);
-const mockSummarise = vi.mocked(summariseParsedFiles);
+const mockSummarize = vi.mocked(summarizeParsedFiles);
 const mockAssess = vi.mocked(assessBatchForGrouping);
 const mockGetProposals = vi.mocked(getProposalsForBatch);
 
-describe("summariseBatchParse", () => {
+describe("summarizeBatchParse", () => {
   afterEach(() => {
     mockGetRows.mockReset();
-    mockSummarise.mockReset();
+    mockSummarize.mockReset();
     mockGetProposals.mockReset();
     mockAssess.mockReset();
     // The default verdict: a complete, chained batch. Tests that care about the
     // chain override it explicitly.
-    mockAssess.mockReturnValue({ kind: "ready", chains: [] });
+    mockAssess.mockReturnValue({ kind: "ready", chains: [], blocked: [] });
   });
 
-  it("degrades to a read-failure shape when summariseParsedFiles throws on a malformed stored row", async () => {
+  it("degrades to a read-failure shape when summarizeParsedFiles throws on a malformed stored row", async () => {
     // Simulates a legacy/malformed `parsed_statements.parsed` jsonb value that doesn't
-    // match ParsedBankStatement — summariseParsedFiles (via reconcileBankStatement)
+    // match ParsedBankStatement — summarizeParsedFiles (via reconcileBankStatement)
     // does unguarded property access on it and throws.
     mockGetRows.mockResolvedValue([]);
     mockGetProposals.mockResolvedValue([]);
-    mockSummarise.mockImplementation(() => {
+    mockSummarize.mockImplementation(() => {
       throw new TypeError(
         "Cannot read properties of undefined (reading 'length')",
       );
     });
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-1",
       [{ path: "lead-1/batch-1/statement.pdf", name: "statement.pdf" }],
       true,
@@ -158,7 +167,7 @@ describe("summariseBatchParse", () => {
       batchId: "batch-1",
       files: [],
       readFailed: true,
-      alreadyCategorised: false,
+      alreadyCategorized: false,
       // A batch whose state could not be determined must not look chained — that
       // is what keeps the categorise button withheld rather than offered.
       chain: "unknown",
@@ -169,9 +178,9 @@ describe("summariseBatchParse", () => {
   it("returns the summarised files when nothing throws", async () => {
     mockGetRows.mockResolvedValue([]);
     mockGetProposals.mockResolvedValue([]);
-    mockSummarise.mockReturnValue([{ kind: "unparsed" }]);
+    mockSummarize.mockReturnValue([{ kind: "unparsed" }]);
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-2",
       [{ path: "lead-1/batch-2/statement.pdf", name: "statement.pdf" }],
       true,
@@ -180,12 +189,12 @@ describe("summariseBatchParse", () => {
     expect(result.batchId).toBe("batch-2");
     expect(result.readFailed).toBe(false);
     expect(result.files).toHaveLength(1);
-    expect(result.alreadyCategorised).toBe(false);
+    expect(result.alreadyCategorized).toBe(false);
     expect(result.chain).toBe("held");
     expect(result.isNewest).toBe(true);
   });
 
-  it("reports the chain as broken when the batch does not chain, from the SAME statuses summariseParsedFiles produced", async () => {
+  it("reports the chain as broken when the batch does not chain, from the SAME statuses summarizeParsedFiles produced", async () => {
     // The whole point of sharing assessBatchForGrouping: a batch every file of
     // which reconciled can still have a missing month or a duplicated one, and
     // this label is what stops the admin being offered a button whose route
@@ -193,10 +202,10 @@ describe("summariseBatchParse", () => {
     mockGetRows.mockResolvedValue([]);
     mockGetProposals.mockResolvedValue([]);
     const STATUSES = [{ kind: "unparsed" as const }];
-    mockSummarise.mockReturnValue(STATUSES);
+    mockSummarize.mockReturnValue(STATUSES);
     mockAssess.mockReturnValue({ kind: "unchained", reason: "broken" });
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-6",
       [{ path: "lead-1/batch-6/statement.pdf", name: "statement.pdf" }],
       true,
@@ -212,9 +221,9 @@ describe("summariseBatchParse", () => {
   it("carries isNewest through untouched — the caller owns that ordering", async () => {
     mockGetRows.mockResolvedValue([]);
     mockGetProposals.mockResolvedValue([]);
-    mockSummarise.mockReturnValue([{ kind: "unparsed" }]);
+    mockSummarize.mockReturnValue([{ kind: "unparsed" }]);
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-7",
       [{ path: "lead-1/batch-7/statement.pdf", name: "statement.pdf" }],
       false,
@@ -223,11 +232,11 @@ describe("summariseBatchParse", () => {
     expect(result.isNewest).toBe(false);
   });
 
-  it("returns the read-failure shape when the store read itself fails, without calling summariseParsedFiles", async () => {
+  it("returns the read-failure shape when the store read itself fails, without calling summarizeParsedFiles", async () => {
     mockGetRows.mockResolvedValue(null);
     mockGetProposals.mockResolvedValue([]);
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-3",
       [{ path: "lead-1/batch-3/statement.pdf" }],
       true,
@@ -237,16 +246,16 @@ describe("summariseBatchParse", () => {
       batchId: "batch-3",
       files: [],
       readFailed: true,
-      alreadyCategorised: false,
+      alreadyCategorized: false,
       chain: "unknown",
       isNewest: true,
     });
-    expect(mockSummarise).not.toHaveBeenCalled();
+    expect(mockSummarize).not.toHaveBeenCalled();
   });
 
-  it("reports alreadyCategorised when any categorise_proposals row exists for the batch", async () => {
+  it("reports alreadyCategorized when any categorize_proposals row exists for the batch", async () => {
     mockGetRows.mockResolvedValue([]);
-    mockSummarise.mockReturnValue([{ kind: "unparsed" }]);
+    mockSummarize.mockReturnValue([{ kind: "unparsed" }]);
     mockGetProposals.mockResolvedValue([
       {
         batchId: "batch-4",
@@ -265,31 +274,90 @@ describe("summariseBatchParse", () => {
       },
     ]);
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-4",
       [{ path: "lead-1/batch-4/statement.pdf", name: "statement.pdf" }],
       true,
     );
 
-    expect(result.alreadyCategorised).toBe(true);
+    expect(result.alreadyCategorized).toBe(true);
   });
 
-  it("treats a categorise_proposals read failure as NOT categorised, never crashing", async () => {
+  // THE "held" LABEL USED TO OVER-CLAIM HERE. Task 2/3 of the partial-categorisation
+  // plan taught `assessBatchForGrouping` to return `kind: "ready"` even when only SOME
+  // families chain (`blocked` names the rest) — before that, a batch with one good
+  // family and one unreadable one reported `unchained`/`incomplete`, mapped to
+  // "broken". So this exact verdict shape used to arrive as "broken" and now arrives
+  // as "ready", and until this fix `summarizeBatchParse` collapsed BOTH "every family
+  // usable" and "one usable, one blocked" onto the same "held" label — an admin-facing
+  // regression with no change to this file. Feeding the mock a REALISTIC ready verdict
+  // (one usable bank chain, one blocked credit-card family) is what exercises the
+  // `verdict.blocked.length > 0` branch: every other case in this suite passes
+  // `blocked: []`, so none of them would have caught a broken partial mapping.
+  it("reports the chain as partial, not held, when a ready verdict still has a blocked family", async () => {
+    mockGetRows.mockResolvedValue([]);
+    mockGetProposals.mockResolvedValue([]);
+    mockSummarize.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: BRANDED_STATEMENT },
+      { kind: "failed", source: "credit_card", reconCode: null, detail: null },
+    ]);
+    mockAssess.mockReturnValue({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [] }],
+      blocked: [{ source: "credit_card", reason: "unreadable" }],
+    });
+
+    const result = await summarizeBatchParse(
+      "batch-8",
+      [
+        { path: "lead-1/batch-8/bank.pdf", name: "bank.pdf" },
+        { path: "lead-1/batch-8/card.pdf", name: "card.pdf" },
+      ],
+      true,
+    );
+
+    expect(result.chain).toBe("partial");
+  });
+
+  it("still reports held when a ready verdict blocks nothing", async () => {
+    // The counterpart to the case above: an empty `blocked` array is the ONLY
+    // shape that should still read "held".
+    mockGetRows.mockResolvedValue([]);
+    mockGetProposals.mockResolvedValue([]);
+    mockSummarize.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: BRANDED_STATEMENT },
+    ]);
+    mockAssess.mockReturnValue({
+      kind: "ready",
+      chains: [{ source: "bank", statements: [] }],
+      blocked: [],
+    });
+
+    const result = await summarizeBatchParse(
+      "batch-9",
+      [{ path: "lead-1/batch-9/bank.pdf", name: "bank.pdf" }],
+      true,
+    );
+
+    expect(result.chain).toBe("held");
+  });
+
+  it("treats a categorize_proposals read failure as NOT categorised, never crashing", async () => {
     // getProposalsForBatch returns null on a genuine read failure (never []). The
     // button is one caller among several, so this degrades to a false negative
     // (skip the confirm) rather than blocking on an unknown state — the route's own
     // 409 already_categorised guard still fires if the batch really was attempted.
     mockGetRows.mockResolvedValue([]);
-    mockSummarise.mockReturnValue([{ kind: "unparsed" }]);
+    mockSummarize.mockReturnValue([{ kind: "unparsed" }]);
     mockGetProposals.mockResolvedValue(null);
 
-    const result = await summariseBatchParse(
+    const result = await summarizeBatchParse(
       "batch-5",
       [{ path: "lead-1/batch-5/statement.pdf", name: "statement.pdf" }],
       true,
     );
 
-    expect(result.alreadyCategorised).toBe(false);
+    expect(result.alreadyCategorized).toBe(false);
     expect(result.readFailed).toBe(false);
   });
 });
@@ -310,42 +378,52 @@ function parse(over: Partial<BankBatchParse>): BankBatchParse {
     batchId: "batch-1",
     files: [reconciledFile()],
     readFailed: false,
-    alreadyCategorised: false,
+    alreadyCategorized: false,
     chain: "held",
     isNewest: true,
     ...over,
   };
 }
 
-describe("categoriseDisabledReason", () => {
+describe("categorizeDisabledReason", () => {
   it("is null (enabled) when the tax year is present and every file reconciled", () => {
-    expect(categoriseDisabledReason(parse({}), "2025/26")).toBeNull();
+    expect(categorizeDisabledReason(parse({}), "2025/26")).toBeNull();
+  });
+
+  // `partial` must reach the button exactly like `held` does: Tasks 2/3 made a
+  // batch with one usable family and one blocked one categorisable on the
+  // usable family alone, and this label split (Task 4) is about what the admin
+  // SEES, not about narrowing what may be categorised.
+  it("is also null (enabled) for a partial batch — the label split must not re-gate it", () => {
+    expect(
+      categorizeDisabledReason(parse({ chain: "partial" }), "2025/26"),
+    ).toBeNull();
   });
 
   it("names the missing tax year, independently of the reconciled state", () => {
     // Files are still fully reconciled here — isolating the tax-year condition
     // from the reconciled-files condition, per the Minor-3 instruction to test
     // each condition independently.
-    expect(categoriseDisabledReason(parse({}), null)).toBe(
+    expect(categorizeDisabledReason(parse({}), null)).toBe(
       "This lead has no tax year on file, so it cannot be categorised yet.",
     );
-    expect(categoriseDisabledReason(parse({}), undefined)).toBe(
+    expect(categorizeDisabledReason(parse({}), undefined)).toBe(
       "This lead has no tax year on file, so it cannot be categorised yet.",
     );
   });
 
   it("names an unreadable parse state, when the tax year IS present", () => {
     expect(
-      categoriseDisabledReason(
+      categorizeDisabledReason(
         parse({ readFailed: true, files: [] }),
         "2025/26",
       ),
-    ).toBe("Couldn't check this batch's reconciled state — retry.");
+    ).toBe("Couldn't check this batch's reconciled state. Retry.");
   });
 
   it("names an unreconciled file, when the tax year IS present and the read succeeded", () => {
     expect(
-      categoriseDisabledReason(
+      categorizeDisabledReason(
         parse({
           files: [
             reconciledFile(),
@@ -358,14 +436,14 @@ describe("categoriseDisabledReason", () => {
   });
 
   it("names an unreconciled batch for an empty file list too", () => {
-    expect(categoriseDisabledReason(parse({ files: [] }), "2025/26")).toBe(
+    expect(categorizeDisabledReason(parse({ files: [] }), "2025/26")).toBe(
       "Every file in this batch must be reconciled first.",
     );
   });
 
   it("names a missing parse lookup", () => {
-    expect(categoriseDisabledReason(undefined, "2025/26")).toBe(
-      "This batch's state hasn't loaded — retry.",
+    expect(categorizeDisabledReason(undefined, "2025/26")).toBe(
+      "This batch's state hasn't loaded. Retry.",
     );
   });
 
@@ -374,7 +452,7 @@ describe("categoriseDisabledReason", () => {
     // across a file nobody transcribed), so both conditions fail together — the
     // actionable reason is the missing parse, not the chain it causes.
     expect(
-      categoriseDisabledReason(
+      categorizeDisabledReason(
         parse({
           files: [{ ...reconciledFile(), status: "unparsed" }],
           chain: "broken",
@@ -390,8 +468,8 @@ describe("categoriseDisabledReason", () => {
     // under-claims, the same month twice over-claims). The copy names no file,
     // date or balance.
     expect(
-      categoriseDisabledReason(parse({ chain: "broken" }), "2025/26"),
-    ).toBe("These statements don't join up — check the batch chain first.");
+      categorizeDisabledReason(parse({ chain: "broken" }), "2025/26"),
+    ).toBe("These statements don't join up. Check the batch chain first.");
   });
 
   it("names an unreadable period as its own reason, never as a missing month", () => {
@@ -400,25 +478,30 @@ describe("categoriseDisabledReason", () => {
     // operator looking for a statement that was never missing, because with a
     // single statement there is no pair that could fail to join.
     expect(
-      categoriseDisabledReason(
+      categorizeDisabledReason(
         parse({ chain: "period_unreadable" }),
         "2025/26",
       ),
-    ).toBe("Couldn't read this statement's period dates — re-parse the file.");
+    ).toBe("Couldn't read this statement's period dates. Re-parse the file.");
   });
 
-  it("names a superseded batch, ahead of every other condition", () => {
-    // Categorising an older batch transmits every merchant narrative for
-    // proposals the customer-facing read (newest batch only) will never look at.
-    // Checked first because nothing else about the batch can make that worth
-    // doing — including a missing tax year, which is otherwise the first refusal.
+  it("leaves the button OPEN on a batch a newer one supersedes", () => {
+    // `isNewest: false` describes the first account of every multi-account submit,
+    // because one submit posts one batch per account. Since `loadCaseProposals`
+    // began merging every batch, that account's proposals ARE read, so disabling
+    // the button here would strand its spend as groups nobody can be asked about.
+    // Nothing else is wrong with this batch, so there must be no reason at all.
     expect(
-      categoriseDisabledReason(parse({ isNewest: false }), "2025/26"),
-    ).toBe(
-      "A newer upload supersedes this batch — categorise that one instead.",
-    );
-    expect(categoriseDisabledReason(parse({ isNewest: false }), null)).toBe(
-      "A newer upload supersedes this batch — categorise that one instead.",
+      categorizeDisabledReason(parse({ isNewest: false }), "2025/26"),
+    ).toBeNull();
+  });
+
+  it("reports the tax-year reason on a superseded batch, not a supersede reason", () => {
+    // The old gate ran AHEAD of the tax-year check, so this input used to report a
+    // supersede message. This pins that the removed gate did not simply move down
+    // the list: the only thing wrong with this batch is its missing year.
+    expect(categorizeDisabledReason(parse({ isNewest: false }), null)).toBe(
+      "This lead has no tax year on file, so it cannot be categorised yet.",
     );
   });
 
@@ -429,7 +512,7 @@ describe("categoriseDisabledReason", () => {
     const bothFail = parse({
       files: [{ ...reconciledFile(), status: "unparsed" }],
     });
-    expect(categoriseDisabledReason(bothFail, null)).toBe(
+    expect(categorizeDisabledReason(bothFail, null)).toBe(
       "This lead has no tax year on file, so it cannot be categorised yet.",
     );
   });

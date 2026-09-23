@@ -3,11 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  CategoriseReviewTable,
+  CategorizeReviewTable,
   type OverrideRequest,
-} from "@/components/categorise-review/CategoriseReviewTable";
+} from "@/components/categorize-review/CategorizeReviewTable";
 import { FieldError } from "@/components/ui/field";
-import type { CategoriseReview } from "@/lib/categorise-review/types";
+import type { CategorizeReview } from "@/lib/categorize-review/types";
 
 /**
  * The admin's writable wrapper around the shared review table.
@@ -17,7 +17,7 @@ import type { CategoriseReview } from "@/lib/categorise-review/types";
  * gets its own wrapper (or none), rather than this one growing a `role` prop.
  *
  * `router.refresh()` after a successful override rather than local state: the row is
- * APPENDED server-side and the winning proposal is resolved by `summariseProposals`,
+ * APPENDED server-side and the winning proposal is resolved by `summarizeProposals`,
  * so re-reading is the only way to show what actually won. Patching local state would
  * be guessing at the server's answer, and it would diverge the moment two admins had
  * the page open.
@@ -28,7 +28,7 @@ export function BatchReviewClient({
   filePaths,
 }: {
   batchId: string;
-  review: CategoriseReview;
+  review: CategorizeReview;
   /**
    * The batch's file paths, in the batch's own order — what a `sourceFileIndex`
    * indexes into.
@@ -74,11 +74,11 @@ export function BatchReviewClient({
    *
    * THE ADMIN ROUTE, which is correct here and would be wrong on a customer screen —
    * it authorises by staff role, not by whose lead the file belongs to. That is why
-   * CategoriseReviewTable takes a minter rather than calling one itself.
+   * CategorizeReviewTable takes a minter rather than calling one itself.
    *
    * The index → path step happens HERE because this route takes a path, while the
    * customer route takes the index directly. Both index into the same list: the
-   * batch's own `files`, which is also what `summariseParsedFiles` aligns its statuses
+   * batch's own `files`, which is also what `summarizeParsedFiles` aligns its statuses
    * with, so the position a line carries and the position resolved here cannot drift.
    *
    * `window.open` AFTER the await, with the URL in hand: opening a blank tab first and
@@ -120,7 +120,7 @@ export function BatchReviewClient({
   return (
     <div className="flex flex-col gap-3">
       {error ? <FieldError className="font-medium">{error}</FieldError> : null}
-      <CategoriseReviewTable
+      <CategorizeReviewTable
         review={review}
         onOverride={onOverride}
         onOpenSource={onOpenSource}
@@ -135,7 +135,7 @@ function messageFor(code: string | undefined, status: number): string {
     case "not_found":
       return "That batch no longer exists.";
     case "unknown_merchant":
-      return "That merchant isn't in this batch any more — reload the page.";
+      return "That merchant isn't in this batch any more. Reload the page.";
     case "batch_not_ready":
       return "This batch isn't fully parsed and chained, so its merchants can't be grouped yet.";
     case "lead_missing_tax_year":
@@ -144,11 +144,11 @@ function messageFor(code: string | undefined, status: number): string {
       return "This batch isn't attached to a lead.";
     case "read_failed":
     case "write_failed":
-      return "Couldn't save that just now — nothing was changed. Try again.";
+      return "Couldn't save that just now: nothing was changed. Try again.";
     // Revert, when the batch holds no model proposal for that merchant. Says what to
     // do instead, because the category is still correctable by hand.
     case "no_model_proposal":
-      return "There's no AI proposal to go back to for this merchant — set the category directly instead.";
+      return "There's no AI proposal to go back to for this merchant: set the category directly instead.";
     // Opening a statement. `not_available` means the object is missing from the
     // bucket, which is a different problem from a permissions or audit failure and
     // sends someone to look somewhere else.

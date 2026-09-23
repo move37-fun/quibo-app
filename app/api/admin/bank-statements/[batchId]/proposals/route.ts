@@ -10,13 +10,13 @@
  * Writing a claim directly from here would cross the software-not-agent line: Quibo
  * prepares figures, the subbie files them.
  *
- * IT APPENDS, IT DOES NOT UPDATE. `categorise_proposals` is append-only by trigger, and
- * `summariseProposals` already resolves LATEST ROW PER MERCHANT KEY WINS — so one new
+ * IT APPENDS, IT DOES NOT UPDATE. `categorize_proposals` is append-only by trigger, and
+ * `summarizeProposals` already resolves LATEST ROW PER MERCHANT KEY WINS — so one new
  * row is the entire mechanism and every existing reader picks it up unchanged. That
  * also makes an override reversible by appending again, and leaves the model's original
  * proposal in place as evidence of what was changed and when.
  *
- * NO TRANSPORT GATE. This is deliberately NOT behind `EXPENSE_CATEGORISE_ENABLED`: that
+ * NO TRANSPORT GATE. This is deliberately NOT behind `EXPENSE_CATEGORIZE_ENABLED`: that
  * flag gates SENDING a customer's transaction narratives to a third-party model, and
  * this route sends nothing anywhere. It IS behind `EXPENSE_TAXONOMY_SIGNED_OFF`, for
  * the same reason the categorise route is — a proposal is expressed in Aaron's
@@ -45,7 +45,7 @@ import {
   recordProposals,
 } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { loadBatchReview } from "@/lib/categorise-review/load";
+import { loadBatchReview } from "@/lib/categorize-review/load";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +102,7 @@ function readOverride(
     return { ok: false, error: 'outcome must be "proposed" or "personal"' };
   }
   // Resolved through the registry rather than cast: the id must be one this build
-  // actually knows, or the override appends a row `summariseProposals` then DROPS as
+  // actually knows, or the override appends a row `summarizeProposals` then DROPS as
   // unusable — silently leaving the model's original proposal standing.
   const resolved =
     typeof raw.category === "string"
@@ -157,7 +157,7 @@ export async function POST(
 
   // THE MERCHANT KEY MUST EXIST IN THE LIVE BATCH. It arrives in the request body, so
   // it is a claim: accepting an unknown one would append a row that joins to nothing,
-  // which is invisible — `summariseProposals` only ever looks up keys the live parse
+  // which is invisible — `summarizeProposals` only ever looks up keys the live parse
   // produced, so a typo would land silently and change nothing anyone could see.
   const review = await loadBatchReview(batchId);
   if (review.kind === "unavailable") {
@@ -189,7 +189,7 @@ export async function POST(
   // rather than a human's approximation of them.
   //
   // `proposedBy === null` is the model. The LATEST such row wins, matching how
-  // buildCategoriseReview derives `modelStatus`, so what the button offers and what
+  // buildCategorizeReview derives `modelStatus`, so what the button offers and what
   // this writes cannot drift.
   let replay: ProposalRecord | null = null;
   if (override.value.outcome === "revert") {
@@ -279,7 +279,7 @@ export async function POST(
     leadId: batch.leadId,
     // No merchant key and no narrative: `merchant_key` is transcribed customer
     // narrative, and the audit trail's no-PII rule is real. The row in
-    // categorise_proposals already records which merchant, and who.
+    // categorize_proposals already records which merchant, and who.
     metadata: {
       batchId,
       // The VERB the admin used, kept alongside the resulting outcome so the trail

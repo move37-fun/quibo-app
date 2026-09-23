@@ -172,10 +172,12 @@ input step, which already round-trips its figures and needs nothing from this de
 > so an account now exists for essentially every successful capture, whether or not anyone
 > wanted one. Reading this rule's percentage now will show something near 100% regardless of
 > intent, and comparing it to a pre-7-Sep batch measures the code change, not behaviour. The
-> surviving intent signal is **`account_prompt_shown` → `account_prompt_clicked`**
-> ([components/Calculator.tsx](../components/Calculator.tsx), gated on `signInCtaDrawn` —
-> accounts enabled, account actually provisioned, a live upload token — so `shown` only fires
-> when the sign-in-link CTA is genuinely drawn). **This rule needs re-deciding by a human
+> surviving intent signal is **`account_prompt_shown` → `account_prompt_clicked`** — ⚠️ **but
+> Stage 1 (14 Sep 2026) deleted that pair's only producer** (`DoneStep`, gated on
+> `signInCtaDrawn` in the now-deleted `components/Calculator.tsx` machinery — accounts enabled,
+> account actually provisioned, a live upload token — so `shown` only fired when the sign-in-link
+> CTA was genuinely drawn). Both events will read `0` until a later stage re-instruments the
+> equivalent screen; see item 2 below. **This rule needs re-deciding by a human
 > before the next batch is read** — it is not mine to redefine, only to flag as undermined.
 
 Denominator: **leads captured during the batch** (`lead_captured` events, not the imported
@@ -210,9 +212,14 @@ unreadable without them, so they landed immediately rather than being left as a 
    landing page most visitors have not accepted, so most rows here are unjoinable by design —
    deriving "distinct visitors" from these ids without filtering on that flag would badly
    over-count.
-2. ✅ **`account_prompt_shown` / `account_prompt_clicked`** — fired from `Calculator.tsx`, never
-   from `DoneStep`, which may not call `track()` and never receives the trade/town the payload
-   needs. `shown` fires on the **transition** into the done screen through the single
+2. ⚠️ **`account_prompt_shown` / `account_prompt_clicked`** — **NO PRODUCER since Stage 1 (14 Sep
+   2026).** `DoneStep` and the rest of the calculator's ending were deleted, and `DoneStep` was
+   what drew the CTA and fired both events (via `Calculator.tsx`'s `goToDone()` door, described
+   below as it worked before the deletion). `read:signup-batch` will print `0` for both from now
+   until a later stage re-instruments the equivalent screen — that is this gap working as
+   intended (see [lib/analytics/track.ts](../lib/analytics/track.ts)'s comment on
+   `account_prompt_shown`), not a broken read. The rest of this item is kept as the historical
+   design for whoever rebuilds it. It fired on the **transition** into the done screen through the single
    `goToDone()` door, **not** on rendering it: a restore fires nothing, because the restore
    effect's contract is that events record what a subbie did rather than what we re-rendered,
    and a shown-event keyed on render would inflate this by one per refresh. It is de-duplicated

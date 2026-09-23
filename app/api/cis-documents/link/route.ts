@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
 
-function isAuthorised(request: Request): boolean {
+function isAuthorized(request: Request): boolean {
   const expected = readEnv("CIS_OPS_TOKEN");
   if (!expected) return false; // unset => locked, not open
   const header = request.headers.get("authorization") ?? "";
@@ -32,7 +32,7 @@ function isAuthorised(request: Request): boolean {
 }
 
 export async function POST(request: Request) {
-  if (!isAuthorised(request)) {
+  if (!isAuthorized(request)) {
     return NextResponse.json(
       { ok: false, error: "Unauthorised." },
       { status: 401 },

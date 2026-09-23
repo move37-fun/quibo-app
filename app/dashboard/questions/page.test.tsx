@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { AdoptableCase } from "@/lib/live-questions/adopt";
 import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
@@ -118,6 +119,12 @@ vi.mock("@/lib/live-questions/store", () => ({
   }),
 }));
 
+// The station-visit door: records that this case's lead opened this page,
+// independent of any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
+}));
+
 const loadCaseProposals = vi.fn();
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
@@ -129,8 +136,8 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 const latestForLead = vi.fn<(leadId: string) => Promise<unknown>>(
   async () => null,
 );
-vi.mock("@/lib/recompute/authorisation-store", () => ({
-  getAuthorisationStore: () => ({
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
     latestForLead: (leadId: string) => latestForLead(leadId),
     // The OTHER caller on this page, and easy to miss: `resolveCohortForLead`
     // reads the served-client count to decide which cohort a new lead lands in.
@@ -186,7 +193,43 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ),
 }));
 
-import { asProposal } from "@/lib/expense-categorise/types";
+/**
+ * Fix round 2 (Task 6): this file never mocked `loadCaseArtefacts`, so the real
+ * module ran against `getServiceSupabase()` returning `null` with no Supabase
+ * env in the test process — `artifacts` was `null` and `stations` was `null` in
+ * every scenario here, meaning `{stations && <JourneyRail .../>}` never
+ * evaluated truthy on ANY of this page's six return paths. The rail was
+ * untested on this page even though its markup had already shipped. Mirrors the
+ * mutable-`state` idiom `app/upload/[token]/page.test.tsx` already uses for the
+ * same dependency.
+ */
+const journeyState = vi.hoisted(() => ({
+  // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS. This
+  // used to carry an inline `as { ...five fields }` cast plus a comment saying
+  // the shape matched `JourneyArtifacts`. The cast is structural, so a field
+  // added to the interface was invisible to `tsc` here and the comment went
+  // quietly false. Naming the type makes the next field a compile error in
+  // this file instead of a silent gap.
+  artifacts: {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    proposalCount: 1,
+    answerCount: 0,
+    declarationCount: 0,
+  } as JourneyArtifacts | null,
+}));
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => journeyState.artifacts,
+}));
+// Stubbed to a `data-testid`, matching how QuestionRunner/ExpenseFormPage are
+// stubbed above — the cleanest way to assert the rail's presence without
+// pulling in JourneyRail's own rendering logic (covered by its own test).
+vi.mock("@/components/journey/JourneyRail", () => ({
+  JourneyRail: () => <div data-testid="journey-rail" />,
+}));
+
+import { recordStationVisit } from "@/lib/events/station-visit";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
 
@@ -230,6 +273,18 @@ beforeEach(() => {
   loadCaseProposals.mockReset();
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
+  // A "known" artefact set — which values doesn't matter for these tests,
+  // since `positionFromArtifacts` always resolves to some station and the
+  // stub only asserts the rail rendered, not which caption it shows (that's
+  // covered by lib/journey/stations.test.ts and app/upload/[token]/page.test.tsx).
+  journeyState.artifacts = {
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    proposalCount: 1,
+    answerCount: 0,
+    declarationCount: 0,
+  };
+  vi.mocked(recordStationVisit).mockClear();
 });
 
 afterEach(cleanup);
@@ -279,6 +334,10 @@ describe("/dashboard/questions", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByTestId("questions")).toBeNull();
+    // Fix round 2 (Task 6): the rail reads a DIFFERENT data source
+    // (loadCaseArtefacts) from the proposals read that failed here, so the
+    // failure card must not also withhold where the subbie stands.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
     // Pins the leadId the module boundary is called with — passing
     // `profile.id` ("profile-1" in this fixture) instead would fail this
     // specific assertion, though not the others in this file. It does NOT
@@ -293,7 +352,7 @@ describe("/dashboard/questions", () => {
   it("STILL ASKS the unconditional questions while uploaded statements are unprocessed, with the 'checking' copy alongside", async () => {
     // A figure computed here would omit every bank-derived expense — a lower
     // refund than the subbie is owed, invisibly — so the authorise control must
-    // not appear (the server-side refusal in POST /api/dashboard/authorise is
+    // not appear (the server-side refusal in POST /api/dashboard/authorize is
     // the backstop, not the only guard).
     //
     // But the QUESTIONS are a different matter, and this is the state every new
@@ -323,13 +382,28 @@ describe("/dashboard/questions", () => {
     expect(runnerAsked.textContent).toContain("cis_materials_declared");
     expect(runnerAsked.textContent).toContain("disposal_proceeds");
     expect(runnerAsked.textContent).toContain("vehicle_roster");
-    // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
+    // Title is the retired CaseProgress panel's wording, hardcoded; the body is
+    // now the journey rail's own `ai_review` station caption (Task 6, 2026-09-14).
     expect(
       screen.getByText(/we.re going through your statements/i),
     ).toBeTruthy();
+    // ⚠️ THE BODY, PINNED. This card renders directly ABOVE the outstanding
+    // questions asserted a few lines up, so it must describe what WE are doing
+    // and never tell the customer there is nothing for them to do. It briefly
+    // carried the old "you don't need to do anything else for now" wording,
+    // which contradicted the questions underneath it (fixed 14 Sep 2026).
+    expect(
+      screen.getByText(/which payments count towards your refund/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/don.t need to do anything else for now/i),
+    ).toBeNull();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    // Fix round 2 (Task 6): covers a content branch too, so the rail isn't
+    // verified only on the two failure-card paths.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
   });
 
   /**
@@ -367,13 +441,13 @@ describe("/dashboard/questions", () => {
 
   /**
    * Confirms the fix's own premise: the all-answered branch — the one that
-   * produces `AuthorisationFlow` and its figure — is reachable once the
+   * produces `AuthorizationFlow` and its figure — is reachable once the
    * runner's remainder is answered, not just the cards'. `questions.length
    * === 0` is the SAME gate this page always had; nothing about it changed,
    * so answering `motor_method` through `LiveQuestionsFlow` has to remove it
    * from `buildQuestions()`'s outstanding set exactly like a card answer does.
    */
-  it("reaches AuthorisationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
+  it("reaches AuthorizationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
     listVehicles.mockResolvedValue([
       { id: "veh-1", label: "Van", kind: "van" },
     ]);
@@ -482,6 +556,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -494,6 +569,53 @@ describe("/dashboard/questions", () => {
     expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
+  });
+
+  /**
+   * Task 5 of the 2026-09-15 "partial categorisation" plan: the disclosure
+   * that must appear wherever this page asks the subbie to confirm figures
+   * built from a batch with a blocked family.
+   */
+  it("tells the subbie a document family was blocked, on the same screen that asks them to confirm figures", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.getByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    // Links back to the overview, where the re-upload form lives.
+    expect(
+      screen.getByRole("link", { name: /send them to us again/i }),
+    ).toBeTruthy();
+  });
+
+  it("renders no blocked-documents notice when nothing was blocked", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
   });
 
   /**
@@ -512,6 +634,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -537,6 +660,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [proposal],
       missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
+      blockedFamilies: [],
     });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -786,7 +910,7 @@ describe("/dashboard/questions", () => {
     });
 
     it("withdraws the whole panel AND the form once the return has been authorised", async () => {
-      // ⚠️ `return_authorisations` SNAPSHOTS the figures at authorisation. A later
+      // ⚠️ `return_authorizations` SNAPSHOTS the figures at authorisation. A later
       // edit cannot alter that snapshot, so leaving the panel up would show a
       // figure the customer never authorised above a record of one they did, with
       // nothing to say which is which.
@@ -872,6 +996,7 @@ describe("/dashboard/questions", () => {
       kind: "ready",
       proposals: [],
       missingMerchantKeys: ["some-unusable-row"],
+      blockedFamilies: [],
     });
     const readyEmptyElement = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -960,6 +1085,7 @@ describe("an answer a later upload has outgrown", () => {
       kind: "ready",
       proposals: [widenedProposal],
       missingMerchantKeys: [],
+      blockedFamilies: [],
       batchId: "batch-1",
     });
   });
@@ -1021,5 +1147,20 @@ describe("an answer a later upload has outgrown", () => {
       screen.getByText(/can.t load your questions right now/i),
     ).toBeTruthy();
     expect(screen.queryByTestId("questions")).toBeNull();
+    // Fix round 2 (Task 6): same reasoning as the proposals-unavailable case
+    // above — a failed answer-scopes read is a different failure from an
+    // unreadable journey-artefact count, so the rail must still show.
+    expect(screen.getByTestId("journey-rail")).toBeTruthy();
+  });
+
+  it("records a questions station visit for the resolved case", async () => {
+    // No null-lead case exists on this page: the redirect above already sent
+    // away a session with no matched case, so only the positive call is
+    // assertable here.
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+
+    await QuestionsPage({ searchParams: Promise.resolve({ case: "lead-1" }) });
+
+    expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "questions");
   });
 });

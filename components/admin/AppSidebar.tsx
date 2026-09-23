@@ -167,7 +167,7 @@ export function AppSidebar({
                     // doesn't render either (see NavCountBadge), so the tooltip matches.
                     tooltip={
                       isWhatsApp && awaitingReplyCount > 0
-                        ? `${item.label} — ${awaitingLabel}`
+                        ? `${item.label}: ${awaitingLabel}`
                         : item.label
                     }
                     isActive={navIsActive(pathname, item.href)}

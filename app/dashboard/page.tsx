@@ -29,12 +29,13 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { loadCaseDocuments } from "@/lib/dashboard/documents";
+import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
 export const dynamic = "force-dynamic";
 
@@ -79,11 +80,21 @@ export default async function DashboardPage({
               </span>
               .
             </p>
+            {/* The footer button below answers the SECOND paragraph (nobody has
+                started a claim yet). This one names a different route, for a
+                subbie whose details we already hold under another address, and
+                it had nothing to press: the card's own comment records that the
+                dead end it fixed was "no link, no form and no mailto", and only
+                the calculator half of it was ever built. */}
             <p>
               We couldn&apos;t match this email address to a case. If
               you&apos;ve already given us your details through the calculator
-              or spoken to us, get in touch and we&apos;ll link things up — this
-              is not an error, just nothing to show yet.
+              or spoken to us,{" "}
+              <Link href="/contact" className="underline">
+                get in touch
+              </Link>{" "}
+              and we&apos;ll link things up: this is not an error, just nothing
+              to show yet.
             </p>
             <p>
               If you haven&apos;t started a claim yet, check what you&apos;re
@@ -157,9 +168,22 @@ export default async function DashboardPage({
     answerScopes,
     locks,
     knownVehicles,
-    authorisation,
+    authorization,
     documents,
+    dispositions,
   ] = await Promise.all([
+    // ⚠️ `loaded.blockedFamilies` IS DELIBERATELY UNREAD HERE, AND THAT IS
+    // CORRECT TODAY, NOT AN OMISSION. This page never mounts
+    // `BlockedDocumentsNotice`: `proposals` below feeds only
+    // `outstanding.length` (a question COUNT) and `CaseOverview` renders no
+    // Pence figure at all, so there is nothing on this screen a partial batch
+    // could misrepresent — the "N questions waiting" card just links on to
+    // `/dashboard/questions`, which DOES disclose. ⛔ IF THIS PAGE EVER GROWS A
+    // FIGURE derived from `proposals` (a spend total, a draft estimate, an
+    // "on your return" line), `BlockedDocumentsNotice` MUST be mounted
+    // alongside it in the SAME commit — see the trap on `loadCaseProposals`'s
+    // `ready` in .claude/rules/expense-pipeline.md, which this call site is an
+    // instance of.
     loadCaseProposals(selectedCase.leadId),
     store.listAnswers(selectedCase.leadId),
     // ⚠️ THE SCOPES, for the SAME reason the answers themselves are read
@@ -177,18 +201,31 @@ export default async function DashboardPage({
     // The ARTEFACT that says this case has been authorised. Batched into the
     // same round-trip as the four above, so the overview costs no extra
     // latency for knowing where the customer actually is.
-    getAuthorisationStore().latestForLead(selectedCase.leadId),
+    getAuthorizationStore().latestForLead(selectedCase.leadId),
     // What they have already sent us. In the same round-trip as the rest, so the
     // list costs no extra latency, and it never throws — a failed read renders as
     // "we couldn't load these", never as "you have sent us nothing".
     loadCaseDocuments(selectedCase.leadId),
+    // ⚠️ THE PER-LINE DECISIONS, for the same reason the scopes are read here:
+    // this count must match the questions page's. `buildQuestions` asks
+    // `vehicle_attribution` for a group only some of whose LINES are motor
+    // spend, so without this read the overview could say "nothing to answer"
+    // while the page it links to asks one — and this card is the ONLY route
+    // into that page.
+    getDispositionStore().listDispositions(selectedCase.leadId),
   ]);
 
   // A failed scopes read refuses the same way a failed proposals read does:
   // `null` means "we cannot tell what these answers were about", so counting
   // them all as current would offer a figure that may cover spend the customer
-  // has never seen.
-  if (loaded.kind === "unavailable" || answerScopes === null) {
+  // has never seen. A failed dispositions read joins them: `null` is "we could
+  // not read what this customer decided per line", not "they decided nothing",
+  // and the count below would then disagree with the page it links to.
+  if (
+    loaded.kind === "unavailable" ||
+    answerScopes === null ||
+    dispositions === null
+  ) {
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
@@ -197,7 +234,7 @@ export default async function DashboardPage({
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             <p>
-              Something went wrong on our side. Please refresh in a minute —
+              Something went wrong on our side. Please refresh in a minute:
               nothing you&apos;ve already answered has been lost.
             </p>
           </CardContent>
@@ -218,6 +255,7 @@ export default async function DashboardPage({
     splitByScope(answers, proposals, answerScopes).inScope,
     locks,
     knownVehicles,
+    dispositions,
   );
 
   return (
@@ -229,7 +267,7 @@ export default async function DashboardPage({
         outstanding={outstanding}
         // From the artefact, never from client state — this is what makes the
         // prepared return survive a reload. See lib/case-status/next-step.ts.
-        authorised={authorisation !== null}
+        authorized={authorization !== null}
         // The flag is read HERE, server-side, exactly as the questions page
         // does it; CaseOverview never reads one.
         preparedReturnHref={

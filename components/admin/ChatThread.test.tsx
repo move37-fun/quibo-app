@@ -22,7 +22,7 @@ import { type ChatMessage, ChatThread } from "@/components/admin/ChatThread";
 import { LOCAL_ID_PREFIX } from "@/lib/whatsapp/thread";
 
 // ChatThread's dismissal action calls router.refresh() so the sidebar badge follows a
-// successful POST — same mocking pattern as CategoriseButton/StatementParseRunner.
+// successful POST — same mocking pattern as CategorizeButton/StatementParseRunner.
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 

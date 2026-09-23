@@ -1,0 +1,548 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
+import { buildExpenseForm } from "@/lib/expense-form/build";
+import { FORM_COPY } from "@/lib/expense-form/copy";
+import {
+  SPECIMEN_VAN,
+  specimenAnswers,
+  specimenProposals,
+} from "@/lib/expense-form/specimen-fixture";
+import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
+import type { Answer } from "@/lib/live-questions/types";
+import { CategoryCardGroup } from "./CategoryCardGroup";
+
+// A stub proof of case ownership — the group only threads this straight
+// through to the unmodified ExpenseCardView, never reads it itself.
+const OWNERSHIP = { kind: "token", token: "tok" } as const;
+
+// No router in jsdom; ExpenseCardView reaches for next/navigation's
+// useRouter() when it saves — same stand-in ExpenseFormPage.test.tsx and
+// QuestionRunner.test.tsx use.
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+afterEach(() => {
+  cleanup();
+  refresh.mockClear();
+});
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    ),
+  );
+});
+
+/**
+ * Two merchant groups that both title as "Tools & materials" —
+ * `presentationCategoryFor` maps BOTH "materials" and "tools_and_equipment"
+ * to "tools_materials", which is exactly the case this component exists to
+ * disambiguate (two sibling cards, same heading, no way to tell them apart).
+ * Rich's specimen fixture does not contain two same-category groups (each of
+ * its six proposal-producing groups maps to a distinct presentation
+ * category), so this is a small hand-built fixture rather than a slice of it.
+ */
+function twoSameCategoryProposals(): readonly Proposal[] {
+  return [
+    asProposal({
+      group: {
+        merchantKey: "travis-perkins",
+        exampleDescription: "TRAVIS PERKINS",
+        lines: [
+          {
+            date: "2026-01-05",
+            description: "TRAVIS PERKINS",
+            moneyOutPence: 50_000,
+          },
+        ],
+        totalPence: 50_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Builders' merchant.",
+      },
+    }),
+    asProposal({
+      group: {
+        merchantKey: "screwfix",
+        exampleDescription: "SCREWFIX",
+        lines: [
+          {
+            date: "2026-01-12",
+            description: "SCREWFIX",
+            moneyOutPence: 12_000,
+          },
+        ],
+        totalPence: 12_000,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "tools_and_equipment",
+        confidence: "high",
+        reason: "Tool supplier.",
+      },
+    }),
+  ];
+}
+
+function twoSameCategoryCards(): readonly ExpenseCard[] {
+  const built = buildExpenseForm({
+    proposals: twoSameCategoryProposals(),
+    answers: [],
+    taxYear: "2025/26",
+  }).cards;
+  return built.filter(
+    (card) => card.presentationCategory === "tools_materials",
+  );
+}
+
+/**
+ * The same two same-category groups as `twoSameCategoryCards`, but with
+ * Travis Perkins' `confirm_batch` accepted (high confidence -> "confirm_batch",
+ * per `decidingAnswer`) and nothing answered for Screwfix. Neither category
+ * needs customer apportionment (`config/expense-categories.ts`), so accepting
+ * the confirm alone is enough to mint a claim and reach `ready_for_draft` —
+ * no hand-written `ExpenseCard`, built through the real
+ * `buildExpenseForm`/`asProposal` path like every other fixture here.
+ */
+function mixedStatusCards(): readonly ExpenseCard[] {
+  const answers: readonly Answer[] = [
+    {
+      questionId: "confirm_batch:travis-perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    },
+  ];
+  const built = buildExpenseForm({
+    proposals: twoSameCategoryProposals(),
+    answers,
+    taxYear: "2025/26",
+  }).cards;
+  return built.filter(
+    (card) => card.presentationCategory === "tools_materials",
+  );
+}
+
+function specimenCards(): readonly ExpenseCard[] {
+  return buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: specimenAnswers(),
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+    isSpecimen: true,
+  }).cards;
+}
+
+function renderGroup(
+  cards: readonly ExpenseCard[],
+  title = "Tools & materials",
+) {
+  return render(
+    <CategoryCardGroup
+      title={title}
+      cards={cards}
+      valuesFor={() => new Map<string, CardAnswerValue>()}
+      onChange={() => {}}
+      onSave={() => {}}
+      onSavePair={() => {}}
+      ownership={OWNERSHIP}
+      ledgerRows={[]}
+    />,
+  );
+}
+
+describe("CategoryCardGroup", () => {
+  it("renders several merchants under ONE category trigger", async () => {
+    const cards = twoSameCategoryCards();
+    expect(cards.length).toBe(2);
+    renderGroup(cards);
+
+    const triggers = screen.getAllByRole("button", {
+      name: /Tools & materials/,
+    });
+    expect(triggers).toHaveLength(1);
+
+    // Both cards default to "needs_answer" (no answers supplied), so the
+    // category already opens on mount; only click if it does not, so this
+    // test exercises the grouping invariant regardless of that unrelated
+    // (separately tested) default-open behaviour.
+    if (triggers[0].getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(triggers[0]);
+    }
+
+    for (const card of cards) {
+      // Anchored: an unanchored regex also matches ExpenseCardView's own
+      // "See N payment(s) from <merchant>" statement-opener button once the
+      // panel is open (its accessible name contains the merchant name as a
+      // substring), which is a second match this query must not accept.
+      expect(
+        screen.getByRole("button", {
+          name: new RegExp(`^${card.merchants[0]}`),
+        }),
+      ).toBeTruthy();
+    }
+  });
+
+  it("costs no second click when a category holds exactly one merchant", () => {
+    const cards = twoSameCategoryCards().slice(0, 1);
+    expect(cards).toHaveLength(1);
+    const { container } = renderGroup(cards);
+
+    // ⚠️ AMENDED IN ROUND 2, and the requirement is narrower than the
+    // assertion it replaces. This used to demand that no
+    // `[data-slot="merchant-section"]` NODE existed. That node now always
+    // exists, on purpose: a category's card count moves in both directions
+    // while mounted, and a wrapper that appears and disappears rebuilds the
+    // card inside it (see `MerchantSection`'s own doc). The user-facing rule
+    // was never "no DOM node", it was "no second click" — so what is asserted
+    // is that the merchant level contributes no TRIGGER.
+    const section = container.querySelector('[data-slot="merchant-section"]');
+    expect(section).toBeTruthy();
+    // ⚠️ `:scope >`, a DIRECT child. An unscoped `[data-slot=
+    // "collapsible-trigger"]` also matches `ExpenseCardView`'s own "See the N
+    // payments" disclosure deeper inside the panel, so it would fail against
+    // a correct implementation.
+    expect(
+      section?.querySelector(':scope > [data-slot="collapsible-trigger"]'),
+    ).toBeNull();
+    // And the panel really is open, so the card is reachable with no click at
+    // all — a suppressed trigger over a CLOSED panel would hide it for ever.
+    expect(
+      container.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(1);
+  });
+
+  it("opens by default when a card in the category still needs an answer", () => {
+    const cards = specimenCards().filter(
+      (card) => card.status === "needs_answer",
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    renderGroup(cards, cards[0].title);
+
+    // Base UI's real open-state hook: `data-panel-open` is present (empty
+    // string) when open, entirely absent — not "false" — when closed.
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(cards[0].title),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(true);
+  });
+
+  it("stays collapsed when nothing in the category needs an answer", () => {
+    const cards = specimenCards().filter(
+      (card) => card.status !== "needs_answer",
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    renderGroup(cards, cards[0].title);
+
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(cards[0].title),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+  });
+
+  it("seeds each merchant's own open state from ITS card, not the category's", () => {
+    // Fix round 1, Task 4 review: `MerchantSection`'s own initialiser
+    // (CategoryCardGroup.tsx) had no test exercising it — the two-merchant
+    // test above only asserts the trigger EXISTS, which CollapsibleTrigger
+    // always renders regardless of open/closed, and `twoSameCategoryCards`
+    // gives both cards the same status so no fixture could tell an open
+    // merchant from a closed one. This fixture has one of each.
+    const cards = mixedStatusCards();
+    expect(cards).toHaveLength(2);
+    const needsAnswer = cards.find((card) => card.status === "needs_answer");
+    const readyForDraft = cards.find(
+      (card) => card.status === "ready_for_draft",
+    );
+    expect(needsAnswer).toBeDefined();
+    expect(readyForDraft).toBeDefined();
+    if (!needsAnswer || !readyForDraft) return;
+
+    renderGroup(cards);
+
+    // The category itself opens (one card still needs an answer), so both
+    // merchant panels are mounted to query against.
+    const openTrigger = screen.getByRole("button", {
+      name: new RegExp(`^${needsAnswer.merchants[0]}`),
+    });
+    const closedTrigger = screen.getByRole("button", {
+      name: new RegExp(`^${readyForDraft.merchants[0]}`),
+    });
+    expect(openTrigger.hasAttribute("data-panel-open")).toBe(true);
+    expect(closedTrigger.hasAttribute("data-panel-open")).toBe(false);
+  });
+
+  it("says the category name ONCE, not again on every card inside it", async () => {
+    const cards = twoSameCategoryCards();
+    // The premise: `build.ts` titles each card at the CATEGORY level, so both
+    // of these carry the very words the group trigger carries.
+    expect(cards.every((card) => card.title === "Tools & materials")).toBe(
+      true,
+    );
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: /Tools & materials/,
+    });
+    if (trigger.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(trigger);
+    }
+    // The cards really are mounted (so this is not the absence of a panel)...
+    expect(
+      document.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(2);
+    // ...and the heading appears exactly once, on the trigger.
+    expect(screen.getAllByText("Tools & materials")).toHaveLength(1);
+  });
+
+  it("keeps a card's title where it says something the group heading does not", async () => {
+    // A vehicle card titles itself "Van costs" (`vehicleCardTitle`) under a
+    // generic "Vehicle costs" group — the one case where suppressing the
+    // card's title would delete information rather than a duplicate.
+    const van = specimenCards().filter(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van).toHaveLength(1);
+    expect(van[0].title).toBe("Van costs");
+    renderGroup(van, "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /Vehicle costs/ });
+    if (trigger.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(trigger);
+    }
+    expect(screen.getByText("Van costs")).toBeTruthy();
+  });
+
+  /**
+   * ⛔ THE BADGE HAD NO TEST IN EITHER STATE. The only `needsAnswerBadge`
+   * assertions in the suite were scoped INSIDE a card, so deleting this badge,
+   * making it unconditional, or inverting it all passed the whole suite — the
+   * requirement lived in a commit message and nowhere executable.
+   *
+   * ⚠️ BOTH HALVES MATTER. The presence check alone would pass an
+   * unconditional badge; the page-wide count is what pins "only while closed",
+   * because an open row's card renders its own and two of them on screen is
+   * the thing the conditional exists to prevent.
+   */
+  it("badges a needs-answer merchant row only while it is CLOSED", async () => {
+    const cards = mixedStatusCards();
+    const needsAnswer = cards.find((card) => card.status === "needs_answer");
+    expect(needsAnswer).toBeDefined();
+    if (!needsAnswer) return;
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(`^${needsAnswer.merchants[0]}`),
+    });
+
+    // OPEN, seeded from its own status. The card inside carries the badge, so
+    // the row must not repeat it: exactly one on the page, and not in the row.
+    expect(trigger.hasAttribute("data-panel-open")).toBe(true);
+    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+
+    // CLOSED: Base UI unmounts the panel, taking the card's own badge with it,
+    // so the row has to say it itself — and still only once.
+    await userEvent.click(trigger);
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    expect(within(trigger).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+  });
+
+  it("says an answered merchant row is answered, rather than leaving it a bare amount", () => {
+    const cards = mixedStatusCards();
+    const answered = cards.find((card) => card.status === "ready_for_draft");
+    expect(answered).toBeDefined();
+    if (!answered) return;
+    renderGroup(cards);
+
+    // Closed, because nothing on it needs answering — the state in which the
+    // row used to read as chevron, name and amount with nothing to say what
+    // it was.
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(`^${answered.merchants[0]}`),
+    });
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    expect(within(trigger).getByText("Answered")).toBeTruthy();
+    // Never the other word: this row is not asking for anything.
+    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+  });
+
+  /**
+   * ⚠️ A VEHICLE CARD IS THE EXCEPTION TO "one card, one merchant". It
+   * aggregates fuel, garage, insurer and DVLA — all `motor_and_fuel`, all
+   * arriving as separate groups (`ExpenseCard.groups`' own doc) — so counting
+   * cards told a subbie with Shell and a garage "Vehicle costs, 1 merchant",
+   * and naming the row `merchants[0]` labelled the whole set "Shell".
+   */
+  /** One vehicle card aggregating THREE motor groups, as a real case does. */
+  function multiMerchantVehicleCard(): ExpenseCard {
+    const motor = (key: string, name: string, pence: number) =>
+      asProposal({
+        group: {
+          merchantKey: key,
+          exampleDescription: name,
+          lines: [
+            { date: "2026-01-03", description: name, moneyOutPence: pence },
+          ],
+          totalPence: pence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "motor_and_fuel",
+          confidence: "high",
+          reason: "Vehicle running cost.",
+        },
+      });
+    const built = buildExpenseForm({
+      proposals: [
+        motor("shell", "SHELL", 30_000),
+        motor("kwik-fit", "KWIK FIT", 18_000),
+        motor("dvla", "DVLA", 12_000),
+      ],
+      answers: [],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = built.cards.find((c) => c.presentationCategory === "vehicle");
+    if (!card) throw new Error("fixture produced no vehicle card");
+    return card;
+  }
+
+  it("counts the merchants a vehicle card aggregates, not the one card", () => {
+    const van = multiMerchantVehicleCard();
+    // The premise: ONE card, several merchant groups. Without this the test
+    // would pass on a single-merchant fixture whatever the implementation.
+    expect(van.merchants.length).toBeGreaterThan(1);
+    renderGroup([van], "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
+    const expected = `${van.merchants.length} merchants`;
+    expect(trigger.getAttribute("aria-label")).toContain(expected);
+    expect(trigger.textContent).toContain(expected);
+    // Never the card count, which is what it used to say. ⚠️ Asserted against
+    // the `aria-label`, NOT `textContent`: the visible spans join on " · " and
+    // never on ", ", so a `textContent` check for "1 merchant," could not fail
+    // under any implementation.
+    expect(trigger.getAttribute("aria-label")).not.toContain("1 merchant,");
+  });
+
+  it("names a multi-merchant row by its title, never by one arbitrary merchant", () => {
+    // A second card so the merchant level is not flattened away.
+    const van = multiMerchantVehicleCard();
+    const other = twoSameCategoryCards()[0];
+    renderGroup([van, other], "Vehicle costs");
+
+    // `merchants[0]` would label a row covering several suppliers with just
+    // one of their names, in the visible text AND in the accessible name.
+    const row = screen.getByRole("button", {
+      name: new RegExp(`^${van.title}`),
+    });
+    expect(row).toBeTruthy();
+    expect(row.getAttribute("aria-label")).not.toContain(van.merchants[0]);
+    expect(within(row).getByText(van.title)).toBeTruthy();
+  });
+
+  it("totals the group's statement amount on the trigger", () => {
+    const cards = twoSameCategoryCards();
+    renderGroup(cards);
+
+    const trigger = screen.getByRole("button", {
+      name: /Tools & materials/,
+    });
+    // ⚠️ A LITERAL, not `formatPence(cards.reduce(...))`. Recomputing the
+    // component's own sum here would catch "renders no total" and nothing
+    // else: summing the WRONG FIELD, or the claimable rather than the
+    // statement total, would move both sides together and still pass. The
+    // fixture is £500.00 (Travis Perkins) + £120.00 (Screwfix).
+    expect(trigger.textContent).toContain("£620.00");
+  });
+
+  /**
+   * ⛔ ONE LINE, TWO DENOMINATORS, AND THE SUBBIE CAN ONLY READ THEM AS A
+   * RATIO. The settled side used to say `${cards.length} answered` while the
+   * left-hand side counts MERCHANTS, so a vehicle category read
+   * "3 merchants · 1 answered · £372.00" — two of three still to do, on a
+   * screen where the truth is one card, fully answered. Re-basing the count on
+   * merchants would be a different lie (merchants inside an aggregated vehicle
+   * card are not individually answerable), so the digit goes.
+   *
+   * Asserted STRUCTURALLY, on the three parts of the summary rather than one
+   * string: a literal check on "All answered" would pass again the moment
+   * someone put a count back anywhere else in that half.
+   */
+  it("states the settled side without a number to read against the merchant count", () => {
+    const [answered] = mixedStatusCards().filter(
+      (card) => card.status === "ready_for_draft",
+    );
+    // The premise, because a group with something outstanding takes the other
+    // branch entirely and would prove nothing here.
+    expect(answered).toBeDefined();
+    if (!answered) return;
+    renderGroup([answered]);
+
+    const trigger = screen.getByRole("button", { name: /Tools & materials/ });
+    // `:scope >`, because the title lives in a nested span that would
+    // otherwise win `span:last-of-type` on document order.
+    const summary = trigger.querySelector(":scope > span:last-of-type");
+    const parts = (summary?.textContent ?? "").split(" · ");
+    expect(parts).toHaveLength(3);
+    // Left: a merchant count, which stays a number.
+    expect(parts[0]).toMatch(/merchants?$/);
+    expect(parts[0]).toMatch(/\d/);
+    // Middle: the settled phrase, with NO digit at all: "All answered" has
+    // none, so a separate `not.toMatch(/\d/)` here would be dead, nothing
+    // that fails `toBe` could still pass it.
+    expect(parts[1]).toBe("All answered");
+    // Right: the money, untouched.
+    expect(parts[2]?.startsWith("£")).toBe(true);
+    // And the accessible name says the same thing, since that is what a
+    // screen-reader user hears instead of the spans.
+    expect(trigger.getAttribute("aria-label")).toContain(", All answered, ");
+  });
+
+  /**
+   * ⛔ THE OUTSTANDING SIDE CARRIED THE SAME LIE AND WAS MISSED FIRST TIME.
+   * `${outstanding} answer` counted CARDS too, so this exact multi-merchant
+   * vehicle fixture (one card, still `needs_answer`) used to render
+   * "3 merchants · 1 to answer · £372.00", which reads as two of three
+   * merchants already done when NONE of the aggregated spend has been
+   * answered yet. That is the worse direction (it UNDER-states outstanding
+   * work): a card can never leave this branch on its own, so nobody would
+   * catch the miscount the way the settled-side fix "usually right" its way
+   * out of the same bug.
+   */
+  it("states the outstanding side without a number to read against the merchant count", () => {
+    const van = multiMerchantVehicleCard();
+    // The premise: one CARD, several MERCHANTS, still outstanding. Without
+    // this the test would pass on a single-merchant fixture whatever the
+    // implementation, the same gap the settled-side test guards against.
+    expect(van.merchants.length).toBeGreaterThan(1);
+    expect(van.status).toBe("needs_answer");
+    renderGroup([van], "Vehicle costs");
+
+    const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
+    const summary = trigger.querySelector(":scope > span:last-of-type");
+    const parts = (summary?.textContent ?? "").split(" · ");
+    expect(parts).toHaveLength(3);
+    // Left: the merchant count, which stays a number.
+    expect(parts[0]).toMatch(/merchants?$/);
+    expect(parts[0]).toMatch(/\d/);
+    // Middle: the outstanding phrase, reusing the card's own badge wording,
+    // with NO digit: never a card count masquerading as a merchant count.
+    expect(parts[1]).toBe(FORM_COPY.needsAnswerBadge);
+    // Right: the money, untouched.
+    expect(parts[2]?.startsWith("£")).toBe(true);
+    // And the accessible name says the same thing.
+    expect(trigger.getAttribute("aria-label")).toContain(
+      `, ${FORM_COPY.needsAnswerBadge}, `,
+    );
+  });
+});

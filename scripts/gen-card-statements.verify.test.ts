@@ -21,8 +21,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { candidateLinesFromCard } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
+import { candidateLinesFromCard } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import {
   reconcileCardBatch,
   reconcileCardStatement,

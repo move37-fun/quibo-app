@@ -1,11 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // getParsedStatementsForBatch calls getServiceSupabase() internally (not injected),
 // so mock the module to control "unconfigured" (null) vs a fake client per test —
 // same pattern as lib/content/store.test.ts.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+vi.mock("@/lib/bank-statements/file-decision-store", () => ({
+  listHeldFileDecisions: vi.fn().mockResolvedValue([]),
+}));
 
+import { listHeldFileDecisions } from "@/lib/bank-statements/file-decision-store";
 import {
   buildParsedStatementInsert,
   getParsedStatementsForBatch,
@@ -14,6 +18,7 @@ import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
+const mockListHolds = vi.mocked(listHeldFileDecisions);
 
 // A minimal but fully-typed ParsedBankStatement fixture — `parsed` is typed
 // ParsedBankStatement | null (not unknown), so a raw/partial object no longer
@@ -108,6 +113,10 @@ function fakeClient(result: {
 }
 
 describe("getParsedStatementsForBatch", () => {
+  beforeEach(() => {
+    mockListHolds.mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.resetAllMocks();
   });
@@ -179,6 +188,29 @@ describe("getParsedStatementsForBatch", () => {
       model: "claude-opus-5",
       usage: { inputTokens: 1, outputTokens: 2 },
       parsedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("appends held decisions as terminal read records", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ data: [], error: null }));
+    mockListHolds.mockResolvedValue([
+      {
+        leadId: "l1",
+        batchId: "b1",
+        fileIndex: 0,
+        filePath: "l1/b1/jan.pdf",
+        sourceType: "bank",
+        decidedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ]);
+
+    const rows = await getParsedStatementsForBatch("b1");
+
+    expect(rows?.[0]).toMatchObject({
+      outcome: "held",
+      filePath: "l1/b1/jan.pdf",
+      sourceType: "bank",
+      parsed: null,
     });
   });
 

@@ -46,7 +46,7 @@ describe("describeAnswer", () => {
         method: "mileage",
         businessMiles: 8400,
       }),
-    ).toBe("Mileage rate — 8,400 business miles");
+    ).toBe("Mileage rate: 8,400 business miles");
 
     expect(
       describeAnswer({
@@ -119,7 +119,7 @@ describe("describeAnswer", () => {
         accepted: true,
         category: "materials",
       }),
-    ).toBe("Yes — Materials");
+    ).toBe("Yes: Materials");
 
     expect(
       describeAnswer({
@@ -148,7 +148,27 @@ describe("describeAnswer", () => {
       }),
       // The label comes from config, not from this module — asserting the real
       // string is what proves no slug ("tools_and_equipment") reaches a customer.
-    ).toBe("For work — Tools & equipment");
+    ).toBe("For work: Tools & equipment");
+
+    // A deny-list correction, which reads exactly like the two above on
+    // purpose: the line says what the customer decided, never what the deny
+    // list said. Someone agreeing that their fine is not claimable must not be
+    // shown a restatement of the rule as their own answer.
+    expect(
+      describeAnswer({
+        questionId: "deny_list_correction:dvla",
+        kind: "deny_list_correction",
+        category: null,
+      }),
+    ).toBe("Not for the business");
+
+    expect(
+      describeAnswer({
+        questionId: "deny_list_correction:travis perkins",
+        kind: "deny_list_correction",
+        category: "materials",
+      }),
+    ).toBe("For work: Materials");
   });
 
   it("gives the amount and the category for a cash withdrawal", () => {

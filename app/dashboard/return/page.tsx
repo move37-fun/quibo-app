@@ -22,8 +22,9 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 
 export const dynamic = "force-dynamic";
 
@@ -63,14 +64,18 @@ export default async function PreparedReturnPage({
   // which owns picking one.
   if (!selectedCase) redirect("/dashboard");
 
-  const authorised = await getAuthorisationStore().latestForLead(
+  // Records that the step was opened, which no artefact can show. No guard: the
+  // redirect above already sent away a session with no matched case.
+  await recordStationVisit(selectedCase.leadId, "form");
+
+  const authorized = await getAuthorizationStore().latestForLead(
     selectedCase.leadId,
   );
 
   // REFUSE rather than fall back to an estimate. A case with no authorisation
   // has no evidence-backed figure, and preparing one from anything else is the
   // exact substitution this page exists to remove.
-  if (!authorised) {
+  if (!authorized) {
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
@@ -80,7 +85,7 @@ export default async function PreparedReturnPage({
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>
               We prepare your return from the figure you&apos;ve checked and
-              authorised — and we don&apos;t have one for this claim yet.
+              authorised, and we don&apos;t have one for this claim yet.
             </p>
             <p>
               Answer the outstanding questions on your claim, then authorise the
@@ -98,21 +103,21 @@ export default async function PreparedReturnPage({
         leadId={selectedCase.leadId}
         // Display only — the route re-reads these from the same snapshot.
         figures={{
-          turnover: authorised.box9,
-          totalAllowableExpenses: authorised.box20,
-          cisDeducted: authorised.box38,
+          turnover: authorized.box9,
+          totalAllowableExpenses: authorized.box20,
+          cisDeducted: authorized.box38,
           // Snapshotted alongside the other boxes at authorisation time — see
-          // authorisation-store.ts's AuthorisedFigures.box25. Null means no
+          // authorization-store.ts's AuthorizedFigures.box25. Null means no
           // car (or a nil allowance nobody asserted), and `Sa103sFigures`
           // requires a real number rather than defaulting one, so that is the
           // one place `?? 0` belongs: a genuine nil, not a stand-in for "not
           // wired yet".
-          capitalAllowances: authorised.box25 ?? 0,
-          zeroEmissionCarAllowance: authorised.box24_1 ?? 0,
+          capitalAllowances: authorized.box25 ?? 0,
+          zeroEmissionCarAllowance: authorized.box24_1 ?? 0,
           otherBusinessIncome: 0,
         }}
-        taxYear={authorised.taxYear}
-        region={authorised.taxRegion}
+        taxYear={authorized.taxYear}
+        region={authorized.taxRegion}
         businessDescription={DEFAULT_BUSINESS_DESCRIPTION}
       />
     </main>

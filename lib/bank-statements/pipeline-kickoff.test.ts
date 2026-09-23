@@ -19,11 +19,6 @@ const h = vi.hoisted(() => ({
   notifyOpsPipelineStalled: vi.fn(),
 }));
 
-vi.mock("@/lib/ops/notify", () => ({
-  notifyOpsPipelineStalled: (input: unknown) =>
-    h.notifyOpsPipelineStalled(input),
-}));
-
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
 }));
@@ -70,7 +65,7 @@ describe("kickOffStatementPipeline", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("swallows a non-2xx dispatch, but LOGS AND ALERTS it", async () => {
+  it("swallows a non-2xx dispatch, but LOGS it", async () => {
     // Hop 0 is the dispatch most likely to fail on enablement day — a wrong
     // PIPELINE_TOKEN (401) or the flag set in one environment only (404) — and it
     // used to be the one hop that failed silently, every later one already alerting
@@ -80,20 +75,6 @@ describe("kickOffStatementPipeline", () => {
 
     await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
     expect(console.error).toHaveBeenCalled();
-    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
-      batchId: BATCH,
-      leadId: null,
-      reason: "kickoff_failed",
-    });
-  });
-
-  it("does not alert on a hop 0 the route confirms it SCHEDULED", async () => {
-    // Narrowed from "does not alert on any accepted response" — a bodyless or
-    // scheduled:false 202 must still alert; see the cases below. Only a definite
-    // `scheduled: true` is silence.
-    await kickOffStatementPipeline(BATCH);
-
-    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -116,7 +97,7 @@ describe("kickOffStatementPipeline", () => {
       },
     ],
   ])(
-    "alerts hop_not_scheduled on an accepted hop 0 that will never run, when %s",
+    "LOGS an accepted hop 0 that will never run, when %s",
     async (_label, response) => {
       // Unlike a later hop, an unscheduled hop 0 means the batch never starts AT
       // ALL — zero files parse, not one — so this must alert exactly like
@@ -125,38 +106,16 @@ describe("kickOffStatementPipeline", () => {
       h.fetch.mockResolvedValue(response);
 
       await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
-
-      expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
-        batchId: BATCH,
-        leadId: null,
-        reason: "hop_not_scheduled",
-      });
     },
   );
 
-  it("alerts kickoff_threw — a DISTINCT reason from kickoff_failed — on a throwing dispatch", async () => {
+  it("LOGS a throwing dispatch", async () => {
     // Distinct from "kickoff_failed" (the route answered and refused) so an
     // operator can tell a dispatch that never reached the route (network/DNS) apart
     // from one that did and said no.
     h.fetch.mockRejectedValue(new Error("network"));
 
     await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
-
-    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
-      batchId: BATCH,
-      leadId: null,
-      reason: "kickoff_threw",
-    });
-  });
-
-  it("does not alert when it never dispatched at all", async () => {
-    // Flag off / unconfigured is "automation is not running here", not a stall —
-    // alerting on it would page someone for every upload in local dev and preview.
-    h.autoEnabled = false;
-
-    await kickOffStatementPipeline(BATCH);
-
-    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
   });
 
   it("POSTs hop 0 to the configured pipeline step path, bearer-authenticated", async () => {

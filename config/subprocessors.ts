@@ -125,7 +125,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   {
     name: "Supabase, Inc.",
     purpose: "Database and private storage for the documents you upload",
-    location: "Ireland — AWS eu-west-1 (US-incorporated provider)",
+    location: "Ireland: AWS eu-west-1 (US-incorporated provider)",
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "active",
@@ -159,7 +159,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     registrationNumber: null,
     confirmed: true,
     verifiedAgainst:
-      "The app sends via api.twilio.com (US1 region) — recorded in CLAUDE.md.",
+      "The app sends via api.twilio.com (US1 region), recorded in CLAUDE.md.",
   },
   {
     name: ANTHROPIC_NAME,
@@ -185,7 +185,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "\"Anthropic Ireland, Limited if Customer resides in the European Economic Area ('EEA'), " +
       'Switzerland or UK, and Anthropic, PBC if Customer resides anywhere else." ' +
       "Allen Living Limited is registered in England & Wales, so the counterparty is the Irish entity. " +
-      "Derived from the governing terms rather than read off the Console — if the account was ever " +
+      "Derived from the governing terms rather than read off the Console. If the account was ever " +
       "created under a non-UK address, re-check, because that would change the answer.",
   },
   {
@@ -225,7 +225,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "office Regus Stuart House, St John Street, Peterborough PE1 5DD matches the footer of " +
       "ablm.co.uk, and Aaron Burton is a serving director (appointed 10 Sep 2023). BOTH facts " +
       "were needed: ABLM ASSOCIATES UK LTD (08210463) shares director Laurence Maynard and a " +
-      "near-identical name, but sits at a different address and has no Aaron — so a name-only " +
+      "near-identical name, but sits at a different address and has no Aaron, so a name-only " +
       "match would have named the wrong legal person.",
   },
   {
@@ -277,7 +277,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // deploy able to say so. The comment before it spelled out exactly this hazard —
     // "the first customer whose card reaches Stripe can arrive with NO code change
     // and NO deploy to hang this disclosure on, which means this entry can go stale
-    // silently" — and its stated trigger ("watch `return_authorisations` approaching
+    // silently" — and its stated trigger ("watch `return_authorizations` approaching
     // 20") is now wrong, because reaching the paid cohort is no longer what makes
     // someone chargeable.
     //
@@ -354,7 +354,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // are applying to our tenant. Re-check it if a customer ever relies on the
     // region specifically, and prefer a written answer about OUR workspace.
     location:
-      "Germany — Microsoft Azure Germany West Central, Frankfurt am Main",
+      "Germany: Microsoft Azure Germany West Central, Frankfurt am Main",
     // STILL third-country, and naming the region does NOT change that — this
     // is the tempting wrong move, so it is spelled out. The classification
     // rested on TWO unestablished facts, and the Frankfurt answer settles only
@@ -382,13 +382,13 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "n8n's sample Data Processing Agreement (linked from n8n.io/legal/data-processing-agreement/, " +
       "Data_Processing_Agreement_n8n_Sample_590c8d703d.pdf), clause 1.1: \"'n8n' means N8N GMBH " +
       "trading as n8n incorporated and registered in Germany with company number HRB 212509 B " +
-      'whose registered office is at Novalisstraße 10, 10115 Berlin, Germany" — matching the ' +
+      'whose registered office is at Novalisstraße 10, 10115 Berlin, Germany", matching the ' +
       "Imprint (n8n.io/imprint/) and the DPA's own page-footer entity block. Clause 7.1 names the " +
       'safeguard: "the SCCs ... shall be considered a part of this Agreement ... For data ' +
       "transfers subject to UK GDPR, the parties shall incorporate the UK Addendum to the SCCs " +
       "issued by the UK Information Commissioner's Office\"; Appendix A states n8n's \"legal " +
       'basis for Processing outside the EEA" as "Standard Contractual Clauses". Location recorded ' +
-      'as "Germany — Microsoft Azure Germany West Central, Frankfurt am Main". Two sources: ' +
+      'as "Germany: Microsoft Azure Germany West Central, Frankfurt am Main". Two sources: ' +
       "n8n's Security page (n8n.io/legal/security/), \"the data stored by the platform, is " +
       'currently hosted in the European Union", which names no provider; and, for the region ' +
       "and provider, an n8n staff answer on n8n's own community forum " +
@@ -400,7 +400,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "remains NOT established: whether n8n GmbH has a US parent or affiliate with support " +
       "access to the data (the DPA's clause 8 names subcontractors only generically, via a live " +
       "list this check did not open). That fact concerns ACCESS rather than storage, so knowing " +
-      "the region does not answer it. Deployment model — n8n CLOUD, not self-hosted — confirmed " +
+      "the region does not answer it. Deployment model: n8n CLOUD, not self-hosted, confirmed " +
       "by Gabriel on 28 Aug 2026; region corrected on 1 Sep 2026.",
   },
 ];

@@ -81,9 +81,9 @@ export function ProfileForm({
     <form onSubmit={onSubmit} className="space-y-6">
       <div className="space-y-2">
         <Label htmlFor="profile-email">Email</Label>
-        <Input id="profile-email" value={email ?? "—"} disabled readOnly />
+        <Input id="profile-email" value={email ?? "–"} disabled readOnly />
         <p className="text-xs text-muted-foreground">
-          Your sign-in address. Changing it isn&apos;t a profile edit — ask
+          Your sign-in address. Changing it isn&apos;t a profile edit. Ask
           another admin.
         </p>
       </div>
@@ -126,7 +126,7 @@ export function ProfileForm({
         >
           {avatarError
             ? "Must be a full https:// URL."
-            : "Optional. Must be an https link to an image — there's no upload."}
+            : "Optional. Must be an https link to an image: there's no upload."}
         </p>
       </div>
 

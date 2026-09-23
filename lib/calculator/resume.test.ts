@@ -31,7 +31,7 @@ const SLUG = "plumber-tax-calculator";
 /** A complete, valid stored payload. */
 function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
   return {
-    v: 2,
+    v: 3,
     slug: SLUG,
     figures: {
       monthlyPay: "3,000",
@@ -43,7 +43,10 @@ function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
     },
     taxYear: "2025/26",
     showAdvanced: true,
-    captured: false,
+    // No `captured`: it is no longer written. It survives on the schema as an
+    // optional key so payloads stored before 15 Sep 2026 still parse instead of
+    // having storage cleared under a subbie mid-journey — proved by the
+    // "still reads a payload that carries the retired captured key" case below.
     ...overrides,
   };
 }
@@ -64,28 +67,46 @@ describe("writeResumeState / readResumeState", () => {
     expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeTypeOf(
       "string",
     );
-    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v2");
+    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v3");
+  });
+
+  it("persists no lead handle", () => {
+    // The lead id was the credential that unlocked the token-free journey. It must
+    // not be in web storage at all, not merely unused.
+    writeResumeState(storedState());
+    const stored = JSON.parse(
+      window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string,
+    );
+    expect(Object.keys(stored)).not.toContain("leadId");
+    expect(Object.keys(stored)).not.toContain("accountReady");
+    // `captured` joined them on 15 Sep 2026. It recorded that this browser had
+    // captured a lead, and the restore effect turned that into an acknowledgement
+    // screen with no link and no way forward, for subbies whose capture had worked
+    // perfectly. Nothing writes it now.
+    expect(Object.keys(stored)).not.toContain("captured");
+  });
+
+  it("still reads a payload that carries the retired captured key", () => {
+    // The whole reason the field stayed on the schema as optional. A strictObject
+    // rejects an unknown key and readResumeState CLEARS storage on a parse failure,
+    // so dropping it outright would have wiped the figures of every subbie who had
+    // a session open across the deploy.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), captured: true }),
+    );
+
+    expect(readResumeState(SLUG)?.figures.monthlyPay).toBe("3,000");
   });
 
   it("persists NOTHING beyond the allow-list", () => {
     // The guard that matters: if someone later adds `name` or `email` to the
     // persisted slice, this fails instead of quietly writing PII to the browser.
-    writeResumeState(
-      storedState({ captured: true, leadId: "lead-1", region: "scotland" }),
-    );
+    writeResumeState(storedState({ region: "scotland" }));
     const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(
-      [
-        "captured",
-        "figures",
-        "leadId",
-        "region",
-        "showAdvanced",
-        "slug",
-        "taxYear",
-        "v",
-      ].sort(),
+      ["figures", "region", "showAdvanced", "slug", "taxYear", "v"].sort(),
     );
     expect(Object.keys(parsed.figures as object).sort()).toEqual(
       [

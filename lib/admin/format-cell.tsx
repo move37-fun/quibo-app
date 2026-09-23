@@ -40,7 +40,7 @@ export function formatCell(
   value: unknown,
 ): React.ReactNode {
   if (value === null || value === undefined || value === "") {
-    return <span className="text-muted-foreground">—</span>;
+    return <span className="text-muted-foreground">–</span>;
   }
   switch (kind) {
     case "list":
@@ -50,7 +50,7 @@ export function formatCell(
       return Array.isArray(value) && value.length > 0 ? (
         value.join(", ")
       ) : (
-        <span className="text-muted-foreground">—</span>
+        <span className="text-muted-foreground">–</span>
       );
     case "date":
       return dateFmt.format(new Date(String(value)));
@@ -107,7 +107,7 @@ export function plainCellText(
   kind: ColumnKind | undefined,
   value: unknown,
 ): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "–";
   switch (kind) {
     case "date":
       return dateFmt.format(new Date(String(value)));

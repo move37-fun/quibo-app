@@ -5,8 +5,13 @@
  * This is the loop body of a SELF-INVOKING chain with a third-party model bill behind
  * it, so read the refusals before the happy path. `advancePipeline` is called from
  * inside `ctx.waitUntil` by the internal step route, which has already answered 202 —
- * so there is no request left to fail, and every failure here is either a logged stop
- * or an ops alert. IT NEVER THROWS AND NEVER REJECTS.
+ * so there is no request left to fail, and every failure here is a LOGGED stop and
+ * nothing more. IT NEVER THROWS AND NEVER REJECTS.
+ *
+ * ⚠️ Every stop here used to also raise an ops SMS. Those alerts were removed with
+ * the rest of the SMS notifications (Sep 2026), so a stall is now visible only in
+ * `console.error` — and a Worker's console is gone in minutes, which is exactly why
+ * the alerts existed. Nothing watches this chain automatically any more.
  *
  * THE ORDER IS THE CONTRACT, and each position earns its place:
  *
@@ -29,7 +34,7 @@
  * processor and that is a human decision. The last of those is the one that looks like
  * a success — see the two-kinds-of-stop comment below.
  *
- * NO ENTITLEMENT CHECK LIVES HERE OR BELOW. `runParseFile`/`runCategorise` inherit
+ * NO ENTITLEMENT CHECK LIVES HERE OR BELOW. `runParseFile`/`runCategorize` inherit
  * their flag, credential and re-send guards to any caller but deliberately do NOT
  * decide who may run them, so authentication is owned entirely by the internal step
  * route's PIPELINE_TOKEN bearer check. Anything else that ever calls `advancePipeline`
@@ -44,10 +49,9 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
-import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
-import { summariseParsedFiles } from "./parsed-status";
+import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
-import { runCategorise, runParseFile } from "./pipeline";
+import { runCategorize, runParseFile } from "./pipeline";
 import {
   BATCH_WIDE_FILE_INDEX,
   claimPipelineStep,
@@ -124,20 +128,13 @@ export async function dispatchNextHop(input: {
       }),
     });
     if (!response.ok) {
-      // ALERTED, not merely logged: a step has already succeeded, so the batch is
-      // part-way through and the chain has died where nothing else is watching —
-      // exactly the silent stall this alert exists for. `input.leadId` names it
-      // when the caller has one (advancePipeline always does); the "unknown"
-      // fallback inside notifyOpsPipelineStalled is now for a caller with none.
+      // LOGGED ONLY, since the SMS alerts went: a step has already succeeded, so
+      // the batch is part-way through and the chain has died where nothing else is
+      // watching. This is the silent stall the removed alert existed for.
       console.error("[pipeline] next hop refused", {
         batchId: input.batchId,
         hop: input.hop,
         status: response.status,
-      });
-      await notifyOpsPipelineStalled({
-        batchId: input.batchId,
-        leadId: input.leadId ?? null,
-        reason: "dispatch_failed",
       });
       return;
     }
@@ -148,9 +145,10 @@ export async function dispatchNextHop(input: {
     // line. That is the single unproven production risk in this design, and a chain
     // that dies this way dies SILENTLY, mid-batch, with a customer waiting. The route
     // therefore echoes `scheduled`, and anything other than a definite `true` is
-    // alerted: a body that will not parse, or one missing the field, is read as NOT
+    // logged: a body that will not parse, or one missing the field, is read as NOT
     // scheduled, because "we could not tell" and "it did not run" cost the same thing
-    // here and only one of them is safe to assume.
+    // here and only one of them is safe to assume. ⚠️ Logged, not alerted, since the
+    // SMS removal — so this risk is now unmonitored rather than merely unproven.
     let scheduled = false;
     try {
       const body = (await response.json()) as { scheduled?: unknown };
@@ -163,22 +161,12 @@ export async function dispatchNextHop(input: {
         batchId: input.batchId,
         hop: input.hop,
       });
-      await notifyOpsPipelineStalled({
-        batchId: input.batchId,
-        leadId: input.leadId ?? null,
-        reason: "hop_not_scheduled",
-      });
     }
   } catch (err) {
     console.error("[pipeline] next hop threw", {
       batchId: input.batchId,
       hop: input.hop,
       error: err instanceof Error ? err.message : String(err),
-    });
-    await notifyOpsPipelineStalled({
-      batchId: input.batchId,
-      leadId: input.leadId ?? null,
-      reason: "dispatch_failed",
     });
   }
 }
@@ -219,12 +207,6 @@ export async function advancePipeline(input: {
         batchId,
         hop,
       });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId: null,
-        reason: "hop_ceiling",
-        cap: "batch_steps",
-      });
       return;
     }
 
@@ -245,20 +227,9 @@ export async function advancePipeline(input: {
         hop,
         error: read.error,
       });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId: null,
-        reason: "batch_unreadable",
-        detail: read.error,
-      });
       return;
     }
     if (read.kind === "absent") {
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId: null,
-        reason: "batch_missing",
-      });
       return;
     }
     const batch = read.batch;
@@ -277,23 +248,12 @@ export async function advancePipeline(input: {
       console.error("[pipeline] claim counts unavailable; stopping", {
         batchId,
       });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId,
-        reason: "counts_unavailable",
-      });
       return;
     }
     const verdict = isWithinPipelineCaps(counts);
     if (verdict.kind === "exceeded") {
       // NOTHING IS TRANSMITTED on this path — the ceilings are checked before the
       // claim, so an exceeded cap costs a stopped chain and one SMS naming which one.
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId,
-        reason: "cap_exceeded",
-        cap: verdict.cap,
-      });
       return;
     }
 
@@ -312,15 +272,10 @@ export async function advancePipeline(input: {
       // function: with the operator click removed, a customer stalled here has
       // nobody told unless this fires.
       console.error("[pipeline] batch state unreadable; stopping", { batchId });
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId,
-        reason: "state_unreadable",
-      });
       return;
     }
 
-    const statuses = summariseParsedFiles(
+    const statuses = summarizeParsedFiles(
       // Index-aligned, keeping a pathless file as null rather than dropping it —
       // dropping one shifts every later index and pairs an index with a different
       // file's path, which in the parse step means transmitting the WRONG document.
@@ -329,9 +284,9 @@ export async function advancePipeline(input: {
     );
     // `attempted` is the whole of BatchProposalSummary that nextStep asks for, and
     // `proposalsAttempted` (lib/bank-statements/proposal-status.ts) is its one
-    // definition — shared with `summariseProposals` rather than re-typed here, so
+    // definition — shared with `summarizeProposals` rather than re-typed here, so
     // the two can never disagree about whether a batch was attempted. This still
-    // deliberately does NOT call `summariseProposals` itself, which would need the
+    // deliberately does NOT call `summarizeProposals` itself, which would need the
     // batch's merchant groups rebuilt to answer a question that does not depend on
     // them.
     const decision = nextStep(statuses, {
@@ -340,14 +295,13 @@ export async function advancePipeline(input: {
 
     if (decision.kind === "done") return;
     if (decision.kind === "stop") {
-      // A normal outcome, not an error — reconciliation is zero-tolerance by design.
-      // But a customer cannot tell it apart from "uploaded thirty seconds ago", so
-      // without this alert they wait forever one step short of paying.
-      await notifyOpsPipelineStalled({
-        batchId,
-        leadId,
-        reason: decision.reason,
-      });
+      // ⛔ A STOP IS NOW SILENT TO EVERYONE. Reconciliation is zero-tolerance by
+      // design, so stopping is a normal outcome rather than an error — but a
+      // customer cannot tell it apart from "uploaded thirty seconds ago", and the
+      // ops alert that used to fire here went with the SMS notifications (Sep 2026).
+      // Nothing wakes a human, so a subbie stopped one step short of paying waits
+      // until someone opens /admin. This is the single biggest consequence of that
+      // removal; see the PR that made it.
       return;
     }
 
@@ -371,6 +325,18 @@ export async function advancePipeline(input: {
     }
     claimId = claim.id;
 
+    // ⚠️ A PARTIAL RUN IS STILL NOT A CLEAN RUN — NOBODY IS TOLD ANY MORE.
+    // `nextStep` selects `categorise` as soon as ANY family is usable, so the batch
+    // may still be carrying a family that never reconciled or never chained. An ops
+    // alert used to name the excluded families here; the SMS notifications were
+    // removed (Sep 2026) and it went with them. The CUSTOMER-facing half survives
+    // untouched — `BlockedDocumentsNotice` on both question doors still names every
+    // blocked family — so the subbie is told; no operator is. Finding a batch that
+    // needs re-uploading now depends on someone opening /admin.
+    //
+    // `assessBatchForGrouping` is no longer called here either: that alert was its
+    // only consumer at this point, and `runCategorize` derives its own verdict.
+
     // `actor: null, systemActor: true` — this run has no human operator, and
     // `systemActor` is what tells the audit trail that apart from "identity could
     // not be resolved" (a bare `actor: null` on its own). Without it this row
@@ -388,7 +354,7 @@ export async function advancePipeline(input: {
             actor: null,
             systemActor: true,
           })
-        : await runCategorise({
+        : await runCategorize({
             batchId,
             force: false,
             actor: null,
@@ -404,7 +370,7 @@ export async function advancePipeline(input: {
     // — and the row did not persist (`recordParsedStatement`/`recordProposals`
     // returning false: an insert error, no service client, or a throw). Treating that
     // as success and dispatching is the worst bug this module can have: the next hop
-    // re-derives its state from `parsed_statements` / `categorise_proposals`, where the
+    // re-derives its state from `parsed_statements` / `categorize_proposals`, where the
     // row is ABSENT, so `nextStep` selects the SAME file again and it is transmitted
     // again — once per hop, up to MAX_PIPELINE_STEPS_PER_BATCH, each one a fresh
     // irreversible disclosure of one customer's bank statement and a fresh bill, with
@@ -431,10 +397,15 @@ export async function advancePipeline(input: {
     claimId = null;
 
     if (stopReason) {
-      await notifyOpsPipelineStalled({ batchId, leadId, reason: stopReason });
       return;
     }
 
+    // ⚠️ THE CASE GOES QUIET HERE. The categorise insert is the first point at which
+    // the whole case may be ready, and a "your statement review is ready" text used
+    // to go out from this spot. It went with the SMS notifications (Sep 2026), so
+    // nothing now tells a subbie their questions are waiting: they find out by
+    // reopening their own link. Re-adding a nudge means picking a channel that is
+    // not SMS (a WhatsApp template needs approval — see lib/whatsapp/templates.ts).
     // ON SUCCESS ONLY. A dispatch after a terminal decision or a refusal is the loop
     // this whole module is arranged to prevent. `leadId` is already resolved here,
     // so a `dispatch_failed` alert can name it instead of "unknown".
@@ -473,6 +444,5 @@ export async function advancePipeline(input: {
       error: err instanceof Error ? err.message : String(err),
     });
     if (claimId) await finishPipelineStep(claimId, "failed", "runner_threw");
-    await notifyOpsPipelineStalled({ batchId, leadId, reason: "runner_threw" });
   }
 }

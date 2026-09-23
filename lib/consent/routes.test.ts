@@ -60,6 +60,16 @@ describe("isCredentialBearingRoute", () => {
     expect(isCredentialBearingRoute("/upload")).toBe(true);
   });
 
+  // The split of /upload/[token] into a CIS page and a bank page (14 Sep 2026)
+  // added routes NESTED under the token, and nothing derives suppression from
+  // the router: a new tokenised route is covered only because the prefix match
+  // is segment-aware rather than exact. The token is still the whole path from
+  // Meta's point of view, so a nested page leaks exactly as much as its parent.
+  it("matches a page nested under a token, not just the token itself", () => {
+    expect(isCredentialBearingRoute("/upload/tok-1/bank")).toBe(true);
+    expect(isCredentialBearingRoute("/upload/tok-1/questions")).toBe(true);
+  });
+
   // Same trap as isInternalRoute's, and the same direction of harm: a bare
   // startsWith would switch analytics off on a public marketing page.
   it("does not match paths that merely share a prefix", () => {

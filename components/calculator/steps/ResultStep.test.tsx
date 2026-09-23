@@ -33,7 +33,7 @@ function estimateWith(over: Partial<RefundEstimate> = {}): RefundEstimate {
     central: 2100,
     high: 2400,
     noRefundDue: false,
-    disclaimer: "Estimate — confirm before you file.",
+    disclaimer: "Estimate: confirm before you file.",
     expensesWereDefaulted: false,
     cisWasDefaulted: false,
     breakdown: {
@@ -78,7 +78,7 @@ describe("ResultStep", () => {
   it("shows the range and its disclaimer, never a single figure", () => {
     renderResult();
     expect(
-      screen.getByText(/Estimate — confirm before you file\./),
+      screen.getByText(/Estimate: confirm before you file\./),
     ).toBeTruthy();
     // Both ends must be on screen: a lone central figure would read as a promise.
     expect(screen.getByText(/£1,800/)).toBeTruthy();

@@ -18,7 +18,7 @@
  * figure — so it needs no `RATES_SIGNED_OFF`-style gate, and equally it must never
  * be presented as a personalised figure. The calculator immediately below it is
  * what produces a number for *this* subbie, and its own range carries
- * "Estimate — confirm before you file."
+ * "Estimate: confirm before you file."
  *
  * If the claim itself is ever challenged, it changes HERE, once.
  */

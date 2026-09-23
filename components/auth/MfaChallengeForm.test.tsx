@@ -122,4 +122,19 @@ describe("MfaChallengeForm", () => {
     // Never call verify when there is nothing to verify against.
     expect(state.challengeArgs).toBeNull();
   });
+
+  it("offers a support route that can actually be taken", () => {
+    // ⛔ THE ASSERTION ABOVE PASSED FOR TWO MONTHS WHILE THERE WAS NOTHING TO
+    // PRESS. It only checked that the words "get in touch" appeared in an alert.
+    // This is a true lockout screen: Supabase issues no recovery codes, so an
+    // admin must clear the factor, and the customer cannot reach their claim at
+    // all until someone does.
+    //
+    // Rendered unconditionally, NOT behind the error: a customer whose
+    // authenticator is gone never submits a code, so they never see that alert.
+    render(<MfaChallengeForm url="https://p.supabase.co" anonKey="anon" />);
+
+    const link = screen.getByRole("link", { name: /get in touch/i });
+    expect(link.getAttribute("href")).toBe("/contact");
+  });
 });

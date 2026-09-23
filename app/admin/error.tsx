@@ -66,8 +66,7 @@ export default function AdminError({
             <div className="space-y-1">
               <CardTitle>Something went wrong</CardTitle>
               <p className="text-sm text-muted-foreground">
-                This page failed to load. Nothing was changed — retrying is
-                safe.
+                This page failed to load. Nothing was changed: retrying is safe.
               </p>
             </div>
           </div>

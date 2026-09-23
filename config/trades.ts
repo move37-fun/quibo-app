@@ -58,9 +58,9 @@ export const CATCH_ALL_TRADE: Trade = {
   slug: "other-tax-calculator",
   name: "subcontractor",
   plural: "any other trade",
-  headline: "Any CIS trade — how much tax are you owed back?",
+  headline: "Any CIS trade: how much tax are you owed back?",
   subhead:
-    "Window fitter, scaffolder, plasterer — whatever you do, if CIS came off your pay you've likely overpaid. Check your estimate in 60 seconds.",
+    "Window fitter, scaffolder, plasterer: whatever you do, if CIS came off your pay you've likely overpaid. Check your estimate in 60 seconds.",
 };
 
 export const TRADES: readonly Trade[] = [
@@ -69,7 +69,7 @@ export const TRADES: readonly Trade[] = [
     slug: "plumber-tax-calculator",
     name: "plumber",
     plural: "plumbers",
-    headline: "Plumbers — how much CIS tax are you owed back?",
+    headline: "Plumbers: how much CIS tax are you owed back?",
     subhead:
       "Most subcontractor plumbers overpay through CIS. Check your estimate in 60 seconds.",
   },
@@ -78,7 +78,7 @@ export const TRADES: readonly Trade[] = [
     slug: "electrician-tax-calculator",
     name: "electrician",
     plural: "electricians",
-    headline: "Electricians — claim back the CIS tax you overpaid",
+    headline: "Electricians: claim back the CIS tax you overpaid",
     subhead:
       "20% gets knocked off your pay before you see it. A chunk of that is usually yours to reclaim.",
   },
@@ -87,7 +87,7 @@ export const TRADES: readonly Trade[] = [
     slug: "roofer-tax-calculator",
     name: "roofer",
     plural: "roofers",
-    headline: "Roofers — your CIS tax refund, estimated free",
+    headline: "Roofers: your CIS tax refund, estimated free",
     subhead:
       "High tools-and-travel costs mean roofers are often owed more than they think.",
   },
@@ -96,7 +96,7 @@ export const TRADES: readonly Trade[] = [
     slug: "brickie-tax-calculator",
     name: "bricklayer",
     plural: "bricklayers",
-    headline: "Bricklayers — see your CIS refund estimate",
+    headline: "Bricklayers: see your CIS refund estimate",
     subhead:
       "If you're CIS-registered and self-employed, you've likely overpaid. Find out by how much.",
   },
@@ -105,7 +105,7 @@ export const TRADES: readonly Trade[] = [
     slug: "groundworker-tax-calculator",
     name: "groundworker",
     plural: "groundworkers",
-    headline: "Groundworkers — how big is your CIS refund?",
+    headline: "Groundworkers: how big is your CIS refund?",
     subhead:
       "Heavy plant, travel and gear add up. Conservative estimate, no jargon.",
   },

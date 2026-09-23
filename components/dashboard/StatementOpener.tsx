@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
  * "Open the statement this payment came from", made available to the whole
@@ -16,7 +17,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
  *
  * A CONTEXT RATHER THAN A PROP, and not to save typing. Every payment list on this
  * surface is rendered by `GroupLines`, which is mounted at eight call sites spread
- * across `QuestionRunner`'s question components and `AuthorisationSummary` — none of
+ * across `QuestionRunner`'s question components and `AuthorizationSummary` — none of
  * which have anything to do with documents. Threading an opener through them would put
  * file access into the signature of every question type in the flow, and the next
  * question type added would silently render payments with no link. Which case and
@@ -25,6 +26,12 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
  * `null` IS A FIRST-CLASS VALUE. With no batch — a labour-only subbie, or a batch not
  * yet reconciled — there is no document to address, and `GroupLines` then renders
  * exactly what it did before: the count, the dates and the amounts, with no link.
+ *
+ * ⚠️ IT IS MOUNTED ON THE TOKEN JOURNEY TOO SINCE 22 SEP 2026. That page used to
+ * pass `batchId={null}` deliberately, because this route was session-only. The
+ * route now takes the same `CaseOwnership` proof as the rest of the journey, so
+ * the page passes its real batch. The reasoning for the reversal lives on the
+ * route, which is where the disclosure actually happens.
  */
 
 /**
@@ -38,18 +45,53 @@ export type StatementOpener = (fileIndex: number) => Promise<void>;
 
 const StatementOpenerContext = createContext<StatementOpener | null>(null);
 
+/**
+ * The documents behind a batch, by the index a `sourceFileIndex` uses.
+ *
+ * ⛔ A SEPARATE CONTEXT FROM THE OPENER, not a field on it, because the two are
+ * independently absent. A batch can be openable with no names to hand (an
+ * older page that has not been taught to pass them) and, in principle,
+ * nameable with no opener. Folding them together would make one of those
+ * states unrepresentable and the other a lie.
+ */
+const StatementNamesContext = createContext<readonly string[]>([]);
+
 /** The page's opener, or null when there is no document to open. */
 export function useStatementOpener(): StatementOpener | null {
   return useContext(StatementOpenerContext);
 }
 
+/**
+ * What the document at `fileIndex` is called, or null when the page did not
+ * say.
+ *
+ * ⚠️ NULL IS A REAL ANSWER AND CALLERS MUST HANDLE IT. The name comes from the
+ * page, and a page mounted before this shipped supplies none; the two call
+ * sites fall back to the word "Statement", which is what they both said
+ * before. An index past the end is the same case, deliberately: a list that
+ * has drifted out of step with the batch must not name the wrong document.
+ */
+export function useStatementName(fileIndex: number | null): string | null {
+  const names = useContext(StatementNamesContext);
+  if (fileIndex === null) return null;
+  return names[fileIndex] ?? null;
+}
+
 export function StatementOpenerProvider({
-  leadId,
+  ownership,
   batchId,
+  fileNames = [],
   children,
 }: {
-  /** The case. Re-checked server-side against the session's own verified email. */
-  leadId: string;
+  /**
+   * How this page proves it may read the case's documents: a signed-in
+   * session, or the holder of the upload link.
+   *
+   * ⚠️ A CLAIM, NEVER A CREDENTIAL CHECK. The route re-derives the lead from
+   * the verified session email, or from the token, and never from anything a
+   * body asserts — see `lib/upload/case-ownership.ts`.
+   */
+  ownership: CaseOwnership;
   /**
    * The batch a `sourceFileIndex` indexes into, or null when there isn't one.
    *
@@ -59,6 +101,12 @@ export function StatementOpenerProvider({
    * customer, which is the one failure nothing on screen would reveal.
    */
   batchId: string | null;
+  /**
+   * The batch's file names, in `sourceFileIndex` order. Optional: a page that
+   * cannot cheaply produce them still gets a working opener, and the controls
+   * fall back to the word "Statement".
+   */
+  fileNames?: readonly string[];
   children: ReactNode;
 }) {
   const opener = useMemo<StatementOpener | null>(() => {
@@ -75,7 +123,7 @@ export function StatementOpenerProvider({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          leadId,
+          ownership,
           groupId: batchId,
           kind: "statement",
           index: fileIndex,
@@ -100,11 +148,13 @@ export function StatementOpenerProvider({
       // is neither.
       window.open(data.url, "_blank", "noopener,noreferrer");
     };
-  }, [leadId, batchId]);
+  }, [ownership, batchId]);
 
   return (
     <StatementOpenerContext.Provider value={opener}>
-      {children}
+      <StatementNamesContext.Provider value={fileNames}>
+        {children}
+      </StatementNamesContext.Provider>
     </StatementOpenerContext.Provider>
   );
 }
@@ -121,7 +171,7 @@ function messageFor(
   status: number | undefined,
 ): string {
   if (code === "unavailable") {
-    return "We can't open that statement — it looks like the file is no longer there. Let us know and we'll sort it.";
+    return "We can't open that statement: it looks like the file is no longer there. Let us know and we'll sort it.";
   }
   // Fail-closed on the audit row: nothing is wrong with the file, and retrying works.
   if (code === "audit_unavailable") {

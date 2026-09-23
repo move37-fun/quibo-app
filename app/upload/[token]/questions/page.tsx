@@ -40,35 +40,67 @@
  */
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { ClaimSummaryBanner } from "@/components/journey/ClaimSummaryBanner";
+import { JourneyHeader } from "@/components/journey/JourneyHeader";
+import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { buildLedger } from "@/lib/dispositions/ledger";
+import { getDispositionStore } from "@/lib/dispositions/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import { statementSweepCards } from "@/lib/expense-form/sweep";
+import { loadJourneyHeader } from "@/lib/journey/header";
+import type { JourneyKnowledge } from "@/lib/journey/stations";
+import {
+  furthestPosition,
+  journeyStationsFrom,
+  positionFromArtifacts,
+} from "@/lib/journey/stations";
+import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import type { Question } from "@/lib/live-questions/types";
 
 // Per-token live state — must never be cached, and never prerendered.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Check what we found — Quibo",
+  title: "Check what we found | Quibo",
   description: "Review the work costs we found in your statements.",
   // The URL IS the credential. No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
 
-/** Same shell as `/dashboard/questions` — wide enough for GroupLines' rows. */
+/**
+ * Same shell as `/dashboard/questions`, and for the same reason: GroupLines'
+ * five-column row (date, description, amount, category, "Statement") needs
+ * `max-w-3xl` (768px), or the description column wraps character by
+ * character into an unreadable ribbon — see the full comment on that page's
+ * own `PAGE_SHELL`. `bank`, `review` and `return` were narrowed to `max-w-2xl`
+ * in an earlier pass of this same refactor and then widened back here, so
+ * every step of the journey converges on the GroupLines floor, not below it.
+ */
 const PAGE_SHELL =
   "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
 
@@ -86,7 +118,7 @@ function LoadFailureNotice() {
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         <p>
-          Something went wrong on our side. Please refresh in a minute — nothing
+          Something went wrong on our side. Please refresh in a minute: nothing
           you&apos;ve already answered has been lost.
         </p>
       </CardContent>
@@ -111,10 +143,91 @@ export default async function TokenQuestionsPage({
   // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so this
   // still answers for a token whose CIS half has been claimed — which is most
   // people by the time they reach this page.
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  let leadId: string | null;
+  try {
+    leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  } catch (error) {
+    console.error(
+      "[questions] token lookup threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return (
+      <main className={PAGE_SHELL}>
+        <LoadFailureNotice />
+      </main>
+    );
+  }
   // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
   // them indistinguishable here.
   if (!leadId) notFound();
+
+  // The rail's own read, independent of everything below: a failed answers/
+  // proposals read must not also blank out where the subbie stands.
+  const artifacts = await loadCaseArtefacts(leadId);
+
+  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
+  // position redirects to where they really are; one BEHIND it is served,
+  // because going back is legitimate. This page has no top-of-function flag
+  // gate, so both `TOKEN_JOURNEY_STEPPED` and `artifacts` gate it here.
+  // Being the last built station, this is the one page that can actually be
+  // redirected AWAY FROM by this guard (a subbie whose artefacts have not yet
+  // reached `questions` deep-linking straight to it) — never redirected INTO
+  // wrongly, because the target is always the real position, never a
+  // hardcoded later station. `redirect()` throws `NEXT_REDIRECT` and must
+  // stay outside any try/catch — there is none here.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const target = redirectTargetForStep(
+      "questions",
+      positionFromArtifacts(artifacts),
+      token,
+    );
+    if (target) redirect(target);
+  }
+
+  // Records that the step was opened, which no artefact can show. BELOW the
+  // redirect check (FIX 2, 15 Sep 2026), not before it as this used to be:
+  // `redirect()` throws, so recording first would still have written a
+  // `questions` visit for a request the guard immediately bounced away,
+  // inflating the drop-off metric this call exists to produce in the
+  // direction that looks like success.
+  if (leadId) await recordStationVisit(leadId, "questions");
+
+  // Unconditional, unlike the other steps: `leadId` is guaranteed non-null by the
+  // notFound() above, so there is no expired-token branch to guard against here.
+  const header = await loadJourneyHeader(leadId);
+
+  // `leadId` is guaranteed non-null here (the notFound() above already
+  // refused a missing one), so knowledge is always `known` or `unreadable`,
+  // never `no_lead`.
+  const knowledge: JourneyKnowledge = artifacts
+    ? { kind: "known", artifacts }
+    : { kind: "unreadable" };
+  // The page participates, so standing on the questions step lights that
+  // station even before the first answer is saved. `furthestPosition` takes the
+  // later of the two, so the rail never walks backwards.
+  const stations = artifacts
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("questions", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: TOKEN_JOURNEY_STEPPED,
+          // The page you are ON. The position above stays the furthest the case
+          // has reached, so the rail is still monotone; this is what stops it
+          // lighting a station you are not standing on.
+          //
+          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
+          // PASS IT UNCONDITIONALLY. This page has no `TOKEN_JOURNEY_STEPPED`
+          // gate: it rides `EXPENSE_TAXONOMY_SIGNED_OFF` alone (see the module
+          // doc), so it renders in the un-stepped production world too, where
+          // there is no one-page-per-station journey and the artefacts are the
+          // only honest answer to "where am I". `/upload/[token]/bank` is
+          // conditional for the same reason, and `/upload/[token]` omits it.
+          here: TOKEN_JOURNEY_STEPPED ? "questions" : undefined,
+          nav: { kind: "token", token, here: "questions" },
+        },
+      )
+    : null;
 
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
   // the year is never shown on screen, so guessing would stamp the wrong year
@@ -122,18 +235,46 @@ export default async function TokenQuestionsPage({
   // record of which year a mileage-vs-actuals choice was locked for. The same
   // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
   // question the route would then reject.
-  const taxYear = await getLeadStore().taxYearFor(leadId);
+  let taxYear: string | null = null;
+  try {
+    taxYear = await getLeadStore().taxYearFor(leadId);
+  } catch (error) {
+    console.error(
+      "[questions] tax year lookup threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
 
-  const store = getLiveQuestionStore();
+  let store: ReturnType<typeof getLiveQuestionStore> | null = null;
+  let dispositionStore: ReturnType<typeof getDispositionStore> | null = null;
+  try {
+    store = getLiveQuestionStore();
+    dispositionStore = getDispositionStore();
+  } catch (error) {
+    console.error(
+      "[questions] store construction threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
   // ⛔ THE OWNER IS THE LEAD. See the module doc.
-  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
-    store.listAnswers(leadId),
-    store.listMethodLocks({ kind: "lead", leadId }),
-    store.listVehicles({ kind: "lead", leadId }),
-    store.listAnswerScopes(leadId),
-  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    await Promise.all([
+      store?.listAnswers(leadId).catch(() => null) ?? Promise.resolve(null),
+      store?.listMethodLocks({ kind: "lead", leadId }).catch(() => null) ??
+        Promise.resolve(null),
+      store?.listVehicles({ kind: "lead", leadId }).catch(() => null) ??
+        Promise.resolve(null),
+      store?.listAnswerScopes(leadId).catch(() => null) ??
+        Promise.resolve(null),
+      // The per-line decisions. Per CASE like the answers, so this screen and
+      // the signed-in one see exactly the same set.
+      dispositionStore?.listDispositions(leadId).catch(() => null) ??
+        Promise.resolve(null),
+    ]);
 
-  const loaded = await loadCaseProposals(leadId);
+  const loaded = await loadCaseProposals(leadId).catch(() => ({
+    kind: "unavailable" as const,
+  }));
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE PAGE. `null` is "we could not read what
   // these answers were about", which is NOT "they have no scope": treating it
@@ -141,7 +282,17 @@ export default async function TokenQuestionsPage({
   // nothing that a later upload has widened. Same for an unavailable proposals
   // read — telling a subbie "nothing to check" during an outage is a false
   // statement about their own return.
-  const failed = answerScopes === null || loaded.kind === "unavailable";
+  // ⚠️ A FAILED DISPOSITIONS READ JOINS THEM. `null` is "we could not read what
+  // this subbie decided per line", not "they decided nothing": rendering with
+  // an empty map would show every ledger correction reverted to the merchant
+  // group's own answer, with nothing on screen to say the read had failed.
+  const failed =
+    answers === null ||
+    locks === null ||
+    knownVehicles === null ||
+    answerScopes === null ||
+    dispositions === null ||
+    loaded.kind === "unavailable";
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const surface =
@@ -152,12 +303,60 @@ export default async function TokenQuestionsPage({
           answers,
           // Non-null on this branch — `failed` covers the null case above.
           answerScopes: answerScopes as ReadonlyMap<string, string | null>,
-          locks,
-          knownVehicles,
+          locks: locks as NonNullable<typeof locks>,
+          knownVehicles: knownVehicles as NonNullable<typeof knownVehicles>,
+          // Non-null on this branch — `failed` covers the null case above.
+          dispositions: dispositions as NonNullable<typeof dispositions>,
           taxYear,
         });
 
   const ownership: AnswerOwnership = { kind: "token", token };
+
+  // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
+  // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
+  // `POST /api/dashboard/dispositions` MAKES, over the SAME five reads with
+  // this page's own LEAD-scoped artefact owner (`locks`/`knownVehicles` above
+  // are already `{kind:"lead"}`, matching the token branch of that route) —
+  // so the ledger can never offer a per-line control the route would then
+  // 409, or withhold one it would accept. Reuses `surface.scopedAnswers`
+  // rather than re-deriving it, and only runs once `surface` exists: it is
+  // non-null here exactly when `!failed && taxYear`, the same guard the
+  // `dispositions` cast above already relies on.
+  const applied = surface
+    ? applyAnswers(
+        proposals,
+        surface.scopedAnswers,
+        locks as NonNullable<typeof locks>,
+        knownVehicles as NonNullable<typeof knownVehicles>,
+        dispositions as NonNullable<typeof dispositions>,
+      )
+    : null;
+  const ledgerRows = applied
+    ? buildLedger(
+        proposals.map((p) => p.group),
+        new Map(proposals.map((p) => [p.group.merchantKey, p])),
+        dispositions as NonNullable<typeof dispositions>,
+        // Same pair as the session door — the two question doors must not
+        // disagree about what a payment says it claims.
+        applied,
+      )
+    : [];
+  const batchedSweepQuestions = surface
+    ? surface.questions
+        .filter(
+          (question): question is Question & { kind: "confirm_batch" } =>
+            question.kind === "confirm_batch",
+        )
+        .sort((a, b) => b.group.totalPence - a.group.totalPence)
+    : [];
+  const statementSweepCardsRemaining = surface
+    ? statementSweepCards(surface.expenseForm)
+    : [];
+  // A high-confidence batch is one decision screen, regardless of how many
+  // merchant rows it contains. Individual cards follow it in value order.
+  const statementSweepCount =
+    statementSweepCardsRemaining.length +
+    (batchedSweepQuestions.length > 0 ? 1 : 0);
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -168,6 +367,16 @@ export default async function TokenQuestionsPage({
       <Navbar />
 
       <section className={PAGE_SHELL}>
+        <JourneyHeader {...header} />
+
+        {/* Above the heading: this is the answer to "where is my case?", and it
+            takes priority over what the heading itself says. Absent entirely
+            when the stations could not be established. */}
+        {stations && (
+          <div className="mb-2">
+            <JourneyRail stations={stations} />
+          </div>
+        )}
         <h1 className="text-3xl font-bold sm:text-4xl">Check what we found</h1>
 
         {/* WHICH DOCUMENTS ARE THESE? A count and a date settle in a glance
@@ -187,6 +396,54 @@ export default async function TokenQuestionsPage({
           </p>
         ) : null}
 
+        {/* THE DOCUMENT LIST, WITH NO WAY TO ADD TO IT.
+        *"I should not be able to add documents at this stage. Right now, it
+        has the same upload form as the Bank documents step."* (Gabriel,
+        staging, 15 Sep 2026.) `ParseProgressList` carries no upload form of
+        its own — it never has — so mounting it here shows what we hold
+        (bank, credit card and, since `showCis` defaults to `true`, CIS
+        statements too) without offering a way to send more. The re-upload
+        door for a failed parse stays on the review step, where a failure is
+        actually reported next to a "send it again" control.
+
+        ⛔ `nextHref={null}` MEANS TERMINAL, AND OMITTING IT WOULD NOT. Omitted,
+        the panel falls back to its legacy "Check what we found" anchor, which
+        points at `/questions` — this page. That renders a primary button
+        linking the reader to where they already are, which is the same defect
+        this journey spent 15 Sep 2026 removing from the VAT gate, the returning
+        screen and every expired-link panel. There is nothing further this step
+        sends a subbie on to yet, so it says so explicitly.
+
+        `showBlocked={false}` (FIX 3, 15 Sep 2026): this page mounts its OWN
+        `BlockedDocumentsNotice` below, from `loaded.blockedFamilies` — the
+        same verdict its confirmation cards are built from. Leaving this
+        mount's own copy on would read a SEPARATE poll response
+        (`progress.blockedFamilies`) and could name a different blocked
+        family on the same screen. */}
+        <div className="mb-2">
+          <ParseProgressList
+            token={token}
+            nextHref={null}
+            showBlocked={false}
+            // The coverage bar answers "how many months did you actually
+            // read?", which is the question the cards below are built on.
+            // ParseProgressList gates it on this prop alone, so omitting it
+            // silently dropped the card from this step while the Documents
+            // step kept it.
+            taxYear={taxYear}
+            // COLLAPSED HERE AND NOWHERE ELSE (Gabriel, staging, 21 Sep 2026).
+            // This step's subject is the questions below, not the documents:
+            // by the time a subbie reaches it they have already watched these
+            // same files being read on the upload and review steps, and three
+            // open lists push the first question a screen and a half down. The
+            // groups stay expandable, so nothing here becomes unreachable —
+            // see the prop's own doc for why this is per-mount rather than a
+            // new default.
+            familiesDefaultOpen={false}
+            documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
+          />
+        </div>
+
         {failed ? (
           <LoadFailureNotice />
         ) : !taxYear || !surface ? (
@@ -196,55 +453,219 @@ export default async function TokenQuestionsPage({
           <LoadFailureNotice />
         ) : (
           <>
+            <CisTaxReview token={token} />
             <MissingMerchantsNotice
               missingMerchantKeys={
                 loaded.kind === "ready" ? loaded.missingMerchantKeys : []
               }
             />
+            {/* Task 5 of the 2026-09-15 "partial categorisation" plan: the
+                other half of Task 2's decision to categorise a usable family
+                alone. Sends the subbie back to the token's own bank-statement
+                door, which accepts both families. */}
+            <BlockedDocumentsNotice
+              blockedFamilies={
+                loaded.kind === "ready" ? loaded.blockedFamilies : []
+              }
+              reviewHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
+            />
 
             {/*
-              ⛔ `batchId={null}`, DELIBERATELY. The provider's only job is
-              minting a signed URL to open the statement behind a figure, via
-              the SESSION-gated /api/dashboard/documents/file-url. This page has
-              no session, and handing a whole bank statement to anyone holding a
-              forwarded link is a materially bigger disclosure than the merchant
-              names and totals the cards already show. Null short-circuits it
-              before any fetch, so the cards render with the "open statement"
-              affordance simply absent.
+              ⛔ THIS PASSED `batchId={null}` UNTIL 22 SEP 2026, AND THE
+              REVERSAL IS DELIBERATE. The reasoning for the null was that
+              /api/dashboard/documents/file-url was SESSION-gated, this page
+              has no session, and handing a whole bank statement to anyone
+              holding a forwarded link is a materially bigger disclosure than
+              the merchant names and totals the cards already show.
+
+              The first half stopped being true: the route now takes the same
+              `CaseOwnership` proof as the rest of this journey. The second
+              half is answered by what the same link already opens, which is
+              a charge, a saved card, the SA100 identity details and the
+              finished return. A link that can file a return but not show the
+              statement it was built from asks the subbie to check our
+              transcription against a document we will not let them see. The
+              full argument, and everything that did NOT loosen with it, lives
+              on the route.
             */}
-            <StatementOpenerProvider leadId={leadId} batchId={null}>
-              <ExpenseFormPage
-                ownership={ownership}
-                form={surface.expenseForm}
+            <StatementOpenerProvider
+              ownership={{ kind: "token", token }}
+              batchId={loaded.kind === "ready" ? loaded.batchId : null}
+              fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+            >
+              {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
+                  re-derived here. `buildExpenseForm` owns it, next to the two
+                  totals it qualifies, and excludes the always-open card by id
+                  — see its own doc for why filtering on `statementTotalPence`
+                  instead is wrong in the direction that matters. */}
+              <ClaimSummaryBanner
+                draftTotalPence={surface.expenseForm.draftTotalPence}
+                heldTotalPence={surface.expenseForm.heldTotalPence}
+                questionsLeft={surface.questions.length}
+                hasUnquantifiedHold={surface.expenseForm.hasUnquantifiedHold}
               />
-              {/* No empty card and no heading when the cards already cover
-                  everything outstanding. */}
-              {surface.runnerQuestions.length > 0 ? (
-                <LiveQuestionsFlow
-                  ownership={ownership}
-                  initialQuestions={surface.runnerQuestions}
-                />
-              ) : null}
+
+              {surface.questions.length === 0 ? (
+                <section
+                  id="expense-review"
+                  className="mt-4 space-y-3"
+                  aria-labelledby="expense-review-heading"
+                >
+                  <div>
+                    <h2
+                      id="expense-review-heading"
+                      className="text-2xl font-semibold"
+                    >
+                      Review and change your expenses
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      Open any payment or answer that you want to correct before
+                      you authorise your return.
+                    </p>
+                  </div>
+                  <ExpenseFormPage
+                    ownership={ownership}
+                    form={surface.expenseForm}
+                    ledgerRows={ledgerRows}
+                  />
+                </section>
+              ) : statementSweepCount > 0 ? (
+                <section
+                  className="mt-4 space-y-3"
+                  aria-labelledby="sweep-heading"
+                >
+                  <div>
+                    <h2 id="sweep-heading" className="text-2xl font-semibold">
+                      Check your statement spending
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      We start with the biggest amounts, so the decisions that
+                      matter most come first.
+                    </p>
+                  </div>
+                  {batchedSweepQuestions.length > 0 ? (
+                    <LiveQuestionsFlow
+                      ownership={ownership}
+                      initialQuestions={batchedSweepQuestions}
+                    />
+                  ) : (
+                    <ExpenseFormPage
+                      ownership={ownership}
+                      form={surface.expenseForm}
+                      ledgerRows={ledgerRows}
+                      presentation="sweep"
+                    />
+                  )}
+                </section>
+              ) : (
+                <section
+                  className="mt-4 space-y-3"
+                  aria-labelledby="interview-heading"
+                >
+                  <div>
+                    <h2
+                      id="interview-heading"
+                      className="text-2xl font-semibold"
+                    >
+                      A few things only you can tell us
+                    </h2>
+                    <p className="text-muted-foreground text-sm">
+                      One question at a time about your work, home and vehicles.
+                    </p>
+                  </div>
+                  {surface.runnerQuestions.length > 0 ? (
+                    <LiveQuestionsFlow
+                      ownership={ownership}
+                      initialQuestions={surface.runnerQuestions}
+                    />
+                  ) : (
+                    <ExpenseFormPage
+                      ownership={ownership}
+                      form={surface.expenseForm}
+                      ledgerRows={ledgerRows}
+                      presentation="interview"
+                    />
+                  )}
+                </section>
+              )}
             </StatementOpenerProvider>
 
             {/*
               THE ENDING. Everything asked has been answered, so this is where
-              the token journey hands over.
+              the token journey hands over — and WHERE IT HANDS OVER TO depends
+              on which world we are in.
 
-              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL ARE NOT HERE. Producing a
-              refund figure runs recompute and the second check, and authorising
-              it snapshots `return_authorisations` and takes a payment — none of
-              which this surface builds yet. Rather than imply otherwise, the
-              panel offers the one-tap sign-in that already exists, which is the
-              SAME panel this journey lost when the identity form left the
-              upload page. Restoring it here is deliberate: it is the only door
-              onward, and two doors would be worse than one.
+              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL MOVED HERE, THEY ARE NOT
+              MISSING. Until Stage 4 this comment said producing a refund figure
+              and authorising it were "none of which this surface builds yet",
+              and the panel offered a sign-in because the dashboard was the only
+              door to a price. Both now exist on the link itself:
+              `/upload/<token>/return` shows the stamped preview, takes a card
+              and authorises, with no session anywhere. So in the stepped world
+              the ending is a Next to that step, and the sign-in panel would be
+              a second door to a journey that no longer needs one.
+
+              ⛔ NOT A SECOND "IS IT FINISHED" CHECK — AND THE TWO GATES COINCIDE
+              ON *OUTSTANDING*, NOT ON *READINESS*. This branch stays on
+              `surface.questions.length === 0`, which is `buildQuestions` over
+              the SCOPED answers — the same derivation the return page's own gate
+              runs through `caseFigureFrom`'s `applied.outstanding`, over the
+              same lead-scoped artefacts. That is all they share.
+              `loadCaseFigure` has outcomes this page never sees, and
+              `awaiting_processing` is a REACHABLE one rather than a rarity:
+              `loadCaseProposals` reports it while a batch is uncategorised or
+              nothing reconciled, this page carries on with `proposals = []`, and
+              a subbie who has answered the unconditional questions then takes
+              this very branch. They press Next and land on "We're still reading
+              your statements", which for a batch whose parses all failed is
+              where they stay. So the sentence below NAMES THE STEP and does not
+              promise the return — the promise was the defect (16 Sep 2026).
+
+              Gating the button on outstanding-ness is still right: anything
+              narrower would offer a Next the destination bounces straight back
+              here, and anything wider would withhold one it would have accepted.
+
+              ⛔ BOTH FLAGS, NEVER THE JOURNEY ONE ALONE. `/upload/<token>/return`
+              gates on `TOKEN_JOURNEY_STEPPED`, `PAPER_POST_FLOW_ENABLED` and the
+              taxonomy; the taxonomy already 404s this page, so the pair below is
+              what the destination actually needs. On the journey flag alone,
+              closing the default-closed paper-post flag sent a FINISHED subbie
+              from their only link to a hard 404, with the sign-in panel
+              suppressed as well. The rail had the pairing right all along
+              (`formReachable: PAPER_POST_FLOW_ENABLED`), which is exactly how it
+              came to be missed here.
+
+              With either flag off, `/upload/<token>/return` does not answer, so
+              the panel stays exactly as it was: the sign-in is then genuinely
+              the only door onward.
             */}
             {surface.questions.length === 0 ? (
-              <NextStepsPanel
-                token={token}
-                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-              />
+              TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
+                <div className="mt-10 text-center">
+                  <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+                    That&apos;s everything we needed from you. The last step is
+                    your Self Assessment return.
+                  </p>
+                  {/* A plain anchor inside the Button's `render`, never
+                      `<Link>`: the path carries the token, which is a
+                      credential, and prefetching it would put it through the
+                      router's own cache. Same rule as every other onward
+                      control in this journey. */}
+                  <Button
+                    className="mt-4"
+                    render={
+                      <a href={`/upload/${encodeURIComponent(token)}/return`} />
+                    }
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : (
+                <NextStepsPanel
+                  token={token}
+                  accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+                />
+              )
             ) : null}
           </>
         )}

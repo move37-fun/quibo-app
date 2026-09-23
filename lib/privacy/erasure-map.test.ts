@@ -33,9 +33,12 @@ const KNOWN_LEAD_LINKED_STORES = [
   "auth.users",
   "parsed_statements",
   "parsed_cis_statements",
-  "categorise_proposals",
+  "categorize_proposals",
   "live_question_answers",
-  "return_authorisations",
+  "transaction_dispositions",
+  "statement_file_decisions",
+  "statement_review_completions",
+  "return_authorizations",
   "tr2_refusals",
   "cis-statements",
   "bank-statements",
@@ -43,6 +46,8 @@ const KNOWN_LEAD_LINKED_STORES = [
   "payments",
   "leads",
   "whatsapp_consent_events",
+  "cis_statement_pipeline_steps",
+  "cis_review_confirmations",
 ] as const;
 
 describe("the erasure map", () => {

@@ -4,7 +4,7 @@ import { type CaseFacts, caseNextStep, nextStepHref } from "./next-step";
 const facts = (over: Partial<CaseFacts> = {}): CaseFacts => ({
   outstandingCount: 0,
   proposalCount: 0,
-  authorised: false,
+  authorized: false,
   preparedReturnHref: "/dashboard/return?case=lead-1",
   ...over,
 });
@@ -47,7 +47,7 @@ describe("caseNextStep", () => {
   // The second break: /dashboard/return used to be reachable only through
   // transient client state, so authorising and closing the tab lost it.
   it("sends an authorised case to its prepared return", () => {
-    const step = caseNextStep(facts({ authorised: true, proposalCount: 4 }));
+    const step = caseNextStep(facts({ authorized: true, proposalCount: 4 }));
     expect(nextStepHref(step, "lead-1")).toBe("/dashboard/return?case=lead-1");
   });
 
@@ -55,7 +55,7 @@ describe("caseNextStep", () => {
     // Never a link into a route that 404s. The state is still `authorised`, so
     // the screen can say the figure is in rather than pretending nothing happened.
     const step = caseNextStep(
-      facts({ authorised: true, preparedReturnHref: null }),
+      facts({ authorized: true, preparedReturnHref: null }),
     );
     expect(step.kind).toBe("authorised");
     expect(nextStepHref(step, "lead-1")).toBeNull();
@@ -67,7 +67,7 @@ describe("caseNextStep", () => {
     // answer those with no mention of the return they already have would hide
     // the thing they are actually waiting for.
     const step = caseNextStep(
-      facts({ authorised: true, outstandingCount: 2, proposalCount: 4 }),
+      facts({ authorized: true, outstandingCount: 2, proposalCount: 4 }),
     );
     expect(step.kind).toBe("authorised");
   });

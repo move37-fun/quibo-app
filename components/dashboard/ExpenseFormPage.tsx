@@ -12,34 +12,63 @@
  * customer's typed value on screen (the draft map is untouched) rather than
  * silently reverting it.
  *
- * Cards split into three groups, by `card.status`:
- *  - OPEN, always interactive: every `ready_for_draft` card, plus
- *    "Anything else?" unconditionally — see the resolution-2 note below.
- *  - HELD (`needs_answer` / `needs_review`, minus "Anything else?"), under
- *    `FORM_COPY.heldHeading`, collapsed by default. Still the SAME
- *    `ExpenseCardView` — expanding one answers it exactly like an open card —
- *    just grouped so a customer isn't asked to resolve a merchant we're
- *    already holding for review before the fields they CAN act on now.
- *  - EXCLUDED, in a plain collapsed list — nothing to answer, just a total.
+ * ⚠️ ONE EXCEPTION TO "one answer per POST": a group's "Some for work"
+ * confirmation and its work amount go together, as `{ ownership, answers }`
+ * (`handleSavePair`). Selecting "some" saves NOTHING on its own, because a
+ * stored confirmation with no amount reads back as ALL — which is what made
+ * the amount box vanish a beat after the click.
+ *
+ * ⛔ CARDS ARE BUCKETED BY `presentationCategory`, NEVER BY `card.status`.
+ * They used to split three ways on status (open / the subbie's own questions /
+ * held), which made every save move a card between two rendered sections: the
+ * refresh above hands down a form where the answered card is `ready_for_draft`
+ * instead of `needs_answer`, so it left one section, appeared in another, and
+ * jumped up the page away from the control that had just been used. A card's
+ * category is decided by the classifier and no answer can change it, so
+ * bucketing on it keeps a card where the subbie left it.
+ *
+ * ⚠️ ONE ANSWER STILL MOVES ITS OWN CARD, DELIBERATELY, AND THE EARLIER
+ * WORDING HERE CLAIMED OTHERWISE. Answering "not a business cost", or
+ * declining a group, pushes it to `excluded` (lib/live-questions/apply.ts),
+ * and the loop below skips `excluded` before bucketing — so that card leaves
+ * its category for the "Not counted as expenses" slot. That is Rich's design
+ * and it is the feedback the answer earns: the subbie said it was not a work
+ * cost, and the screen shows them where it went. The invariant is narrower
+ * than "nothing ever moves": a card moves only where the SUBBIE'S OWN ANSWER
+ * is what moved it, never as a side effect of saving something else. The
+ * bystander half of that — the sibling left behind when a two-merchant
+ * category drops to one — is held by `CategoryCardGroup`, which renders
+ * `MerchantSection` unconditionally so the surviving card is not remounted.
+ *
+ * Two slots stay OUTSIDE the category groups, both because they are
+ * cross-category and would lose their meaning filed under one heading:
+ *  - "Anything else?" — always open, always last of the answerable cards.
+ *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
-import type {
-  CardAnswerValue,
-  CardStatus,
-  ExpenseCard,
-  ExpenseForm,
+import { Separator } from "@/components/ui/separator";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
+import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { statementSweepCards } from "@/lib/expense-form/sweep";
+import {
+  ALWAYS_OPEN_CARD_ID,
+  type CardAnswerValue,
+  type ExpenseCard,
+  type ExpenseForm,
+  type PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
+import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 
 export interface ExpenseFormPageProps {
   /**
@@ -53,6 +82,91 @@ export interface ExpenseFormPageProps {
    */
   ownership: AnswerOwnership;
   form: ExpenseForm;
+  /**
+   * Every payment in this case, across every merchant group — Task 13's
+   * mount of the editable ledger behind a card's payment disclosure. Built
+   * ONCE by the server page (the same `lineEditableMerchantKeys` computation
+   * `POST /api/dashboard/dispositions` makes) and forwarded, unchanged, to
+   * every `ExpenseCardView` this page renders, so it is derived once per page
+   * rather than once per card.
+   *
+   * Defaulted to an empty array so every existing caller — including this
+   * component's own test suite, none of which builds a ledger — keeps
+   * rendering exactly as before: a group with no matching rows discloses
+   * nothing behind its trigger.
+   */
+  ledgerRows?: readonly LedgerRow[];
+  /** The token journey uses distinct sweep/interview beats; existing callers keep cards. */
+  presentation?: "cards" | "sweep" | "interview";
+}
+
+// Kept as a re-export for existing component callers and tests. The Questions
+// server page imports the helper from its server-safe module directly.
+export { statementSweepCards } from "@/lib/expense-form/sweep";
+
+/**
+ * The request bodies `POST /api/dashboard/answers` accepts, as a union.
+ *
+ * ⚠️ NOT `object`. The route checks `body.answers` FIRST and never falls back
+ * to `body.answer`, so a body carrying a malformed `answers` is a hard 400 with
+ * no second chance — see its own comment. A union makes the malformed body a
+ * compile error here instead, which is the only place that can still choose.
+ */
+type AnswersRequest =
+  | { ownership: AnswerOwnership; answer: AnswerDraft }
+  | {
+      ownership: AnswerOwnership;
+      answers: readonly [AnswerDraft, AnswerDraft];
+    };
+
+/** The answers a request carries, whichever of the two shapes it is. */
+function answersOf(body: AnswersRequest): readonly AnswerDraft[] {
+  return "answers" in body ? body.answers : [body.answer];
+}
+
+/**
+ * Which draft keys a set of answers covers — the fields whose `questionId` the
+ * server has just been told about.
+ *
+ * ⚠️ KEYED BY QUESTION ID, NEVER BY THE CARD THE SAVE CAME FROM. The control
+ * that fires a save is not always the field the answer lands on: the
+ * home-working toggle has no `questionId` of its own and writes
+ * `use_of_home_hours`. Card-scoped clearing looks equivalent and is not — it
+ * would clear `additional_expenses:works_from_home` when the customer blurs an
+ * ITEM ROW on that same card, so a "Yes" clicked but not yet given its hours
+ * would be dropped by the next reseed and the hours field would re-hide. That
+ * is this task's own bug, on a different field.
+ *
+ * A field with a null `questionId` matches nothing here and so stays dirty for
+ * the session. `works_from_home` is the only one that can reach that state —
+ * `trip_costs` is also null-`questionId` but renders as static text with no
+ * `onChange`, so it never becomes dirty at all.
+ *
+ * The seed can disagree with such a draft only where the customer's own click
+ * is the LATER statement, which is why leaving it dirty is the safe direction.
+ * There is one reachable disagreement: click "Yes", then type `0` into the
+ * hours box. `BoundedNumberControl` accepts 0 and posts `hoursPerMonth: 0`,
+ * `buildExpenseForm` derives `worksFromHome` from `hours > 0` and seeds "no",
+ * and the dirty draft still says "yes" — so the toggle reads Yes above a 0.
+ * DISPLAY-ONLY, no claim effect: the toggle posts nothing by itself, and
+ * `useOfHomeMonthlyRate` withholds the allowance below the 25-hour floor on
+ * either reading. A reload corrects the display, because `dirtyKeys` is
+ * component state and no client state survives a navigation.
+ */
+function draftKeysForAnswers(
+  form: ExpenseForm,
+  answers: readonly AnswerDraft[],
+): readonly string[] {
+  const answered = new Set(answers.map((a) => a.questionId));
+  const keys: string[] = [];
+  for (const card of form.cards) {
+    for (const field of card.fields) {
+      if (field.questionId !== null && answered.has(field.questionId)) {
+        keys.push(`${card.id}:${field.id}`);
+      }
+    }
+  }
+  return keys;
 }
 
 /** Every field's saved answer, keyed `${cardId}:${fieldId}` — the initial draft. */
@@ -67,27 +181,28 @@ function seedDrafts(form: ExpenseForm): Record<string, CardAnswerValue> {
 }
 
 /**
- * Rich's §6 "held" bucket is the two statuses `heldTotalPence` sums over, and
- * that FIGURE still spans both. The PRESENTATION does not, and splitting it is
- * a bug fix rather than a refinement.
+ * Every card the SUBBIE still owes an answer on, in `build.ts`'s own order.
  *
- * ⛔ THE OLD SINGLE BUCKET TOLD SUBBIES TO WAIT FOR THEIR OWN HOMEWORK.
- * `needs_answer` means the CUSTOMER must answer; `needs_review` means we must.
- * Both rendered under "Still being checked" — "We've found these but can't
- * include them yet" — which describes OUR processing. And in production only
- * one of the two occurs: no caller supplies `reviewReasons`
- * (lib/expense-form/status.ts), so that bucket was ENTIRELY questions waiting on
- * the subbie, collapsed behind copy telling them not to bother.
+ * ⛔ `needs_answer` ONLY, never "anything held". `needs_answer` means the
+ * CUSTOMER must act; `needs_review` means WE must, and in production only the
+ * first occurs (no caller supplies `reviewReasons` — lib/expense-form/status.ts).
+ * A count covering both would tell a subbie to answer something only we can
+ * move. That conflation is the defect observed live on 10 Sep 2026: 19
+ * proposals, eleven answerable cards filed under "Still being checked" with a
+ * £0.00 total, read as a failed parse by the person who built the pipeline
+ * when it had completed perfectly.
  *
- * Observed live 10 Sep 2026: 19 proposals, eleven cards under that heading, a
- * £0.00 total, one optional card open — read as a failed parse by the person who
- * built the pipeline. It had completed perfectly.
+ * "Anything else?" is optional and never outstanding — see `isAlwaysOpen`.
  *
- * ⛔ DO NOT MERGE THESE TWO SETS BACK. One word covering a customer obligation
- * and an internal hold is the defect itself.
+ * Drives the confirm button's count, its message and its focus target. It is
+ * NOT a rendering bucket: cards render by category (see the module doc), so
+ * nothing here can move a card between sections.
  */
-const AWAITING_CUSTOMER: ReadonlySet<CardStatus> = new Set(["needs_answer"]);
-const AWAITING_US: ReadonlySet<CardStatus> = new Set(["needs_review"]);
+function outstandingCardsOf(form: ExpenseForm): readonly ExpenseCard[] {
+  return form.cards.filter(
+    (card) => !isAlwaysOpen(card) && card.status === "needs_answer",
+  );
+}
 
 /**
  * "Anything else?" is never held, however `buildExpenseForm` status-tags it.
@@ -104,37 +219,98 @@ const AWAITING_US: ReadonlySet<CardStatus> = new Set(["needs_review"]);
  * bottom unconditionally.
  */
 function isAlwaysOpen(card: ExpenseCard): boolean {
-  return card.id === "additional_expenses";
+  return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
-export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
+export function ExpenseFormPage({
+  ownership,
+  form,
+  ledgerRows = [],
+  presentation = "cards",
+}: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   /**
-   * Whether "Confirm answers" was last pressed while questions were still
-   * outstanding. Drives the line under the button.
-   *
-   * Reset by the same `form`-identity check below as the drafts: a fresh server
-   * prop means the refresh brought new state, so a stale "still to answer" must
-   * not survive an answer that has just landed.
+   * Whether "Confirm answers" has been pressed since outstanding work last
+   * went to zero. The VISIBLE message is a derived value below
+   * (`showOutstanding`), not this flag directly — see Task 16.
    */
   const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
+  const [lastSweepCardId, setLastSweepCardId] = useState<string | null>(null);
+  const [revisitingLast, setRevisitingLast] = useState(false);
+  /** The category groups, so the confirm button can move focus into one. */
+  const cardsRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * Which step the subbie is on.
+   *
+   * ⚠️ NULL MEANS "NOT CHOSEN YET", never step zero. The default below is the
+   * first step with work outstanding, which cannot be computed here (the
+   * form is not grouped yet) and must not be recomputed on every render
+   * either: landing an answer clears that step's count, and a derived default
+   * would then jump the subbie forward off the card they had just answered.
+   */
+  const [activeStepId, setActiveStepId] = useState<string | null>(null);
 
-  // Reset the whole draft map whenever a NEW `form` prop arrives (after a save
-  // triggers `router.refresh()`) — same "reset on a fresh server prop" rule
-  // QuestionRunner's own `questions` prop follows, and for the same reason:
-  // the incoming `form` already reflects every answer that actually saved.
+  // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
+  // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
+  // rule QuestionRunner's own `questions` prop follows, and for the same
+  // reason: the incoming `form` reflects every answer that actually saved.
+  // MERGED rather than replaced — see the branch below.
   const [seededFor, setSeededFor] = useState(form);
   const [drafts, setDrafts] = useState<Record<string, CardAnswerValue>>(() =>
     seedDrafts(form),
   );
+  /**
+   * The draft keys the customer has TOUCHED since the last successful save —
+   * the only ones a fresh server seed does not overwrite.
+   *
+   * ⛔ "STALE" MEANS "NOT TOUCHED SINCE THE LAST SAVE", NOT "THE SERVER HAS AN
+   * OPINION". The first rule here was the latter, and it reproduced the
+   * reported bug on any group already stored as ALL: the customer picks "Some
+   * for work" (which deliberately saves nothing), ANY other card's save fires
+   * `router.refresh()`, the seed still says "all" because that is what is
+   * stored, the server "wins", and the choice snaps back with the amount box
+   * gone — verbatim the customer's report, on a page where working down the
+   * cards fires refreshes constantly. A draft made one interaction ago is not
+   * stale.
+   *
+   * Cleared per key by `post` when a request carrying that field's question
+   * lands, so a saved answer goes back to being the server's to own.
+   */
+  const [dirtyKeys, setDirtyKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   if (seededFor !== form) {
     setSeededFor(form);
-    setDrafts(seedDrafts(form));
-    // Same rule, same reason: the incoming form already reflects every answer
-    // that saved, so a "still to answer" line from before that save would be
-    // reporting a state the server has already moved past.
-    setPressedWithOutstanding(false);
+    // ⚠️ MERGE, NOT REPLACE — and the merge is keyed on DIRTINESS, not on what
+    // the server happens to hold. A saved answer is the truth and an untouched
+    // draft must lose to it, including when the server's answer is now NOTHING:
+    // a group whose lines changed has its answers demoted to `field.suggestion`
+    // (`splitByScope`), and preserving the old draft through that would show
+    // "you previously said X — please check it again" above a control already
+    // showing X, with the old figure still in the money box for a blur to
+    // re-post against the new scope.
+    //
+    // A key the customer has touched since their last save is a different
+    // thing entirely: it is what they are in the middle of saying. "Some for
+    // work" lives exactly there — it reveals the amount box and stores nothing
+    // until the figure arrives (`choiceAnswerDraft`) — so a reseed that drops
+    // it re-hides the box the customer was about to type in.
+    setDrafts((prev) => {
+      const seeded = seedDrafts(form);
+      for (const key of dirtyKeys) {
+        const value = prev[key];
+        if (value !== undefined) seeded[key] = value;
+      }
+      return seeded;
+    });
+    // ⚠️ `pressedWithOutstanding` is NOT reset here, and that is the fix. This
+    // branch exists to reseed DRAFTS from a fresh server prop; clearing the
+    // message with it made the count flash and vanish on the very refresh the
+    // button itself triggers — indistinguishable from a dead button, which is
+    // exactly the defect this line was added to fix in the first place. It
+    // clears below, when the outstanding count actually reaches zero
+    // (`showOutstanding` is derived from `yourCards.length`, not stored).
   }
 
   function valuesFor(card: ExpenseCard): ReadonlyMap<string, CardAnswerValue> {
@@ -152,6 +328,13 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     value: CardAnswerValue | null,
   ) {
     const key = `${card.id}:${fieldId}`;
+    // Touched, whichever way — this is the ONLY thing that marks a key dirty,
+    // so "dirty" means precisely "the customer has changed this since their
+    // last save". A cleared field (`value === null`) leaves no draft to
+    // preserve, so marking it changes nothing today; it is marked anyway
+    // because the alternative is a definition of "touched" with an exception
+    // in it.
+    setDirtyKeys((prev) => new Set(prev).add(key));
     setDrafts((prev) => {
       if (value === null) {
         const next = { ...prev };
@@ -162,44 +345,304 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     });
   }
 
-  async function handleSave(answer: AnswerDraft) {
+  /**
+   * ONE POST for any number of answers that must land together.
+   *
+   * `handleSave` and `handleSavePair` both go through here so a single place
+   * owns the error copy and the refresh. Never two `handleSave` calls for a
+   * pair: a confirmation that lands while the amount fails reads back as "All
+   * for work" and claims the group's full total — see the route's
+   * `parseAnswerPair`.
+   */
+  async function post(body: AnswersRequest) {
     setError(null);
     try {
       const res = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership, answer }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         setError(
-          "We couldn't save that answer — please try again, or come back later and we'll ask again.",
+          "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
         return;
       }
     } catch {
       setError(
-        "Network error — please try again, or come back later and we'll ask again.",
+        "Network error. Please try again, or come back later and we'll ask again.",
       );
       return;
     }
+    // SAVED, so these keys go back to being the server's to own — the refresh
+    // below will re-seed them from what actually landed. Only on success: a
+    // failed save must leave the customer's value on screen AND still winning
+    // the next reseed, or a refresh triggered elsewhere would silently revert
+    // the value they can see the error about.
+    //
+    // ⚠️ KNOWN, NARROW RACE, deliberately left open: the keys are cleared here,
+    // BEFORE this request's own refresh has produced a form. A refresh already
+    // in flight from an EARLIER card's save can land in that window, reseed
+    // from a form that does not yet contain what was just posted, and — the
+    // keys no longer being dirty — close the amount box. It needs the customer
+    // to act on two cards inside one server round trip, unlike the reset this
+    // task fixed, which was deterministic. Closing it properly means clearing a
+    // key only once a form ARRIVES carrying its answer, which is a bigger
+    // change to how the reseed is driven than belongs alongside the fix; it is
+    // recorded here rather than rediscovered as a mystery.
+    const saved = draftKeysForAnswers(form, answersOf(body));
+    setDirtyKeys((prev) => {
+      const next = new Set(prev);
+      for (const key of saved) next.delete(key);
+      return next;
+    });
     router.refresh();
   }
 
-  const openCards = form.cards.filter(
-    (c) => isAlwaysOpen(c) || c.status === "ready_for_draft",
-  );
-  // Waiting on the SUBBIE. Rendered open, under their own heading — never
-  // collapsed behind copy that says we are handling it.
-  const yourCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && AWAITING_CUSTOMER.has(c.status),
-  );
-  // Waiting on US. Unreachable in production today (no caller supplies
-  // `reviewReasons`), kept because `cardStatusFor` still implements it and a
-  // future card-level hold has to land somewhere.
-  const heldCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && AWAITING_US.has(c.status),
-  );
+  /** One field's answer — every control on the page except the paired money box. */
+  async function handleSave(answer: AnswerDraft) {
+    await post({ ownership, answer });
+  }
+
+  /**
+   * A group's confirmation AND its work amount, atomically. The route folds
+   * both into one rebuild before judging either, and inserts them through a
+   * single multi-row statement, so a partial write is impossible.
+   */
+  async function handleSavePair(confirm: AnswerDraft, amount: AnswerDraft) {
+    await post({ ownership, answers: [confirm, amount] });
+  }
+
+  // ⚠️ BUCKETED BY CATEGORY, NOT BY STATUS, AND THAT IS THE FIX — see the
+  // module doc for the jump this removes. `presentationCategory` is decided by
+  // the classifier and no answer can change it, so a card saved here stays in
+  // the group it was saved from, under the same DOM parent.
+  //
+  // ⛔ TWO PASSES, AND THE SPLIT IS THE WHOLE POINT. The ORDER pass runs over
+  // every card, INCLUDING excluded ones; only the FILL pass skips them. Doing
+  // both at once ordered the categories by their first SURVIVING card, and
+  // because `build.ts` interleaves categories, declining one card could
+  // re-sort the page: `[Screwfix(tools), Arco(clothing), Travis(tools)]`
+  // yields `[tools, clothing]`, but decline Screwfix and it yields
+  // `[clothing, tools]` — a category the subbie never touched jumps above one
+  // they did, taking every card in it. That is this task's own defect one
+  // level up, and the remount tests cannot see it: React reorders keyed
+  // children by MOVING nodes, so identity survives while the page visibly
+  // re-sorts. `presentationCategory` is build-time and stable, so ordering on
+  // it is immune to answers.
+  //
+  // ⚠️ NOT a hardcoded `PresentationCategory` list. `build.ts`'s emission
+  // order encodes a deliberate value ordering, and a constant here would
+  // throw it away and need keeping in step by hand.
+  const order: PresentationCategory[] = [];
+  const grouped = new Map<PresentationCategory, ExpenseCard[]>();
+  for (const card of form.cards) {
+    // ⛔ "Anything else?" KEEPS ITS OWN SLOT BELOW, and is left out of the
+    // ordering too: it is cross-category by definition (any cost the
+    // statements missed), so filing it under one category's heading would
+    // state something untrue about it. `isAlwaysOpen` still decides whether it
+    // renders open (see its own doc: a collapsed one makes an hours answer
+    // write-once), and that is unchanged here.
+    if (isAlwaysOpen(card)) continue;
+    if (!grouped.has(card.presentationCategory)) {
+      order.push(card.presentationCategory);
+      grouped.set(card.presentationCategory, []);
+    }
+    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
+    // category's PLACE without appearing in it — it renders in the excluded
+    // slot, which spans every category at once.
+    if (card.status === "excluded") continue;
+    grouped.get(card.presentationCategory)?.push(card);
+  }
+  // Empties dropped: a category whose every card is excluded has nothing to
+  // show, and an empty group would render a trigger onto nothing.
+  const categories = order
+    .map((category) => [category, grouped.get(category) ?? []] as const)
+    .filter(([, cards]) => cards.length > 0);
+
   const excludedCards = form.cards.filter((c) => c.status === "excluded");
+  // Task 14's reorder, unchanged: the one always-open card sits last of the
+  // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
+  // card id.
+  const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  const outstandingCards = outstandingCardsOf(form);
+  /**
+   * How many cards in a set still need an answer.
+   *
+   * ⚠️ THE SAME PREDICATE THE CONFIRM BUTTON COUNTS ON (`outstandingCardsOf`),
+   * applied per step rather than per page, so the panel's counts and the
+   * button's total cannot disagree about what "left to answer" means.
+   */
+  const outstandingIn = (cards: readonly ExpenseCard[]) =>
+    cards.filter((c) => !isAlwaysOpen(c) && c.status === "needs_answer").length;
+  // DERIVED, not stored. The flag records only that the button was pressed
+  // while something was outstanding; the message shows while that is true AND
+  // work is genuinely still outstanding, so an answer landing (which shrinks
+  // this list on the next `form` prop) clears it with no second piece of state
+  // to keep in step.
+  const showOutstanding = pressedWithOutstanding && outstandingCards.length > 0;
+  /** The card the confirm button moves focus to — the first one still owed. */
+  const firstOutstandingCard = outstandingCards[0] ?? null;
+
+  const sweepCards = statementSweepCards(form);
+  const [initialSweepTotal] = useState(sweepCards.length);
+  const sweepTotal = Math.max(initialSweepTotal, sweepCards.length);
+  const normalSweepCard = sweepCards[0] ?? null;
+  const previousSweepCard = lastSweepCardId
+    ? (form.cards.find((card) => card.id === lastSweepCardId) ?? null)
+    : null;
+  const sweepCard = revisitingLast ? previousSweepCard : normalSweepCard;
+
+  if (presentation === "sweep") {
+    if (!sweepCard) return null;
+    const position = Math.max(1, sweepTotal - sweepCards.length + 1);
+    const save = (draft: AnswerDraft) => {
+      setLastSweepCardId(sweepCard.id);
+      setRevisitingLast(false);
+      void handleSave(draft);
+    };
+    const savePair = (confirm: AnswerDraft, amount: AnswerDraft) => {
+      setLastSweepCardId(sweepCard.id);
+      setRevisitingLast(false);
+      void handleSavePair(confirm, amount);
+    };
+
+    return (
+      <section
+        className="flex flex-col gap-4"
+        aria-label="Statement spending review"
+      >
+        <div className="flex items-center justify-between gap-4 text-sm font-medium">
+          <span>
+            {position} of {sweepTotal}
+          </span>
+          <span>{sweepCards.length} left</span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Statement decisions"
+          aria-valuemin={0}
+          aria-valuemax={sweepTotal}
+          aria-valuenow={Math.max(0, position - 1)}
+          className="bg-muted h-2 overflow-hidden rounded-full"
+        >
+          <div
+            className="bg-primary h-full rounded-full transition-[width] motion-reduce:transition-none"
+            style={{ width: `${((position - 1) / sweepTotal) * 100}%` }}
+          />
+        </div>
+        {error ? (
+          <p role="alert" className="font-medium text-destructive text-sm">
+            {error}
+          </p>
+        ) : null}
+        {lastSweepCardId && !revisitingLast ? (
+          <div
+            className="bg-muted flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm"
+            role="status"
+          >
+            <span>Answer saved.</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setRevisitingLast(true)}
+            >
+              Undo
+            </Button>
+          </div>
+        ) : null}
+        {revisitingLast ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="self-start"
+            onClick={() => setRevisitingLast(false)}
+          >
+            Back to review
+          </Button>
+        ) : null}
+        <ExpenseCardView
+          card={sweepCard}
+          values={valuesFor(sweepCard)}
+          onChange={(fieldId, value) => handleChange(sweepCard, fieldId, value)}
+          onSave={save}
+          onSavePair={savePair}
+          ledgerRows={ledgerRows}
+          ownership={ownership}
+        />
+      </section>
+    );
+  }
+
+  if (presentation === "interview") {
+    if (!anythingElseCard) return null;
+    return (
+      <section className="flex flex-col gap-4" aria-label="Other costs">
+        <ExpenseCardView
+          card={anythingElseCard}
+          values={valuesFor(anythingElseCard)}
+          onChange={(fieldId, value) =>
+            handleChange(anythingElseCard, fieldId, value)
+          }
+          onSave={(draft) => void handleSave(draft)}
+          onSavePair={(confirm, amount) => void handleSavePair(confirm, amount)}
+          ledgerRows={ledgerRows}
+          ownership={ownership}
+        />
+      </section>
+    );
+  }
+
+  /**
+   * The steps, in the builder's own order: one per category, then the
+   * always-open "Anything else?" card, then the excluded section.
+   *
+   * ⚠️ THE ORDER IS SPEC §6.1's AND IS NOT THE PANEL'S TO CHANGE. "Anything
+   * else?" is cross-category by definition, so it sits last of the answerable
+   * steps rather than under a category heading; the excluded section spans
+   * every category at once and sits after it. Both were already in this order
+   * down the page, and turning the page into steps must not reorder what a
+   * subbie is asked.
+   *
+   * ⛔ THE EXCLUDED STEP NEVER COUNTS AS OUTSTANDING. Nothing in it needs an
+   * answer: it exists so a wrong exclusion can be put right. Giving it a count
+   * would send a subbie hunting for work that is not there.
+   */
+  const steps: QuestionStep[] = categories.map(([category, cards]) => ({
+    id: `category:${category}`,
+    title: CARD_TITLES[category],
+    outstanding: outstandingIn(cards),
+    body: (
+      <CategoryCardGroup
+        key={category}
+        title={CARD_TITLES[category]}
+        cards={cards}
+        valuesFor={valuesFor}
+        onChange={handleChange}
+        onSave={(draft) => {
+          void handleSave(draft);
+        }}
+        onSavePair={(confirm, amount) => {
+          void handleSavePair(confirm, amount);
+        }}
+        ledgerRows={ledgerRows}
+        ownership={ownership}
+      />
+    ),
+  }));
+
+  /**
+   * The step a subbie lands on: the first with work outstanding, or the first
+   * of all when everything is answered.
+   *
+   * ⚠️ A FALLBACK, NOT A CONTROLLER. It is read only while `activeStepId` is
+   * null, so it cannot move somebody off the step they are working on when
+   * their answer lands and clears that step's count. That jump is the exact
+   * failure a derived-every-render "current step" would produce.
+   */
+  const defaultStepId =
+    steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
 
   return (
     <div className="flex flex-col gap-4">
@@ -223,151 +666,160 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
         </span>
       </p>
 
-      {openCards.map((card) => (
-        <ExpenseCardView
-          key={card.id}
-          card={card}
-          values={valuesFor(card)}
-          onChange={(fieldId, value) => handleChange(card, fieldId, value)}
-          onSave={(draft) => {
-            void handleSave(draft);
-          }}
+      {/* ⚠️ THE HELD TOTAL HAS NO CATEGORY, so it cannot live inside a
+          category group; it spans every held card on the page. It used to sit
+          inside the status-based "things to check" section, which no longer
+          exists, and `/dashboard/questions` renders no `ClaimSummaryBanner` —
+          so leaving it there would have deleted the figure from that screen
+          entirely. Here it reads as what it is: a second, separate figure.
+          ⛔ STILL NEVER ADDED TO `draftTotalPence`. A combined number is the
+          one someone would put on a return, and it would be wrong while
+          anything is held.
+          ⚠️ THREE STATES, NOT TWO, BECAUSE A ZERO IS AMBIGUOUS. A held card
+          whose amount we cannot state yet contributes `null` to the sum, so
+          `heldTotalPence === 0` can mean either "nothing held" or "held, and
+          not quantifiable yet" — `hasUnquantifiedHold` is the only thing that
+          tells them apart (see its doc in lib/expense-form/types.ts). A bare
+          "£0.00" reads as a decided nil, so the second case gets WORDS, and
+          deliberately the SAME words `ClaimSummaryBanner` uses: on
+          /upload/[token]/questions that banner sits directly above this form
+          and can render "Depends on your answers" while this line said
+          nothing at all, so one screen described one state two ways. A true
+          nil still earns no line at all. */}
+      {form.heldTotalPence > 0 ? (
+        <p className="text-sm">
+          Held so far:{" "}
+          <span className="font-semibold tabular-nums">
+            {formatPence(form.heldTotalPence)}
+          </span>
+        </p>
+      ) : form.hasUnquantifiedHold ? (
+        <p className="text-sm">
+          Held so far:{" "}
+          {/* Not `tabular-nums`: this branch renders words, not a figure. */}
+          <span className="font-semibold">
+            {FORM_COPY.heldNotYetQuantified}
+          </span>
+        </p>
+      ) : null}
+
+      {/* ⚠️ ALWAYS VISIBLE, NOT ONLY AFTER A PRESS. Bucketing by category
+          removed the one section that held exactly the outstanding cards, and
+          with it the only aggregate count this screen had. What was left
+          (`stillOutstanding*`, below the confirm button) appears only once the
+          button has been pressed, so `/dashboard/questions` — which renders no
+          `ClaimSummaryBanner` — told a subbie how much work was left only if
+          they guessed to press something first. The banner's "Left N" on the
+          token page is NOT the same number: that is the runner remainder,
+          questions with no field on any card.
+          Counts CARDS, from the same `outstandingCardsOf` set the confirm
+          button's own message and focus target use, so the two counts on this
+          page cannot disagree. Silent at zero: "0 things to check" beside a
+          page of answered categories says nothing the categories do not. */}
+      {outstandingCards.length > 0 ? (
+        <p className="font-medium text-sm">
+          {outstandingCards.length === 1
+            ? FORM_COPY.yoursHeadingOne
+            : FORM_COPY.yoursHeadingOther.replace(
+                "{count}",
+                String(outstandingCards.length),
+              )}
+        </p>
+      ) : null}
+
+      {/* ONE STEP PER CATEGORY, in the builder's own order. Each group still
+          owns its open state and seeds it ONCE per mount (CategoryCardGroup),
+          which is exactly why `QuestionSteps` hides an inactive step rather
+          than unmounting it: a remount would re-seed and collapse a card the
+          subbie had opened. */}
+      <div ref={cardsRef} className="flex flex-col gap-4">
+        {/* ⛔ THE REGULATED QUALIFIER, AT PAGE LEVEL, AND IT HAS TO BE HERE.
+            `lib/expense-form/copy.ts` is regulated on exactly this point: an
+            amount shown is spending found, not an approved deduction. Its
+            only other renderer is `ExpenseCardView`'s `<CardDescription>`,
+            which Base UI does not mount while a panel is closed. A category
+            seeds open only when something in it is `needs_answer`, so on the
+            ALL-ANSWERED screen — the default state of the token review step
+            and of `/dashboard/questions`' correction form — every category is
+            collapsed and every figure on the page sits beside the word
+            "Answered" with nothing qualifying it. That reads as an approved
+            deduction, and as an already signed-off report.
+            ⚠️ INSIDE THIS WRAPPER, not up with the two totals: its subject is
+            the CATEGORY totals below it, and a line sitting under "Held so
+            far" reads as belonging to that figure instead.
+            ⚠️ The card keeps its own copy: this is a second renderer, not a
+            move. A subbie who opens one card must still see it against that
+            card's own figure. Regulated copy, so this was REPOSITIONED and
+            not reworded. */}
+        <p className="text-muted-foreground text-sm">
+          {FORM_COPY.amountMeaning}
+        </p>
+        <QuestionSteps
+          steps={steps}
+          activeId={activeStepId ?? defaultStepId}
+          onSelect={setActiveStepId}
         />
-      ))}
+      </div>
 
-      {/* THE SUBBIE'S OWN QUESTIONS, open and named as theirs.
-          Rendered exactly like the open cards above — a plain ExpenseCardView
-          list, no Collapsible — because the defect this fixes was discoverability:
-          eleven answerable cards sat collapsed behind a heading saying we were
-          handling them, on rows with no hover, cursor, focus ring or chevron.
-          Gabriel, 10 Sep 2026: "I didn't even know they could be clicked!"
-
-          Long is fine. Eleven questions IS eleven questions, and a long page
-          beats an invisible one. */}
-      {yourCards.length > 0 ? (
-        <section
-          data-slot="your-questions"
-          className="flex flex-col gap-4 rounded-lg border border-border p-3"
-        >
-          <div>
-            <h2 className="font-medium">
-              {yourCards.length === 1
-                ? FORM_COPY.yoursHeadingOne
-                : FORM_COPY.yoursHeadingOther.replace(
-                    "{count}",
-                    String(yourCards.length),
-                  )}
-            </h2>
-            <p className="text-muted-foreground text-sm">
-              {FORM_COPY.yoursHelp}
-            </p>
-            {/* THE HELD TOTAL LIVES HERE NOW, and it has to: it spans both
-                statuses, and the bucket it used to sit in is unreachable in
-                production — so leaving it there deleted the figure from every
-                real screen. ⚠️ If `needs_review` ever becomes reachable, this
-                figure covers BOTH sections and must be split or moved to a
-                neutral position rather than left attributed to this one. */}
-            {form.heldTotalPence > 0 ? (
-              <p className="text-sm">
-                Held so far:{" "}
-                <span className="font-semibold tabular-nums">
-                  {formatPence(form.heldTotalPence)}
-                </span>
-              </p>
-            ) : null}
-          </div>
-          {yourCards.map((card) => (
-            <ExpenseCardView
-              key={card.id}
-              card={card}
-              values={valuesFor(card)}
-              onChange={(fieldId, value) => handleChange(card, fieldId, value)}
-              onSave={(draft) => {
-                void handleSave(draft);
-              }}
-            />
-          ))}
-        </section>
+      {/* Task 14 — spec §6.1's own order: "Anything else?" sits LAST of the
+          answerable cards, immediately before the excluded section, and never
+          inside a category group (it is cross-category by definition). Still
+          always open (`isAlwaysOpen`, unchanged) — see that function's own doc
+          for why: a collapsed one makes an hours answer write-once. */}
+      {anythingElseCard !== null ? (
+        <>
+          <Separator />
+          <ExpenseCardView
+            key={anythingElseCard.id}
+            card={anythingElseCard}
+            values={valuesFor(anythingElseCard)}
+            onChange={(fieldId, value) =>
+              handleChange(anythingElseCard, fieldId, value)
+            }
+            onSave={(draft) => {
+              void handleSave(draft);
+            }}
+            onSavePair={(confirm, amount) => {
+              void handleSavePair(confirm, amount);
+            }}
+            ledgerRows={ledgerRows}
+            ownership={ownership}
+          />
+        </>
       ) : null}
 
-      {heldCards.length > 0 ? (
-        <section
-          data-slot="held-expenses"
-          className="flex flex-col gap-2 rounded-lg border border-border p-3"
-        >
-          <div>
-            <h2 className="font-medium">{FORM_COPY.heldHeading}</h2>
-            <p className="text-muted-foreground text-sm">
-              {FORM_COPY.heldHelp}
-            </p>
-            {/* The second of the spec's TWO totals, which `buildExpenseForm`
-                computed and nothing rendered. Shown here, inside the held
-                section and under its own heading, so it can only be read as
-                "not in the total above" — never added to `draftTotalPence`,
-                which is the figure a return would carry. There is deliberately
-                no combined number (see `ExpenseForm.heldTotalPence`). Zero
-                earns no line: it means nothing held is quantifiable yet, and
-                "£0.00 still being checked" reads as a decided nil. */}
-            {/* ONLY when the section above did not already show it. The figure
-                spans both statuses, so rendering it twice would read as two
-                different held totals. */}
-            {form.heldTotalPence > 0 && yourCards.length === 0 ? (
-              <p className="text-sm">
-                Held so far:{" "}
-                <span className="font-semibold tabular-nums">
-                  {formatPence(form.heldTotalPence)}
-                </span>
-              </p>
-            ) : null}
-          </div>
-          {heldCards.map((card) => (
-            <Collapsible key={card.id}>
-              {/* AFFORDANCES, not decoration. This trigger shipped carrying
-                  layout classes only — no hover, no cursor, no focus ring, no
-                  chevron — while the EXCLUDED collapsible below it had an
-                  underline. The one bucket needing no action looked more
-                  interactive than the ones that did. */}
-              <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <span>{card.title}</span>
-                <span className="shrink-0 text-muted-foreground tabular-nums">
-                  {card.possiblePence !== null
-                    ? formatPence(card.possiblePence)
-                    : FORM_COPY.savedForChecking}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="pt-2">
-                <ExpenseCardView
-                  card={card}
-                  values={valuesFor(card)}
-                  onChange={(fieldId, value) =>
-                    handleChange(card, fieldId, value)
-                  }
-                  onSave={(draft) => {
-                    void handleSave(draft);
-                  }}
-                />
-              </CollapsibleContent>
-            </Collapsible>
-          ))}
-        </section>
-      ) : null}
-
+      {/* Rich's own screenshot: excluded groups get their own cards, with the
+          payments behind them and a way to put a wrong exclusion right —
+          never a bare list of title-and-amount. Still collapsed by default:
+          this is the one section with nothing outstanding. */}
+      {excludedCards.length > 0 ? <Separator /> : null}
       {excludedCards.length > 0 ? (
         <Collapsible data-slot="excluded-expenses">
           <CollapsibleTrigger className="text-muted-foreground text-sm underline underline-offset-4">
-            Not counted as expenses ({excludedCards.length})
+            {FORM_COPY.excludedHeading} ({excludedCards.length})
           </CollapsibleTrigger>
-          <CollapsibleContent className="pt-2">
-            <ul className="flex flex-col gap-1 text-sm">
-              {excludedCards.map((card) => (
-                <li key={card.id} className="flex justify-between gap-4">
-                  <span>{card.title}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {formatPence(card.statementTotalPence)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+          <CollapsibleContent className="flex flex-col gap-4 pt-2">
+            <p className="text-muted-foreground text-sm">
+              {FORM_COPY.excludedHelp}
+            </p>
+            {excludedCards.map((card) => (
+              <ExpenseCardView
+                key={card.id}
+                card={card}
+                values={valuesFor(card)}
+                onChange={(fieldId, value) =>
+                  handleChange(card, fieldId, value)
+                }
+                onSave={(draft) => {
+                  void handleSave(draft);
+                }}
+                onSavePair={(confirm, amount) => {
+                  void handleSavePair(confirm, amount);
+                }}
+                ledgerRows={ledgerRows}
+                ownership={ownership}
+              />
+            ))}
           </CollapsibleContent>
         </Collapsible>
       ) : null}
@@ -378,25 +830,93 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
             enough to move a fully-answered case on to authorisation. */}
         <Button
           onClick={() => {
-            // UNCHANGED, and deliberately so: re-reading server state is how a
-            // completed form reaches the all-answered branch that owns
-            // authorisation. This button files nothing.
+            // ⚠️ ENABLED, NOT DISABLED, deliberately. A disabled button tells
+            // the customer they are stuck without telling them why, and the
+            // reasons — one per outstanding card, however many that is — are
+            // off-screen. `router.refresh()` stays — that is
+            // how a completed form reaches the all-answered branch that owns
+            // authorisation, and this button files nothing. Moving focus
+            // turns the same information (count + highlighted cards) into an
+            // action instead.
             router.refresh();
-            // What was missing. With questions outstanding the refresh finds
-            // the same state and the screen used to say nothing at all, which
-            // reads as a dead button — see FORM_COPY.stillOutstandingOne.
-            setPressedWithOutstanding(yourCards.length > 0);
+            setPressedWithOutstanding(outstandingCards.length > 0);
+            // THE FIRST CARD STILL OWED, BY ITS ID — not "the first card on
+            // the page". There is no longer a section holding only the
+            // outstanding cards (they sit in their categories, beside answered
+            // siblings), so the target has to be named rather than positional.
+            // Matched by reading `data-card-id` instead of building a selector
+            // from it: a card id is a merchant key and can carry spaces and
+            // quotes, which would need escaping in a selector string.
+            //
+            // Then its ACTUAL question control — never its first focusable
+            // element. `ExpenseCardView` renders a "See the N payments"
+            // disclosure `<button>` BEFORE the field controls, and a
+            // production group always has at least one line, so an unscoped
+            // selector lands there on every real card, not on anything the
+            // customer can answer. `data-slot="field"` is carried only by
+            // `FieldRow`'s own `<Field>`, so it reaches past that disclosure.
+            // `[role="radio"]` is required because Base UI's radio puts that
+            // role on a `<span>`, never on the hidden native `<input>`.
+            // `focus()` rather than `scrollIntoView()`: it scrolls too, and
+            // unlike a scroll it also works for someone using a keyboard or a
+            // screen reader, who get nothing from a scroll alone.
+            //
+            if (firstOutstandingCard !== null) {
+              const root = cardsRef.current;
+              const cards =
+                root?.querySelectorAll<HTMLElement>("[data-card-id]") ?? [];
+              let focused = false;
+              for (const el of cards) {
+                if (el.getAttribute("data-card-id") !== firstOutstandingCard.id)
+                  continue;
+                const control = el.querySelector<HTMLElement>(
+                  '[data-slot="field"] :is(input, select, button, [role="radio"], [role="combobox"])',
+                );
+                if (control) {
+                  control.focus();
+                  focused = true;
+                }
+                break;
+              }
+              // ⚠️ TWO WAYS THE CARD YIELDS NO CONTROL, and this covers both.
+              // A subbie can collapse the category by hand, and Base UI then
+              // unmounts the card entirely; OR the card is mounted and simply
+              // has no answerable field, which is what `askedBelow` marks — a
+              // rescued group whose apportionment the RUNNER asks, below this
+              // component. Either way the press would do visibly nothing,
+              // which is the dead-button report this focus move exists to
+              // answer, so the test is "did we actually focus a control",
+              // never "is the card in the DOM". Fall back to that category's
+              // own trigger: one keystroke from the work, and it scrolls
+              // there.
+              // Positional, but over the list this component just rendered in
+              // this order into this container, so the index is exact.
+              if (!focused) {
+                const index = categories.findIndex(
+                  ([category]) =>
+                    category === firstOutstandingCard.presentationCategory,
+                );
+                root
+                  ?.querySelectorAll<HTMLElement>(
+                    '[data-slot="category-group"]',
+                  )
+                  [index]?.querySelector<HTMLElement>(
+                    ':scope > [data-slot="collapsible-trigger"]',
+                  )
+                  ?.focus();
+              }
+            }
           }}
         >
           {FORM_COPY.confirm}
         </Button>
-        {pressedWithOutstanding ? (
+        {showOutstanding ? (
           <p role="status" className="text-sm font-medium">
-            {yourCards.length === 1
+            {outstandingCards.length === 1
               ? FORM_COPY.stillOutstandingOne
               : FORM_COPY.stillOutstandingOther.replace(
                   "{count}",
-                  String(yourCards.length),
+                  String(outstandingCards.length),
                 )}
           </p>
         ) : null}

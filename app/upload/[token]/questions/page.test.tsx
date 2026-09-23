@@ -11,8 +11,12 @@
  * speak only to what this page decides.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorize/types";
+import type { JourneyArtifacts } from "@/lib/journey/stations";
+import type { CaseProposals } from "@/lib/live-questions/case-proposals";
 
 const state = vi.hoisted(() => ({
   leadId: "lead-from-token" as string | null,
@@ -22,6 +26,26 @@ const state = vi.hoisted(() => ({
     string | null
   > | null,
   taxonomySignedOff: true,
+  stepped: false,
+  /**
+   * `PAPER_POST_FLOW_ENABLED`, which the ending's Next needs ALONGSIDE
+   * `stepped`: `/upload/<token>/return` gates on both, so a Next offered on the
+   * journey flag alone sent a finished subbie to a hard 404 (fixed 16 Sep 2026).
+   * Default FALSE, matching the unset env every other suite in this repo runs
+   * under, so a test that wants the Next has to ask for both flags by name.
+   */
+  paperPost: false,
+  /**
+   * The stored answers `deriveReviewSurface` scopes and then builds questions
+   * from. Empty by default, which is the state every pre-existing test in this
+   * file was written against: nothing answered, so every unconditional question
+   * is outstanding and the page never reaches its ending.
+   */
+  answers: [] as unknown[],
+  // Annotated with the real type rather than a hand-kept copy of its fields:
+  // a structural cast cannot drift loudly, which is how three sibling files
+  // silently lost the ability to represent a subbie who skipped the CIS step.
+  artefacts: null as JourneyArtifacts | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -29,7 +53,15 @@ const notFound = vi.hoisted(() =>
     throw new Error("NEXT_NOT_FOUND");
   }),
 );
-vi.mock("next/navigation", () => ({ notFound }));
+// Distinguishable from notFound's throw so a test can assert WHICH one fired,
+// and carries the target in the message so a wrong destination fails loudly
+// rather than merely "some redirect happened".
+const redirectMock = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
 
 vi.mock("@/config/expense-categories", async (importOriginal) => {
   const actual =
@@ -42,6 +74,35 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
   };
 });
 
+vi.mock("@/config/token-journey", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/token-journey")>();
+  return {
+    ...actual,
+    get TOKEN_JOURNEY_STEPPED() {
+      return state.stepped;
+    },
+  };
+});
+
+vi.mock("@/config/paper-post", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/paper-post")>();
+  return {
+    ...actual,
+    get PAPER_POST_FLOW_ENABLED() {
+      return state.paperPost;
+    },
+  };
+});
+
+// The rail's own artefact read: distinct from every other store this page
+// consults, and defaults to `null` so the pre-existing tests below (which
+// never set it) see exactly the same `unreadable`-rail behaviour they always
+// have, with the Task 8 guard doing nothing for a null read.
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
+}));
+
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
 );
@@ -53,26 +114,38 @@ const taxYearFor = vi.hoisted(() =>
   vi.fn(async (_leadId: string) => null as string | null),
 );
 vi.mock("@/lib/leads/store", () => ({
-  getLeadStore: () => ({ taxYearFor }),
+  // `nameFor` is read by the journey header this page now renders above the rail.
+  getLeadStore: () => ({ taxYearFor, nameFor: async () => "Dave Smith" }),
+}));
+
+// The station-visit door: records that a lead opened this page, independent of
+// any artefact it may go on to create.
+vi.mock("@/lib/events/station-visit", () => ({
+  recordStationVisit: vi.fn(),
 }));
 
 const listMethodLocks = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 const listVehicles = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
-    listAnswers: async () => [],
+    listAnswers: async () => state.answers,
     listAnswerScopes: async () => state.scopes,
     listMethodLocks,
     listVehicles,
   }),
 }));
 
-// No categorised batch — which is the state a real subbie is in for the first
-// minutes after uploading, and the one where the UNCONDITIONAL questions are
-// the whole form. That is exactly what "everything doable with the token"
-// has to cover.
+// Default: no categorised batch — which is the state a real subbie is in for
+// the first minutes after uploading, and the one where the UNCONDITIONAL
+// questions are the whole form. That is exactly what "everything doable with
+// the token" has to cover. A `vi.fn()` rather than a fixed async function so
+// the Task 5 "blocked family" test below can override just its own return
+// value.
+const loadCaseProposals = vi.hoisted(() =>
+  vi.fn(async (): Promise<CaseProposals> => ({ kind: "none" as const })),
+);
 vi.mock("@/lib/live-questions/case-proposals", () => ({
-  loadCaseProposals: async () => ({ kind: "none" as const }),
+  loadCaseProposals,
 }));
 
 // Chrome and heavy children stubbed to their contract: what ownership proof
@@ -98,15 +171,35 @@ vi.mock("@/components/dashboard/MissingMerchantsNotice", () => ({
 vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     ownership,
+    presentation,
   }: {
     ownership: { kind: string; token?: string };
+    presentation?: string;
   }) => (
     <div
       data-testid="expense-form"
       data-kind={ownership.kind}
       data-token={ownership.token ?? ""}
+      data-presentation={presentation ?? "cards"}
     />
   ),
+  statementSweepCards: (form: {
+    cards: readonly {
+      id: string;
+      status: string;
+      askedBelow: boolean;
+      fields: readonly { questionId: string | null }[];
+    }[];
+  }) =>
+    form.cards.filter(
+      (card) =>
+        card.id !== "additional_expenses" &&
+        card.status === "needs_answer" &&
+        !card.askedBelow &&
+        !card.fields.some((field) =>
+          field.questionId?.startsWith("confirm_batch:"),
+        ),
+    ),
 }));
 vi.mock("@/components/dashboard/QuestionRunner", () => ({
   LiveQuestionsFlow: ({
@@ -127,6 +220,7 @@ vi.mock("@/components/upload/NextStepsPanel", () => ({
   NextStepsPanel: () => <div data-testid="next-steps" />,
 }));
 
+import { recordStationVisit } from "@/lib/events/station-visit";
 import TokenQuestionsPage from "./page";
 
 async function renderPage(token = "tok-good") {
@@ -135,39 +229,138 @@ async function renderPage(token = "tok-good") {
   );
 }
 
+/**
+ * Task 7, 15 Sep 2026, added `ParseProgressList` to this page for the first
+ * time — see the module doc note on that mount. It polls
+ * `/api/upload/parse-status` on mount, so every test now needs a stubbed
+ * `fetch`, the same pattern `app/upload/[token]/bank/page.test.tsx` already
+ * uses. Defaulting to a rejection keeps every PRE-EXISTING test in this file
+ * seeing exactly the page it saw before that mount: the list renders nothing
+ * on a failed fetch.
+ */
+const fetchMock = vi.fn();
+
 beforeEach(() => {
   state.leadId = "lead-from-token";
   state.taxYear = "2025/26";
   state.scopes = new Map();
   state.taxonomySignedOff = true;
+  state.stepped = false;
+  state.paperPost = false;
+  state.answers = [];
+  state.artefacts = null;
   notFound.mockClear();
+  redirectMock.mockClear();
   findLeadForUnexpiredToken
     .mockReset()
     .mockImplementation(async () => state.leadId);
   taxYearFor.mockReset().mockImplementation(async () => state.taxYear);
   listMethodLocks.mockClear();
   listVehicles.mockClear();
+  loadCaseProposals.mockReset().mockResolvedValue({ kind: "none" as const });
+  vi.mocked(recordStationVisit).mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
-  it("renders the question cards for the token holder", async () => {
+  it("renders the interview without mounting the statement sweep beside it", async () => {
     await renderPage();
-    expect(screen.getByTestId("expense-form")).toBeTruthy();
+    expect(screen.getByTestId("runner")).toBeTruthy();
+    expect(screen.queryByTestId("expense-form")).toBeNull();
   });
 
-  it("hands both surfaces the TOKEN ownership proof, never a session one", async () => {
+  it("shows high-confidence merchants as one batch before individual statement cards", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "screwfix",
+            exampleDescription: "SCREWFIX",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "SCREWFIX",
+                moneyOutPence: 12_500,
+              },
+            ],
+            totalPence: 12_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileNames: ["march.pdf"],
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("Check your statement spending")).toBeTruthy();
+    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
+      "confirm_batch",
+    );
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+  });
+
+  it("shows lower-confidence merchants as individual sweep cards", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "local-shop",
+            exampleDescription: "LOCAL SHOP",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "LOCAL SHOP",
+                moneyOutPence: 12_500,
+              },
+            ],
+            totalPence: 12_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "medium",
+            reason: "Likely work materials.",
+          },
+        }),
+      ],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileNames: ["march.pdf"],
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.getByTestId("expense-form").getAttribute("data-presentation"),
+    ).toBe("sweep");
+    expect(screen.queryByTestId("runner")).toBeNull();
+  });
+
+  it("hands the active interview the TOKEN ownership proof, never a session one", async () => {
     // ⛔ The whole point. A session proof here would be unusable (there is no
     // session) and a lead id would be a caller-assertable claim.
     await renderPage();
 
-    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
-      "token",
-    );
-    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
-      "tok-good",
-    );
     expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
       "token",
     );
@@ -223,6 +416,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
+  it("shows the retry state when the token read throws", async () => {
+    findLeadForUnexpiredToken.mockRejectedValueOnce(
+      new Error("temporary token lookup failure"),
+    );
+
+    await renderPage();
+
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  });
+
   it("404s when the taxonomy sign-off is withdrawn", async () => {
     // Spec §12: the flow refuses outright. Every question here is phrased in
     // Aaron's nine categories, so asking at all while the taxonomy is unsigned
@@ -269,5 +472,425 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     await renderPage();
 
     expect(screen.queryByTestId("next-steps")).toBeNull();
+  });
+
+  /**
+   * THE ENDING, WHICH IS DIFFERENT IN THE TWO WORLDS.
+   *
+   * With the stepped journey on, `/upload/<token>/return` exists and is where
+   * the price, the card and the authorisation live, so the ending is a Next to
+   * it. With it off, that route does not exist at all and the sign-in panel is
+   * genuinely the only door onward — shipping the Next in that world would be a
+   * button to a 404.
+   */
+  describe("the ending", () => {
+    /**
+     * Every unconditional question answered, so `buildQuestions` comes back
+     * empty and the page reaches its ending at all.
+     *
+     * `use_of_home_hours: 10` is below the 25-hour simplified-expenses floor,
+     * which is what keeps the conditional `use_of_home_months` question from
+     * being generated and leaving the form outstanding.
+     */
+    const EVERYTHING_ANSWERED: unknown[] = [
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ];
+
+    it("sends a finished subbie to the return step, and offers no sign-in", async () => {
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      // ⚠️ THE DESTINATION IS THE REQUIREMENT, so it is the href that is
+      // asserted and not merely that a control called "Next" exists. A button
+      // pointing at the wrong step reads identically on screen.
+      const next = screen.getByRole("link", { name: /next/i });
+      expect(next.getAttribute("href")).toBe("/upload/tok-good/return");
+      // One door onward, never two: the sign-in panel offered the dashboard as
+      // the only route to a price, and there is now a nearer one.
+      expect(screen.queryByTestId("next-steps")).toBeNull();
+    });
+
+    it("keeps the full expense review available after every question is answered", async () => {
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.getByText("Review and change your expenses")).toBeTruthy();
+      expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
+        "cards",
+      );
+    });
+
+    it("keeps the sign-in panel, and offers NO return link, while the stepped journey is off", async () => {
+      // `/upload/<token>/return` 404s in this world (the page's own flag gate),
+      // so a Next to it would be a control that goes nowhere.
+      state.stepped = false;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.getByTestId("next-steps")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    });
+
+    it("offers NO return link while the PAPER-POST flow is closed, even with the stepped journey on", async () => {
+      // ⛔ THE DEFECT THIS EXISTS FOR (16 Sep 2026). The Next used to be gated on
+      // `TOKEN_JOURNEY_STEPPED` ALONE, but `/upload/<token>/return` needs
+      // `PAPER_POST_FLOW_ENABLED` too — and that flag is default-closed. So a
+      // subbie who had answered everything was sent from their ONLY link to a
+      // hard 404, with the sign-in panel suppressed as well because the stepped
+      // branch had already been taken. Both halves are asserted: no Next, AND
+      // the panel is back, so they are not left with nothing at all.
+      state.stepped = true;
+      state.paperPost = false;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+      expect(screen.getByTestId("next-steps")).toBeTruthy();
+    });
+
+    it("names the step rather than promising the return, because the destination may still be processing", async () => {
+      // ⛔ THE COPY IS THE REQUIREMENT, so the words are asserted and not merely
+      // that a control exists. `loadCaseFigure` has outcomes this page cannot
+      // see: `awaiting_processing` is reachable whenever a batch is
+      // uncategorised or nothing reconciled, and this page proceeds with
+      // `proposals = []` and takes the all-answered branch anyway. The subbie
+      // then presses Next and reads "We're still reading your statements" — so
+      // "Next you'll see the return we've prepared for you" was a promise the
+      // destination could not keep, and for a batch whose parses all failed it
+      // never keeps it.
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+
+      await renderPage();
+
+      // The promise must be gone...
+      expect(screen.queryByText(/return we've prepared for you/i)).toBeNull();
+      expect(screen.queryByText(/next you'll see/i)).toBeNull();
+      // ...and what replaces it must name the step rather than assert it is ready.
+      expect(
+        screen.getByText(/the last step is your self assessment return/i),
+      ).toBeTruthy();
+    });
+  });
+
+  it("records a questions station visit for the resolved lead", async () => {
+    await renderPage();
+
+    expect(recordStationVisit).toHaveBeenCalledWith(
+      "lead-from-token",
+      "questions",
+    );
+  });
+
+  it("records nothing when the token resolves no lead", async () => {
+    state.leadId = null;
+
+    await expect(renderPage("tok-bogus")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Task 5 of the 2026-09-15 "partial categorisation" plan: the token door's
+   * own confirmation surface must carry the same disclosure the dashboard
+   * door does, pointing back at this journey's OWN re-upload page.
+   */
+  it("tells the subbie a document family was blocked, linking back to the token's own bank-statement door", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileNames: ["march.pdf"],
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.getByText(/some of your documents could not be used/i),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: /send them to us again/i });
+    expect(link.getAttribute("href")).toBe(
+      "/upload/tok-good/cis#bank-statements",
+    );
+  });
+
+  /**
+   * FIX 3, 15 Sep 2026. `ParseProgressList`'s own `BlockedDocumentsNotice`
+   * mount reads a DIFFERENT source (`progress.blockedFamilies`, off this
+   * page's own poll) than the page's own mount (`loaded.blockedFamilies`,
+   * off `loadCaseProposals`) — deliberately given a DIFFERENT blocked family
+   * here, so a duplicate notice would also disagree with the page's own one,
+   * not merely repeat it.
+   */
+  it("renders exactly one blocked-documents notice, even though ParseProgressList's own poll could disagree", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
+      batchId: "batch-1",
+      fileNames: ["march.pdf"],
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+          blockedFamilies: [{ source: "bank", reason: "broken" }],
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    // Waits on the GROUP HEADING rather than the filename: this step mounts
+    // the list collapsed (21 Sep 2026), so the name is behind a disclosure
+    // while the heading is not. The assertion below is what this test is
+    // actually about and is unchanged.
+    await waitFor(() =>
+      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
+    );
+    expect(
+      screen.getAllByText(/some of your documents could not be used/i),
+    ).toHaveLength(1);
+  });
+
+  it("renders no blocked-documents notice when nothing was blocked", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: [],
+      blockedFamilies: [],
+      batchId: "batch-1",
+      fileNames: ["march.pdf"],
+      fileCount: 6,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
+    });
+
+    await renderPage();
+
+    expect(
+      screen.queryByText(/some of your documents could not be used/i),
+    ).toBeNull();
+  });
+
+  /**
+   * Task 7, 15 Sep 2026: *"I should not be able to add documents at this
+   * stage. Right now, it has the same upload form as the Bank documents
+   * step."* (Gabriel, staging.) `StatementUploadForm` is not even imported
+   * by this page, so the file-input check is the assertion that actually
+   * matters — a page that merely lacked the mocked form component could
+   * still smuggle in a raw `<input type="file">`.
+   */
+  it("renders no file input", async () => {
+    await renderPage();
+
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  /**
+   * `ParseProgressList` renders its coverage card whenever it is handed a
+   * `taxYear`, and nowhere else — this page resolves the lead's tax year at
+   * the top of the function but was never passing it down, so the card was
+   * silently absent here while the Documents step (which does pass it) kept
+   * it. Needs a populated progress response first: with the default rejected
+   * fetch, `ParseProgressList` returns null before it ever computes coverage,
+   * which would make this test pass for the wrong reason.
+   */
+  it("hands the lead's tax year to the document list, so the coverage card renders", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          // `statementCoverage` only produces a card for a file with a
+          // proven period (`state: "read"` plus both period dates) — a file
+          // with neither leaves `coverage` null regardless of `taxYear`, so
+          // both are needed here to exercise the path this test is about.
+          files: [
+            {
+              name: "march.pdf",
+              state: "read",
+              family: "bank",
+              periodStart: "2025-05-01",
+              periodEnd: "2025-05-31",
+            },
+          ],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    // The card is ParseProgressList's own; it sets this section's aria-label
+    // FROM the taxYear prop, so asserting the label keeps this test about the
+    // wiring defect (the prop never reached the mount) and lets
+    // ParseProgressList's own suite own how the card itself renders.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Statement coverage for 2025/26" }),
+      ).toBeTruthy(),
+    );
+  });
+
+  /**
+   * ⚠️ COLLAPSED HERE, NEVER ABSENT (21 Sep 2026). This test used to assert
+   * the filename outright, and the collapse would have turned it green again
+   * had it simply been deleted or softened to "renders the list" — so it now
+   * asserts the stronger version of what it always meant: the step still says
+   * what we hold, and the names are one click away rather than gone. The two
+   * halves are the point; either alone passes under a wrong implementation
+   * (removing the list entirely passes a heading-only check if the heading
+   * came from somewhere else, and a hard-coded open list passes the second).
+   */
+  it("shows what it holds behind a collapsed group, names one click away", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        progress: {
+          files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          read: 1,
+          total: 1,
+          spendLines: 3,
+          merchants: 2,
+          categorised: "done",
+          restarted: false,
+        },
+      }),
+    } as Response);
+
+    await renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
+    );
+    expect(screen.queryByText("march.pdf")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /toggle bank statements/i }),
+    );
+    expect(screen.getByText("march.pdf")).toBeTruthy();
+  });
+
+  /**
+   * Task 8 navigation rule, on this page's own station (`questions`) — the
+   * LAST built station, so this is the one page the guard can actually send a
+   * subbie AWAY FROM (a request for `questions` while the position has not
+   * reached it yet), never one it redirects INTO wrongly: the target is
+   * always the real position, never a hardcoded later station.
+   */
+  describe("the step-ahead/step-behind navigation guard", () => {
+    it("redirects to the review step when the position has not reached questions yet", async () => {
+      state.stepped = true;
+      // Nothing categorised yet, so the position stays at `ai_review` — one
+      // station behind this page's own `questions`.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-good/review",
+      );
+    });
+
+    /**
+     * FIX 2, 15 Sep 2026. `recordStationVisit` moved BELOW the redirect check
+     * in page.tsx: `redirect()` throws, so recording first (as this page used
+     * to) still wrote a `questions` visit for a request the guard bounced
+     * away — inflating the drop-off metric this call exists to produce, in
+     * the direction that looks like success. Mutation-checked: reverting the
+     * call to above the redirect in page.tsx makes this test fail.
+     */
+    it("records no questions station visit when the guard redirects the request away", async () => {
+      state.stepped = true;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
+      expect(recordStationVisit).not.toHaveBeenCalled();
+    });
+
+    it("serves the questions step when the position has already moved past it", async () => {
+      state.stepped = true;
+      // A recorded declaration puts the position at `form`, past `questions` —
+      // going back to check an earlier answer is legitimate.
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 1,
+        answerCount: 1,
+        declarationCount: 1,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("runner")).toBeTruthy();
+    });
+
+    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+      state.stepped = false;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 1,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
+      await renderPage();
+      expect(redirectMock).not.toHaveBeenCalled();
+    });
   });
 });

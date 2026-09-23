@@ -1,44 +1,40 @@
-import { Check } from "lucide-react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
+import { notFound, redirect } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { Badge } from "@/components/ui/badge";
-import { CaseProgress } from "@/components/upload/CaseProgress";
-import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { caseStageFrom } from "@/lib/case-status/progress";
+import { CisStepBody } from "@/components/upload/CisStepBody";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { recordStationVisit } from "@/lib/events/station-visit";
+import { loadJourneyHeader } from "@/lib/journey/header";
+import {
+  furthestPosition,
+  journeyStationsFrom,
+  positionFromArtifacts,
+  stepPathFor,
+} from "@/lib/journey/stations";
+import { getLeadStore } from "@/lib/leads/store";
+import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Upload your CIS documents — Quibo",
+  // ⚠️ ALL THREE FAMILIES AGAIN SINCE 22 SEP 2026, matching /upload/[token]/cis.
+  // The identity questions (UTR, NI number) left this page on 10 Sep 2026 and
+  // have not come back; the bank statements left on 14 Sep 2026 and HAVE, along
+  // with credit card statements. A CIS-only title is the kind of copy this
+  // repo's corrections list exists to catch: it describes a page that stopped
+  // existing, and it is the first thing a subbie sees in their browser tab.
+  title: "Send us your paperwork | Quibo",
   description:
-    "Securely send Quibo your UTR, National Insurance number and CIS statements.",
+    "Securely send Quibo your CIS, bank and card statements on your own private link.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
-
-// Friendly, reassuring panel for an expired or already-used link (not a 404 — the link
-// was real, so we explain rather than alarm). A genuinely unknown token 404s instead.
-function MessagePanel({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-      {/* Decorative brandmark — aria-hidden, since {title} states the outcome. */}
-      <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
-        <Check aria-hidden className="size-5" strokeWidth={3} />
-      </span>
-      <h2 className="mt-4 text-xl font-bold">{title}</h2>
-      <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-        {body}
-      </p>
-    </div>
-  );
-}
 
 export default async function UploadPage({
   params,
@@ -53,20 +49,123 @@ export default async function UploadPage({
 
   // "Where is my case?" — the gap Aaron raised on 3 Jul 2026. Resolved through
   // `findLeadForUnexpiredToken`, which deliberately ignores `submitted_at`: the
-  // subbie most in need of this panel is the one who has ALREADY submitted, and
+  // subbie most in need of this rail is the one who has ALREADY submitted, and
   // resolveToken reports them as `used`.
   //
-  // Null at any step means no panel, never a default one. An unreadable count
+  // Null at any step means no rail, never a default one. An unreadable count
   // set would render as "we're waiting for your documents", which to someone who
   // uploaded last week reads as though we lost them.
   const progressLeadId =
     result.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
-  const artefacts = progressLeadId
+
+  const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
-  const stage = artefacts ? caseStageFrom(artefacts) : null;
+  // Read for the SAME reasons /upload/[token]/cis reads them, now that this page
+  // renders the same consolidated card: the tax year labels the coverage strip,
+  // and persisted bank statements are what let the card's send button open for a
+  // returning subbie who has already sent them and only wants to add a CIS one.
+  const taxYear = progressLeadId
+    ? await getLeadStore().taxYearFor(progressLeadId)
+    : null;
+  const bankStatementsReceived = progressLeadId
+    ? await hasPersistedBankStatements(getBankStatementStore(), progressLeadId)
+    : false;
+  // Null without a lead (an expired token), which is the one case where there is
+  // nobody to greet and no figure to quote.
+  const header = progressLeadId
+    ? await loadJourneyHeader(progressLeadId)
+    : null;
+
+  // ⛔ THE REDIRECTOR IS THE WHOLE POINT OF THE STEPPED JOURNEY. Every link we
+  // have ever sent points at /upload/<token>: the estimate page's onward button,
+  // `lib/leads/return-link.ts`'s SMS, and every WhatsApp message to an imported
+  // lead. So this page stops being a screen and becomes the one door that knows
+  // where a subbie actually is.
+  //
+  // ⚠️ ONLY WITH ARTEFACTS IN HAND. An expired token has no step to send anyone
+  // to, and an unreadable count set must not be guessed at: both fall through to
+  // the panel below, which is what they already do today.
+  if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const position = positionFromArtifacts(artifacts);
+    // ⚠️ `form` NOW HAS A PAGE — Stage 4's /upload/<token>/return — so the
+    // fallback below is no longer the ordinary route for a finished subbie. It
+    // is still reached, which is why it stays: `stepPathFor` returns null for
+    // every station while the stepped journey is OFF, and this whole block only
+    // runs when it is on... except for `estimate`, which `positionFromArtifacts`
+    // never returns. So in practice the fallback covers the stepped world's
+    // remaining null, and the questions step's terminal panel is the honest
+    // landing place if one ever appears.
+    //
+    // ⛔ REACHING `/return` IS NOT EVIDENCE THE FIGURE IS FINISHED. The position
+    // moves to `form` on ONE answered question, so that page gates on the figure
+    // itself and sends an unfinished case back to `/questions`. Do not add a
+    // figure check here as well: two copies would drift.
+    const href =
+      stepPathFor(position, token, {
+        stepped: true,
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      }) ??
+      stepPathFor("questions", token, {
+        stepped: true,
+        formReachable: PAPER_POST_FLOW_ENABLED,
+      });
+    if (href) redirect(href);
+  }
+
+  // Records that the step was opened, which no artefact can show. A subbie who
+  // opens this page and uploads nothing is otherwise indistinguishable from one
+  // who never clicked their link, and that gap is the drop-off signal itself.
+  //
+  // ⛔ REACHED ONLY WHEN THE REDIRECT ABOVE DID NOT FIRE. `redirect()` throws,
+  // so once the stepped journey is on this line only runs for a token whose
+  // artefacts could not place it anywhere (expired, no lead, unreadable) —
+  // never for a subbie who was actually sent onward to /bank, /review or
+  // /questions. Recording a Documents visit for every arrival regardless of
+  // destination would corrupt the very drop-off metric this station-visit call
+  // exists to produce, in the direction that looks like success.
+  if (progressLeadId) await recordStationVisit(progressLeadId, "documents");
+
+  // `unreadable` when a lead exists but the counts failed, so the rail draws
+  // nothing rather than claiming we are still waiting for documents.
+  const knowledge = progressLeadId
+    ? artifacts
+      ? ({ kind: "known", artifacts } as const)
+      : ({ kind: "unreadable" } as const)
+    : ({ kind: "no_lead" } as const);
+  // THE PAGE PARTICIPATES, exactly as the calculator's rail already does, so
+  // standing on the CIS step lights that station even before anything arrives.
+  // `furthestPosition` takes the later of the two, so the rail still never
+  // walks backwards for a subbie whose artefacts are already ahead.
+  //
+  // ⛔ NO `here` OPTION HERE, AND THAT IS NOT AN INCONSISTENCY WITH THE STATION
+  // PAGES — DO NOT TIDY IT UP. This rail can only ever render with
+  // `TOKEN_JOURNEY_STEPPED` OFF: the redirector above leaves for a real station
+  // page whenever the flag is on and we hold artefacts, and `stations` is
+  // computed only when we hold artefacts. So a `here` would have zero effect on
+  // the stepped journey and 100% of its effect on live production, where there
+  // is no one-page-per-station journey for it to be true about. It pinned the
+  // current marker to Documents, which showed a returning subbie who had
+  // already sent CIS statements AND bank statements the caption "Send us your
+  // CIS statements for the tax year" — the exact untruth this module's own doc
+  // comment exists to prevent. The artefacts are the only honest answer in the
+  // un-stepped world.
+  //
+  // `nav.here` below is a DIFFERENT field with a different job: it suppresses
+  // the rail's self-link to the page being drawn, which is correct on any page.
+  const stations = artifacts
+    ? journeyStationsFrom(
+        knowledge,
+        furthestPosition("documents", positionFromArtifacts(artifacts)),
+        {
+          formReachable: PAPER_POST_FLOW_ENABLED,
+          stepped: TOKEN_JOURNEY_STEPPED,
+          nav: { kind: "token", token, here: "documents" },
+        },
+      )
+    : null;
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -78,136 +177,45 @@ export default async function UploadPage({
 
       <Navbar />
 
-      <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-          >
-            Secure upload
-          </Badge>
-          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Send us your CIS documents
-          </h1>
-          {/* NB "one-time" was true when the page only carried the single-use CIS
-              submission; the bank-statement section below is repeatable, so the copy
-              now promises privacy rather than a single use it no longer has. */}
-          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            This is your own private link. Add your details, your CIS statements
-            and your bank statements below, and we&apos;ll check your refund.
-          </p>
-        </div>
-      </section>
+      {/* ⚠️ THE CONSOLIDATED CARD, IN BOTH WORLDS SINCE 22 SEP 2026. This page
+          used to render a CIS-only form and point onward to a separate
+          /upload/[token]/bank page, so production's Documents station was two
+          pages while staging's was one, and a subbie could not hand over all
+          three file families in a single go. `CisStepBody` now has one layout;
+          what the flag still decides is only where this page points afterwards,
+          and that is computed here, where the flag actually is.
 
-      <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
-        {/* Above the forms on purpose: someone returning to this link is here to
-            find out where their case stands, not to upload again. Absent
-            entirely when the stage could not be established — see the null
-            handling above. */}
-        {stage && (
-          <div className="mb-10">
-            <CaseProgress stage={stage} />
-          </div>
-        )}
-
-        {/*
-          The per-file detail under the coarse stage: which statements we have read,
-          how many payments we found, and how many merchants they grouped into. It is
-          also where a subbie is told an AI does that reading and that the check is
-          theirs — the upload consent line says only "store and check", so this
-          screen carries the disclosure.
-
-          GATED EXACTLY LIKE THE BANK-STATEMENT SECTION BELOW (`!== "expired"`), and
-          NOT on `valid` alone. `resolveToken` reports `used` once the CIS submission
-          is claimed, and that subbie — the one who has already handed over their
-          identity and statements — is the likeliest person to be watching this. The
-          route behind it resolves the lead through `findLeadForUnexpiredToken`,
-          which deliberately ignores `submitted_at`, so it answers for a `used`
-          token; gating the list on `valid` would have hidden it from precisely the
-          person it was built for.
-
-          It renders nothing at all until it has something true to say — including
-          when no batch has been uploaded yet — so it needs no second state check.
-        */}
-        {result.status !== "expired" && (
-          <div className="mb-10">
-            <ParseProgressList token={token} />
-          </div>
-        )}
-
-        {/*
-          ⚠️ THE IDENTITY FORM IS GONE FROM HERE — 10 Sep 2026, and this is the change
-          the whole redirect depends on. This page used to LEAD with
-          `CisUploadForm`: UTR, NI number, date of birth, address. Every captured subbie
-          now lands here immediately after giving their name and phone, so that form
-          would have put the highest-friction question in the product at the highest-
-          intent moment of the journey — and a subbie rarely has their UTR to hand.
-
-          Identity is not deleted, it MOVED, and it moved to where the dashboard path
-          already asks it: prepare-return, AFTER payment. Gabriel, 10 Sep 2026: "Save
-          the UTR and National Insurance form for last to help convert users."
-
-          ⛔ `CisUploadForm` ITSELF IS NOT DELETED. It is still the identity-bearing
-          submission reached from the lead-form/WhatsApp journey, and it is the only
-          thing that claims the token. Check its other call sites before touching it.
-        */}
-        {result.status === "valid" ? (
-          // Files only, proved by the token: no identity, and the token is NOT spent,
-          // so this link keeps working and the subbie can come back to it.
-          <CisStatementUploadForm
-            ownership={{ kind: "token", token }}
-            // One page, so there is no next step to advance to and nothing to skip
-            // past — both callbacks are the same no-op the page's own layout replaces.
-            onDone={() => {}}
-            onSkip={() => {}}
-          />
-        ) : result.status === "expired" ? (
-          <MessagePanel
-            title="This link has expired"
-            body="For your security, upload links only last a few days. Ask Quibo for a fresh one and we'll sort it."
-          />
-        ) : (
-          <MessagePanel
-            title="Thanks — we've already got your documents"
-            body="This link has already been used. If you think something's missing, just message Quibo."
-          />
-        )}
-
-        {/*
-          Bank statements — the SAME link, a second and independent submission.
-
-          Shown for `valid` AND `used`, and deliberately not for `expired`. Single-use
-          is a property of the CIS submission (it carries UTR/NI/DOB and is claimed
-          atomically), not of the link: bank statements are explicitly repeatable, one
-          batch per account. So a subbie who has already sent their CIS documents must
-          still be able to send statements through the link they were given, rather
-          than being told the door is shut and needing a fresh one nobody knows to mint.
-          Expiry is what bounds this, and it applies to both halves.
-
-          This is why it lives on the existing link rather than a second one: on live,
-          46 of 47 minted links expired unused, so asking this cohort to complete two
-          separate web journeys would multiply the drop-off rather than fix the gap.
-        */}
-        {result.status !== "expired" && (
-          <div className="border-border mt-10 border-t pt-10">
-            <StatementUploadForm ownership={{ kind: "token", token }} />
-          </div>
-        )}
-
-        {/*
-          REMOVED (28 Aug 2026): the footnote sign-in line that used to sit here.
-          It offered to "follow your claim without this link" via a /signup link
-          — friction (typing an address we already hold) and, once a successful
-          CIS upload renders NextStepsPanel above with its own one-tap sign-in
-          button, a second, competing prompt on the same page. Two routes onward
-          is worse than one; NextStepsPanel is now the only door.
-        */}
-
-        <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
-          Your details are encrypted and only used to check your CIS refund.
-          Never share this link with anyone else.
-        </p>
-      </section>
+          ⛔ NO `reviewHref`, ON EITHER SIDE OF THE FLAG, AND THAT IS NOT AN
+          OVERSIGHT. /review 404s while the flag is off; and while it is on, the
+          redirector above has already sent anyone with placeable artefacts to a
+          real station page, so this line is reached only for a token whose
+          artefacts could not place it anywhere (expired, no lead, unreadable) —
+          precisely the case that has nothing for a review step to show. The
+          card stays put and shows its own acknowledgement instead. */}
+      <CisStepBody
+        token={token}
+        status={result.status}
+        stations={stations}
+        header={header}
+        statementBatchReceived={bankStatementsReceived}
+        taxYear={taxYear}
+        // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH: one definition of
+        // where each station lives. With the flag off this is the questions
+        // step, which is the same destination /upload/[token]/bank handed to
+        // this list before it folded into this page, so the un-stepped journey
+        // still ends where it always did. With the flag on it is omitted, which
+        // leaves the list's own default anchor rather than declaring it
+        // terminal — see `ParseProgressNext` for why the two differ.
+        nextHref={
+          TOKEN_JOURNEY_STEPPED
+            ? undefined
+            : stepPathFor("questions", token, {
+                stepped: TOKEN_JOURNEY_STEPPED,
+                formReachable: PAPER_POST_FLOW_ENABLED,
+              })
+        }
+        documentUploadHref={`/upload/${encodeURIComponent(token)}#bank-statements`}
+      />
 
       <Footer />
     </main>

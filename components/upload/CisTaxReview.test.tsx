@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CisTaxReview } from "./CisTaxReview";
+
+// No `globals` in this repo's vitest config, so testing-library's auto-cleanup
+// never registers.
+afterEach(cleanup);
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+const draft = (over: Record<string, unknown> = {}) => ({
+  ok: true,
+  draft: {
+    status: "ready",
+    grossPence: 500_000,
+    deductedPence: 100_000,
+    materialsPence: 20_000,
+    reconciledFiles: 2,
+    failedFiles: 0,
+    confirmed: false,
+    claimMaterials: false,
+    ...over,
+  },
+});
+
+/** The draft load, then a successful confirmation. */
+const answerDraftThenSave = (body: unknown) => {
+  fetchMock
+    .mockResolvedValueOnce({ ok: true, json: async () => body } as Response)
+    .mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+};
+
+/**
+ * Whether the control refuses input.
+ *
+ * ⚠️ BOTH ATTRIBUTES, because Base UI's Checkbox renders a
+ * `<button role="checkbox">` and may express the state through either the
+ * native attribute or `aria-disabled`. Asserting one alone would pass against
+ * a control that only LOOKS locked.
+ */
+const locked = (el: HTMLElement) =>
+  el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+
+const tick = () =>
+  screen.getByRole("checkbox", { name: /i personally paid these materials/i });
+
+describe("CisTaxReview — the materials declaration", () => {
+  it("starts unticked and unlocked, so nothing is claimed by default", async () => {
+    answerDraftThenSave(draft());
+
+    render(<CisTaxReview token="tok" />);
+
+    const box = await screen.findByRole("checkbox", {
+      name: /i personally paid these materials/i,
+    });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(locked(box)).toBe(false);
+  });
+
+  it("warns that the tick is final BEFORE it is, not after", async () => {
+    // ⛔ THE WHOLE REASON THIS TEST EXISTS. A control that cannot be undone
+    // has to say so while it can still be undone. Telling somebody after the
+    // fact is the `cis_skipped_at` trap: one press, no way back, no warning.
+    answerDraftThenSave(draft());
+    render(<CisTaxReview token="tok" />);
+
+    // Nothing to warn about while it is unticked.
+    const box = await screen.findByRole("checkbox", {
+      name: /i personally paid these materials/i,
+    });
+    expect(screen.queryByText(/this tick is final/i)).toBeNull();
+
+    fireEvent.click(box);
+
+    expect(screen.getByText(/this tick is final/i)).toBeTruthy();
+    // And it is still undoable at this point, which is what makes the warning
+    // useful rather than an apology.
+    expect(locked(tick())).toBe(false);
+  });
+
+  it("locks the tick once the confirmation has been saved", async () => {
+    answerDraftThenSave(draft());
+    render(<CisTaxReview token="tok" />);
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: /i personally paid these materials/i,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm cis figures/i }),
+    );
+
+    // Awaiting the control's own re-render after the save resolves.
+    expect(await screen.findByText(/it cannot be unticked/i)).toBeTruthy();
+    expect(locked(tick())).toBe(true);
+  });
+
+  it("stays locked across a reload, from the SERVER's record and not this session's", async () => {
+    // ⛔ THE LOCK MUST SURVIVE THE PAGE. Seeded only from local state it would
+    // last until the subbie came back, and they would find the claim they
+    // made silently unticked, which reads as us having dropped it.
+    answerDraftThenSave(draft({ confirmed: true, claimMaterials: true }));
+
+    render(<CisTaxReview token="tok" />);
+
+    const box = await screen.findByRole("checkbox", {
+      name: /i personally paid these materials/i,
+    });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(locked(box)).toBe(true);
+  });
+
+  it("does NOT lock a confirmation that claimed nothing", async () => {
+    // Confirming the figures without claiming materials leaves the
+    // declaration open: they have said nothing about materials yet, so there
+    // is nothing to hold them to.
+    answerDraftThenSave(draft({ confirmed: true, claimMaterials: false }));
+
+    const box = await (async () => {
+      render(<CisTaxReview token="tok" />);
+      return screen.findByRole("checkbox", {
+        name: /i personally paid these materials/i,
+      });
+    })();
+
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(locked(box)).toBe(false);
+  });
+
+  it("sends the claim with the confirmation", async () => {
+    answerDraftThenSave(draft());
+    render(<CisTaxReview token="tok" />);
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: /i personally paid these materials/i,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /confirm cis figures/i }),
+    );
+
+    const save = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    expect(JSON.parse(String(save[1].body))).toMatchObject({
+      claimMaterials: true,
+      materialsPence: 20_000,
+    });
+  });
+});

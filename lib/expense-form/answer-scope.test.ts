@@ -8,8 +8,14 @@
  * to the rule has to change a test that names it.
  */
 import { describe, expect, it } from "vitest";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { TAX_YEAR } from "@/config/tax-rates";
+import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { Answer } from "@/lib/live-questions/types";
+import {
+  type CaseFigureInput,
+  caseFigureFrom,
+} from "@/lib/recompute/case-figures";
 import { splitByScope } from "./answer-scope";
 import { lineKeys, scopeDigest } from "./scope";
 
@@ -60,6 +66,18 @@ function workAmount(merchantKey: string, workPence: number): Answer {
     kind: "group_work_amount",
     merchantKey,
     workPence,
+  };
+}
+
+/** A customer's correction of a deny-list match, rescuing it into `category`. */
+function denyListCorrection(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+): Answer {
+  return {
+    questionId: `deny_list_correction:${merchantKey}`,
+    kind: "deny_list_correction",
+    category,
   };
 }
 
@@ -289,5 +307,79 @@ describe("splitByScope", () => {
     );
 
     expect(inScope).toEqual([TURNOVER, amount, confirm]);
+  });
+
+  // Task 7: `deny_list_correction:` joined the prefix list alongside
+  // `confirm_batch:`/`confirm_group:`/`group_work_amount:`/`apportionment:` —
+  // a merchant-keyed category answer, so it ages out the same way once its
+  // group has widened. `personal_spend:` deliberately does NOT (see the
+  // constant's own doc), so this is a case the prefix list must catch and not
+  // one it happens to.
+  it("ages out a deny-list correction when its group has since widened", () => {
+    const asAnswered = proposalOf("travis perkins", 1);
+    const asItIsNow = proposalOf("travis perkins", 2);
+    const correction = denyListCorrection("travis perkins", "materials");
+
+    const { inScope, stale } = splitByScope(
+      [correction],
+      [asItIsNow],
+      new Map([[correction.questionId, currentDigest(asAnswered)]]),
+    );
+
+    expect(inScope).toHaveLength(0);
+    expect(stale.get(correction.questionId)).toBe(correction);
+  });
+});
+
+/**
+ * The brand, which is the only part of this module that cannot be asserted at
+ * runtime. `caseFigureFrom` receives ONE answer list and so has no way to tell
+ * which of the two it was handed, which is precisely why the guarantee has to
+ * live in the type rather than in a field name plus review.
+ *
+ * ⚠️ The load-bearing assertion here is the `@ts-expect-error`, and it is
+ * self-policing: take the brand off `CaseFigureInput.scopedAnswers` and the
+ * directive becomes unused, which is itself an error under `tsc --noEmit`. The
+ * test above it is the positive control, without which the directive could be
+ * satisfied by a misspelt field name and would prove nothing.
+ */
+describe("the ScopedAnswerList brand", () => {
+  const BRAND_PROPOSAL = proposalOf("screwfix", 2);
+
+  const BASE_FIGURE_INPUT = {
+    proposals: [BRAND_PROPOSAL],
+    locks: [],
+    knownVehicles: [],
+    taxYear: TAX_YEAR,
+    region: "rest_of_uk",
+    // This suite is about the scoped-answers brand, not per-line decisions:
+    // an empty map is exactly today's group-level figure.
+    dispositions: new Map(),
+  } satisfies Omit<CaseFigureInput, "scopedAnswers">;
+
+  it("accepts splitByScope's output where the figure is computed", () => {
+    const answer = confirmBatch("screwfix");
+    const { inScope } = splitByScope(
+      [answer],
+      [BRAND_PROPOSAL],
+      new Map([[answer.questionId, currentDigest(BRAND_PROPOSAL)]]),
+    );
+
+    const out = caseFigureFrom({
+      ...BASE_FIGURE_INPUT,
+      scopedAnswers: inScope,
+    });
+
+    // Turnover and the rest are unanswered, so there is no figure yet. The
+    // runtime assertion only proves the branded call really ran; the type-level
+    // half is what this block exists for.
+    expect(out.kind).toBe("outstanding");
+  });
+
+  it("rejects an unbranded list at the type level", () => {
+    const raw: readonly Answer[] = [confirmBatch("screwfix")];
+
+    // @ts-expect-error a raw answer list is not a ScopedAnswerList
+    caseFigureFrom({ ...BASE_FIGURE_INPUT, scopedAnswers: raw });
   });
 });

@@ -110,7 +110,7 @@ export type AuditAction =
    * Recorded because it changes WHAT A CUSTOMER IS ASKED about their own tax return.
    * It is not a disclosure — nothing leaves the system — so unlike statements_parsed
    * and categorise_proposed this route is NOT fail-closed on the row: the provenance
-   * that matters travels with the data itself, in `categorise_proposals.proposed_by`,
+   * that matters travels with the data itself, in `categorize_proposals.proposed_by`,
    * written in the same insert.
    *
    * ⚠️ It amends the PROPOSAL, never the claim. The customer still confirms it, which
@@ -192,7 +192,7 @@ interface AuditEntryBase {
  * real actor with no system flag, or no actor with an optional system flag.
  *
  * Exported (not inlined into `AuditEntry`) so `lib/bank-statements/pipeline.ts`'s
- * `ParseFileInput`/`CategoriseInput` — which exist specifically to be relayed
+ * `ParseFileInput`/`CategorizeInput` — which exist specifically to be relayed
  * straight through to `logAdminAction`, per their own doc comments — share this
  * exact invariant instead of re-declaring `actor`/`systemActor` as two
  * independently-optional fields, which would let the forbidden combination back in

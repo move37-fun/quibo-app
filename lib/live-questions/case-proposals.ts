@@ -1,38 +1,61 @@
 /**
- * Join a lead's newest bank-statement batch into the proposals that become
- * the customer-facing questions (the live-questions step, above this module,
+ * Join EVERY batch a lead has sent into the proposals that become the
+ * customer-facing questions (the live-questions step, above this module,
  * turns a `Proposal[]` plus the customer's answers into outstanding questions).
  *
  * Kept out of the page (Task 8 builds that) so this join is unit-testable
  * without rendering anything — it is pure orchestration over already-tested
  * pieces: the bank-statement store, the parsed-file and proposal summarisers,
  * and the merchant grouper. Mirrors the shape of the categorise route's own
- * step ordering (app/api/admin/bank-statements/[batchId]/categorise/route.ts),
+ * step ordering (app/api/admin/bank-statements/[batchId]/categorize/route.ts),
  * reused here for a customer READ instead of an admin WRITE.
  *
  * Four rules, in order of how much damage getting them wrong would do:
  *
- * 1. NEWEST batch only (`listBatchIdsForLead()[0]`). A re-upload supersedes
- *    an earlier attempt, so proposals are never merged across batches.
+ * 1. EVERY batch, newest first (`listBatchIdsForLead()`) — NOT the newest
+ *    batch alone. Changed 16 Sep 2026: since 11 Sep 2026 one submit posts ONE
+ *    BATCH PER ACCOUNT (StatementUploadForm's own module doc — a batch still
+ *    carries a single accountLabel and period), so a subbie naming several
+ *    accounts on one form created several batches, and taking only the
+ *    newest asked about ONE account while the rest were stored, parsed,
+ *    disclosed to the processor, charged for, and never mentioned again.
+ *    Merging reopens a double-counting risk if the same statement is sent
+ *    twice — handled at the LINE level by `dedupeCandidateLines`, not by any
+ *    per-batch or per-account-label rule (see that function's own doc for
+ *    why a label-based rule cannot work here).
  * 2. `unavailable` is NEVER folded into `none`. Any `null` read (the batch
  *    list, the batch row, the parsed rows, the proposal rows) means "could
  *    not look" — telling a customer "nothing outstanding" during a read
  *    outage would be a false statement about their own tax return.
- * 3. Reconciliation is RE-DERIVED through `summariseParsedFiles`, never
+ * 3. Reconciliation is RE-DERIVED through `summarizeParsedFiles`, never
  *    trusted off a stored `outcome` column — the `Reconciled<T>` brand
- *    cannot survive jsonb. An unreconciled OR INCOMPLETE batch returns
- *    `awaiting_processing`, never a partial set of proposals: a partial set
- *    is an expenses total quietly missing months, and unlike "nothing was
- *    ever uploaded" this batch DOES exist and must not silently authorise a
- *    figure that omits it. "Incomplete" is checked against the batch's own
- *    file list (`getBatch`), not just the files a parse attempt happens to
- *    have a row for — a file nobody has parsed yet has no row at all, and
+ *    cannot survive jsonb. `assessBatchForGrouping` computes this PER
+ *    DOCUMENT FAMILY (bank vs credit card — see its own doc comment), so a
+ *    batch where one family's chain joined and the other failed or does not
+ *    join is now `ready` on the USABLE family alone: a PARTIAL set of
+ *    proposals IS a real, reachable outcome here, deliberately, since Task 2
+ *    of the 2026-09-15 "partial categorisation" plan. That is an
+ *    under-claim — real spend from the blocked family is simply missing
+ *    from the figure — never the discredited over/under-claim this rule
+ *    used to guard against (a batch-WIDE hole or double-count passing
+ *    per-file reconciliation, still caught by `assessBatchForGrouping`'s
+ *    own chain check). Disclosing to the customer that some documents could
+ *    not be used and the figure may be incomplete is Task 5's job, not this
+ *    module's — this module only decides whether ANY usable figure exists.
+ *    That per-family rule is PER BATCH. Across batches the rule is stricter
+ *    and lives in the loop below: a batch still `incomplete` holds the WHOLE
+ *    case (it is going to become usable, and answering without it would hand
+ *    back a figure missing a bank account), while a batch that can never
+ *    chain contributes nothing but has its families named on
+ *    `blockedFamilies`, so the figure declares what it leaves out.
+ *    `awaiting_processing` is reserved for when NO batch is usable at
+ *    all — every status still `unparsed`/`no_file`, a family's only files
+ *    all failed with nothing else present, or every family that did parse
+ *    fails to chain. "Incomplete" is checked against the batch's own file
+ *    list (`getBatch`), not just the files a parse attempt happens to have
+ *    a row for — a file nobody has parsed yet has no row at all, and
  *    judging completeness from rows alone would miss exactly that file and
- *    silently group only the others. And it is NOT the whole rule: the
- *    batch must also CHAIN, which is why the verdict comes from the shared
- *    `assessBatchForGrouping` rather than an `every(reconciled)` here — see
- *    its own doc for the missing-month and double-count cases that pass
- *    per-file reconciliation while misstating a year of spend.
+ *    silently group only the others.
  * 4. No batch at all is `none` — genuinely nothing to ask about yet, and a
  *    labour-only subbie is entitled to that. A batch nobody has categorised
  *    yet is `awaiting_processing` instead: their statements exist and their
@@ -42,26 +65,41 @@
  *    cleanly but genuinely holds no money-out lines — that IS a processed
  *    batch with an empty result, so it stays `none`.
  *
- * `categorise_proposals.tax_year` is deliberately NOT filtered on here, even
+ * `categorize_proposals.tax_year` is deliberately NOT filtered on here, even
  * though the write path refuses a lead with no year (409
  * `lead_missing_tax_year`). The column records which year a proposal was made
  * FOR, and the batch id it is joined on already scopes the read to one upload —
  * a batch belongs to exactly one year's worth of statements, so filtering by
- * year could only ever drop rows, never disambiguate them. If a case ever
- * spans years, the batch is the unit that splits, not this query.
+ * year could only ever drop rows, never disambiguate them.
+ *
+ * ⚠️ That last point USED to end "if a case ever spans years, the batch is the
+ * unit that splits, not this query", which stopped being true on 16 Sep 2026:
+ * this query now merges every batch a lead has, so batches no longer split a
+ * case by anything. A case spanning two tax years would need a year filter
+ * here, and `categorize_proposals.tax_year` is the column it would use.
  */
 
 import {
   assessBatchForGrouping,
-  summariseParsedFiles,
+  type BlockedFamily,
+  type FileParseStatus,
+  mergeBlockedFamilies,
+  summarizeParsedFiles,
 } from "@/lib/bank-statements/parsed-status";
-import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
-import { summariseProposals } from "@/lib/bank-statements/proposal-status";
-import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import {
+  getParsedStatementsForBatch,
+  type StatementSourceType,
+} from "@/lib/bank-statements/parsed-store";
+import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
+import {
+  getProposalsForBatch,
+  type ProposalRecord,
+} from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
-import { groupCandidates } from "@/lib/expense-categorise/merchant";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import type { CandidateLine, Proposal } from "@/lib/expense-categorize/types";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -85,6 +123,24 @@ export type CaseProposals =
        * storage reference on a customer screen.
        */
       batchId: string;
+
+      /**
+       * What those documents are called, in `sourceFileIndex` order.
+       *
+       * ⚠️ A NAME IS NOT A PATH. The route still refuses a client-supplied
+       * storage path and resolves it server-side from the batch id plus an
+       * index, so this is a LABEL for a control and never an address. The
+       * names are already printed on this very page by `ParseProgressList`'s
+       * own document list, so this adds no disclosure: it puts the name where
+       * the payment is.
+       *
+       * ⛔ THE NEWEST CONTRIBUTING BATCH'S ONLY, matching `batchId` above and
+       * for the reason recorded there: a `sourceFileIndex` addresses ONE
+       * batch's file list, so a name from another batch would label a payment
+       * with a document it did not come from.
+       */
+      fileNames: readonly string[];
+
       /**
        * How many documents these questions were built from, and when they
        * arrived — so the screen can NAME the case it is showing.
@@ -100,6 +156,19 @@ export type CaseProposals =
        */
       fileCount: number;
       uploadedAt: string;
+      /**
+       * Every document family the batch could not use, straight off the
+       * `assessBatchForGrouping` verdict already computed below — NEVER
+       * re-derived from a count of failed files, so it cannot disagree with
+       * what was actually excluded from `proposals`.
+       *
+       * Empty when every family present was usable. The customer-facing
+       * disclosure ("some documents could not be used") is
+       * `components/dashboard/BlockedDocumentsNotice.tsx`'s job — this field
+       * only carries the fact across, the same boundary `missingMerchantKeys`
+       * already holds.
+       */
+      blockedFamilies: readonly BlockedFamily[];
     }
   /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no
    * bank statements, and is entitled to authorise a return with no
@@ -123,105 +192,237 @@ export type CaseProposals =
   | { kind: "unavailable" };
 
 /**
- * Load the proposals for a lead's most recent bank-statement batch.
+ * Load the proposals for EVERY bank-statement batch a lead has sent, merged
+ * into one set.
  *
  * Returns `unavailable` on any read failure (never `none` or
  * `awaiting_processing`); `none` when there is genuinely nothing to ask
- * about yet — no batch at all, or a batch that reconciled cleanly but holds
- * no money-out lines; `awaiting_processing` when a batch EXISTS but has not
- * yet become claims — unreconciled, incomplete, or not yet categorised;
- * `ready` with the regrouped, re-branded proposals otherwise.
+ * about yet — no batch at all, or every usable batch reconciled cleanly but
+ * held no money-out lines; `awaiting_processing` when at least one batch
+ * exists but NONE has become claims yet — unreconciled, incomplete, or not
+ * yet categorised; `ready` with the regrouped, re-branded proposals
+ * otherwise, built from whichever batches turned out usable.
  */
+/**
+ * Which document families a batch actually holds, in a stable order.
+ *
+ * Read off the per-file statuses rather than the batch's own file metadata,
+ * because only a file that parsed tells us what family it turned out to be.
+ */
+function familiesIn(
+  statuses: readonly FileParseStatus[],
+): readonly StatementSourceType[] {
+  const seen = new Set<StatementSourceType>();
+  for (const status of statuses) {
+    if (status.kind === "reconciled") seen.add(status.source);
+  }
+  return [...seen];
+}
+
 export async function loadCaseProposals(
   leadId: string,
 ): Promise<CaseProposals> {
   const store = getBankStatementStore();
 
-  // Rule 1: newest batch only. listBatchIdsForLead is newest-first, and
-  // returns `null` (never `[]`) on a read failure.
+  // ⚠️ EVERY BATCH, NEWEST FIRST — NOT THE NEWEST BATCH (changed 16 Sep
+  // 2026). `listBatchIdsForLead` is newest-first and returns `null` (never
+  // `[]`) on a read failure. See the module doc for why "newest only" is no
+  // longer right now that one submit can post several batches (one per
+  // account).
   const batchIds = await store.listBatchIdsForLead(leadId);
   if (batchIds === null) return { kind: "unavailable" };
   if (batchIds.length === 0) return { kind: "none" };
-  const [batchId] = batchIds;
 
-  // The batch's own file list is the authoritative "how many files SHOULD
-  // exist" — a file nobody has attempted to parse yet has zero rows, and
-  // judging completeness from rows alone would silently ignore it rather
-  // than flag the batch as incomplete.
-  const batch = await store.getBatch(batchId);
-  // A batch id that came straight out of listBatchIdsForLead should exist;
-  // `null` here means the read itself failed, not "no such batch" — treat
-  // it the same as any other read failure rather than a genuine absence.
-  if (batch === null) return { kind: "unavailable" };
+  // Every document family named by a batch that could never be used, so the
+  // figure can declare what it excludes. Populated only for `unchained`
+  // batches: an `incomplete` one holds the whole case instead (see the loop).
+  const unusableFamilies: BlockedFamily[] = [];
+  // Per-batch results, newest first (the order batchIds is already in).
+  // `contributing` holds only the batches that turned out `ready`.
+  const contributing: {
+    batchId: string;
+    lines: readonly CandidateLine[];
+    fileCount: number;
+    fileNames: readonly string[];
+    uploadedAt: string;
+    blockedFamilies: readonly BlockedFamily[];
+  }[] = [];
+  const proposalRows: ProposalRecord[] = [];
 
-  const parsedRows = await getParsedStatementsForBatch(batchId);
-  if (parsedRows === null) return { kind: "unavailable" };
+  for (const batchId of batchIds) {
+    // The batch's own file list is the authoritative "how many files SHOULD
+    // exist" — a file nobody has attempted to parse yet has zero rows, and
+    // judging completeness from rows alone would silently ignore it rather
+    // than flag the batch as incomplete.
+    const batch = await store.getBatch(batchId);
+    // A batch id that came straight out of listBatchIdsForLead should exist;
+    // `null` here means the read itself failed, not "no such batch" — treat
+    // it the same as any other read failure rather than a genuine absence,
+    // and never a partial merge that would under-claim silently by simply
+    // skipping the unreadable batch.
+    if (batch === null) return { kind: "unavailable" };
 
-  // Rule 3: re-derive reconciliation for every file the batch holds — not
-  // just the ones a row happens to exist for — and require the batch to
-  // CHAIN, not merely to have every file reconcile individually. Both live in
-  // `assessBatchForGrouping`, shared with the admin categorise route and
-  // `categoriseDisabledReason`. A batch with a hole (or the same month twice)
-  // returns `awaiting_processing`, never a partial set of proposals: showing
-  // a customer merchant totals derived from it would ask them to confirm
-  // spend that is understated or double-counted, with nothing on the screen
-  // to say so — and unlike "nothing was ever uploaded", this batch DOES
-  // exist, so it must not be silently authorised over rather than surfaced
-  // as not-yet-ready.
-  const filePaths = batch.files.map((file) => file.path ?? null);
-  const statuses = summariseParsedFiles(filePaths, parsedRows);
-  const verdict = assessBatchForGrouping(statuses);
-  if (verdict.kind !== "ready") return { kind: "awaiting_processing" };
+    const parsedRows = await getParsedStatementsForBatch(batchId);
+    if (parsedRows === null) return { kind: "unavailable" };
 
-  // Which file of the batch each reconciled statement came from, so a payment on
-  // screen can be traced back to the document it was transcribed from.
-  //
-  // The SAME derivation `loadBatchReview` uses, and sound for the same reason:
-  // `summariseParsedFiles` documents its result as index-aligned with `filePaths`,
-  // and its `no_file` kind exists precisely to preserve that alignment rather than
-  // drop a pathless file and shift everything after it. Keyed on the statement
-  // OBJECT because `reconcileBankBatch` re-sorts by period start — the order
-  // changes, the references do not.
-  //
-  // A file the batch lists with no path is skipped rather than mapped to its
-  // position: its index would address a document that cannot be opened.
-  const indexByStatement = new Map<
-    Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
-    number
-  >();
-  statuses.forEach((status, index) => {
-    if (status.kind === "reconciled" && filePaths[index]) {
-      indexByStatement.set(status.statement, index);
+    // Rule 3: re-derive reconciliation for every file the batch holds — not
+    // just the ones a row happens to exist for — and require at least one
+    // document family's own chain to CHAIN, not merely for every file in it
+    // to reconcile individually. Both live in `assessBatchForGrouping` (see
+    // its own doc comment for the per-family rule, Task 2 of the 2026-09-15
+    // "partial categorisation" plan), shared with the admin categorise
+    // route and `categorizeDisabledReason`.
+    //
+    // ⚠️ A PARTIAL SET OF PROPOSALS IS A REAL OUTCOME, ON PURPOSE. `ready`
+    // does not mean every family reconciled — it means AT LEAST ONE did. A
+    // batch with a hole WITHIN one family's own chain (or the same month
+    // twice within it) still refuses that family's own chain, exactly as
+    // before; a failure confined to one family does not take the whole
+    // batch down with it. So `verdict.kind === "ready"` here can mean "bank
+    // reconciled, cards did not (or vice versa)" — an under-claim (real
+    // spend from the blocked family is simply absent from the figure),
+    // never a fabricated or double-counted one. Telling the customer some
+    // of their documents could not be used is `BlockedDocumentsNotice`'s
+    // job — this function only decides whether ANY honest figure exists
+    // from this batch. A batch that is not ready contributes nothing and
+    // blocks nothing; if NO batch turns out ready we report
+    // `awaiting_processing` below, exactly as before.
+    const filePaths = batch.files.map((file) => file.path ?? null);
+    const statuses = summarizeParsedFiles(filePaths, parsedRows);
+    const verdict = assessBatchForGrouping(statuses);
+
+    // ⛔ A BATCH THAT IS NOT READY IS NEVER SILENTLY SKIPPED. The two ways it
+    // can fail are not alike, and merging made the difference matter: before
+    // this function looked past the newest batch, an unusable batch WAS the
+    // case, so either way the answer was "not yet". Now a second batch can
+    // carry the case while this one is quietly dropped, and a dropped batch
+    // is a whole bank account missing from a figure the subbie authorises and
+    // is charged for, with nothing on screen saying so. That is the same
+    // invisible under-claim this merge exists to end, moved to the other end
+    // of it.
+    if (verdict.kind === "incomplete") {
+      // TEMPORARY: still parsing, or a file nothing has attempted yet. It is
+      // going to become usable, so hold the whole case rather than answer
+      // with a figure that is about to change. This is exactly what the
+      // pre-merge code did when the newest batch was incomplete.
+      return { kind: "awaiting_processing" };
     }
-  });
+    if (verdict.kind === "unchained") {
+      // PERMANENT without new documents: every file reconciled and no family's
+      // chain joins up. Holding for ever would strand the case, so this batch
+      // contributes no lines, but it must still be SAID. Every family it holds
+      // goes on the blocked list, which is what `BlockedDocumentsNotice`
+      // renders, so the figure declares what it leaves out instead of quietly
+      // shrinking. Same compensating control the per-family rule already uses.
+      for (const source of familiesIn(statuses)) {
+        unusableFamilies.push({ source, reason: verdict.reason });
+      }
+      continue;
+    }
 
+    // ⛔ ONLY THE NEWEST CONTRIBUTING BATCH KEEPS ITS FILE INDEXES. A
+    // `sourceFileIndex` addresses ONE batch's file list, and the `batchId`
+    // returned below names the single batch `StatementOpenerProvider`
+    // resolves them against. An index carried over from another batch would
+    // open a different document and present it as the source of a payment.
+    // Null means `GroupLines` simply renders no "Statement" link, which it
+    // already handles.
+    const isNewestContributing = contributing.length === 0;
+
+    // Which file of the batch each reconciled statement came from, so a
+    // payment on screen can be traced back to the document it was
+    // transcribed from.
+    //
+    // The SAME derivation `loadBatchReview` uses, and sound for the same
+    // reason: `summarizeParsedFiles` documents its result as index-aligned
+    // with `filePaths`, and its `no_file` kind exists precisely to preserve
+    // that alignment rather than drop a pathless file and shift everything
+    // after it. Keyed on the statement OBJECT because `reconcileBankBatch`
+    // re-sorts by period start — the order changes, the references do not.
+    //
+    // A file the batch lists with no path is skipped rather than mapped to
+    // its position: its index would address a document that cannot be
+    // opened.
+    const indexByStatement = new Map<
+      Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+      number
+    >();
+    if (isNewestContributing) {
+      statuses.forEach((status, index) => {
+        if (status.kind === "reconciled" && filePaths[index]) {
+          indexByStatement.set(status.statement, index);
+        }
+      });
+    }
+
+    const rows = await getProposalsForBatch(batchId);
+    if (rows === null) return { kind: "unavailable" };
+    proposalRows.push(...rows);
+
+    contributing.push({
+      batchId,
+      lines: candidateLinesForVerdict(
+        verdict,
+        (statement) => indexByStatement.get(statement) ?? null,
+      ),
+      fileCount: batch.files.length,
+      // Index-aligned with `files` by construction, which is what
+      // `sourceFileIndex` indexes into.
+      fileNames: batch.files.map((f) => f.name),
+      uploadedAt: batch.uploadedAt,
+      // Straight off the verdict already in hand for THIS batch — never a
+      // second derivation, so this can never disagree with which family
+      // actually produced this batch's contribution to `proposals`.
+      blockedFamilies: verdict.blocked,
+    });
+  }
+
+  if (contributing.length === 0) return { kind: "awaiting_processing" };
+
+  // Grouped ONCE over every contributing batch's lines, never per batch and
+  // concatenated: grouping is by merchant key, so per-batch grouping would
+  // give one merchant two cards and ask the subbie about it twice.
+  // `dedupeCandidateLines` runs first so the same statement sent twice
+  // (across two batches, or via one re-upload) is not double-counted — see
+  // that function's own doc for why line identity, not a batch or
+  // account-label rule, is what has to catch it.
   const groups = groupCandidates(
-    candidateLinesForVerdict(
-      verdict,
-      (statement) => indexByStatement.get(statement) ?? null,
-    ),
+    dedupeCandidateLines(contributing.flatMap((b) => b.lines)),
   );
-  // Exception to the rule above: this batch DID parse and reconcile cleanly,
-  // and genuinely has no outgoings — a processed batch with an empty result,
-  // not an unprocessed one, so it stays `none`.
+  // Exception to the rule above: every usable batch DID parse and reconcile
+  // cleanly, and genuinely has no outgoings — a processed empty result, not
+  // an unprocessed one, so it stays `none`.
   if (groups.length === 0) return { kind: "none" };
 
-  // Rule 4: a fully-reconciled batch nobody has categorised yet has real
-  // expenses sitting unprocessed, not "nothing to ask about yet" — same
-  // reasoning as the verdict check above.
-  const proposalRows = await getProposalsForBatch(batchId);
-  if (proposalRows === null) return { kind: "unavailable" };
-
-  const summary = summariseProposals(groups, proposalRows);
+  // Rule 4: usable batches nobody has categorised yet have real expenses
+  // sitting unprocessed, not "nothing to ask about yet" — same reasoning as
+  // the verdict check above.
+  const summary = summarizeProposals(groups, proposalRows);
   if (!summary.attempted) return { kind: "awaiting_processing" };
 
+  const [newest] = contributing;
   return {
     kind: "ready",
     proposals: summary.proposals,
     missingMerchantKeys: summary.missingMerchantKeys,
-    batchId,
-    // From the batch already fetched above — no second read.
-    fileCount: batch.files.length,
-    uploadedAt: batch.uploadedAt,
+    // The batch every surviving `sourceFileIndex` is an index into.
+    batchId: newest.batchId,
+    fileNames: newest.fileNames,
+    fileCount: contributing.reduce((total, b) => total + b.fileCount, 0),
+    // ⚠️ THE NEWEST CONTRIBUTING BATCH'S. In the common case every batch was
+    // posted seconds apart by one submit, so this is simply when they
+    // arrived. Where a subbie added statements days later it names the
+    // latest arrival, which is the weaker true claim rather than a date no
+    // batch has.
+    uploadedAt: newest.uploadedAt,
+    // Every family we could not use, from the contributing batches AND from
+    // any batch that could never chain at all. Deduped by family, because the
+    // notice this feeds renders one label per entry: see
+    // `mergeBlockedFamilies`. Contributing batches come first so a family
+    // blocked in both places keeps the newer, more specific reason.
+    blockedFamilies: mergeBlockedFamilies([
+      ...contributing.map((b) => b.blockedFamilies),
+      unusableFamilies,
+    ]),
   };
 }

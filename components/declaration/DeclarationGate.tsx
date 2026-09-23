@@ -36,6 +36,7 @@ import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_STATEMENTS,
 } from "@/config/declaration";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 
 // One required checkbox per statement. `.refine(v === true)` enforces an explicit tick
@@ -60,7 +61,7 @@ const emptyValues = Object.fromEntries(
 
 export function DeclarationGate({
   onConfirmed,
-  leadId,
+  ownership,
   product,
   source,
   heading = "Before you submit",
@@ -70,7 +71,25 @@ export function DeclarationGate({
 }: {
   /** Fired with the saved declaration id once persisted — the submit-step seam. */
   onConfirmed?: (declarationId: string) => void;
-  leadId?: string;
+  /**
+   * How this mounter proves it may declare on this case — a signed-in
+   * customer's `{ kind: "session", leadId }`, or the upload link holder's
+   * `{ kind: "token", token }`.
+   *
+   * ⛔ REQUIRED, AND THAT IS THE WHOLE POINT. It replaced an optional `leadId`
+   * on 16 Sep 2026, when `POST /api/return-declaration` stopped trusting a
+   * body-supplied lead. An OPTIONAL proof would let a future mounter omit it and
+   * fall silently back to the unauthenticated write this change exists to close,
+   * so a missing proof has to be a compile error rather than a runtime default.
+   * It is also what stops the mistake this branch found: `CisUploadForm` mounted
+   * the gate with no lead id at all, recording an attestation attached to no
+   * case whatsoever.
+   *
+   * ⛔ IT IS A CLAIM, NEVER A CREDENTIAL. The route re-derives the lead from
+   * whichever member arrives, so nothing sent from here decides which case a
+   * declaration lands against.
+   */
+  ownership: CaseOwnership;
   product?: string;
   source?: string;
   /**
@@ -110,7 +129,14 @@ export function DeclarationGate({
       const res = await fetch("/api/return-declaration", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmations: vals, leadId, product, source }),
+        // The PROOF, not a lead id. The route resolves the case from it
+        // server-side, so nothing sent from here names which case is declared.
+        body: JSON.stringify({
+          confirmations: vals,
+          ownership,
+          product,
+          source,
+        }),
       });
       result = await res.json();
     } catch {
@@ -147,8 +173,8 @@ export function DeclarationGate({
         </span>
         <h2 className="mt-4 text-xl font-bold">Declaration recorded</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Thanks — your confirmation is saved. This is where your return would
-          be submitted.
+          Thanks. Your confirmation is saved. This is where your return would be
+          submitted.
         </p>
       </div>
     );

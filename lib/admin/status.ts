@@ -76,7 +76,7 @@ const NEUTRAL_INFLIGHT = new Set([
 ]);
 // `dead` (a lost lead) belongs here rather than in NEGATIVE: it is an outcome we
 // chose, not a failure — so Ban/secondary, not destructive.
-const CANCELLED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);
+const CANCELED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);
 
 /** Title-case a snake/kebab/lower status for display ("requires_action" → "Requires Action"). */
 function titleCase(raw: string): string {
@@ -90,11 +90,11 @@ function titleCase(raw: string): string {
 
 /**
  * Resolve badge styling for an arbitrary status value. Empty/nullish returns a
- * neutral "—" outline badge so callers can render uniformly.
+ * neutral "–" outline badge so callers can render uniformly.
  */
 export function statusStyle(value: unknown): StatusStyle {
   if (value === null || value === undefined || value === "") {
-    return { variant: "outline", icon: Circle, label: "—" };
+    return { variant: "outline", icon: Circle, label: "–" };
   }
   const raw = String(value).trim();
   const key = raw.toLowerCase();
@@ -106,7 +106,7 @@ export function statusStyle(value: unknown): StatusStyle {
   if (NEGATIVE.has(key)) {
     return { variant: "destructive", icon: XCircle, label };
   }
-  if (CANCELLED.has(key)) {
+  if (CANCELED.has(key)) {
     return { variant: "secondary", icon: Ban, label };
   }
   if (NEUTRAL_INFLIGHT.has(key)) {

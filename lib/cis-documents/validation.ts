@@ -26,13 +26,13 @@ export const UTR_RE = /^\d{10}$/;
 export const NINO_RE = /^[A-Z]{2}\d{6}[A-D]$/;
 
 /** Strip whitespace and upper-case a NINO so "ab 12 34 56 c" validates. */
-export const normaliseNino = (s: string): string =>
+export const normalizeNino = (s: string): string =>
   s.replace(/\s+/g, "").toUpperCase();
 
 export const isValidUtr = (s: string): boolean => UTR_RE.test(s.trim());
 
 export const isValidNino = (s: string): boolean =>
-  NINO_RE.test(normaliseNino(s));
+  NINO_RE.test(normalizeNino(s));
 
 // --- SA100 page TR 1 personal-details validators ---------------------------------
 // Required identity fields for preparing the SA100/SA103S. Captured fresh (not reused
@@ -47,11 +47,11 @@ export const isNonEmptyText = (s: string): boolean => s.trim().length > 0;
 export const POSTCODE_RE = /^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/;
 
 /** Strip whitespace and upper-case a postcode so "sw1a 1aa" validates and stores tidy. */
-export const normalisePostcode = (s: string): string =>
+export const normalizePostcode = (s: string): string =>
   s.replace(/\s+/g, "").toUpperCase();
 
 export const isValidPostcode = (s: string): boolean =>
-  POSTCODE_RE.test(normalisePostcode(s));
+  POSTCODE_RE.test(normalizePostcode(s));
 
 // Minimal UK phone shape: an optional leading "+" then 9–13 digits, tested after common
 // formatting (spaces, dots, dashes, parentheses) is stripped. Deliberately loose — it
@@ -98,7 +98,7 @@ export const isValidDob = (s: string): boolean => {
 export {
   type FileLike,
   isAllowedMime,
-  sanitiseFilename,
+  sanitizeFilename,
   type UploadFile,
   validateStatementFiles,
 } from "@/lib/uploads/files";

@@ -20,6 +20,7 @@ export interface ParsedFileRecord<T> {
   detail: string | null;
   parsed: T | null;
   parsedAt: string;
+  held?: boolean;
 }
 
 /** One file's state. `no_file` is a stored entry that carries no path. */
@@ -27,6 +28,7 @@ export type FileParseStatus<T> =
   | { kind: "no_file" }
   | { kind: "unparsed" }
   | { kind: "reconciled"; statement: Reconciled<T> }
+  | { kind: "held" }
   | { kind: "failed"; reconCode: string | null; detail: string | null };
 
 /**
@@ -38,7 +40,7 @@ export type FileParseStatus<T> =
  * a different file's path, which in a parse route means transmitting the WRONG document
  * under the right path.
  */
-export function summariseFiles<T>(
+export function summarizeFiles<T>(
   filePaths: readonly (string | null)[],
   rows: readonly ParsedFileRecord<T>[],
   reconcile: (statement: T) => ReconOutcome<T, string>,
@@ -64,6 +66,9 @@ export function summariseFiles<T>(
   return filePaths.map((path) => {
     if (!path) return { kind: "no_file" };
 
+    const row = latestRow.get(path);
+    if (row?.held) return { kind: "held" };
+
     const parsed = latestParsed.get(path);
     if (parsed) {
       const outcome = reconcile(parsed);
@@ -80,7 +85,6 @@ export function summariseFiles<T>(
       };
     }
 
-    const row = latestRow.get(path);
     if (!row) return { kind: "unparsed" };
     // Attempted, but nothing ever transcribed (transport failure, unreadable file,
     // invalid response). The stored row is the only record of what went wrong.

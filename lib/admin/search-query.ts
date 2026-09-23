@@ -37,8 +37,10 @@ export interface ParsedSearchQuery {
  * - PostgREST additionally accepts `*` as a friendlier spelling of `%` and rewrites it
  *   *before* Postgres sees the pattern, so a backslash can't protect it — `\*` is still
  *   rewritten. `*` is therefore dropped, which makes a term containing one match nothing
- *   rather than match everything. No name, email or phone number contains `*`, so the
- *   cost is nil and the wildcard hole is closed.
+ *   rather than match everything. `*` is atext-valid in an email's local part (RFC 5322),
+ *   so this isn't costless — but it fails safe: a term containing it just matches nothing,
+ *   the same posture `escapeForIlike` in lib/live-questions/adopt.ts documents for its own
+ *   two ilike callers.
  */
 export function escapeLikeTerm(term: string): string {
   return term.replace(/\*/g, "").replace(/[\\%_]/g, (char) => `\\${char}`);

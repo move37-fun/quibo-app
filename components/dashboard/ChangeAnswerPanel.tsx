@@ -103,7 +103,7 @@ export function ChangeAnswerPanel({
       router.refresh();
     } catch {
       setError(
-        "We couldn't save that — check your connection and try again. Nothing you've already answered has been lost.",
+        "We couldn't save that. Check your connection and try again. Nothing you've already answered has been lost.",
       );
     } finally {
       setSaving(false);
@@ -116,7 +116,7 @@ export function ChangeAnswerPanel({
         <CardTitle>Need to change something?</CardTitle>
         <CardDescription>
           {open
-            ? "Answer it again below — your new answer replaces the old one."
+            ? "Answer it again below: your new answer replaces the old one."
             : "These are the answers your figures are built from. Change any of them and we'll work the figure out again."}
         </CardDescription>
       </CardHeader>
@@ -254,5 +254,5 @@ function messageFor(code: string | undefined): string {
   if (code === "method_locked") {
     return "HMRC fixes how a vehicle's costs are worked out the first time you claim for it, so that choice can't be changed here. Get in touch and we'll sort it.";
   }
-  return "We couldn't save that just now. Please try again — nothing you've already answered has been lost.";
+  return "We couldn't save that just now. Please try again. Nothing you've already answered has been lost.";
 }

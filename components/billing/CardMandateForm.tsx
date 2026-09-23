@@ -4,7 +4,7 @@
  * Card-mandate form (client island) — saves a card off-session for the paid
  * (test-2) flow, ready to be charged the flat filing fee later.
  *
- * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
+ * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorizationFlow.tsx — it
  * renders immediately BEFORE the authorise step, because the charge fires when the
  * customer authorises, so the mandate has to exist by then. It appears only when
  * the questions page has decided `needsCard` server-side (billing enabled AND a
@@ -19,7 +19,7 @@
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
  * paymentId, amountPence } → render Stripe Elements → present the mandate
  * authorisation text → stripe.confirmSetup to save the card. The later charge is
- * taken server-side at handover, in app/api/dashboard/authorise/route.ts, which
+ * taken server-side at handover, in app/api/dashboard/authorize/route.ts, which
  * finds this payment record from the lead rather than being handed its id.
  */
 
@@ -38,6 +38,7 @@ import {
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // Layout only. Height comes from the Button's stock default size — this string
 // used to carry height, radius and weight by hand, which is how it stayed at the
@@ -55,20 +56,29 @@ interface SetupIntentResponse {
 }
 
 export function CardMandateForm({
-  leadId,
+  ownership,
   claimPence,
   onSaved,
 }: {
   /**
-   * Required: the server reads this lead's cohort to decide whether a mandate is
-   * allowed at all. There is deliberately no `cohort` prop — the client cannot name
-   * the value that decides whether it can be charged.
+   * How the caller proves it may save a card against this case: a signed-in
+   * customer's `{ kind: "session", leadId }`, or the upload link holder's
+   * `{ kind: "token", token }`.
+   *
+   * ⛔ IT NAMES NO COHORT AND, ON THE TOKEN MEMBER, NO LEAD. The server resolves
+   * the lead from whichever proof arrives and reads the cohort off that lead's
+   * own row, so the client cannot name the value that decides whether it can be
+   * charged or at what price.
    */
-  leadId: string;
+  ownership: CaseOwnership;
   /**
-   * The claim being made — estimated refund, in integer pence. Required: the fee
-   * is banded by claim size, and the server refuses a mandate without it rather
-   * than pricing a guess.
+   * The claim being made — estimated refund, in integer pence.
+   *
+   * ⚠️ WIRE COMPATIBILITY ONLY SINCE 16 SEP 2026: it is still sent, and the
+   * route still validates its shape, but it no longer selects the fee band.
+   * `POST /api/billing/setup-intent` derives the basis from the case's own
+   * figure server-side, because a body field that picks a price is a body field
+   * that can pick the cheaper one.
    */
   claimPence: number;
   /** Called with our payment record id once the card is saved. */
@@ -81,23 +91,35 @@ export function CardMandateForm({
     useState<Promise<Stripe | null> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * The request body, serialised ONCE so the effect below depends on a VALUE
+   * rather than on an object identity.
+   *
+   * ⚠️ NOT A MICRO-OPTIMISATION. Every caller builds `ownership` inline, so a
+   * fresh object arrives on each render; depending on it directly would re-run
+   * the effect every time and mint a new SetupIntent — and a new `payments`
+   * row — per render.
+   *
+   * No cohort: the server resolves it from the lead this proof names. Sending
+   * one would be ignored, and offering the field at all invites someone to
+   * trust it. NO email either: the server reads the magic-link-verified address
+   * off the session, so there is no client-supplied identity here and nothing
+   * that could name a different customer's address.
+   */
+  const requestBody = JSON.stringify({ ownership, claimPence });
+
   // Mint the SetupIntent on mount and load Stripe.js with the returned key.
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     (async () => {
       try {
         const res = await fetch("/api/billing/setup-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          // No cohort: the server resolves it from leadId. Sending one would be
-          // ignored, and offering the field at all invites someone to trust it.
-          // NO email. The server reads the magic-link-verified address off the
-          // session instead, so there is no client-supplied identity to send —
-          // and nothing here could name a different customer's address.
-          body: JSON.stringify({ leadId, claimPence }),
+          body: requestBody,
         });
         const data = (await res.json()) as SetupIntentResponse;
-        if (cancelled) return;
+        if (canceled) return;
         // amountPence is checked alongside the rest: without it there is no figure
         // to show, and a mandate form that cannot state its own amount must not
         // render at all.
@@ -116,13 +138,13 @@ export function CardMandateForm({
         setAmountPence(data.amountPence);
         setStripePromise(loadStripe(data.publishableKey));
       } catch {
-        if (!cancelled) setError("Network error. Please try again.");
+        if (!canceled) setError("Network error. Please try again.");
       }
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
-  }, [leadId, claimPence]);
+  }, [requestBody]);
 
   if (error) {
     return (
@@ -223,7 +245,7 @@ function MandateFields({
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         By saving your card, you authorise Quibo to charge{" "}
         {formatGBP(amountPence / 100)} to this card once we hand you your
-        completed return to file with HMRC. This is a one-off charge — no
+        completed return to file with HMRC. This is a one-off charge: no
         subscription, and nothing is taken before then. If we never produce your
         return, you are never charged.
       </p>
@@ -242,8 +264,9 @@ function MandateFields({
         <span className="text-foreground font-semibold">
           {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
           {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}
-        </span>{" "}
-        — {QUIBO_STATEMENT_DESCRIPTOR_PREFIX} is the payment account Quibo bills
+        </span>
+        {": "}
+        {QUIBO_STATEMENT_DESCRIPTOR_PREFIX} is the payment account Quibo bills
         through.
       </p>
 

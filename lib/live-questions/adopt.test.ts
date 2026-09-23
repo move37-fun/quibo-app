@@ -197,4 +197,23 @@ describe("findAdoptableCases", () => {
     expect(seenColumn).toBe("email");
     expect(seenPattern).toBe("James\\%\\_Sutherland@Example.com");
   });
+
+  it("strips `*` rather than escaping it, because PostgREST rewrites it to `%`", async () => {
+    // ⚠️ THE NON-OBVIOUS HALF, and the one `escapeForIlike` originally missed.
+    // PostgREST accepts `*` as a friendlier spelling of `%` and rewrites it BEFORE
+    // Postgres sees the pattern, so `\*` is rewritten too and a backslash protects
+    // nothing. Removing the character makes a value containing one match nothing
+    // rather than everything. No email address contains `*`, so the cost is nil.
+    let seenPattern = "";
+    mockGetClient.mockReturnValue(
+      fakeLeadsClient({ data: [], error: null }, (_column, pattern) => {
+        seenPattern = pattern;
+      }),
+    );
+
+    await findAdoptableCases("*@*.*");
+
+    expect(seenPattern).toBe("@.");
+    expect(seenPattern).not.toContain("*");
+  });
 });

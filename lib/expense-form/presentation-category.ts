@@ -7,7 +7,7 @@
  * module buys his specificity without reopening a signed allowability gate.
  */
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import { matchAccountancy, matchSubsistenceSuppression } from "./matchers";
 import type { PresentationCategory } from "./types";
 

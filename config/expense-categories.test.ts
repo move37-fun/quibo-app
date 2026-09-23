@@ -113,7 +113,7 @@ describe("the sign-off gate", () => {
     // "Agree with all" (5 Aug 2026, 20:21), on top of his 31 Jul confirmation of
     // all nine categories and his approval of the never-allowable list. This flag
     // is about SIGN-OFF, never about wiring: the library is now wired behind its
-    // own separate gate (EXPENSE_CATEGORISE_ENABLED, off by default), and neither
+    // own separate gate (EXPENSE_CATEGORIZE_ENABLED, off by default), and neither
     // flag substitutes for the other.
     expect(EXPENSE_TAXONOMY_SIGNED_OFF).toBe(true);
   });

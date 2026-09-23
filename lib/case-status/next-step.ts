@@ -10,15 +10,15 @@
  *     /dashboard/questions in its `questions.length === 0` branch. So a
  *     customer who answered their last question and then reloaded /dashboard
  *     could never reach their own figure again.
- *   - /dashboard/return's only link was gated on `AuthorisationFlow`'s
+ *   - /dashboard/return's only link was gated on `AuthorizationFlow`'s
  *     in-memory `state === "done"`. Authorise, close the tab, and the prepared
  *     return was unreachable.
  *
  * Both are the same bug: the next step was a property of how you ARRIVED rather
  * than of the case. Deriving it from artefacts means a reload, a bookmark and a
  * fresh sign-in all land on the same place — the same reasoning as
- * `caseStageFrom` in ./progress.ts, and as the admin funnel counting artefacts
- * instead of `leads.status`.
+ * `positionFromArtifacts` in lib/journey/stations.ts, and as the admin funnel
+ * counting artefacts instead of `leads.status`.
  *
  * PURE. No network, no clock, no session — the page resolves the facts and this
  * decides what they mean.
@@ -53,7 +53,7 @@ export interface CaseFacts {
    */
   proposalCount: number;
   /** Whether this case already carries an authorisation. */
-  authorised: boolean;
+  authorized: boolean;
   /** `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is off. */
   preparedReturnHref: string | null;
 }
@@ -65,7 +65,7 @@ export interface CaseFacts {
  * already has — and that return is the thing the customer is waiting for.
  */
 export function caseNextStep(facts: CaseFacts): CaseNextStep {
-  if (facts.authorised) {
+  if (facts.authorized) {
     return {
       kind: "authorised",
       preparedReturnHref: facts.preparedReturnHref,

@@ -105,7 +105,7 @@ export type CustomerApiGate =
  * THREE STATES, NOT TWO, AND SIGNED-OUT CARRIES NO RESPONSE. This does not
  * mirror requireAdminApi's `{ ok, response }` shape, because the three existing
  * customer routes do not agree on their signed-out body — `/answers` and
- * `/authorise` return `{ error: "unauthorized" }` while
+ * `/authorize` return `{ error: "unauthorized" }` while
  * `/bank-statements/submit` returns `{ ok: false, error: "Please sign in and
  * try again." }`. Each of those is that route's own published contract, and
  * rewriting a customer API's error body as a side effect of adding MFA is

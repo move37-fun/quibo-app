@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export interface MissingMerchantsNoticeProps {
   /**
-   * Merchant keys `summariseProposals` could not rebuild into a usable
+   * Merchant keys `summarizeProposals` could not rebuild into a usable
    * `Proposal` (a stale category id, an unrecognised outcome string — see
    * lib/bank-statements/proposal-status.ts). This spend was categorised but
    * is neither proposed nor excluded, so it must be surfaced somewhere or it

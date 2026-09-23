@@ -3,7 +3,7 @@ import {
   diffSnapshots,
   formatDiff,
   hasChanges,
-  normaliseEntries,
+  normalizeEntries,
   OBJECTION_WINDOW_DAYS,
   objectionDeadline,
   type SubprocessorEntry,
@@ -16,7 +16,7 @@ function snapshot(entries: SubprocessorEntry[]): SubprocessorSnapshot {
     source: "https://trust.anthropic.com/subprocessors",
     capturedAt: "2026-08-26T00:00:00.000Z",
     pageVersion: null,
-    entries: normaliseEntries(entries),
+    entries: normalizeEntries(entries),
   };
 }
 
@@ -27,9 +27,9 @@ const entry = (
   products = "All Products",
 ): SubprocessorEntry => ({ name, purpose, location, products });
 
-describe("normaliseEntries", () => {
+describe("normalizeEntries", () => {
   it("collapses the whitespace the page renders between nodes", () => {
-    const [only] = normaliseEntries([
+    const [only] = normalizeEntries([
       entry(
         "  Amazon\n  Web   Services ",
         " Cloud\tInfrastructure ",
@@ -46,7 +46,7 @@ describe("normaliseEntries", () => {
   });
 
   it("sorts by name so the snapshot has one canonical form", () => {
-    const names = normaliseEntries([
+    const names = normalizeEntries([
       entry("Stripe"),
       entry("Amazon Web Services"),
       entry("Cloudflare"),
@@ -56,7 +56,7 @@ describe("normaliseEntries", () => {
   });
 
   it("drops nameless rows, which are layout artefacts rather than sub-processors", () => {
-    expect(normaliseEntries([entry("   "), entry("Stripe")])).toHaveLength(1);
+    expect(normalizeEntries([entry("   "), entry("Stripe")])).toHaveLength(1);
   });
 });
 
@@ -193,7 +193,7 @@ describe("formatDiff", () => {
     expect(report).toContain("ADDED    Nutun");
     expect(report).toContain("REMOVED");
     expect(report).toContain(
-      'CHANGED  Intercom — location: "United States" → "Ireland"',
+      'CHANGED  Intercom | location: "United States" → "Ireland"',
     );
   });
 });

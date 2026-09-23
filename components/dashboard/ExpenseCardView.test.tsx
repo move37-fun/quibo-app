@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
-import { asProposal } from "@/lib/expense-categorise/types";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildLedger, type LedgerRow } from "@/lib/dispositions/ledger";
+import { asProposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import { FORM_COPY } from "@/lib/expense-form/copy";
+import { visibleCardFields } from "@/lib/expense-form/fields";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -12,7 +22,11 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
-import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
+import {
+  type Answer,
+  type AnswerDraft,
+  questionId,
+} from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
@@ -21,7 +35,441 @@ afterEach(cleanup);
 
 const noop = () => {};
 
+/**
+ * The materials card (`toolsBusinessUse`: All/Some/None/Not sure — 4 options),
+ * built through the real `buildExpenseForm` rather than a hand-written
+ * `ExpenseCard` literal, with no stored answer so `business_use` starts
+ * genuinely unanswered.
+ */
+function toolsCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "materials");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
+/**
+ * A deny-list card, built through the real `buildExpenseForm` rather than a
+ * hand-written `ExpenseCard` literal — Aaron's deny list is stated, never
+ * negotiable, and only the MATCH is correctable, so this fixture pins the
+ * real `matchedPhrase` the way the card actually carries it.
+ */
+function denyListCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "travis perkins",
+          exampleDescription: "Travis Perkins",
+          lines: [],
+          totalPence: 5_000,
+        },
+        outcome: {
+          kind: "never_allowable",
+          matched: "payment on account",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "travis perkins");
+  if (!card) throw new Error("fixture missing the deny-list card");
+  return card;
+}
+
+/**
+ * A `personal` card — the classifier's own guess that this merchant is
+ * private spending, offered back with a route to correct it.
+ */
+function personalCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "netflix",
+          exampleDescription: "NETFLIX.COM",
+          lines: [],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Streaming subscription.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "netflix");
+  if (!card) throw new Error("fixture missing the personal card");
+  return card;
+}
+
+/** A `claimed_elsewhere` card — no field at all (`fieldsFor` returns `[]`),
+ * built via `applyAnswers`' own double-claim refusal (a mileage lock already
+ * claiming the group) rather than hand-stamping the reason, so the fixture
+ * cannot drift from what actually produces it. */
+function claimedElsewhereCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "shell",
+          exampleDescription: "SHELL",
+          lines: [],
+          totalPence: 3_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "motor_and_fuel",
+          confidence: "high",
+          reason: "Fuel.",
+        },
+      }),
+    ],
+    answers: [
+      // `roster` (apply.ts/questions.ts) is derived from THIS answer, never
+      // from `knownVehicles` directly — omitting it left `caseMethods` empty
+      // and `motorDisposition` defaulted to "claim" on the first pass of this
+      // fixture, which is exactly the bug this whole fixture exists to avoid
+      // hand-waving past.
+      {
+        questionId: questionId("vehicle_roster"),
+        kind: "vehicle_roster",
+        vehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+      },
+      {
+        questionId: questionId("motor_method", "van-1"),
+        kind: "motor_method",
+        vehicleId: "van-1",
+        method: "mileage",
+        businessMiles: 8_000,
+      },
+    ],
+    knownVehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "vehicle");
+  if (!card) throw new Error("fixture missing the vehicle card");
+  return card;
+}
+
+/**
+ * A `cash_withdrawal` card — an `unplaceable` outcome whose merchant text
+ * matches `CASH_WITHDRAWAL_MARKERS` (lib/live-questions/cash.ts), so
+ * `exclusionReasonFor` reads it as cash rather than `place_unknown`. Like
+ * `claimed_elsewhere`, `fieldsFor` gives it NO field at all — the cash's
+ * category is named through the still-mounted question runner instead.
+ */
+function cashWithdrawalCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "atm withdrawal",
+          exampleDescription: "ATM WITHDRAWAL",
+          lines: [
+            {
+              date: "2026-01-01",
+              description: "ATM WITHDRAWAL",
+              moneyOutPence: 5_000,
+            },
+          ],
+          totalPence: 5_000,
+        },
+        outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "atm withdrawal");
+  if (!card) throw new Error("fixture missing the cash-withdrawal card");
+  return card;
+}
+
+/**
+ * The accountancy card (Task 19). `professional_fees` whose narrative matches
+ * `matchAccountancy` becomes the "accountancy" presentation
+ * (`presentationCategoryFor`) — the ONE presentation whose some/none choice
+ * values are not the generic `"some"`/`"none"` literal every other
+ * presentation uses (`CHOICE_FIELD_BY_PRESENTATION.accountancy` in
+ * lib/expense-form/build.ts maps `some → "both"`, `none →
+ * "personal_tax_return"`). Built through the real `buildExpenseForm` rather
+ * than a hand-written `ExpenseCard`, so the field ids (`service`,
+ * `business_fee_minor`) and options (`CHOICE_OPTIONS.accountancyService`)
+ * come from the actual source, not an assumed shape.
+ */
+function accountancyCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "abc-accountants",
+          exampleDescription: "ABC Accountants",
+          lines: [],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "professional_fees",
+          confidence: "high",
+          reason: "Accountancy fee.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "accountancy");
+  if (!card) throw new Error("fixture missing the accountancy card");
+  return card;
+}
+
+/**
+ * The accountancy card with a STORED PARTIAL answer already on record — Task
+ * 20 fix round 1's Minor 4: accountancy's money field carries a DIFFERENT
+ * field id (`business_fee_minor`, not `work_amount_minor`) and a DIFFERENT
+ * gate literal (`equals: "both"`, not `"some"`) from every other `split()`
+ * caller, which is exactly the differing-per-presentation shape
+ * `isChoiceAllValue` exists to look up rather than hardcode. £200 of the
+ * £600.00 fee declared "Both" so far.
+ */
+function accountancyCardWithPartialAmount(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "abc-accountants",
+          exampleDescription: "ABC Accountants",
+          lines: [],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "professional_fees",
+          confidence: "high",
+          reason: "Accountancy fee.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "abc-accountants"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: questionId("group_work_amount", "abc-accountants"),
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 20_000, // £200 of £600 declared so far
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "accountancy");
+  if (!card) throw new Error("fixture missing the accountancy card");
+  return card;
+}
+
+/** The one proposal `toolsCardWithPartialAmount` and its Task 20 test share,
+ * so correcting the answers and re-deriving the claim reads against the
+ * SAME group rather than a second hand-typed copy that could drift. */
+function screwfixMaterialsProposal() {
+  return asProposal({
+    group: {
+      merchantKey: "screwfix",
+      exampleDescription: "Screwfix",
+      lines: [],
+      totalPence: 20_000, // £200
+    },
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Materials.",
+    },
+  });
+}
+
+/**
+ * The materials card with a STORED PARTIAL answer already on record — Task
+ * 20's starting point: £50 declared "Some for work" out of a £200 group.
+ * Built through the real `buildExpenseForm` rather than a hand-written
+ * `ExpenseCard`, so the read-back ("Some for work", `hasAmount` true) comes
+ * from the actual `priorAnswersForGroup` mechanism this test corrects.
+ */
+function toolsCardWithPartialAmount(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [screwfixMaterialsProposal()],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "screwfix"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+      {
+        questionId: questionId("group_work_amount", "screwfix"),
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 5_000, // £50 of £200 declared so far
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
+/**
+ * A tiny stateful stand-in for `ExpenseFormPage`'s own draft state — needed
+ * by the Task 19 accountancy tests below, which carry a card through TWO
+ * interactions (choose "Both", then type and blur the amount). The money
+ * field's `when` gate opens off the LIVE `values` map (`visibleCardFields`),
+ * not off `field.answer`, so a fixed `values={new Map()}` prop (every other
+ * test in this file) can never reveal it after a selection — the harness
+ * re-renders with the choice folded in, the way the real page does.
+ *
+ * `initialValues` (Task 20) lets a test start from a STORED prior answer —
+ * `seededValues(card)` — rather than a blank card, for a correction that must
+ * read as already-answered before the interaction under test even begins.
+ * Every other call site omits it and gets the original blank start.
+ */
+function Harness({
+  card,
+  onSave,
+  onSavePair,
+  initialValues,
+}: {
+  card: ExpenseCard;
+  onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  initialValues?: ReadonlyMap<string, CardAnswerValue>;
+}) {
+  const [values, setValues] = useState<ReadonlyMap<string, CardAnswerValue>>(
+    initialValues ?? new Map(),
+  );
+  return (
+    <ExpenseCardView
+      card={card}
+      values={values}
+      onChange={(fieldId, value) =>
+        setValues((prev) => {
+          const next = new Map(prev);
+          if (value === null) next.delete(fieldId);
+          else next.set(fieldId, value);
+          return next;
+        })
+      }
+      onSave={onSave}
+      onSavePair={onSavePair}
+    />
+  );
+}
+
+/**
+ * `hideTitle` is OPTIONAL and additive: `CategoryCardGroup` suppresses a
+ * card's title only where the group heading already says the same words.
+ * Every other mounter passes nothing and must be unaffected, which is the
+ * half a "the grouped path hides it" test cannot prove on its own.
+ */
+describe("ExpenseCardView — the optional title suppression", () => {
+  it("renders the card's own title when nothing is passed", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(card.title)).toBeTruthy();
+  });
+
+  it("drops it, and only it, when the caller asks", () => {
+    const card = toolsCard();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        hideTitle
+      />,
+    );
+    expect(screen.queryByText(card.title)).toBeNull();
+    // ⚠️ THE CARD ITSELF IS UNTOUCHED — the amount and the fields still
+    // render. A `hideTitle` that swallowed the header would pass an assertion
+    // that only looks for the absence of the title.
+    expect(document.querySelector('[data-slot="expense-card"]')).toBeTruthy();
+    expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+    // ⛔ AND THE BADGE SURVIVES. It is `<CardTitle>`'s SIBLING inside one flex
+    // div, so an implementation that hid the whole div instead of the title
+    // would satisfy every assertion above while deleting the only thing on
+    // the card saying it still needs an answer.
+    expect(card.status).toBe("needs_answer");
+    expect(screen.getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+  });
+});
+
 describe("ExpenseCardView", () => {
+  /**
+   * Task 11: the work-use choice is now a radio group, not a `<select>`.
+   * ⚠️ Not the "Some for work" reset fix (Task 12/spec §1.1) — this only
+   * changes the control, never what a choice saves.
+   */
+  it("offers the work-use choices as radios, with nothing preselected", () => {
+    render(
+      <ExpenseCardView
+        card={toolsCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    const options = screen.getAllByRole("radio");
+    expect(options).toHaveLength(4);
+  });
+
+  it("reports the chosen option to its parent, and saves nothing for it", async () => {
+    const onChange = vi.fn();
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={toolsCard()}
+        values={new Map()}
+        onChange={onChange}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    expect(onChange).toHaveBeenCalledWith("business_use", {
+      kind: "choice",
+      value: "some",
+    });
+    // ⚠️ "SOME" IS A LOCAL REVEAL, NOT A STORABLE ANSWER (spec §1.1): stored
+    // alone it reads back as ALL and claims the group's full total, so the
+    // confirmation waits for the amount and they go together via `onSavePair`.
+    // The page-level counterpart asserts this at the `fetch` layer.
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("shows the title, the amount found, the helper text and the status line", () => {
     const form = buildExpenseForm({
       proposals: specimenProposals(),
@@ -38,6 +486,7 @@ describe("ExpenseCardView", () => {
         values={new Map()}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
@@ -55,6 +504,16 @@ describe("ExpenseCardView", () => {
     expect(
       materials.fields.find((f) => f.id === "business_use")?.answer,
     ).toEqual({ kind: "choice", value: "all" });
+
+    // FieldRow now builds on the shared `Field`/`FieldLabel`/`FieldDescription`
+    // primitives (components/ui/field.tsx) rather than a hand-rolled
+    // label/paragraph pair. The control must still be reachable by its label
+    // text — that's what the tests select controls by — and its help text
+    // must still render as this field's own paragraph.
+    expect(
+      screen.getByLabelText("Were these purchases for work?"),
+    ).toBeTruthy();
+    expect(screen.getByTestId("field-help").textContent).toMatch(/We found/);
   });
 
   /**
@@ -135,21 +594,25 @@ describe("ExpenseCardView", () => {
         values={new Map()}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
     // Offered, with its scope clear — never silently applied. Matched on the
     // suggestion banner's own text rather than a bare `getByText("Some for
-    // work")`, which also matches the (unselected) option of that name in the
-    // select below it.
+    // work")`, which also matches the (unselected) "Some for work" radio
+    // below it.
     const banner = screen.getByText(/you previously said/i);
     expect(banner.textContent).toContain("Some for work");
 
-    // NEVER prefilled: the choice control still reads as unanswered.
-    const select = screen.getByLabelText(
-      "Were these purchases for work?",
-    ) as HTMLSelectElement;
-    expect(select.value).toBe("");
+    // NEVER prefilled: the choice control still reads as unanswered — no
+    // radio in the group carries `aria-checked="true"`.
+    const radioGroup = screen.getByLabelText("Were these purchases for work?");
+    expect(
+      within(radioGroup)
+        .getAllByRole("radio")
+        .every((r) => r.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
 
     // And because nothing has actually been chosen yet, the amount reveal
     // stays hidden — the suggestion does not silently open it either.
@@ -181,15 +644,15 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={(draft) => saved.push(draft)}
+        onSavePair={noop}
       />,
     );
 
-    const toggle = screen.getByLabelText(
-      "Do you do paperwork at home?",
-    ) as HTMLSelectElement;
-    expect(toggle.value).toBe("yes");
+    expect(
+      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
+    ).toBe("true");
 
-    await userEvent.selectOptions(toggle, "no");
+    await userEvent.click(screen.getByRole("radio", { name: "No" }));
 
     expect(saved).toEqual([
       {
@@ -222,12 +685,42 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
     expect(
       screen.queryByLabelText("Roughly how many hours a month?"),
     ).toBeNull();
+  });
+
+  /**
+   * The `SegmentedRadio` branch's own "nothing preselected" check. The
+   * vertical-list branch (business_use, above) already gets one from a
+   * from-scratch fixture; `works_from_home` (2 options, no placeholder) is
+   * the `SegmentedRadio` branch, and its answered-state case is already
+   * covered above ("saves a zero-hours answer..." asserts "Yes" checked).
+   * This is the missing unanswered case, so both branches are checked the
+   * same way rather than leaving the omission to wonder about.
+   */
+  it("starts an unanswered SegmentedRadio field with nothing preselected either", () => {
+    const card = anythingElseCardWithHours(null);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+
+    expect(
+      screen
+        .getAllByRole("radio")
+        .every((r) => r.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
   });
 
   /** "Yes" only reveals the hours field — the figure itself is what saves. */
@@ -241,15 +734,707 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={(draft) => saved.push(draft)}
+        onSavePair={noop}
       />,
     );
 
-    await userEvent.selectOptions(
-      screen.getByLabelText("Do you do paperwork at home?"),
-      "yes",
-    );
+    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
 
     expect(saved).toEqual([]);
+  });
+
+  // ── Task 13: excluded cards get their own control ─────────────────────────
+
+  it("shows a deny-list card the phrase that matched, and a way to correct it", () => {
+    render(
+      <ExpenseCardView
+        card={denyListCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/payment on account/)).toBeTruthy();
+    expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
+  });
+
+  it("offers no use_of_home option in any category picker", () => {
+    render(
+      <ExpenseCardView
+        card={personalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByRole("option", { name: /home/i })).toBeNull();
+  });
+
+  it("saves a corrected category, and 'not for the business' as null", async () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={denyListCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "materials",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: "materials",
+    });
+
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "Not for the business",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: null,
+    });
+  });
+
+  it("saves a personal-spend correction under personal_spend, never a hardcoded kind", async () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={personalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("Was any of this for work?"),
+      "materials",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "personal_spend:netflix",
+      kind: "personal_spend",
+      category: "materials",
+    });
+  });
+
+  it("renders claimed_elsewhere with no control at all, and copy that isn't a refusal", () => {
+    render(
+      <ExpenseCardView
+        card={claimedElsewhereCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/already included a different way/)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  /**
+   * Round-1 fix: `claimed_elsewhere` had a dedicated assertion but
+   * `cash_withdrawal` — the other reason with no field at all — did not,
+   * though both go through the same `exclusionOnlyCopy`. Pins the payment
+   * behind the card (Aaron's condition that a subbie can inspect it), the
+   * pointer copy, and — the part worth failing on — NO control: this card
+   * needs an AMOUNT as well as a category (what was the cash spent on, and
+   * how much of it), which is why it stays on the still-mounted question
+   * runner rather than getting a picker here.
+   */
+  it("renders cash_withdrawal with its payment but no control", () => {
+    render(
+      <ExpenseCardView
+        card={cashWithdrawalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/1 payment/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "We've asked about this below, where you can tell us what the cash was spent on.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  /**
+   * ⛔ C2, ON SCREEN. A rescued deny-list card must still carry the picker
+   * that rescued it — otherwise a mis-tap (Materials instead of "Not for the
+   * business") claims a genuine HMRC payment with no route back from any
+   * surface. Also pins the help text: `FORM_COPY.denyListWarning` says "We
+   * left this out because…" and its `{matched}` is substituted only while the
+   * card's own `exclusionReason` is `never_allowable`, so reusing it here
+   * would print a literal `{matched}` under a sentence that is no longer true.
+   */
+  it("keeps the picker, and drops the left-it-out warning, once a deny-list card is corrected", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [],
+            totalPence: 82_000,
+          },
+          outcome: {
+            kind: "never_allowable",
+            matched: "payment on account",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "deny_list_correction:travis perkins",
+          kind: "deny_list_correction",
+          category: "materials",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    if (!card) throw new Error("fixture missing the corrected card");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    const picker = screen.getByLabelText(FORM_COPY.denyListCorrect);
+    expect(picker).toBeTruthy();
+    expect(screen.getByText(FORM_COPY.correctionMade)).toBeTruthy();
+    expect(screen.queryByText(/\{matched\}/)).toBeNull();
+    expect(screen.queryByText(/We left this out because/)).toBeNull();
+  });
+
+  /**
+   * M6. The two reasons above happen to have their own wording; the general
+   * case had none. A group the customer RESCUED into `phone_and_internet`
+   * carries an outstanding `apportionment:<key>` question that no field on
+   * this card can answer — `pushCategoryFollowUps` asks it through the
+   * still-mounted runner below — so the card is badged "Needs your answer"
+   * and counted while offering nothing that clears either. `askedBelow` is
+   * what lets it say so.
+   */
+  it("says where the question is when a rescued card carries no control for it", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "ee",
+            exampleDescription: "EE",
+            lines: [],
+            totalPence: 600_00,
+          },
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like a household bill.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "personal_spend:ee",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((c) => c.id === "ee");
+    if (!card) throw new Error("fixture missing the rescued card");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(FORM_COPY.askedBelow)).toBeTruthy();
+  });
+
+  // ── Task 15: highlight the cards that still need an answer ───────────────
+  describe("the needs-answer highlight", () => {
+    it("marks a card that still needs an answer", () => {
+      render(
+        <ExpenseCardView
+          card={toolsCard()}
+          values={new Map()}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+    });
+
+    it("does not mark a card that is already counted", () => {
+      const form = buildExpenseForm({
+        proposals: specimenProposals(),
+        answers: specimenAnswers(),
+        knownVehicles: [SPECIMEN_VAN],
+        taxYear: "2025/26",
+      });
+      const materials = form.cards.find((c) => c.id === "materials");
+      if (!materials) throw new Error("fixture missing the materials card");
+      // Premise: confirmed in full, so it is `ready_for_draft`, never
+      // `needs_answer` — otherwise this test would prove nothing.
+      expect(materials.status).toBe("ready_for_draft");
+
+      render(
+        <ExpenseCardView
+          card={materials}
+          values={new Map()}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    });
+
+    it("never badges 'Anything else?', even though it is needs_answer by construction", () => {
+      const card = anythingElseCardWithHours(null);
+      // Premise: this card really does carry the status the badge would
+      // otherwise key off — the exclusion in `needsAnswer` is what stops it.
+      expect(card.status).toBe("needs_answer");
+
+      render(
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+        />,
+      );
+      expect(screen.queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    });
+  });
+
+  // ── Task 19: accountancy's "Both"/"Personal tax return" must not read as
+  // the generic "some"/"none" ────────────────────────────────────────────────
+  describe("the accountancy card's some/none choices", () => {
+    /**
+     * ⚠️ THE OVER-CLAIM THIS TEST GUARDS. Before the fix, `choiceAnswerDraft`
+     * tested the raw literal `"some"` — never true for accountancy's "Both"
+     * (draft value `"both"`) — so "Both" fell through to `confirmAnswerDraft`
+     * and saved `accepted: true` on SELECTION ALONE, with no amount. Read back
+     * by `priorAnswersForGroup`, an accepted confirmation with no
+     * `group_work_amount` is indistinguishable from ALL, claiming the whole
+     * £600.00 fee — including the personal-tax-return part the customer never
+     * said was business.
+     *
+     * ⚠️ THE DEAD END THIS TEST ALSO GUARDS. `pendingConfirmDraft` used to test
+     * the same raw `"some"` literal, so once `choiceAnswerDraft` was fixed to
+     * decline the bare save, "Both" never registered as a pending
+     * confirmation either — the amount then posted ALONE via `onSave` (never
+     * `onSavePair`), which the server refuses as `400 not_answerable` because
+     * no confirmation exists yet for the group. Asserting `onSavePair` fires
+     * (never `onSave`) is what catches that half; asserting the PENCE below is
+     * what catches the over-claim — a control-only assertion passes either
+     * way, since the radio reads "Both" regardless.
+     */
+    it('"Both" saves nothing on selection, then posts the confirmation and the typed amount together — never the whole fee', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      await userEvent.click(
+        within(service).getByRole("radio", { name: "Both" }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).not.toHaveBeenCalled();
+
+      const amount = await screen.findByLabelText(
+        "Business accounts part of the fee",
+      );
+      await userEvent.type(amount, "200");
+      await userEvent.tab();
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, workAmount] = onSavePair.mock.calls[0] as [
+        AnswerDraft,
+        AnswerDraft,
+      ];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      });
+      // THE PENCE ASSERTION: the claim is the £200.00 the customer typed,
+      // never the £600.00 statement total.
+      expect(workAmount).toEqual({
+        questionId: "group_work_amount:abc-accountants",
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 20_000,
+      });
+    });
+
+    /**
+     * ⚠️ THE OTHER OVER-CLAIM THIS TEST GUARDS. Before the fix,
+     * `confirmAnswerDraft`'s `accepted` was `!== "none" && !== "no"` — true
+     * for accountancy's `"personal_tax_return"`, so choosing it saved
+     * `accepted: true` and claimed the WHOLE fee for a customer who said it
+     * was entirely personal. `isChoiceNoneValue` fixes it by looking up this
+     * presentation's own decline value rather than comparing a hardcoded
+     * literal.
+     */
+    it('"Personal tax return" declines the group and claims nothing', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      await userEvent.click(
+        within(service).getByRole("radio", { name: "Personal tax return" }),
+      );
+
+      expect(onSavePair).not.toHaveBeenCalled();
+      expect(onSave).toHaveBeenCalledTimes(1);
+      // THE PENCE ASSERTION: `accepted: false` declines the WHOLE group — no
+      // figure of any size is claimed for it.
+      expect(onSave).toHaveBeenCalledWith({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: false,
+        category: "professional_fees",
+      });
+
+      // No amount box ever opens — there is nothing to enter a figure for.
+      expect(
+        screen.queryByLabelText("Business accounts part of the fee"),
+      ).toBeNull();
+    });
+  });
+
+  describe("correcting Some to All (Task 20)", () => {
+    /**
+     * ⚠️ THE UNDER-CLAIM THIS TEST GUARDS — the reported reset's mirror
+     * image. `group_work_amount` is append-only and latest-wins per question
+     * id, so once "Some for work" has posted a partial figure (£50 of this
+     * £200 group), `priorAnswersForGroup` (build.ts) reads the group back as
+     * SOME forever. A bare confirmation on selecting "All for work" would
+     * leave the £50 on record and understate the claim by £150 — every
+     * figure real, nothing erroring. `choiceAnswerDraft` now posts the PAIR
+     * (the confirmation and a NEW `group_work_amount` equal to the whole
+     * statement total), so a re-derived claim uses the corrected figure.
+     *
+     * ⚠️ FIX ROUND 1: the choice control now DOES re-render reading "All for
+     * work" selected, and the money box stays visible holding the corrected
+     * figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
+     * money field's gate to accept ALL too, but only once this field's own
+     * id already carries an answer, so a FRESH "All for work" (nothing to
+     * correct) still shows no box. See `priorAnswersForGroup`'s own ⚠️
+     * (build.ts) for why this had to ship together with that widening: read
+     * back as ALL on its own, the money field would go invisible in the save
+     * route's own rebuild and the correction would 400.
+     */
+    it('selecting "All for work" over a stored partial amount posts the pair and claims the whole group', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = toolsCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          // Seeded from the card's own stored answers, not a blank start —
+          // this correction must begin from an ALREADY-answered "Some for
+          // work", which is the whole point of the fixture.
+          initialValues={seededValues(card)}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      // The read-back BEFORE the correction: the stored £50 already reads as
+      // "Some for work", never "All" — confirming the starting state this
+      // test's fixture claims to build.
+      expect(
+        within(businessUse)
+          .getByRole("radio", { name: "Some for work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      // Typed as `Answer`, not `AnswerDraft`: both members this control ever
+      // pairs (`confirm_batch`/`confirm_group` and `group_work_amount`) are
+      // real `Answer` kinds, never one of the runner-only draft kinds
+      // `AnswerDraft` also covers — and `buildExpenseForm` below needs the
+      // narrower type to accept them.
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      });
+      // THE PENCE ASSERTION: the corrected figure is the WHOLE £200.00
+      // group, never the stale £50.00 it replaces.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:screwfix",
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 20_000,
+      });
+
+      // What the save route would actually persist, and the claim that
+      // results — the figure the reported bug's mirror image would
+      // understate to £50.00. THE STALE £50 ROW GOES IN FIRST, deliberately
+      // — `live_question_answers` is append-only, so the real persisted log
+      // holds both rows, and `byId` (build.ts) is built by iterating answers
+      // in order, last-write-wins per question id. Passing only the new pair
+      // would pass even if latest-wins were silently broken; this is what
+      // actually exercises it.
+      const staleAmount: Answer = {
+        questionId: "group_work_amount:screwfix",
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence: 5_000,
+      };
+      const corrected = buildExpenseForm({
+        proposals: [screwfixMaterialsProposal()],
+        answers: [staleAmount, confirm, amount],
+        taxYear: "2025/26",
+      });
+      const correctedCard = corrected.cards.find((c) => c.id === "screwfix");
+      expect(correctedCard?.claimablePence).toBe(20_000);
+
+      // THE READ-BACK ASSERTION (fix round 1): the choice control itself now
+      // reads "All for work", never "Some" — and the money box, seeded with
+      // the corrected £200.00, stays VISIBLE rather than hidden, because
+      // `CardField.when`'s `equalsIfAnswered` (types.ts) admits ALL once this
+      // field already carries an answer.
+      const correctedFields = correctedCard?.fields ?? [];
+      expect(
+        correctedFields.find((f) => f.id === "business_use")?.answer,
+      ).toEqual({ kind: "choice", value: "all" });
+      expect(
+        correctedFields.find((f) => f.id === "work_amount_minor")?.answer,
+      ).toEqual({ kind: "money", pence: 20_000 });
+      const seeded = new Map(
+        correctedFields.flatMap((f) =>
+          f.answer ? [[f.id, f.answer] as const] : [],
+        ),
+      );
+      expect(
+        visibleCardFields(correctedFields, seeded).map((f) => f.id),
+      ).toContain("work_amount_minor");
+    });
+
+    /**
+     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All for work" (never
+     * touched "Some") must still show no money box. `CardField.when`'s
+     * `equalsIfAnswered` only reveals the money field once its OWN id
+     * already carries an answer (`answers.has(f.id)`), and a fresh
+     * selection posts no amount at all (`choiceAnswerDraft`'s ALL branch
+     * requires a money value to be HELD IN THE DRAFT MAP for that field —
+     * nothing to correct here) — so this never becomes true. Note the draft
+     * map stays the discriminant in both directions: it is empty for this
+     * fresh selection, and non-empty for the in-flight correction the test
+     * below covers, where the persisted answer is still null. Guards against
+     * "fixing" the gate by dropping the `answers.has` condition, which would
+     * show every ALL selection a money box it has no figure for.
+     */
+    it('a fresh "All for work" selection (nothing stored yet) posts no amount and shows no box', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      render(
+        <Harness card={toolsCard()} onSave={onSave} onSavePair={onSavePair} />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      expect(onSavePair).not.toHaveBeenCalled();
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledWith({
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      });
+      expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+    });
+
+    /**
+     * ⚠️ FIX ROUND 2 — THE RACE THE PERSISTED READ LOST. Drafts are re-seeded
+     * only when a fresh `form` prop arrives after `router.refresh()`
+     * (`ExpenseFormPage`), so between a "Some for work → £50" blur-save and
+     * that refresh landing, `card.fields[work_amount_minor].answer` is STILL
+     * NULL while the draft map already holds the £50. A customer who types £50
+     * and then clicks "All for work" in one gesture does exactly this: the
+     * click blurs the input (firing the £50 save) and then runs `handleSelect`
+     * against the stale card.
+     *
+     * Gated on `amountField.answer`, that posted a BARE confirmation — the £50
+     * survived as the group's latest `group_work_amount` and the claim came
+     * out at £50 of a £10,200.00 group. Self-healing (a second ALL click after
+     * the refresh corrects it) and visible, but it is a wrong figure on a
+     * return in the meantime, and it is the same under-claim the whole of Task
+     * 20 exists to close, narrowed to a race.
+     *
+     * THE FIXTURE IS THE POINT: a card with NO stored answers at all
+     * (`toolsCard()`) whose draft map holds both halves of the in-flight
+     * interaction. Asserting `answer === null` first is what proves the state
+     * really is the mid-race one rather than an ordinary correction.
+     */
+    it("corrects to the whole group when the typed amount is only a DRAFT, not yet stored", async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = toolsCard();
+      // Premise: nothing is on record for either field — the £50 save is still
+      // in flight, so only the draft map knows about it.
+      expect(
+        card.fields.find((f) => f.id === "business_use")?.answer,
+      ).toBeNull();
+      expect(
+        card.fields.find((f) => f.id === "work_amount_minor")?.answer,
+      ).toBeNull();
+
+      render(
+        <Harness
+          card={card}
+          initialValues={
+            new Map<string, CardAnswerValue>([
+              ["business_use", { kind: "choice", value: "some" }],
+              ["work_amount_minor", { kind: "money", pence: 5_000 }],
+            ])
+          }
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const businessUse = screen.getByLabelText(
+        "Were these purchases for work?",
+      );
+      await userEvent.click(
+        within(businessUse).getByRole("radio", { name: "All for work" }),
+      );
+
+      // A BARE `onSave` here is the defect: it leaves the draft £50 as the
+      // group's latest amount once it lands.
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:materials",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      });
+      // THE PENCE ASSERTION: the whole £10,200.00 group, never the £50.00
+      // draft it corrects.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:materials",
+        kind: "group_work_amount",
+        merchantKey: "materials",
+        workPence: card.statementTotalPence,
+      });
+      expect(card.statementTotalPence).toBe(1_020_000);
+    });
+
+    /**
+     * ⚠️ MINOR 4 — the ONE presentation whose data shape genuinely differs.
+     * Accountancy's money field id (`business_fee_minor`) and its ALL literal
+     * (`"business_accounts"`) are both different from every other `split()`
+     * caller's (`work_amount_minor`, `"all"`) — a differing-literal-per-
+     * presentation shape is exactly where the Task 19 over-claim lived, so
+     * this pins the one presentation `isChoiceAllValue`'s table lookup (not
+     * the tools_materials test above) actually has to get right.
+     */
+    it('"Business accounts / bookkeeping" over a stored "Both" amount posts the pair and claims the whole fee', async () => {
+      const onSave = vi.fn();
+      const onSavePair = vi.fn();
+      const card = accountancyCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          initialValues={seededValues(card)}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      expect(
+        within(service)
+          .getByRole("radio", { name: "Both" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      await userEvent.click(
+        within(service).getByRole("radio", {
+          name: "Business accounts / bookkeeping",
+        }),
+      );
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onSavePair).toHaveBeenCalledTimes(1);
+      const [confirm, amount] = onSavePair.mock.calls[0] as [Answer, Answer];
+      expect(confirm).toEqual({
+        questionId: "confirm_batch:abc-accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      });
+      // THE PENCE ASSERTION: the corrected figure is the WHOLE £600.00 fee,
+      // never the stale £200.00 it replaces.
+      expect(amount).toEqual({
+        questionId: "group_work_amount:abc-accountants",
+        kind: "group_work_amount",
+        merchantKey: "abc-accountants",
+        workPence: 60_000,
+      });
+    });
   });
 });
 
@@ -287,3 +1472,1310 @@ function seededValues(card: ExpenseCard): ReadonlyMap<string, CardAnswerValue> {
     card.fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
   );
 }
+
+/**
+ * The phone card — the `workUsePercent` presentation, whose stored answer is a
+ * PERCENTAGE (`apportionment`, private use) rather than an amount. Built with
+ * no answers so the share starts genuinely blank. £456.00 in the specimen.
+ */
+function phoneCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: specimenProposals(),
+    answers: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "phone");
+  if (!card) throw new Error("fixture missing the phone card");
+  return card;
+}
+
+/** A materials card whose group total is zero, so no share is defined. */
+function zeroTotalToolsCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "empty-merchant",
+          exampleDescription: "Empty Merchant",
+          lines: [],
+          totalPence: 0,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "empty-merchant");
+  if (!card) throw new Error("fixture missing the zero-total card");
+  return card;
+}
+
+const SHARE_BOX = "Percentage of these payments that was for work";
+const AMOUNT_BOX = "Amount of these payments that was for work";
+
+/**
+ * Rich's money box and the work-use share are ONE answer with two ways in
+ * (James, 2026-09-11: "can we have this as a percentage or does it have to be
+ * exact"). Which of the two is STORED is decided by the card, never by which
+ * box was typed in — see `CardField.linkedShareTotalPence`. These tests pin
+ * that: the derived box always shows what the stored answer implies, and only
+ * the card's own answer kind is ever posted.
+ */
+describe("the linked amount and percentage boxes", () => {
+  it("fills the share box from an amount typed on a money-backed card", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    // £2,550 of the specimen materials group's £10,200.
+    await userEvent.type(
+      screen.getByLabelText("How much was for work?"),
+      "2550",
+    );
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+  });
+
+  it("fills the amount box from a share, and still posts only the amount", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    await userEvent.type(screen.getByLabelText(SHARE_BOX), "25");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+
+    await userEvent.tab();
+    // ⚠️ THE INVARIANT. A share typed here must NOT become a second answer:
+    // this card stores pence, and an `apportionment` alongside it would be a
+    // second reduction on one group.
+    expect(onSavePair).toHaveBeenCalledTimes(1);
+    const [confirm, amount] = onSavePair.mock.calls[0];
+    expect(confirm.kind).toMatch(/^confirm_/);
+    expect(amount).toEqual({
+      questionId: "group_work_amount:materials",
+      kind: "group_work_amount",
+      merchantKey: "materials",
+      workPence: 255000,
+    });
+  });
+
+  it("fills the share box from an amount typed on a percentage-backed card", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+
+    // £123.45 of the specimen phone group's £456.00 is 27.0723…%.
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "123.45");
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("27.07");
+  });
+
+  /**
+   * ⚠️ THE SNAP, AND WHY IT IS NOT A ROUNDING BUG. This card stores the
+   * SHARE, and the claim is computed back out of it — so 27.07% of £456.00
+   * claims £123.44, not the £123.45 typed. Leaving £123.45 on screen would
+   * show a figure no part of the return will ever use, which is the one thing
+   * this codebase refuses to do with a money box.
+   */
+  it("posts the share and settles the amount on what that share claims", async () => {
+    const onSave = vi.fn();
+    render(<Harness card={phoneCard()} onSave={onSave} onSavePair={noop} />);
+
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "123.45");
+    await userEvent.tab();
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    // The WORK share, posted through the draft kind the route converts — never
+    // a `group_work_amount`, which would switch this card's apportionment off.
+    expect(onSave.mock.calls[0][0]).toEqual({
+      questionId: "apportionment:phone",
+      kind: "apportionment_work_use",
+      merchantKey: "phone",
+      workUsePercent: 27.07,
+    });
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "123.44",
+    );
+  });
+
+  it("shows a returning subbie both boxes, seeded from the stored answer", () => {
+    const card = toolsCardWithPartialAmount();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // £50 of the £200 group, stored as pence, read back as its 25%.
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("50");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+  });
+
+  /**
+   * The accountancy card is DELIBERATELY out of scope: its money field
+   * (`business_fee_minor`) is built by hand rather than by `split()`, and
+   * "the business accounts part of the fee" is not a share of a merchant
+   * group the way the work-use questions are. Pinned so adding the flag there
+   * is a decision someone takes on purpose, not a drive-by.
+   */
+  it("leaves the accountancy fee box alone", async () => {
+    render(
+      <Harness
+        card={accountancyCardWithPartialAmount()}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+
+  // No share is defined against a zero total, so the second box is withheld
+  // rather than rendered as a permanently dead 0%.
+  it("offers no share box when the group total is zero", async () => {
+    render(
+      <Harness card={zeroTotalToolsCard()} onSave={noop} onSavePair={noop} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+});
+
+/**
+ * ⚠️ "I CLEARED THE BOX" AND "THAT FIGURE IS UNUSABLE" ARE DIFFERENT THINGS,
+ * and the linked boxes shipped treating them alike: any value we could not use
+ * blanked the SIBLING box too, silently, on every keystroke past the limit.
+ *
+ * It bites on a plausible entry, not a corner case. Our found total is only as
+ * complete as the statements a subbie has sent, so someone who remembers a £500
+ * phone bill against our £456 watched both boxes empty themselves with nothing
+ * said. Four entry points had it, not the one the review found.
+ */
+describe("an entry the linked boxes cannot use", () => {
+  const message = () => screen.queryByRole("alert")?.textContent ?? "";
+
+  async function someForWork() {
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+  }
+
+  it("keeps the share box when the amount exceeds the group total", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
+    );
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £2,550 of the specimen's £10,200 is a clean 25%.
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    // One more digit takes it to £25,500, past everything we found.
+    await userEvent.type(amount, "0");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£10,200.00");
+
+    // And it is not storable either: blurring an unusable figure saves nothing.
+    await userEvent.tab();
+    expect(onSavePair).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount box when the share exceeds 100%", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(share, "25");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+
+    await userEvent.type(share, "0");
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("2550.00");
+    expect(share.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("0 and 100");
+  });
+
+  // The case the PR #544 review actually found.
+  it("keeps the percentage when the amount exceeds the group total", async () => {
+    const onSave = vi.fn();
+    render(<Harness card={phoneCard()} onSave={onSave} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const percent = () =>
+      screen.getByLabelText(
+        "What percentage was for work?",
+      ) as HTMLInputElement;
+
+    // £400 of the specimen phone group's £456.00 is 87.72%.
+    await userEvent.type(amount, "400");
+    expect(percent().value).toBe("87.72");
+
+    // £4,000 is nearly ten times what we found.
+    await userEvent.type(amount, "0");
+    expect(percent().value).toBe("87.72");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£456.00");
+
+    await userEvent.tab();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the amount when the percentage exceeds 100%", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(percent, "80");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+
+    await userEvent.type(percent, "0");
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "364.80",
+    );
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  // ⚠️ THE HALF THAT MUST NOT CHANGE. Emptying a box withdraws the entry, so
+  // its sibling SHOULD follow it to empty. Only an unusable value is spared.
+  it("still clears the sibling when a box is emptied", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "2550");
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    await userEvent.clear(amount);
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /**
+   * ⚠️ A MISTYPED FIGURE IS NOT A MISSING STATEMENT, and one message cannot
+   * serve both. Both faults reach the same rejection, so the first cut of this
+   * fix told anyone who fat-fingered a decimal point that their spending "may
+   * be on a statement you haven't sent us yet" — untrue, and it sends them
+   * hunting a document they already gave us. Caught in review on this branch.
+   */
+  it("blames the typing, not a missing statement, when the amount is unreadable", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "12.345");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("250.50");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£456.00");
+  });
+
+  it("blames the typing on the money-backed card too", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await someForWork();
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(amount, "abc");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£10,200.00");
+  });
+
+  // The two faults must keep their own sentences: over the total still points
+  // at the statement we have not been sent.
+  it("still names the missing statement when the figure is merely too big", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+
+    await userEvent.type(screen.getByLabelText(AMOUNT_BOX), "4000");
+    expect(message()).toContain("£456.00");
+    expect(message()).toContain("statement");
+  });
+
+  // Correcting the figure has to clear the state too, or the card stays red
+  // over a number it has already accepted.
+  it("drops the warning once a usable figure is typed", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "4000");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "400");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("87.72");
+  });
+});
+
+const ACCOUNTANCY_FEE_BOX = "Business accounts part of the fee";
+
+/**
+ * ⚠️ REPLACES_THE_VALUE: `userEvent.type(box, "{selectall}500")` APPENDS here,
+ * it does not replace. These boxes are Base UI `Input` primitives, and under
+ * jsdom `{selectall}` leaves no usable selection for the following keystrokes
+ * to overwrite, so a box holding "700" ends up holding "700500" and the test
+ * asserts against a figure nobody typed. Measured, not assumed.
+ *
+ * `fireEvent.change` is the single change event a real select-all-and-type (or
+ * a paste) produces, so it is what these tests use wherever a box must go from
+ * one complete figure straight to another. `userEvent.clear` is not always an
+ * option: clearing WITHDRAWS the entry, which by design takes both boxes and
+ * both faults with it, erasing the very state under test.
+ */
+
+/**
+ * ⚠️ THE BOX WITH NO SIBLING, and the one `MoneyControl` path #551 left alone.
+ * `business_fee_minor` carries a `maxMinor` but no `linkedShareTotalPence`, so
+ * it takes the UNLINKED branch: before this fix that branch set no problem at
+ * all, so an over-total fee updated the draft, then `commit` returned silently
+ * on `!valid`. The box looked filled in and accepted while nothing was saved.
+ *
+ * ⚠️ IT MUST NOT GAIN THE SHARE PAIR while being fixed. "The business accounts
+ * part of the fee" is not a share of a merchant group, and a test above pins
+ * that this card has no percentage box. Validating the entry is the whole
+ * change; linking it would be a different card.
+ */
+describe("an accountancy fee the box cannot use", () => {
+  const message = () => screen.queryByRole("alert")?.textContent ?? "";
+
+  async function feeBox(onSavePair: (c: AnswerDraft, a: AnswerDraft) => void) {
+    render(
+      <Harness
+        card={accountancyCard()}
+        onSave={noop}
+        onSavePair={onSavePair}
+      />,
+    );
+    const service = screen.getByLabelText("What did the accountant do?");
+    await userEvent.click(within(service).getByRole("radio", { name: "Both" }));
+    return (await screen.findByLabelText(
+      ACCOUNTANCY_FEE_BOX,
+    )) as HTMLInputElement;
+  }
+
+  it("says so when the fee is above the statement total, instead of refusing in silence", async () => {
+    const onSavePair = vi.fn();
+    const fee = await feeBox(onSavePair);
+
+    // £700 of a £600.00 fee: more than every statement we hold for them.
+    await userEvent.type(fee, "700");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("£600.00");
+    expect(message()).toContain("statement");
+
+    // The silence was never the storing half: blurring still saves nothing.
+    await userEvent.tab();
+    expect(onSavePair).not.toHaveBeenCalled();
+  });
+
+  // The same two-sentence split the linked boxes got: a mistyped decimal point
+  // must not be reported as spending we have not been sent.
+  it("blames the typing, not a missing statement, when the fee is unreadable", async () => {
+    const fee = await feeBox(noop);
+
+    await userEvent.type(fee, "12.345");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+    expect(message()).toContain("250.50");
+    expect(message()).not.toContain("statement");
+    expect(message()).not.toContain("£600.00");
+  });
+
+  it("drops the warning and saves once the fee is usable", async () => {
+    const onSavePair = vi.fn();
+    const fee = await feeBox(onSavePair);
+
+    await userEvent.type(fee, "700");
+    expect(fee.getAttribute("aria-invalid")).toBe("true");
+
+    // `fireEvent`, not `userEvent`: see `REPLACES_THE_VALUE` below.
+    fireEvent.change(fee, { target: { value: "500" } });
+    expect(fee.value).toBe("500");
+    expect(fee.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await userEvent.tab();
+    expect(onSavePair).toHaveBeenCalledTimes(1);
+    const [, amount] = onSavePair.mock.calls[0] as [AnswerDraft, AnswerDraft];
+    expect(amount).toEqual({
+      questionId: "group_work_amount:abc-accountants",
+      kind: "group_work_amount",
+      merchantKey: "abc-accountants",
+      workPence: 50_000,
+    });
+  });
+
+  // The message has to be REACHABLE, not merely present. `aria-invalid` alone
+  // tells a screen reader that something is wrong without saying what.
+  it("points the box at its own message", async () => {
+    const fee = await feeBox(noop);
+
+    await userEvent.type(fee, "700");
+    const describedBy = fee.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
+      "£600.00",
+    );
+  });
+});
+
+/**
+ * ⚠️ ONE PROBLEM SLOT CANNOT SERVE TWO BOXES. Both inputs used to write the
+ * same `invalid`, so flagging the amount and then mistyping the share
+ * OVERWROTE the amount's fault: its `aria-invalid` cleared while it still held
+ * the rejected figure, and the only message left on screen was the share's. A
+ * subbie tabbing back got no cue that the amount still needed fixing, and
+ * `commit` kept refusing without saying why.
+ *
+ * Nothing wrong was ever stored (commit blocks on either slot), so this is
+ * about what the subbie is TOLD, not about what reaches a return.
+ */
+describe("two linked boxes flagged at once", () => {
+  const messages = () =>
+    screen.queryAllByRole("alert").map((el) => el.textContent ?? "");
+
+  it("keeps both faults on screen on the money-backed card", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    // £25,500 against the specimen's £10,200.
+    await userEvent.type(amount, "25500");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // Now break the share too, WITHOUT clearing it: "25" becomes "250".
+    await userEvent.type(share, "0");
+    expect(share.getAttribute("aria-invalid")).toBe("true");
+
+    // The regression: this used to be false, with only the share's message up.
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(messages()).toHaveLength(2);
+    expect(messages().join(" ")).toContain("£10,200.00");
+    expect(messages().join(" ")).toContain("0 and 100");
+  });
+
+  /**
+   * ⚠️ THE ORDER HERE IS FORCED, and the reason is the rule below: a USABLE
+   * entry rewrites its sibling, so it must clear the sibling's fault too.
+   * Flagging the percentage first and then typing an UNREADABLE amount is the
+   * only way to hold both at once, because an unreadable figure is the one
+   * kind that rewrites nothing. Every digit of a too-big amount is usable on
+   * the way up (£4, £40, £400 are all fine against £456), so typing one would
+   * clear the percentage's fault before reaching the fault of its own.
+   */
+  it("keeps both faults on screen on the percentage-backed card", async () => {
+    render(<Harness card={phoneCard()} onSave={noop} onSavePair={noop} />);
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+
+    await userEvent.type(percent, "150");
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+
+    await userEvent.type(amount, "abc");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // The regression: this used to be false, with only the amount's message up.
+    expect(percent.getAttribute("aria-invalid")).toBe("true");
+    expect(messages()).toHaveLength(2);
+    expect(messages().join(" ")).toContain("0 and 100");
+    expect(messages().join(" ")).toContain("250.50");
+  });
+
+  /**
+   * ⚠️ THE HALF THAT MUST NOT OVERCORRECT. Two slots must not mean two
+   * SEPARATE lifetimes: a usable entry in one box RE-DERIVES the other, so the
+   * sibling's old fault is gone with the figure that caused it. Clearing only
+   * its own slot would leave the amount box red over a figure it no longer
+   * holds.
+   */
+  it("clears both once a usable share re-derives the amount", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "25500");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    // `fireEvent` per REPLACES_THE_VALUE. Typing it digit by digit would not
+    // reach the case either: "25" can only become a DIFFERENT usable share by
+    // passing through an unusable "250", or through a backspace to "2" that
+    // re-derives and clears the amount's fault early.
+    fireEvent.change(share, { target: { value: "40" } });
+    expect(share.getAttribute("aria-invalid")).not.toBe("true");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(amount.value).toBe("4080.00");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Each box points at ITS OWN message, so tabbing back to the amount reads
+  // the amount's fault rather than whichever one was written last.
+  it("points each box at its own message", async () => {
+    render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+
+    await userEvent.type(amount, "25500");
+    await userEvent.type(share, "0");
+
+    const amountMessage = document.getElementById(
+      amount.getAttribute("aria-describedby") ?? "",
+    );
+    const shareMessage = document.getElementById(
+      share.getAttribute("aria-describedby") ?? "",
+    );
+    expect(amountMessage?.textContent).toContain("£10,200.00");
+    expect(shareMessage?.textContent).toContain("0 and 100");
+  });
+});
+
+/**
+ * A phone card at an arbitrary total, with a work share already stored, so a
+ * test can GROW the group the way a newly parsed statement does.
+ * `privateUsePercent` is what the table holds; Rich asks work use.
+ */
+function phoneCardAtTotal(
+  totalPence: number,
+  workUsePercent: number,
+): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "phone",
+          exampleDescription: "Vodafone",
+          lines: [],
+          totalPence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "phone_and_internet",
+          confidence: "high",
+          reason: "Phone bill.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "phone"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "phone_and_internet",
+      },
+      {
+        questionId: questionId("apportionment", "phone"),
+        kind: "apportionment",
+        privateUsePercent: 100 - workUsePercent,
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "phone");
+  if (!card) throw new Error("fixture missing the phone card");
+  return card;
+}
+
+/** The materials card at an arbitrary total, with pence already stored. */
+function toolsCardAtTotal(totalPence: number, workPence: number): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "Screwfix",
+          lines: [],
+          totalPence,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: questionId("confirm_batch", "screwfix"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+      {
+        questionId: questionId("group_work_amount", "screwfix"),
+        kind: "group_work_amount",
+        merchantKey: "screwfix",
+        workPence,
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the materials card");
+  return card;
+}
+
+/**
+ * ⚠️ THE DERIVED BOX GOES STALE WHEN THE GROUP GROWS. Both texts are seeded
+ * once with `useState` and `FieldRow` keys on the stable `field.id`, so a card
+ * left open while another statement lands keeps showing a figure derived from
+ * the OLD total. On the percentage-backed card that is the harmful direction:
+ * the stored answer is the share, so the amount on screen is not what the
+ * answer claims any more, and it is a MONEY figure.
+ *
+ * ⚠️ KEYING THE ROW ON THE TOTAL IS NOT THE FIX. That remounts the control and
+ * destroys in-progress typing on every `router.refresh()`. Only the DERIVED
+ * box is rewritten here, so the box holding the stored figure keeps whatever
+ * the subbie is part-way through typing.
+ */
+describe("a group total that grows while the card is open", () => {
+  it("re-derives the amount box on a percentage-backed card", () => {
+    const card = phoneCardAtTotal(45_600, 70);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // 70% of £456.00.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "319.20",
+    );
+
+    const grown = phoneCardAtTotal(90_000, 70);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+    // The SAME stored 70%, of the £900.00 we now hold.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "630.00",
+    );
+    expect(
+      (
+        screen.getByLabelText(
+          "What percentage was for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("70");
+  });
+
+  it("re-derives the share box on a money-backed card", () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    // £50 of £200.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+    // The SAME stored £50, now a smaller slice of £400.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "12.5",
+    );
+    // ⚠️ UNTOUCHED, and not reformatted to "50.00" either: this box holds the
+    // figure that is STORED, so the resync must not rewrite it at all.
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("50");
+  });
+
+  /**
+   * A total that grows but still does not reach the figure typed leaves that
+   * figure unusable — and an unusable figure withdraws nothing, so the share
+   * box must keep its last good value rather than being blanked by a refresh
+   * the subbie never asked for.
+   */
+  it("leaves the share box alone when the new total still cannot express the amount", async () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £900 against £200 (`fireEvent` per REPLACES_THE_VALUE).
+    fireEvent.change(amount, { target: { value: "900" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    // The share box kept the 25% the last usable amount implied.
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+
+    // £400 now, but £900 is still beyond it.
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "25",
+    );
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  /**
+   * ⚠️ THE GUARANTEE THE REMOUNT FIX WOULD HAVE BROKEN. A refresh lands while
+   * the subbie is mid-figure: the box they are typing in must survive it.
+   */
+  it("leaves a half-typed entry in the stored box alone", async () => {
+    const card = phoneCardAtTotal(45_600, 70);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const percent = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+    // Clearing first is safe here: no fault is in play, and jsdom gives a
+    // number input no selection for `{selectall}` to use.
+    await userEvent.clear(percent);
+    await userEvent.type(percent, "55");
+
+    const grown = phoneCardAtTotal(90_000, 70);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect(percent.value).toBe("55");
+    // And the derived box follows the figure actually on screen, not the
+    // stored one: 55% of the new £900.00.
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "495.00",
+    );
+  });
+
+  /**
+   * A figure rejected against the OLD total can be perfectly good against the
+   * new one, so the fault must not outlive the bound that produced it.
+   */
+  it("clears an over-total fault the new total makes good", async () => {
+    const card = toolsCardAtTotal(20_000, 5_000);
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+
+    // £300 against the £200 we had found (`fireEvent` per REPLACES_THE_VALUE).
+    fireEvent.change(amount, { target: { value: "300" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+
+    const grown = toolsCardAtTotal(40_000, 5_000);
+    rerender(
+      <Harness
+        card={grown}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(grown)}
+      />,
+    );
+
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "75",
+    );
+  });
+});
+
+// ── Task 13: the payment disclosure is now an EDITABLE ledger ──────────────
+
+/**
+ * A materials card whose Screwfix group carries seven REAL lines — every
+ * other fixture in this file builds a group with `lines: []`, which is fine
+ * for the fields these tests exercise but renders no disclosure at all
+ * (`GroupLedgerDisclosure`'s own invariant). Built through the real
+ * `buildExpenseForm`, like every other card fixture here, so the card's own
+ * `groups` come from the same place production reads them from.
+ */
+function screwfixCardWithLines(): ExpenseCard {
+  const lines = Array.from({ length: 7 }, (_, i) => ({
+    date: `2026-01-0${i + 1}`,
+    description: `SCREWFIX 402 #${i + 1}`,
+    moneyOutPence: 1_000 * (i + 1),
+  }));
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "screwfix",
+          exampleDescription: "Screwfix 402",
+          lines,
+          totalPence: lines.reduce((sum, l) => sum + l.moneyOutPence, 0),
+        },
+        outcome: {
+          kind: "proposed",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Materials.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "screwfix");
+  if (!card) throw new Error("fixture missing the screwfix card");
+  return card;
+}
+
+/**
+ * The CASE-WIDE ledger a real page would build via `buildLedger` (Task 13's
+ * own doc on `ExpenseCardView.ledgerRows`) — carrying a SHELL row alongside
+ * Screwfix's, so the initial-filter test below has another group's row to
+ * prove it does NOT show. Both merchants are marked line-editable, mirroring
+ * a case where `applyAnswers` has actually reached the disposition path for
+ * each.
+ */
+function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
+  const screwfixGroup = screwfix.groups[0];
+  if (!screwfixGroup) throw new Error("fixture missing the screwfix group");
+  const screwfixProposal = asProposal({
+    group: screwfixGroup,
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Materials.",
+    },
+  });
+  const shellProposal = asProposal({
+    group: {
+      merchantKey: "shell",
+      exampleDescription: "SHELL",
+      lines: [
+        { date: "2026-01-02", description: "SHELL", moneyOutPence: 2_000 },
+      ],
+      totalPence: 2_000,
+    },
+    outcome: {
+      kind: "proposed",
+      category: "motor_and_fuel",
+      confidence: "high",
+      reason: "Fuel.",
+    },
+  });
+  const proposals = [screwfixProposal, shellProposal];
+  return buildLedger(
+    proposals.map((p) => p.group),
+    new Map(proposals.map((p) => [p.group.merchantKey, p])),
+    new Map(),
+    {
+      lineEditableMerchantKeys: new Set(["screwfix", "shell"]),
+      groupWorkShareByMerchantKey: new Map(),
+    },
+  );
+}
+
+describe("ExpenseCardView payment disclosure", () => {
+  it("opens an EDITABLE ledger, not a read-only list", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    // The read-only list (`GroupLines`) had no per-row control at all. One
+    // editable control per row is the fix. Counted on the category picker
+    // itself since the "Change this" button that used to reveal it was
+    // removed (22 Sep 2026): the controls are now always on the row.
+    expect(screen.getAllByLabelText("What was this payment for?")).toHaveLength(
+      7,
+    );
+  });
+
+  it("passes the card's own merchantKey as the initial filter", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    // The case's ledger carries SHELL's row too; opening Screwfix's
+    // disclosure must not show it.
+    expect(screen.getAllByTestId("ledger-row")).toHaveLength(7);
+    expect(screen.queryByText("SHELL")).toBeNull();
+  });
+
+  it("keeps the trigger's accessible name naming the merchant", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+      />,
+    );
+    // `GroupLines` needed this: the visible text is merchant-agnostic, which
+    // is fine with one trigger on screen and ambiguous on a page of them,
+    // where a screen-reader user listing buttons otherwise cannot tell them
+    // apart.
+    expect(
+      screen.getByRole("button", {
+        name: /see the 7 payments from screwfix 402/i,
+      }),
+    ).toBeTruthy();
+  });
+});
+
+/**
+ * A rescued group's card, WITH payment lines so its ledger disclosure renders.
+ *
+ * Same shape as the `askedBelow` fixture above (a `personal` proposal the
+ * customer rescued into `phone_and_internet`, leaving an `apportionment:<key>`
+ * question no field on this card can answer), built through the real
+ * `buildExpenseForm` so the flag cannot be hand-stamped into agreement with
+ * the assertion.
+ */
+function rescuedCardWithLines(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "ee",
+          exampleDescription: "EE",
+          lines: [
+            { date: "2026-01-04", description: "EE", moneyOutPence: 30_000 },
+            { date: "2026-02-04", description: "EE", moneyOutPence: 30_000 },
+          ],
+          totalPence: 60_000,
+        },
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Looks like a household bill.",
+        },
+      }),
+    ],
+    answers: [
+      {
+        questionId: "personal_spend:ee",
+        kind: "personal_spend",
+        category: "phone_and_internet",
+      },
+    ],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "ee");
+  if (!card) throw new Error("fixture missing the rescued card");
+  return card;
+}
+
+/**
+ * The case ledger for one group with NOTHING line-editable — exactly what
+ * `applyAnswers` produces for a group whose claim is still decided as a whole
+ * (`lineEditableMerchantKeys` is filled only where its guards fall through),
+ * which `notEditableReasonFor` turns into `decided_as_a_whole`.
+ */
+function groupDecidedLedgerRows(card: ExpenseCard): readonly LedgerRow[] {
+  const group = card.groups[0];
+  if (!group) throw new Error("fixture missing the group");
+  const proposal = asProposal({
+    group,
+    outcome: {
+      kind: "personal",
+      confidence: "high",
+      reason: "Looks like a household bill.",
+    },
+  });
+  return buildLedger(
+    [group],
+    new Map([[group.merchantKey, proposal]]),
+    new Map(),
+    {
+      lineEditableMerchantKeys: new Set<string>(),
+      groupWorkShareByMerchantKey: new Map(),
+    },
+  );
+}
+
+/**
+ * ⛔ THE POINTER MUST NOT BE DEAD. A `decided_as_a_whole` row tells the subbie
+ * to change their answer about the merchant instead, and offers a control that
+ * scrolls to and focuses the owning card's first question.
+ *
+ * ⚠️ THE REAL GATE IS "does this card render a focusable field?", NOT
+ * `askedBelow`. The two sets overlap but are not equal: `askedBelow` is
+ * `.some()` over the card's outstanding question ids, so it goes true the
+ * moment ANY one of them has no field here, even when the card also carries
+ * an answerable field for a DIFFERENT outstanding question. `rescuedCardWithLines`
+ * below is exactly that counter-example: `askedBelow` is `true` (its
+ * apportionment question has no field on this card) while it still renders one
+ * visible `personal_category` control, so the pointer DOES resolve to
+ * something real there. A genuinely dead pointer needs a card with ZERO
+ * visible fields, which `cashWithdrawalCard` (defined near the top of this
+ * file) provides.
+ */
+describe("the ledger's go-to-that-question pointer", () => {
+  it("still offers the pointer on an askedBelow card that DOES carry a visible field", () => {
+    const card = rescuedCardWithLines();
+    const rows = groupDecidedLedgerRows(card);
+    // Both premises asserted: `askedBelow` is true (proving this is the
+    // narrower-than-`askedBelow` case, not merely a card with no outstanding
+    // question at all) AND the card renders a real field the pointer can
+    // resolve to, which is what makes suppressing it here a bug rather than
+    // the intended refusal.
+    expect(card.askedBelow).toBe(true);
+    expect(card.fields.some((field) => field.id === "personal_category")).toBe(
+      true,
+    );
+    expect(
+      rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 2 payments/i }),
+    );
+    const pointers = screen.getAllByRole("link", {
+      name: "Go to that question",
+    });
+    expect(pointers.length).toBe(2);
+    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+  });
+
+  it("offers no pointer on a card with no focusable field at all", () => {
+    // `cashWithdrawalCard` carries NO card field (`fieldsFor` gives cash
+    // withdrawal nothing: its category is named through the still-mounted
+    // question runner instead), so `visible` is empty and the pointer would
+    // resolve to nothing. This, not `askedBelow` alone, is the case the
+    // suppression exists for.
+    const card = cashWithdrawalCard();
+    const rows = groupDecidedLedgerRows(card);
+    expect(card.askedBelow).toBe(true);
+    expect(card.fields.length).toBe(0);
+    expect(
+      rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
+    ).toBe(true);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /see the 1 payment/i }));
+    // The refusal sentence still shows: suppressing the control must not
+    // suppress the explanation.
+    expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(1);
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Go to that question" }),
+    ).toBeNull();
+  });
+
+  it("still offers it where the card DOES carry the question", () => {
+    // The other direction, so blanket suppression is caught too. Screwfix's
+    // card carries its own `business_use` field, so `askedBelow` is false and
+    // the pointer resolves to a real control.
+    const card = screwfixCardWithLines();
+    const rows = groupDecidedLedgerRows(card);
+    expect(card.askedBelow).toBe(false);
+
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "session", leadId: "lead-1" }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /see the 7 payments/i }),
+    );
+    const pointers = screen.getAllByRole("link", {
+      name: "Go to that question",
+    });
+    expect(pointers.length).toBe(7);
+    // It points at THIS card, not at the row's merchant key — the two differ
+    // on a vehicle-aggregated card, which is where the pointer was dead.
+    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+  });
+
+  /**
+   * ⛔ THE DOM CONTRACTS THE POINTER RIDES ON, ASSERTED WHERE THEY ARE WRITTEN.
+   * `id={card.id}` is what makes the `href="#<id>"` above navigate, and
+   * `[data-slot="field"]` inside the card is what the focus walk queries.
+   * Neither had a test in this component's own suite: deleting the `id`
+   * attribute left the whole branch green, because the only focus test uses a
+   * hand-built stand-in card rather than this component.
+   */
+  it("carries the real DOM id and a field slot the pointer can resolve", () => {
+    const card = screwfixCardWithLines();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    const root = document.querySelector<HTMLElement>(
+      '[data-slot="expense-card"]',
+    );
+    expect(root).toBeTruthy();
+    // A real `id`, not only the `data-card-id` marker: a fragment link
+    // resolves against `id` and nothing else.
+    expect(root?.id).toBe(card.id);
+    expect(root?.getAttribute("data-card-id")).toBe(card.id);
+    // And the walk's target exists inside it, with something focusable in it.
+    const field = root?.querySelector<HTMLElement>('[data-slot="field"]');
+    expect(field).toBeTruthy();
+    expect(
+      field?.querySelector(
+        ':is(input, select, button, [role="radio"], [role="combobox"])',
+      ),
+    ).toBeTruthy();
+  });
+});
