@@ -203,6 +203,48 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
     });
     expect(rows.every((r) => r.workUsePercent === 100)).toBe(true);
   });
+
+  /**
+   * `groupWorkUsePercent` is what `PaymentInclusion` reads to restore a
+   * re-ticked payment — it must keep reporting the group's TRUE current
+   * share even once a row's OWN `workUsePercent` has frozen at a stale
+   * excluded value, which is exactly what `reconciledWorkUsePercent` leaves
+   * untouched for a `"line"` row (see that function's own doc).
+   */
+  it("keeps reporting the group's real share even once a row is excluded", () => {
+    const keys = dispositionKeys(EE.lines);
+    const excluded = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          merchantKey: "ee",
+          category: null,
+          workUsePercent: 0,
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const rows = buildLedger([EE], eeProposals, excluded, {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: SHARES,
+    });
+    const excludedRow = rows.find((r) => r.lineKey === keys[0]);
+    // The row's OWN figure is frozen at the excluded 0 — that is correct, it
+    // is what the claim currently uses.
+    expect(excludedRow?.workUsePercent).toBe(0);
+    // But the group's real answer (60%) is still readable, for a control that
+    // wants to restore this payment rather than guess.
+    expect(excludedRow?.groupWorkUsePercent).toBe(60);
+  });
+
+  it("defaults groupWorkUsePercent to 100 for a group with no recorded share", () => {
+    const rows = buildLedger([EE], eeProposals, new Map(), {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: new Map(),
+    });
+    expect(rows.every((r) => r.groupWorkUsePercent === 100)).toBe(true);
+  });
 });
 
 describe("filterLedger", () => {
