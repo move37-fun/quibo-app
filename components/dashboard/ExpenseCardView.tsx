@@ -142,6 +142,7 @@ export interface ExpenseCardViewProps {
    */
   hideTitle?: boolean;
   paymentSelection?: boolean;
+  financeProvider?: string | null;
 }
 
 /**
@@ -166,6 +167,7 @@ function GroupLedgerDisclosure({
   ownership,
   ownerCardId,
   paymentCategory,
+  financeProvider,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
@@ -181,6 +183,7 @@ function GroupLedgerDisclosure({
   // pointer aimed here to land on.
   ownerCardId: string | undefined;
   paymentCategory?: ExpenseCategoryId;
+  financeProvider?: string | null;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -193,6 +196,7 @@ function GroupLedgerDisclosure({
       <PaymentSelection
         rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
         category={paymentCategory}
+        financeProvider={financeProvider}
         ownership={ownership}
       />
     );
@@ -1812,6 +1816,7 @@ export function ExpenseCardView({
   ownership,
   hideTitle = false,
   paymentSelection = false,
+  financeProvider = null,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
   // Computed once for the card, from the SAME draft map `visibleCardFields`
@@ -1859,6 +1864,7 @@ export function ExpenseCardView({
             group={group}
             rows={ledgerRows}
             ownership={ownership}
+            financeProvider={financeProvider}
             paymentCategory={
               paymentSelection &&
               requiresPaymentSelection(card.claimCategory) &&

@@ -98,6 +98,8 @@ export interface ExpenseFormPageProps {
   ledgerRows?: readonly LedgerRow[];
   /** The HTML-inspired single-page review shares the existing card and answer logic. */
   presentation?: "cards" | "sweep" | "interview" | "review";
+  financeProvider?: string | null;
+  vanPurchasePence?: number;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -227,6 +229,8 @@ export function ExpenseFormPage({
   form,
   ledgerRows = [],
   presentation = "cards",
+  financeProvider = null,
+  vanPurchasePence = 0,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -642,6 +646,7 @@ export function ExpenseFormPage({
         }}
         ledgerRows={ledgerRows}
         ownership={ownership}
+        financeProvider={financeProvider}
       />
     ),
   }));
@@ -770,6 +775,7 @@ export function ExpenseFormPage({
                     ledgerRows={ledgerRows}
                     ownership={ownership}
                     paymentSelection
+                    financeProvider={financeProvider}
                   />
                 </div>
               ))
@@ -836,8 +842,14 @@ export function ExpenseFormPage({
               Counted for work
             </p>
             <p className="mt-2 text-3xl font-bold tabular-nums">
-              {formatPence(form.draftTotalPence)}
+              {formatPence(form.draftTotalPence + vanPurchasePence)}
             </p>
+            {vanPurchasePence > 0 ? (
+              <p className="mt-2 text-muted-foreground text-sm">
+                Includes {formatPence(vanPurchasePence)} for your van bought
+                outright, after its work-use share.
+              </p>
+            ) : null}
             <div className="mt-5 grid grid-cols-2 gap-3 border-t pt-4 text-sm">
               <div>
                 <p className="text-muted-foreground">Waiting on you</p>
@@ -1159,9 +1171,7 @@ export function ExpenseFormPage({
                   ?.querySelectorAll<HTMLElement>(
                     '[data-slot="category-group"]',
                   )
-                  [index]?.querySelector<HTMLElement>(
-                    ':scope > [data-slot="collapsible-trigger"]',
-                  )
+                  [index]?.querySelector<HTMLElement>("[data-category-trigger]")
                   ?.focus();
               }
             }

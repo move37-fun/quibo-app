@@ -130,6 +130,8 @@ export interface ExpenseComponents {
   confirmedClaimsPence: Pence;
   /** Vehicle costs the statement never saw. Only claimable on ACTUALS. */
   missingVehiclePence: Pence;
+  /** Outright van purchase bought in this tax year, after the van's work share. Optional on older saved return snapshots. */
+  vanPurchasePence?: Pence;
   /** null = withheld (rates not signed off for this year), never a nil claim. */
   mileagePence: Pence | null;
   /** null = withheld (below the 25-hour floor), never a nil claim. */

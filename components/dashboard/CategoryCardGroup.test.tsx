@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
@@ -230,7 +236,7 @@ describe("CategoryCardGroup", () => {
     // Base UI's real open-state hook: `data-panel-open` is present (empty
     // string) when open, entirely absent — not "false" — when closed.
     const trigger = screen.getByRole("button", {
-      name: new RegExp(cards[0].title),
+      name: new RegExp(`^${cards[0].title}`),
     });
     expect(trigger.hasAttribute("data-panel-open")).toBe(true);
   });
@@ -243,9 +249,51 @@ describe("CategoryCardGroup", () => {
     renderGroup(cards, cards[0].title);
 
     const trigger = screen.getByRole("button", {
-      name: new RegExp(cards[0].title),
+      name: new RegExp(`^${cards[0].title}`),
     });
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+  });
+
+  // Subsistence is the grey area Aaron flagged: a Tesco line can be a work
+  // meal or a household shop, and only the subbie knows which. The guidance
+  // has to be readable BEFORE the group is opened, which is the moment the
+  // decision to engage with it is made.
+  it("explains what qualifies as a food cost, without opening the group", async () => {
+    const cards = specimenCards().filter(
+      (card) => card.presentationCategory === "subsistence",
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    renderGroup(cards, "Food");
+
+    const help = screen.getByRole("button", { name: "What counts as Food?" });
+    // ⛔ A SIBLING OF THE CATEGORY TRIGGER, NOT A CHILD. Nested buttons are
+    // invalid HTML and the outer one swallows the tap, so this asserts the
+    // separation rather than trusting the markup to have kept it.
+    expect(screen.getByRole("button", { name: /^Food,/ }).contains(help)).toBe(
+      false,
+    );
+
+    // Focus rather than hover: it is the keyboard path, and it is the one
+    // jsdom drives faithfully. The native `title` this replaced opened on
+    // neither.
+    help.focus();
+    // Scoped to the POPUP, not the text: the same sentence also renders inside
+    // the open panel, from the same constant, so an unscoped text query
+    // matches both and would pass whether or not the tooltip ever opened.
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-slot="tooltip-content"]')?.textContent,
+      ).toContain(FORM_COPY.foodQualifies);
+    });
+  });
+
+  it("offers no such guidance on a category that is not a grey area", () => {
+    const cards = twoSameCategoryCards();
+    renderGroup(cards);
+
+    expect(
+      screen.queryByRole("button", { name: /^What counts as/ }),
+    ).toBeNull();
   });
 
   it("seeds each merchant's own open state from ITS card, not the category's", () => {

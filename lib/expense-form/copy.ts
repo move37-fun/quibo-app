@@ -51,6 +51,20 @@ export const FORM_COPY = {
     "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
   /**
+   * What qualifies as a work food cost, shown on the Food group's tooltip and
+   * again inside the panel where the payments are actually ticked.
+   *
+   * ⚠️ ONE CONSTANT, TWO SURFACES, DELIBERATELY. The two used to be separate
+   * literals in `CategoryCardGroup`, which is the drift this object's own
+   * `allAnswered` comment argues against: subsistence is the grey area Aaron
+   * flagged, so the sentence a subbie reads before opening the group and the
+   * one they read while selecting payments must not be able to disagree.
+   * The panel adds the instruction; the qualification itself stays here.
+   */
+  foodQualifies:
+    "Meals while working away from your normal area may qualify. Regular lunches and household shopping do not.",
+  foodSelectHint: "Select each eligible payment.",
+  /**
    * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
    * cards by category rather than by status (`ExpenseFormPage`), which deleted
    * the "Still being checked" section these two headed. Kept because

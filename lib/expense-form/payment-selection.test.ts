@@ -45,6 +45,15 @@ const vanAnswers: Answer[] = [
     vehicleId: "van-1",
     privateUsePercent: 20,
   },
+  {
+    questionId: "van_details:van-1",
+    kind: "van_details",
+    vehicleId: "van-1",
+    onFinance: true,
+    financeProvider: "Close Brothers",
+    boughtMonth: null,
+    purchasePence: null,
+  },
 ];
 
 function accepted(proposal: Proposal): Answer {
@@ -75,14 +84,36 @@ function selectedLine(
 describe("individual payment defaults", () => {
   it("starts van finance selected and other van payments unselected", () => {
     expect(
+      isDefaultSelectedPayment(
+        "motor_and_fuel",
+        "Close Brothers Motor Fin",
+        "Close Brothers",
+      ),
+    ).toBe(true);
+    expect(
+      isDefaultSelectedPayment(
+        "motor_and_fuel",
+        "Black Horse Finance",
+        "Black Horse",
+      ),
+    ).toBe(true);
+    expect(
+      isDefaultSelectedPayment(
+        "motor_and_fuel",
+        "BP Fuel Card Bristol",
+        "Close Brothers",
+      ),
+    ).toBe(false);
+    expect(
       isDefaultSelectedPayment("motor_and_fuel", "Close Brothers Motor Fin"),
     ).toBe(true);
     expect(
-      isDefaultSelectedPayment("motor_and_fuel", "Black Horse Finance"),
+      isDefaultSelectedPayment(
+        "motor_and_fuel",
+        "Black Horse Finance",
+        "Close Brothers",
+      ),
     ).toBe(true);
-    expect(
-      isDefaultSelectedPayment("motor_and_fuel", "BP Fuel Card Bristol"),
-    ).toBe(false);
   });
 
   it("starts accommodation, travel and food payments unselected", () => {

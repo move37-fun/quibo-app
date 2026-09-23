@@ -49,6 +49,57 @@ function caseAnswers(
   return answers.filter((a) => a.kind === kind);
 }
 
+function monthInTaxYear(monthValue: string, taxYear: string): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue)) return false;
+  const startYear = Number(taxYear.slice(0, 4));
+  const [year, month] = monthValue.split("-").map(Number);
+  return (
+    (year === startYear && month >= 4) || (year === startYear + 1 && month <= 3)
+  );
+}
+
+/** The same outright-van amount shown during review and included at authorisation. */
+export function vanPurchaseClaimPence(
+  answers: readonly Answer[],
+  taxYear: string,
+): Pence {
+  const roster = caseAnswer(answers, "vehicle_roster");
+  const oneVan =
+    roster?.kind === "vehicle_roster" &&
+    roster.vehicles.length === 1 &&
+    roster.vehicles[0].kind === "van"
+      ? roster.vehicles[0]
+      : null;
+  const vanDetails = caseAnswers(answers, "van_details").find(
+    (answer) =>
+      answer.kind === "van_details" && answer.vehicleId === oneVan?.id,
+  );
+  if (
+    vanDetails?.kind !== "van_details" ||
+    vanDetails.onFinance ||
+    vanDetails.boughtMonth === null ||
+    vanDetails.boughtMonth === "before" ||
+    !monthInTaxYear(vanDetails.boughtMonth, taxYear) ||
+    vanDetails.purchasePence === null ||
+    !caseAnswers(answers, "motor_method").some(
+      (answer) =>
+        answer.kind === "motor_method" &&
+        answer.vehicleId === oneVan?.id &&
+        answer.method === "actuals",
+    )
+  )
+    return 0;
+  const privateUse = caseAnswers(answers, "vehicle_private_use").find(
+    (answer) =>
+      answer.kind === "vehicle_private_use" &&
+      answer.vehicleId === vanDetails.vehicleId,
+  );
+  if (privateUse?.kind !== "vehicle_private_use") return 0;
+  return Math.round(
+    (vanDetails.purchasePence * (100 - privateUse.privateUsePercent)) / 100,
+  );
+}
+
 export function computeExpenseComponents(
   applied: AppliedAnswers,
   answers: readonly Answer[],
@@ -178,6 +229,9 @@ export function computeExpenseComponents(
   );
   if (missingVehicleWithheld) withheld.push("vehicle_private_use_not_answered");
 
+  // Finance repayments enter through the statement; outright purchases enter once.
+  const vanPurchasePence = vanPurchaseClaimPence(answers, taxYear);
+
   // Use of home, from HMRC's hours-banded flat rate. The rate is PER MONTH, so
   // the month count is a required argument — see `RecomputeInput`'s comment on
   // why it is never defaulted to a full year.
@@ -203,12 +257,14 @@ export function computeExpenseComponents(
     confirmedClaimsPence +
     confirmedCisMaterialsPence +
     missingVehiclePence +
+    vanPurchasePence +
     (mileagePence ?? 0) +
     (useOfHomePence ?? 0);
 
   return {
     confirmedClaimsPence,
     missingVehiclePence,
+    vanPurchasePence,
     mileagePence,
     useOfHomePence,
     totalPence,

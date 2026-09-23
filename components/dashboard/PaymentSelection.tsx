@@ -9,9 +9,13 @@ import { formatPence } from "@/lib/expense-form/copy";
 import { isDefaultSelectedPayment } from "@/lib/expense-form/payment-selection";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
-function selected(row: LedgerRow, category: ExpenseCategoryId): boolean {
+function selected(
+  row: LedgerRow,
+  category: ExpenseCategoryId,
+  financeProvider: string | null,
+): boolean {
   if (row.source === "line") return row.category !== null;
-  return isDefaultSelectedPayment(category, row.description);
+  return isDefaultSelectedPayment(category, row.description, financeProvider);
 }
 
 /** One checkbox per bank payment; the selection is saved by stable line key. */
@@ -19,10 +23,12 @@ export function PaymentSelection({
   rows,
   category,
   ownership,
+  financeProvider = null,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
   ownership: CaseOwnership;
+  financeProvider?: string | null;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -84,7 +90,9 @@ export function PaymentSelection({
       ) : null}
       <ul className="divide-y divide-border rounded-lg border border-border">
         {rows.map((row) => {
-          const checked = overrides.get(row.lineKey) ?? selected(row, category);
+          const checked =
+            overrides.get(row.lineKey) ??
+            selected(row, category, financeProvider);
           const disabled =
             row.notEditableReason !== null || saving.has(row.lineKey);
           return (

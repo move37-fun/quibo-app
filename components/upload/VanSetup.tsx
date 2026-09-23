@@ -15,10 +15,10 @@ import {
   SegmentedRadio,
   SegmentedRadioItem,
 } from "@/components/ui/segmented-radio";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
-import { type Answer, questionId } from "@/lib/live-questions/types";
-
-type VanDetails = Extract<Answer, { kind: "van_details" }>;
+import { questionId } from "@/lib/live-questions/types";
+import type { VanDetailsAnswer } from "@/lib/live-questions/van-setup";
 
 function taxYearMonths(taxYear: string): readonly string[] {
   const firstYear = Number(taxYear.slice(0, 4));
@@ -31,18 +31,18 @@ function taxYearMonths(taxYear: string): readonly string[] {
 }
 
 export function VanSetup({
-  token,
+  ownership,
   van,
   decided,
   privateUsePercent,
   details,
   taxYear,
 }: {
-  token: string;
+  ownership: AnswerOwnership;
   van: Vehicle | null;
   decided: boolean;
   privateUsePercent: number | null;
-  details: VanDetails | null;
+  details: VanDetailsAnswer | null;
   taxYear: string | null;
 }) {
   const [usesVan, setUsesVan] = useState<boolean | null>(
@@ -81,7 +81,7 @@ export function VanSetup({
       const response = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership: { kind: "token", token }, answer }),
+        body: JSON.stringify({ ownership, answer }),
       });
       if (!response.ok) throw new Error("save_failed");
       window.location.reload();
@@ -249,7 +249,8 @@ export function VanSetup({
                       placeholder="e.g. Close Brothers Motor Finance"
                     />
                     <p className="text-muted-foreground mt-2 text-sm">
-                      We will match the provider to your statement payments.
+                      We keep the provider with your van details. Check the
+                      Finance payments in your work costs before filing.
                     </p>
                   </div>
                 ) : null}
@@ -279,6 +280,10 @@ export function VanSetup({
                           </option>
                         ))}
                       </select>
+                      <p className="text-muted-foreground mt-2 text-sm">
+                        If you bought it before 6 April at the start of this tax
+                        year, choose “Before this tax year”.
+                      </p>
                     </div>
                     {boughtMonth && boughtMonth !== "before" ? (
                       <div>
@@ -302,6 +307,11 @@ export function VanSetup({
                             className="max-w-40"
                           />
                         </div>
+                        <p className="text-muted-foreground mt-2 text-sm">
+                          We count the work-use share of this purchase once. If
+                          its bank payment appears under Van costs, leave that
+                          payment unticked so it is not counted twice.
+                        </p>
                       </div>
                     ) : null}
                   </>

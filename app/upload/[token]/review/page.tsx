@@ -25,7 +25,7 @@ import {
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { questionId } from "@/lib/live-questions/types";
+import { vanSetupState } from "@/lib/live-questions/van-setup";
 
 // Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -95,42 +95,8 @@ export default async function ReviewStepPage({
         }),
       ])
     : null;
-  const rosterAnswer = vanState?.[0].find(
-    (answer) =>
-      answer.questionId === questionId("vehicle_roster") &&
-      answer.kind === "vehicle_roster",
-  );
-  const rosterVehicles =
-    rosterAnswer?.kind === "vehicle_roster" ? rosterAnswer.vehicles : null;
-  const oneVan =
-    rosterVehicles?.length === 1 && rosterVehicles[0].kind === "van";
-  const van =
-    rosterVehicles?.length === 0
-      ? null
-      : oneVan
-        ? rosterVehicles[0]
-        : (vanState?.[1].find((vehicle) => vehicle.kind === "van") ?? null);
-  const vanDecided =
-    rosterVehicles !== null && (rosterVehicles.length === 0 || oneVan);
-  const privateUseAnswer = vanState?.[0].find(
-    (answer) =>
-      answer.questionId === questionId("vehicle_private_use", van?.id ?? ""),
-  );
-  const privateUsePercent =
-    privateUseAnswer?.kind === "vehicle_private_use"
-      ? privateUseAnswer.privateUsePercent
-      : null;
-  const vanDetailsAnswer = vanState?.[0].find(
-    (answer) =>
-      answer.questionId === questionId("van_details", van?.id ?? "") &&
-      answer.kind === "van_details",
-  );
-  const vanDetails =
-    vanDetailsAnswer?.kind === "van_details" ? vanDetailsAnswer : null;
-  const vanReady =
-    vanDecided &&
-    (rosterVehicles?.length === 0 ||
-      (privateUsePercent !== null && vanDetails !== null));
+  const vanSetup = vanState ? vanSetupState(vanState[0], vanState[1]) : null;
+  const vanReady = vanSetup?.ready ?? false;
 
   let canTextWhenReady = false;
   if (progressLeadId) {
@@ -265,13 +231,13 @@ export default async function ReviewStepPage({
           </div>
         ) : (
           <>
-            {vanState ? (
+            {vanSetup ? (
               <VanSetup
-                token={token}
-                van={van}
-                decided={vanDecided}
-                privateUsePercent={privateUsePercent}
-                details={vanDetails}
+                ownership={{ kind: "token", token }}
+                van={vanSetup.van}
+                decided={vanSetup.decided}
+                privateUsePercent={vanSetup.privateUsePercent}
+                details={vanSetup.details}
                 taxYear={taxYear}
               />
             ) : null}

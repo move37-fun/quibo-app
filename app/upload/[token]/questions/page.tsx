@@ -79,6 +79,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
 
 // Per-token live state — must never be cached, and never prerendered.
 export const dynamic = "force-dynamic";
@@ -307,6 +308,11 @@ export default async function TokenQuestionsPage({
           dispositions: dispositions as NonNullable<typeof dispositions>,
           taxYear,
         });
+  const vanDetails = surface?.scopedAnswers.find(
+    (answer) => answer.kind === "van_details" && answer.onFinance,
+  );
+  const financeProvider =
+    vanDetails?.kind === "van_details" ? vanDetails.financeProvider : null;
 
   const ownership: AnswerOwnership = { kind: "token", token };
 
@@ -480,7 +486,10 @@ export default async function TokenQuestionsPage({
                   — see its own doc for why filtering on `statementTotalPence`
                   instead is wrong in the direction that matters. */}
               <ClaimSummaryBanner
-                draftTotalPence={surface.expenseForm.draftTotalPence}
+                draftTotalPence={
+                  surface.expenseForm.draftTotalPence +
+                  vanPurchaseClaimPence(surface.scopedAnswers, taxYear)
+                }
                 heldTotalPence={surface.expenseForm.heldTotalPence}
                 questionsLeft={surface.questions.length}
                 hasUnquantifiedHold={surface.expenseForm.hasUnquantifiedHold}
@@ -496,6 +505,11 @@ export default async function TokenQuestionsPage({
                   form={surface.expenseForm}
                   ledgerRows={ledgerRows}
                   presentation="review"
+                  vanPurchasePence={vanPurchaseClaimPence(
+                    surface.scopedAnswers,
+                    taxYear,
+                  )}
+                  financeProvider={financeProvider}
                 />
               </section>
               {surface.runnerQuestions.length > 0 ? (

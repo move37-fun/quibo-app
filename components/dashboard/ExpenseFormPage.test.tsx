@@ -183,6 +183,28 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("includes an outright van purchase in the review total and names its source", () => {
+    const reviewForm = form();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+        vanPurchasePence={200_000}
+      />,
+    );
+    const summary = screen.getByLabelText("Your work costs summary");
+    expect(
+      within(summary).getByText(
+        `£${((reviewForm.draftTotalPence + 200_000) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}`,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(summary).getByText(
+        /Includes £2,000.00 for your van bought outright/,
+      ),
+    ).toBeTruthy();
+  });
   it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
     const built = buildExpenseForm({
       proposals: [

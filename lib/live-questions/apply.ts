@@ -456,11 +456,18 @@ function reconcileGroupLines(
   lines: readonly ResolvedLine[],
   groupCategory: ExpenseCategoryId,
   expected: number | null,
+  financeProvider: string | null,
 ): readonly ResolvedLine[] {
   return lines.map((line) => {
     if (requiresPaymentSelection(groupCategory)) {
       if (line.source !== "line") {
-        if (!isDefaultSelectedPayment(groupCategory, line.line.description)) {
+        if (
+          !isDefaultSelectedPayment(
+            groupCategory,
+            line.line.description,
+            financeProvider,
+          )
+        ) {
           return { ...line, category: null, decided: false };
         }
         return {
@@ -597,6 +604,15 @@ export function applyAnswers(
   const rosterAnswer = byId.get(questionId("vehicle_roster"));
   const roster: readonly Vehicle[] =
     rosterAnswer?.kind === "vehicle_roster" ? rosterAnswer.vehicles : [];
+  const oneVan =
+    roster.length === 1 && roster[0].kind === "van" ? roster[0] : null;
+  const vanDetails = oneVan
+    ? byId.get(questionId("van_details", oneVan.id))
+    : undefined;
+  const financeProvider =
+    vanDetails?.kind === "van_details" && vanDetails.onFinance
+      ? vanDetails.financeProvider
+      : null;
   const caseMethods = methodsFromAnswers(answers).filter((m) =>
     roster.some((v) => v.id === m.vehicleId),
   );
@@ -664,6 +680,7 @@ export function applyAnswers(
         resolveGroupLines(group, proposal, dispositions),
         category,
         groupWorkSharePercent(group, category, byId),
+        financeProvider,
       );
       const claims = claimsFromResolvedLines(group, proposal, answer, lines);
       if (claims.length > 0) confirmed.push(...claims);
@@ -978,6 +995,7 @@ export function applyAnswers(
             resolveGroupLines(group, proposal, dispositions),
             category,
             groupWorkSharePercent(group, category, byId),
+            financeProvider,
           )
         : null;
     if (lines !== null) {
