@@ -17,6 +17,8 @@ export function DocumentUploadZone({
   onRemove,
   onClear,
   footer,
+  showDivider = true,
+  legendAction,
 }: {
   label: string;
   description: string;
@@ -31,14 +33,25 @@ export function DocumentUploadZone({
   onRemove: (index: number) => void;
   onClear: () => void;
   footer?: ReactNode;
+  showDivider?: boolean;
+  legendAction?: ReactNode;
 }) {
   return (
-    <fieldset className="border-border border-t pt-5 first:border-t-0 first:pt-0">
-      <legend className="text-base font-semibold">
-        {label}{" "}
-        <span className="text-muted-foreground font-normal">
-          ({optional ? "Optional" : "Required"})
+    <fieldset
+      className={
+        showDivider
+          ? "border-border border-t pt-5 first:border-t-0 first:pt-0"
+          : "pt-5 first:pt-0"
+      }
+    >
+      <legend className="flex w-full items-center justify-between gap-2 text-base font-semibold">
+        <span>
+          {label}{" "}
+          <span className="text-muted-foreground font-normal">
+            ({optional ? "Optional" : "Required"})
+          </span>
         </span>
+        {legendAction}
       </legend>
       <p className="text-muted-foreground mt-1 text-sm">{description}</p>
       <FileDropzone

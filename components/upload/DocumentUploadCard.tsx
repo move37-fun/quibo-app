@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
@@ -412,20 +412,23 @@ export function DocumentUploadCard({
     return (
       <>
         {slots.map((account) => (
-          <div key={`${name}-${account}`} className="relative">
-            {account > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute top-2 right-2 z-10"
-                aria-label={`Remove ${label} ${account + 1}`}
-                onClick={() => removeAccount(name, account)}
-              >
-                <X aria-hidden className="size-4" />
-              </Button>
+          <div key={`${name}-${account}`}>
+            {zone(
+              name,
+              optional,
+              account,
+              account > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${label} ${account + 1}`}
+                  onClick={() => removeAccount(name, account)}
+                >
+                  <X aria-hidden className="size-4" />
+                </Button>
+              ) : undefined,
             )}
-            {zone(name, optional, account)}
           </div>
         ))}
         {!sent && accounts[name] < MAX_ACCOUNTS_PER_SUBMISSION && (
@@ -442,7 +445,12 @@ export function DocumentUploadCard({
     );
   }
 
-  function zone(family: DocumentFamily, optional: boolean, account = 0) {
+  function zone(
+    family: DocumentFamily,
+    optional: boolean,
+    account = 0,
+    legendAction?: ReactNode,
+  ) {
     const files = filesFor(family, account);
     // Only name the account once there is more than one of it: "Bank statements"
     // reads better than "Bank statements (Bank account 1)" for the subbie who has
@@ -489,6 +497,8 @@ export function DocumentUploadCard({
           MAX_FILES[family],
         )}
         accept={ACCEPT}
+        showDivider={family !== "bank" || account !== 1}
+        legendAction={legendAction}
         onFiles={(picked) => add(family, account, picked)}
         onRemove={(index) => remove(family, account, index)}
         onClear={() => clear(family, account)}
