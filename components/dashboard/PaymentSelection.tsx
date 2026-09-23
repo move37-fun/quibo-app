@@ -2,11 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { formatPence } from "@/lib/expense-form/copy";
-import { isDefaultSelectedPayment } from "@/lib/expense-form/payment-selection";
+import {
+  isDefaultSelectedPayment,
+  isVanFinancePayment,
+} from "@/lib/expense-form/payment-selection";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 function selected(
@@ -78,6 +82,24 @@ export function PaymentSelection({
     }
   }
 
+  // ⚠️ THE ONE PRE-TICKED ROW HAS TO EXPLAIN ITSELF. Van finance starts
+  // selected while everything around it starts clear, and an unexplained tick
+  // on a screen about money reads as the app having decided something on the
+  // subbie's behalf.
+  const financeBadged = (row: LedgerRow) =>
+    category === "motor_and_fuel" &&
+    isVanFinancePayment(row.description, financeProvider);
+
+  // The share that will be taken off whatever they tick, stated HERE rather
+  // than only downstream: without it the figure being built is not the figure
+  // they get. Read off the rows themselves, never a hardcoded percent.
+  const privateUsePercent = rows.reduce<number | null>((found, row) => {
+    if (found !== null) return found;
+    return row.workUsePercent !== null && row.workUsePercent < 100
+      ? 100 - row.workUsePercent
+      : null;
+  }, null);
+
   return (
     <div className="mt-3 space-y-2">
       <p className="text-muted-foreground text-sm">
@@ -88,7 +110,7 @@ export function PaymentSelection({
           {error}
         </p>
       ) : null}
-      <ul className="divide-y divide-border rounded-lg border border-border">
+      <ul className="divide-border border-border divide-y overflow-hidden rounded-xl border">
         {rows.map((row) => {
           const checked =
             overrides.get(row.lineKey) ??
@@ -96,7 +118,10 @@ export function PaymentSelection({
           const disabled =
             row.notEditableReason !== null || saving.has(row.lineKey);
           return (
-            <li key={row.lineKey} className="flex items-center gap-3 px-3 py-3">
+            <li
+              key={row.lineKey}
+              className="flex items-center gap-3 px-3 py-3.5"
+            >
               <Checkbox
                 id={`payment-${row.lineKey}`}
                 checked={checked}
@@ -109,12 +134,21 @@ export function PaymentSelection({
                 className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 text-sm"
               >
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">
-                    {row.description}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-medium">
+                      {row.description}
+                    </span>
+                    {financeBadged(row) ? (
+                      <Badge className="shrink-0 px-1.5 py-0 text-[10px] uppercase tracking-wide">
+                        Finance
+                      </Badge>
+                    ) : null}
                   </span>
-                  <span className="text-muted-foreground">{row.date}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {row.date}
+                  </span>
                 </span>
-                <span className="shrink-0 font-medium tabular-nums">
+                <span className="shrink-0 font-semibold tabular-nums">
                   {formatPence(row.amountPence)}
                 </span>
               </label>
@@ -122,6 +156,11 @@ export function PaymentSelection({
           );
         })}
       </ul>
+      {privateUsePercent === null ? null : (
+        <p className="text-muted-foreground text-xs">
+          Your {privateUsePercent}% private use is taken off whatever you tick.
+        </p>
+      )}
     </div>
   );
 }

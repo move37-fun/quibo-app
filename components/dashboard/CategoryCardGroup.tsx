@@ -184,7 +184,17 @@ export function CategoryCardGroup({
   );
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} data-slot="category-group">
+    // ⚠️ A REAL SURFACE, NOT BARE ROWS ON THE PAGE GROUND. This used to render
+    // as an unstyled trigger directly on the canvas, so a category read as a
+    // line of text rather than an object a subbie acts on. Border, radius and
+    // a low shadow are spent HERE, at the level that groups the work, and
+    // deliberately not repeated on every row inside it.
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      data-slot="category-group"
+      className="bg-card border-border overflow-hidden rounded-xl border shadow-sm"
+    >
       {/* ⛔ `group` IS LOAD-BEARING. Base UI stamps `data-panel-open` on the
           TRIGGER, never on the icon inside it, so a bare
           `data-[panel-open]:rotate-180` on the chevron matches nothing and the
@@ -198,7 +208,7 @@ export function CategoryCardGroup({
           invalid HTML that React will not nest reliably — the inner one
           swallows the click, so tapping "what counts?" would toggle the panel
           instead of explaining anything. */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 p-1">
         <CollapsibleTrigger
           // ⛔ THE HOOK `ExpenseFormPage` FOCUSES ITS OUTSTANDING CATEGORY BY.
           // It used to find this with `:scope > [data-slot=
@@ -210,7 +220,7 @@ export function CategoryCardGroup({
           // disclosures nested deeper in the panel, because only this trigger
           // carries it.
           data-category-trigger=""
-          className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-3 text-left font-medium transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -220,8 +230,22 @@ export function CategoryCardGroup({
             />
             <span className="truncate">{title}</span>
           </span>
-          <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
-            {merchantSummary} · {statusSummary} · {formatPence(total)}
+          {/* The money carries its own weight rather than sitting third in a
+              muted run-on line: on a phone that line wrapped, and the figure a
+              subbie is looking for read as the least important thing in it. */}
+          <span className="flex shrink-0 flex-col items-end leading-tight">
+            <span
+              data-slot="category-total"
+              className="text-foreground text-sm font-semibold tabular-nums"
+            >
+              {formatPence(total)}
+            </span>
+            <span
+              data-slot="category-meta"
+              className="text-muted-foreground text-xs"
+            >
+              {merchantSummary} · {statusSummary}
+            </span>
           </span>
         </CollapsibleTrigger>
         {/* ⚠️ A REAL TOOLTIP, NOT A `title` ATTRIBUTE. This journey arrives by
@@ -246,9 +270,12 @@ export function CategoryCardGroup({
           </Tooltip>
         ) : null}
       </div>
-      <CollapsibleContent className="flex flex-col gap-4 pt-2">
+      <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
         {isFood ? (
-          <p className="text-muted-foreground px-2 text-sm">
+          // A band, not another muted paragraph. Subsistence is the one grey
+          // area on this screen, and set in the same muted grey as every other
+          // hint it read as filler and was skipped.
+          <p className="bg-secondary text-secondary-foreground -mx-3 -mt-3 px-3 py-2.5 text-sm leading-relaxed">
             {FORM_COPY.foodQualifies} {FORM_COPY.foodSelectHint}
           </p>
         ) : null}
