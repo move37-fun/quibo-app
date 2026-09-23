@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -185,6 +186,22 @@ export function DocumentUploadCard({
       ...current,
       [family]: Math.min(current[family] + 1, MAX_ACCOUNTS_PER_SUBMISSION),
     }));
+  }
+
+  function removeAccount(family: "bank" | "credit_card", account: number) {
+    // Keep later slots and their files together when an added account is removed.
+    setDocuments((current) =>
+      current.flatMap((item) => {
+        if (item.family !== family) return [item];
+        if (item.account === account) return [];
+        return [
+          item.account > account
+            ? { ...item, account: item.account - 1 }
+            : item,
+        ];
+      }),
+    );
+    setAccounts((current) => ({ ...current, [family]: current[family] - 1 }));
   }
 
   function storeSelection(
@@ -395,7 +412,21 @@ export function DocumentUploadCard({
     return (
       <>
         {slots.map((account) => (
-          <div key={`${name}-${account}`}>{zone(name, optional, account)}</div>
+          <div key={`${name}-${account}`} className="relative">
+            {account > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute top-2 right-2 z-10"
+                aria-label={`Remove ${label} ${account + 1}`}
+                onClick={() => removeAccount(name, account)}
+              >
+                <X aria-hidden className="size-4" />
+              </Button>
+            )}
+            {zone(name, optional, account)}
+          </div>
         ))}
         {!sent && accounts[name] < MAX_ACCOUNTS_PER_SUBMISSION && (
           <Button
