@@ -275,6 +275,24 @@ function isValidAnswer(value: unknown): value is Answer {
         v.privateUsePercent >= 0 &&
         v.privateUsePercent <= 100
       );
+    case "van_details":
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        typeof v.onFinance === "boolean" &&
+        (v.onFinance
+          ? typeof v.financeProvider === "string" &&
+            v.financeProvider.trim().length > 0 &&
+            v.financeProvider.length <= 120 &&
+            v.boughtMonth === null &&
+            v.purchasePence === null
+          : v.financeProvider === null &&
+            (v.boughtMonth === "before" ||
+              (typeof v.boughtMonth === "string" &&
+                /^\d{4}-(0[1-9]|1[0-2])$/.test(v.boughtMonth))) &&
+            (v.boughtMonth === "before"
+              ? v.purchasePence === null
+              : isNonNegativeInteger(v.purchasePence) && v.purchasePence > 0))
+      );
     case "vehicle_acquisition":
       return (
         isNonEmptyString(v.vehicleId) &&
@@ -1203,6 +1221,7 @@ export async function POST(request: Request) {
         answer.kind === "vehicle_attribution" ||
         answer.kind === "missing_vehicle_costs" ||
         answer.kind === "vehicle_private_use" ||
+        answer.kind === "van_details" ||
         answer.kind === "vehicle_acquisition" ||
         answer.kind === "vehicle_co2" ||
         answer.kind === "vehicle_new_and_unused" ||
@@ -1211,6 +1230,21 @@ export async function POST(request: Request) {
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    if (answer.kind === "van_details") {
+      if (ownedVehicle(answer.vehicleId)?.kind !== "van") {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+      if (answer.boughtMonth !== null && answer.boughtMonth !== "before") {
+        const startYear = Number(taxYear.slice(0, 4));
+        const [year, month] = answer.boughtMonth.split("-").map(Number);
+        const inYear =
+          (year === startYear && month >= 4) ||
+          (year === startYear + 1 && month <= 3);
+        if (!inYear) {
+          return NextResponse.json({ error: "bad_request" }, { status: 400 });
+        }
+      }
     }
   }
 

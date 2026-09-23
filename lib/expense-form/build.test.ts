@@ -688,14 +688,17 @@ describe("buildExpenseForm", () => {
     expect(choiceField?.answer).toEqual({ kind: "choice", value: "none" });
   });
 
-  it("produces no card for suppressed food spending, and no claim either", () => {
+  it("shows food spending for individual review without claiming it", () => {
     const proposals = [proposal("tesco", "travel_and_subsistence", 283_800)];
     const form = buildExpenseForm({
       proposals,
       answers: [],
       taxYear: TAX_YEAR,
     });
-    expect(form.cards.map((c) => c.id)).not.toContain("tesco");
+    expect(form.cards.map((c) => c.id)).toContain("tesco");
+    expect(form.cards.find((c) => c.id === "tesco")?.presentationCategory).toBe(
+      "subsistence",
+    );
     expect(form.draftTotalPence).toBe(0);
     // ⚠️ Suppressed is NOT approved. It contributes nothing in either direction.
     expect(form.heldTotalPence).toBe(0);
@@ -753,7 +756,7 @@ describe("buildExpenseForm", () => {
     expect(vehicle?.groups.map((g) => g.merchantKey)).toContain("shell");
     expect(vehicle?.statementTotalPence).toBe(50_00);
     expect(vehicle?.status).toBe("ready_for_draft");
-    expect(vehicle?.claimablePence).toBe(50_00);
+    expect(vehicle?.claimablePence).toBe(0);
   });
 
   // ⚠️ THE CRITICAL FIX'S SECOND INSTANCE: suppression must never apply to a
@@ -786,7 +789,7 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "tesco");
     expect(card).toBeDefined();
     expect(card?.status).toBe("ready_for_draft");
-    expect(card?.claimablePence).toBe(20_00);
+    expect(card?.claimablePence).toBe(0);
   });
 
   // ⚠️ AN ACCEPTED GROUP `applyAnswers` STILL EXCLUDES (a double-claim

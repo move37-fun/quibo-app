@@ -820,13 +820,13 @@ describe("ExpenseFormPage", () => {
         />,
       );
 
-      // The specimen holds three outstanding cards — the same three the
+      // The specimen now includes Food, so it holds four outstanding cards — the same four the
       // confirm message counts, which is the point of sharing one derivation.
-      expect(screen.getByText("3 things to check")).toBeTruthy();
+      expect(screen.getByText("4 things to check")).toBeTruthy();
       // Not the post-press message, which must still wait for the press.
       expect(
         screen.queryByText(
-          "3 questions still to answer. They’re in the list above.",
+          "4 questions still to answer. They’re in the list above.",
         ),
       ).toBeNull();
     });
@@ -893,7 +893,7 @@ describe("ExpenseFormPage", () => {
       expect(refresh).toHaveBeenCalled();
       expect(
         screen.getByText(
-          "3 questions still to answer. They’re in the list above.",
+          "4 questions still to answer. They’re in the list above.",
         ),
       ).toBeTruthy();
     });

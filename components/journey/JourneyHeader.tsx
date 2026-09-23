@@ -2,7 +2,7 @@ import { MessageCircle } from "lucide-react";
 import type { JourneyHeaderModel } from "@/lib/journey/header";
 
 /**
- * The band above the rail on every tokenised journey step: who the subbie is, what
+ * The hero above the rail on every tokenised journey step: who the subbie is, what
  * their claim is worth, and the reassurance that the link is also in their WhatsApp.
  *
  * Gabriel, 22 Sep 2026. All three parts answer the same drop-off: a subbie part-way
@@ -38,29 +38,37 @@ export function JourneyHeader({
     <section
       data-slot="journey-header"
       aria-label="Your claim so far"
-      className="border-border bg-card mb-6 rounded-xl border p-4 shadow-sm"
+      className="relative mb-8 overflow-hidden rounded-3xl bg-foreground px-6 py-8 text-background shadow-xl sm:px-10 sm:py-11"
     >
+      <div
+        aria-hidden
+        className="absolute -right-16 -top-20 size-64 rounded-full bg-primary/25 blur-3xl"
+      />
       {firstName && (
-        <p className="text-base font-semibold">Hey {firstName}, keep going.</p>
-      )}
-
-      {refundRange && (
-        <p className="text-muted-foreground mt-1 text-sm">
-          Your estimated refund:{" "}
-          <strong className="text-foreground tabular-nums">
-            {refundRange}
-          </strong>
-          {/* ⛔ THE HEDGE TRAVELS WITH THE FIGURE, on every surface that states one.
-              This band appears on five steps, so a figure without it would be the
-              most-repeated unqualified refund claim in the product. */}
-          <span className="block text-xs">
-            Estimate, confirm before you file.
-          </span>
+        <p className="relative text-lg font-semibold sm:text-xl">
+          Hey {firstName}, keep going.
         </p>
       )}
 
+      {refundRange && (
+        <div className="relative mt-5">
+          <p className="text-sm font-semibold uppercase tracking-widest text-primary">
+            Your estimated refund:
+          </p>
+          <p className="mt-2 text-4xl font-bold tracking-tight tabular-nums text-background sm:text-6xl">
+            {refundRange}
+          </p>
+          {/* ⛔ THE HEDGE TRAVELS WITH THE FIGURE, on every surface that states one.
+              This band appears on five steps, so a figure without it would be the
+              most-repeated unqualified refund claim in the product. */}
+          <p className="mt-4 text-sm text-background/80">
+            Estimate only. Confirm before you file.
+          </p>
+        </div>
+      )}
+
       {whatsappSent && (
-        <p className="text-muted-foreground mt-3 flex items-start gap-2 text-xs">
+        <p className="relative mt-6 flex items-start gap-2 border-t border-background/20 pt-4 text-sm text-background/75">
           <MessageCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             We have sent this link to your WhatsApp too, so you can stop here

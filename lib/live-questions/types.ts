@@ -109,6 +109,7 @@ export type QuestionKind =
    * basis, but its cash fuel and tax/MOT/insurance are just as apportionable.
    */
   | "vehicle_private_use"
+  | "van_details"
   /**
    * Was this car bought during the tax year, and for how much.
    *
@@ -505,6 +506,16 @@ export type Answer =
       kind: "vehicle_private_use";
       vehicleId: string;
       privateUsePercent: number;
+    }
+  /** The one van's financing and purchase details, recorded on the van step. */
+  | {
+      questionId: string;
+      kind: "van_details";
+      vehicleId: string;
+      onFinance: boolean;
+      financeProvider: string | null;
+      boughtMonth: string | null;
+      purchasePence: Pence | null;
     }
   /**
    * `costPence` is null exactly when `acquiredInTaxYear` is false — a car not

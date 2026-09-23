@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { questionId } from "@/lib/live-questions/types";
 import { deriveReviewSurface, reachableQuestionIds } from "./review-surface";
-import { statementSweepCards } from "./sweep";
 
 const TAX_YEAR = "2025-26";
 
@@ -122,13 +121,13 @@ describe("every outstanding question is reachable on screen", () => {
     expect(questions.map((q) => q.id)).toEqual([questionId("vehicle_roster")]);
     expect(runnerQuestions).toHaveLength(0);
 
-    // So the card holding it has to be offered. `statementSweepCards` is what
-    // the page branches on, and it drops any card marked `askedBelow` — which
-    // is exactly how this card disappeared.
-    const sweep = statementSweepCards(expenseForm);
-    expect(sweep.map((c) => c.id)).toContain("vehicle");
+    // The single-page review always mounts the vehicle card, including when
+    // the older sweep filter leaves it out of its separate sequence.
+    expect(expenseForm.cards.map((c) => c.id)).toContain("vehicle");
     expect(
-      sweep.find((c) => c.id === "vehicle")?.fields.map((f) => f.questionId),
+      expenseForm.cards
+        .find((c) => c.id === "vehicle")
+        ?.fields.map((f) => f.questionId),
     ).toContain(questionId("vehicle_roster"));
   });
 

@@ -29,6 +29,10 @@ import {
 import type { Disposition } from "@/lib/dispositions/store";
 import { workUsePercentFromAnswer } from "@/lib/dispositions/work-use";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import {
+  isDefaultSelectedPayment,
+  requiresPaymentSelection,
+} from "@/lib/expense-form/payment-selection";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
 import {
@@ -361,6 +365,18 @@ function groupWorkSharePercent(
   category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
 ): number | null {
+  if (category === "motor_and_fuel") {
+    const roster = byId.get(questionId("vehicle_roster"));
+    if (roster?.kind === "vehicle_roster" && roster.vehicles.length === 1) {
+      const van = roster.vehicles[0];
+      if (van.kind === "van") {
+        const use = byId.get(questionId("vehicle_private_use", van.id));
+        if (use?.kind === "vehicle_private_use") {
+          return 100 - use.privateUsePercent;
+        }
+      }
+    }
+  }
   const workAmount = byId.get(
     questionId("group_work_amount", group.merchantKey),
   );
@@ -442,6 +458,30 @@ function reconcileGroupLines(
   expected: number | null,
 ): readonly ResolvedLine[] {
   return lines.map((line) => {
+    if (requiresPaymentSelection(groupCategory)) {
+      if (line.source !== "line") {
+        if (!isDefaultSelectedPayment(groupCategory, line.line.description)) {
+          return { ...line, category: null, decided: false };
+        }
+        return {
+          ...line,
+          category: groupCategory,
+          workUsePercent: expected ?? 100,
+          decided: true,
+        };
+      }
+      // The van's work-use share applies to every selected van payment.
+      if (groupCategory === "motor_and_fuel" && expected !== null) {
+        return {
+          ...line,
+          workUsePercent: Math.min(line.workUsePercent, expected),
+        };
+      }
+      return groupCategory === "travel_and_subsistence" &&
+        line.category !== null
+        ? { ...line, workUsePercent: 100 }
+        : line;
+    }
     // ⛔ THE SHARE ITSELF COMES FROM `reconciledWorkUsePercent`
     // (lib/dispositions/resolve.ts), NOT FROM ARITHMETIC WRITTEN OUT HERE. The
     // ledger has to seed a row's controls with the share the claim will
@@ -498,6 +538,7 @@ export function applyAnswers(
   locks: readonly MethodLock[] = [],
   knownVehicles: readonly Vehicle[] = [],
   dispositions: ReadonlyMap<string, Disposition> = new Map(),
+  enforceSingleVan = true,
 ): AppliedAnswers {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const confirmed: ConfirmedClaim[] = [];
@@ -617,6 +658,26 @@ export function applyAnswers(
       return;
     }
 
+    if (requiresPaymentSelection(category)) {
+      noteLineEditable(group, category);
+      const lines = reconcileGroupLines(
+        resolveGroupLines(group, proposal, dispositions),
+        category,
+        groupWorkSharePercent(group, category, byId),
+      );
+      const claims = claimsFromResolvedLines(group, proposal, answer, lines);
+      if (claims.length > 0) confirmed.push(...claims);
+      else
+        confirmed.push({
+          proposal: asConfirmed(proposal, answer),
+          category,
+          claimablePence: 0,
+          evidence: "customer_assertion",
+          basis: null,
+        });
+      return;
+    }
+
     // No declared portion on this path — a rescued merchant claims the whole
     // group total, same as a confirmed proposed-category group; the only
     // reduction available is apportionment.
@@ -637,6 +698,18 @@ export function applyAnswers(
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    if (
+      rosterAnswer?.kind === "vehicle_roster" &&
+      roster.length === 0 &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "motor_and_fuel"
+    ) {
+      excluded.push({
+        group,
+        reason: "You told us you did not use a van for work.",
+      });
+      continue;
+    }
 
     if (outcome.kind === "never_allowable") {
       // The deny list's RULE is regulated content the customer does not
@@ -899,13 +972,14 @@ export function applyAnswers(
     // all-or-nothing gates protected the same two directions by throwing the
     // lines away, which silently re-claimed a decided exclusion and silently
     // re-filed a decided category. See that function's doc for both rules.
-    const lines = anyLineDecided(group, dispositions)
-      ? reconcileGroupLines(
-          resolveGroupLines(group, proposal, dispositions),
-          category,
-          groupWorkSharePercent(group, category, byId),
-        )
-      : null;
+    const lines =
+      requiresPaymentSelection(category) || anyLineDecided(group, dispositions)
+        ? reconcileGroupLines(
+            resolveGroupLines(group, proposal, dispositions),
+            category,
+            groupWorkSharePercent(group, category, byId),
+          )
+        : null;
     if (lines !== null) {
       const claims = claimsFromResolvedLines(group, proposal, answer, lines);
 
@@ -931,6 +1005,18 @@ export function applyAnswers(
       // register, since it lands on the same screen and in the same
       // HMRC-enquiry backup pack.
       if (claims.length === 0) {
+        if (requiresPaymentSelection(category)) {
+          // The merchant has been reviewed, but none of its individual
+          // payments has been selected yet. Keep the card available at £0.
+          confirmed.push({
+            proposal: asConfirmed(proposal, answer),
+            category,
+            claimablePence: 0,
+            evidence: "document",
+            basis: null,
+          });
+          continue;
+        }
         excluded.push({
           group,
           reason: "You told us none of these payments were for the business.",
@@ -1031,6 +1117,7 @@ export function applyAnswers(
       locks,
       knownVehicles,
       dispositions,
+      enforceSingleVan,
     ),
   };
 }

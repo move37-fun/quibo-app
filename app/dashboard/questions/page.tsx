@@ -478,6 +478,7 @@ export default async function QuestionsPage({
           ownership={sessionOwnership}
           form={expenseForm}
           ledgerRows={ledgerRows}
+          presentation="review"
         />
       </div>
     );
@@ -731,6 +732,7 @@ export default async function QuestionsPage({
           ownership={sessionOwnership}
           form={expenseForm}
           ledgerRows={ledgerRows}
+          presentation="review"
         />
         {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches

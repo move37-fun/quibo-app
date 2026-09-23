@@ -183,6 +183,13 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "vehicle_private_use":
       return `${answer.privateUsePercent}% personal use`;
 
+    case "van_details":
+      return answer.onFinance
+        ? `On finance with ${answer.financeProvider}`
+        : answer.boughtMonth === "before"
+          ? "Bought before this tax year"
+          : `Bought in ${answer.boughtMonth} for ${formatPence(answer.purchasePence ?? 0)}`;
+
     case "vehicle_acquisition":
       return answer.acquiredInTaxYear && answer.costPence !== null
         ? `Bought this year for ${formatPence(answer.costPence)}`

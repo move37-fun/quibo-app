@@ -267,13 +267,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
-  it("renders the interview without mounting the statement sweep beside it", async () => {
+  it("renders the single-page review with the remaining interview questions", async () => {
     await renderPage();
     expect(screen.getByTestId("runner")).toBeTruthy();
-    expect(screen.queryByTestId("expense-form")).toBeNull();
+    expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
+      "review",
+    );
   });
 
-  it("shows high-confidence merchants as one batch before individual statement cards", async () => {
+  it("shows high-confidence merchants in the same review page", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
       proposals: [
@@ -308,14 +310,12 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await renderPage();
 
-    expect(screen.getByText("Check your statement spending")).toBeTruthy();
-    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
-      "confirm_batch",
+    expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
+      "review",
     );
-    expect(screen.queryByTestId("expense-form")).toBeNull();
   });
 
-  it("shows lower-confidence merchants as individual sweep cards", async () => {
+  it("shows lower-confidence merchants in the same review page", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
       proposals: [
@@ -352,8 +352,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     expect(
       screen.getByTestId("expense-form").getAttribute("data-presentation"),
-    ).toBe("sweep");
-    expect(screen.queryByTestId("runner")).toBeNull();
+    ).toBe("review");
+    expect(screen.getByTestId("runner")).toBeTruthy();
   });
 
   it("hands the active interview the TOKEN ownership proof, never a session one", async () => {
@@ -541,9 +541,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
       await renderPage();
 
-      expect(screen.getByText("Review and change your expenses")).toBeTruthy();
       expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
-        "cards",
+        "review",
       );
     });
 

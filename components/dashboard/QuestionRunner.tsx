@@ -70,7 +70,7 @@ import {
   describeAnswer,
   replaceability,
 } from "@/lib/live-questions/describe-answer";
-import type { Vehicle, VehicleKind } from "@/lib/live-questions/method-lock";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
@@ -723,13 +723,6 @@ export function SingleQuestion({
   }
 }
 
-/** Customer-facing label for each `VehicleKind`, used once a vehicle is added. */
-const VEHICLE_KIND_LABEL: Record<VehicleKind, string> = {
-  car: "car",
-  van: "van",
-  motorcycle: "motorcycle",
-};
-
 /**
  * Which vehicles they used for work this year.
  *
@@ -750,171 +743,68 @@ function VehicleRosterQuestion({
   question: Question & { kind: "vehicle_roster" };
   onAnswer: (answer: AnswerDraft) => void;
 }) {
-  const [picked, setPicked] = useState<readonly string[]>([]);
-  const [added, setAdded] = useState<
-    readonly { label: string; kind: VehicleKind }[]
-  >([]);
-  const [draft, setDraft] = useState("");
-  // The kind for the vehicle currently being typed. NO default: car and van now
-  // decide a capital allowance, not just a mileage rate (see VehicleKind's doc
-  // in lib/live-questions/method-lock.ts), so pre-selecting either one would
-  // silently misstate a customer's answer they never gave. `null` means "not
-  // yet chosen", and Add stays disabled until it is.
-  const [draftKind, setDraftKind] = useState<VehicleKind | null>(null);
-
-  const trimmedDraft = draft.trim();
-  const entries = [
-    ...question.known
-      .filter((v) => picked.includes(v.id))
-      // The stored kind rides along, but the SERVER re-reads it from its own
-      // row for an existing vehicle — this value is never what decides the rate.
-      .map((v) => ({
-        id: v.id as string | null,
-        label: v.label,
-        kind: v.kind,
-      })),
-    ...added.map(({ label, kind }) => ({
-      id: null as string | null,
-      label,
-      kind,
-    })),
-  ];
+  const knownVan = question.known.find((vehicle) => vehicle.kind === "van");
+  const [usesVan, setUsesVan] = useState<boolean | null>(null);
+  const [nickname, setNickname] = useState(knownVan?.label ?? "");
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Which vehicles did you use for work?</CardTitle>
+        <CardTitle>Tell us about your van</CardTitle>
         <CardDescription>
-          List each one separately. You can claim mileage on one vehicle and
-          actual costs on another. HMRC treats each vehicle on its own.
-          {question.allowNone
-            ? " If you didn't use a vehicle for work this year, say so below."
-            : ""}
+          We&apos;ll use this to help you review the van payments on your
+          statements.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {question.known.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <p className="text-sm text-muted-foreground">
-              Vehicles you&apos;ve told us about before:
-            </p>
-            {question.known.map((vehicle) => (
-              // `htmlFor`/`id` rather than wrapping the control: Base UI's
-              // Checkbox renders a <button>, not an <input>, so a wrapping
-              // <label> associates with nothing and the label text is not a
-              // click target or an accessible name.
-              <div key={vehicle.id} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  id={`vehicle-${vehicle.id}`}
-                  checked={picked.includes(vehicle.id)}
-                  onCheckedChange={(checked) =>
-                    setPicked((current) =>
-                      checked
-                        ? [...current, vehicle.id]
-                        : current.filter((id) => id !== vehicle.id),
-                    )
-                  }
-                />
-                <label htmlFor={`vehicle-${vehicle.id}`}>{vehicle.label}</label>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Every added vehicle now shows its kind — there is no majority
-            segment left to leave unlabelled once car and van are separate. */}
-        {added.map(({ label, kind }) => (
-          <p key={label} className="text-sm">
-            {label}: {VEHICLE_KIND_LABEL[kind]}
-          </p>
-        ))}
-
-        <div className="flex gap-2">
-          <Input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="e.g. White Transit"
-            maxLength={60}
-          />
-          <Button
-            variant="outline"
-            disabled={
-              trimmedDraft.length === 0 ||
-              added.some((v) => v.label === trimmedDraft) ||
-              entries.length >= 10 ||
-              draftKind === null
-            }
-            onClick={() => {
-              // Belt-and-braces alongside `disabled` above: the button cannot
-              // be clicked with no kind chosen, but this keeps the compiler's
-              // narrowing (and the invariant) explicit rather than casting.
-              if (draftKind === null) return;
-              setAdded((current) => [
-                ...current,
-                { label: trimmedDraft, kind: draftKind },
-              ]);
-              setDraft("");
-              setDraftKind(null);
-            }}
-          >
-            Add
-          </Button>
-        </div>
-
-        {/* Asked because the kind now decides TWO things: HMRC pays a
-            DIFFERENT mileage rate for motorcycles (24p) than for cars and vans
-            (45p/25p, and we compute only the latter), AND only a car earns a
-            capital allowance under the cash basis while a van's purchase is an
-            ordinary expense. A vehicle never asked about would silently be
-            priced at nearly double the approved mileage rate, or lose (or gain)
-            an allowance it was never asked to have. */}
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground" id="vehicle-kind-label">
-            Is it a car, a van, or a motorcycle?
-          </p>
+      <CardContent className="flex flex-col gap-5">
+        <div>
+          <p className="mb-2 text-sm font-medium">Do you use a van for work?</p>
           <SegmentedRadio
-            aria-labelledby="vehicle-kind-label"
-            value={draftKind}
-            onValueChange={(value) => setDraftKind(value as VehicleKind)}
+            aria-label="Do you use a van for work?"
+            value={usesVan === null ? null : usesVan ? "yes" : "no"}
+            onValueChange={(value) => setUsesVan(value === "yes")}
           >
-            <SegmentedRadioItem value="car">Car</SegmentedRadioItem>
-            <SegmentedRadioItem value="van">Van or pickup</SegmentedRadioItem>
-            <SegmentedRadioItem value="motorcycle">
-              Motorcycle
-            </SegmentedRadioItem>
+            <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
+            <SegmentedRadioItem value="no">No</SegmentedRadioItem>
           </SegmentedRadio>
         </div>
+        {usesVan ? (
+          <div>
+            <label
+              htmlFor="van-nickname"
+              className="mb-2 block text-sm font-medium"
+            >
+              What do you call your van?{" "}
+              <span className="text-muted-foreground font-normal">
+                Optional
+              </span>
+            </label>
+            <Input
+              id="van-nickname"
+              value={nickname}
+              onChange={(event) => setNickname(event.target.value)}
+              placeholder="e.g. White Transit"
+              maxLength={60}
+            />
+          </div>
+        ) : null}
       </CardContent>
-      <CardFooter className="justify-end gap-2">
-        {/* The way out of a question everyone is now asked. Rendered only when
-            `allowNone` says nothing in this case's spend points at a vehicle:
-            offering it to a subbie with fuel receipts would strand that spend
-            unattributable. Without it, a subbie with no vehicle would sit on a
-            screen whose only button is disabled — which is precisely why the
-            roster used to be gated on motor spend. An empty roster is a real
-            answer ("no vehicle"), so it settles the question rather than
-            leaving it outstanding. */}
-        {question.allowNone && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              onAnswer({
-                questionId: question.id,
-                kind: "vehicle_roster",
-                vehicles: [],
-              })
-            }
-          >
-            I didn&apos;t use a vehicle
-          </Button>
-        )}
+      <CardFooter className="justify-end">
         <Button
-          disabled={entries.length === 0}
+          disabled={usesVan === null}
           onClick={() =>
             onAnswer({
               questionId: question.id,
               kind: "vehicle_roster",
-              vehicles: entries,
+              vehicles: usesVan
+                ? [
+                    {
+                      id: knownVan?.id ?? null,
+                      label: nickname.trim() || "Your van",
+                      kind: "van",
+                    },
+                  ]
+                : [],
             })
           }
         >

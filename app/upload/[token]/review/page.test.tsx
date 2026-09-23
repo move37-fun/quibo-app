@@ -88,11 +88,40 @@ vi.mock("@/lib/leads/store", () => ({
     // Read by the journey header (lib/journey/header.ts), which this page renders
     // above the rail. A name is all it takes from the store.
     nameFor: async () => "Dave Smith",
+    taxYearFor: async () => "2025/26",
   }),
 }));
 
 vi.mock("@/lib/events/station-visit", () => ({
   recordStationVisit: vi.fn(),
+}));
+
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    listAnswers: async () => [
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [{ id: "van-1", label: "Work van", kind: "van" }],
+      },
+      {
+        questionId: "vehicle_private_use:van-1",
+        kind: "vehicle_private_use",
+        vehicleId: "van-1",
+        privateUsePercent: 20,
+      },
+      {
+        questionId: "van_details:van-1",
+        kind: "van_details",
+        vehicleId: "van-1",
+        onFinance: true,
+        financeProvider: "Close Brothers",
+        boughtMonth: null,
+        purchasePence: null,
+      },
+    ],
+    listVehicles: async () => [{ id: "van-1", label: "Work van", kind: "van" }],
+  }),
 }));
 
 // The page's chrome is irrelevant here; stub it out so the test speaks only to

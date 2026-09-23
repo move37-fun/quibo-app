@@ -145,6 +145,7 @@ export function buildQuestions(
   locks: readonly MethodLock[] = [],
   knownVehicles: readonly Vehicle[] = [],
   dispositions: ReadonlyMap<string, Disposition> = new Map(),
+  enforceSingleVan = true,
 ): readonly Question[] {
   const answered = new Set(answers.map((a) => a.questionId));
   const byId = new Map(answers.map((a) => [a.questionId, a]));
@@ -181,12 +182,25 @@ export function buildQuestions(
   // vehicle, so an empty roster is re-asked rather than accepted.
   const roster = rosteredVehicles(byId);
   const rosterId = questionId("vehicle_roster");
-  if (motorSpend && roster.length === 0) {
+  const oneVan =
+    enforceSingleVan && roster.length === 1 && roster[0].kind === "van";
+  const oldRosterNeedsVanChoice =
+    roster.length > 1 || (roster.length === 1 && roster[0].kind !== "van");
+  if (enforceSingleVan && oldRosterNeedsVanChoice) {
     questions.push({
       id: rosterId,
       kind: "vehicle_roster",
       known: knownVehicles,
-      allowNone: false,
+      allowNone: true,
+    });
+    return questions;
+  }
+  if (motorSpend && roster.length === 0 && !answered.has(rosterId)) {
+    questions.push({
+      id: rosterId,
+      kind: "vehicle_roster",
+      known: knownVehicles,
+      allowNone: true,
     });
     // Nothing motor-related can be asked until this is answered, and asking the
     // rest out of order would show questions we may be about to withdraw.
@@ -314,11 +328,22 @@ export function buildQuestions(
         return;
       }
     }
-    pushApportionment(questions, answered, group, category);
+    if (!(oneVan && category === "motor_and_fuel")) {
+      pushApportionment(questions, answered, group, category);
+    }
   };
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    // A customer who says they have no van must not be asked to confirm fuel
+    // as a work cost. The one-van journey leaves those payments out.
+    if (
+      roster.length === 0 &&
+      answered.has(rosterId) &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "motor_and_fuel"
+    )
+      continue;
 
     if (outcome.kind === "never_allowable") {
       // ⚠️ NEVER ASKED WHETHER IT IS CLAIMABLE. Aaron's deny list is stated,
@@ -468,7 +493,9 @@ export function buildQuestions(
         pushAttribution(group);
         continue;
       }
-      pushApportionment(questions, answered, group, category);
+      if (!(oneVan && category === "motor_and_fuel")) {
+        pushApportionment(questions, answered, group, category);
+      }
     }
   }
 

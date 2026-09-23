@@ -66,6 +66,7 @@ export interface CategoryCardGroupProps {
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   ledgerRows?: readonly LedgerRow[];
   ownership: AnswerOwnership;
+  paymentSelection?: boolean;
 }
 
 export function CategoryCardGroup({
@@ -77,6 +78,7 @@ export function CategoryCardGroup({
   onSavePair,
   ledgerRows,
   ownership,
+  paymentSelection = false,
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
@@ -153,6 +155,7 @@ export function CategoryCardGroup({
       onSavePair={onSavePair}
       ledgerRows={ledgerRows}
       ownership={ownership}
+      paymentSelection={paymentSelection}
       // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
       // category title (`CARD_TITLES[presentationCategory]`), so repeating it
       // under this group's own trigger is pure noise — but a VEHICLE card
@@ -176,6 +179,11 @@ export function CategoryCardGroup({
       <CollapsibleTrigger
         className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
+        title={
+          title === "Food"
+            ? "Meals while working away from your normal area may qualify. Regular lunches and household shopping do not."
+            : undefined
+        }
       >
         <span className="flex min-w-0 items-center gap-2">
           <ChevronDown
@@ -189,6 +197,12 @@ export function CategoryCardGroup({
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-4 pt-2">
+        {title === "Food" ? (
+          <p className="text-muted-foreground px-2 text-sm">
+            Meals while working away from your normal area may qualify. Regular
+            lunches and household shopping do not. Select each eligible payment.
+          </p>
+        ) : null}
         {cards.map((card) => (
           <MerchantSection key={card.id} card={card} flatten={flatten}>
             {view(card)}

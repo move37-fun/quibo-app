@@ -7,6 +7,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { VanSetup } from "@/components/upload/VanSetup";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
@@ -23,6 +24,8 @@ import {
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { questionId } from "@/lib/live-questions/types";
 
 // Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -80,6 +83,54 @@ export default async function ReviewStepPage({
   const header = progressLeadId
     ? await loadJourneyHeader(progressLeadId)
     : null;
+  const taxYear = progressLeadId
+    ? await getLeadStore().taxYearFor(progressLeadId)
+    : null;
+  const vanState = progressLeadId
+    ? await Promise.all([
+        getLiveQuestionStore().listAnswers(progressLeadId),
+        getLiveQuestionStore().listVehicles({
+          kind: "lead",
+          leadId: progressLeadId,
+        }),
+      ])
+    : null;
+  const rosterAnswer = vanState?.[0].find(
+    (answer) =>
+      answer.questionId === questionId("vehicle_roster") &&
+      answer.kind === "vehicle_roster",
+  );
+  const rosterVehicles =
+    rosterAnswer?.kind === "vehicle_roster" ? rosterAnswer.vehicles : null;
+  const oneVan =
+    rosterVehicles?.length === 1 && rosterVehicles[0].kind === "van";
+  const van =
+    rosterVehicles?.length === 0
+      ? null
+      : oneVan
+        ? rosterVehicles[0]
+        : (vanState?.[1].find((vehicle) => vehicle.kind === "van") ?? null);
+  const vanDecided =
+    rosterVehicles !== null && (rosterVehicles.length === 0 || oneVan);
+  const privateUseAnswer = vanState?.[0].find(
+    (answer) =>
+      answer.questionId === questionId("vehicle_private_use", van?.id ?? ""),
+  );
+  const privateUsePercent =
+    privateUseAnswer?.kind === "vehicle_private_use"
+      ? privateUseAnswer.privateUsePercent
+      : null;
+  const vanDetailsAnswer = vanState?.[0].find(
+    (answer) =>
+      answer.questionId === questionId("van_details", van?.id ?? "") &&
+      answer.kind === "van_details",
+  );
+  const vanDetails =
+    vanDetailsAnswer?.kind === "van_details" ? vanDetailsAnswer : null;
+  const vanReady =
+    vanDecided &&
+    (rosterVehicles?.length === 0 ||
+      (privateUsePercent !== null && vanDetails !== null));
 
   let canTextWhenReady = false;
   if (progressLeadId) {
@@ -177,12 +228,12 @@ export default async function ReviewStepPage({
               all three. The per-file rows below say where the reading has
               actually got to, which is the honest place for that. */}
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Your statements
+            {vanReady ? "Your statements" : "Tell us about your van"}
           </h1>
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            Our AI reads what you sent and works out which payments count
-            towards your refund. You check them before anything goes on your
-            return.
+            {vanReady
+              ? "Our AI reads what you sent and groups payments for you to check before anything goes on your return."
+              : "A few details help us show your van payments at the right work-use share."}
           </p>
         </div>
       </section>
@@ -214,6 +265,16 @@ export default async function ReviewStepPage({
           </div>
         ) : (
           <>
+            {vanState ? (
+              <VanSetup
+                token={token}
+                van={van}
+                decided={vanDecided}
+                privateUsePercent={privateUsePercent}
+                details={vanDetails}
+                taxYear={taxYear}
+              />
+            ) : null}
             {/* THE WAIT ITSELF, made into a place. Its own "Next" gate (added
                 Task 6) is what stops this from being the dead end the auto-advance
                 effect's removal would otherwise have left behind: it stays
@@ -244,20 +305,22 @@ export default async function ReviewStepPage({
               document I have never sent before" — this control is for adding
               more of what is already listed under it.
             */}
-            <div className="mb-10">
-              <ParseProgressList
-                token={token}
-                presentation="destination"
-                showAddMore
-                documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
-                nextHref={
-                  stepPathFor("questions", token, {
-                    stepped: true,
-                    formReachable: PAPER_POST_FLOW_ENABLED,
-                  })!
-                }
-              />
-            </div>
+            {vanReady ? (
+              <div className="mb-10">
+                <ParseProgressList
+                  token={token}
+                  presentation="destination"
+                  showAddMore
+                  documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
+                  nextHref={
+                    stepPathFor("questions", token, {
+                      stepped: true,
+                      formReachable: PAPER_POST_FLOW_ENABLED,
+                    }) ?? `/upload/${encodeURIComponent(token)}/questions`
+                  }
+                />
+              </div>
+            ) : null}
           </>
         )}
 

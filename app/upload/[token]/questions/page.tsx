@@ -66,7 +66,6 @@ import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
-import { statementSweepCards } from "@/lib/expense-form/sweep";
 import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -80,7 +79,6 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import type { Question } from "@/lib/live-questions/types";
 
 // Per-token live state — must never be cached, and never prerendered.
 export const dynamic = "force-dynamic";
@@ -341,23 +339,6 @@ export default async function TokenQuestionsPage({
         applied,
       )
     : [];
-  const batchedSweepQuestions = surface
-    ? surface.questions
-        .filter(
-          (question): question is Question & { kind: "confirm_batch" } =>
-            question.kind === "confirm_batch",
-        )
-        .sort((a, b) => b.group.totalPence - a.group.totalPence)
-    : [];
-  const statementSweepCardsRemaining = surface
-    ? statementSweepCards(surface.expenseForm)
-    : [];
-  // A high-confidence batch is one decision screen, regardless of how many
-  // merchant rows it contains. Individual cards follow it in value order.
-  const statementSweepCount =
-    statementSweepCardsRemaining.length +
-    (batchedSweepQuestions.length > 0 ? 1 : 0);
-
   return (
     <main className="relative min-h-dvh overflow-hidden">
       <div
@@ -505,89 +486,32 @@ export default async function TokenQuestionsPage({
                 hasUnquantifiedHold={surface.expenseForm.hasUnquantifiedHold}
               />
 
-              {surface.questions.length === 0 ? (
+              <section
+                id="expense-review"
+                className="mt-6"
+                aria-label="Review your work costs"
+              >
+                <ExpenseFormPage
+                  ownership={ownership}
+                  form={surface.expenseForm}
+                  ledgerRows={ledgerRows}
+                  presentation="review"
+                />
+              </section>
+              {surface.runnerQuestions.length > 0 ? (
                 <section
-                  id="expense-review"
-                  className="mt-4 space-y-3"
-                  aria-labelledby="expense-review-heading"
+                  className="mt-8 space-y-3"
+                  aria-label="Other questions about your return"
                 >
-                  <div>
-                    <h2
-                      id="expense-review-heading"
-                      className="text-2xl font-semibold"
-                    >
-                      Review and change your expenses
-                    </h2>
-                    <p className="text-muted-foreground text-sm">
-                      Open any payment or answer that you want to correct before
-                      you authorise your return.
-                    </p>
-                  </div>
-                  <ExpenseFormPage
+                  <h2 className="text-xl font-semibold">
+                    A few more things about your return
+                  </h2>
+                  <LiveQuestionsFlow
                     ownership={ownership}
-                    form={surface.expenseForm}
-                    ledgerRows={ledgerRows}
+                    initialQuestions={surface.runnerQuestions}
                   />
                 </section>
-              ) : statementSweepCount > 0 ? (
-                <section
-                  className="mt-4 space-y-3"
-                  aria-labelledby="sweep-heading"
-                >
-                  <div>
-                    <h2 id="sweep-heading" className="text-2xl font-semibold">
-                      Check your statement spending
-                    </h2>
-                    <p className="text-muted-foreground text-sm">
-                      We start with the biggest amounts, so the decisions that
-                      matter most come first.
-                    </p>
-                  </div>
-                  {batchedSweepQuestions.length > 0 ? (
-                    <LiveQuestionsFlow
-                      ownership={ownership}
-                      initialQuestions={batchedSweepQuestions}
-                    />
-                  ) : (
-                    <ExpenseFormPage
-                      ownership={ownership}
-                      form={surface.expenseForm}
-                      ledgerRows={ledgerRows}
-                      presentation="sweep"
-                    />
-                  )}
-                </section>
-              ) : (
-                <section
-                  className="mt-4 space-y-3"
-                  aria-labelledby="interview-heading"
-                >
-                  <div>
-                    <h2
-                      id="interview-heading"
-                      className="text-2xl font-semibold"
-                    >
-                      A few things only you can tell us
-                    </h2>
-                    <p className="text-muted-foreground text-sm">
-                      One question at a time about your work, home and vehicles.
-                    </p>
-                  </div>
-                  {surface.runnerQuestions.length > 0 ? (
-                    <LiveQuestionsFlow
-                      ownership={ownership}
-                      initialQuestions={surface.runnerQuestions}
-                    />
-                  ) : (
-                    <ExpenseFormPage
-                      ownership={ownership}
-                      form={surface.expenseForm}
-                      ledgerRows={ledgerRows}
-                      presentation="interview"
-                    />
-                  )}
-                </section>
-              )}
+              ) : null}
             </StatementOpenerProvider>
 
             {/*

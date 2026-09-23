@@ -41,7 +41,9 @@ describe("JourneyHeader", () => {
       />,
     );
 
-    expect(screen.getByText(/Estimate, confirm before you file/i)).toBeTruthy();
+    expect(
+      screen.getByText("Estimate only. Confirm before you file."),
+    ).toBeTruthy();
   });
 
   it("drops the figure and its hedge together when there is no range", () => {
@@ -56,7 +58,9 @@ describe("JourneyHeader", () => {
     );
 
     expect(screen.getByText("Hey Dave, keep going.")).toBeTruthy();
-    expect(screen.queryByText(/Estimate, confirm before you file/i)).toBeNull();
+    expect(
+      screen.queryByText("Estimate only. Confirm before you file."),
+    ).toBeNull();
   });
 
   it("greets nobody rather than greeting an empty name", () => {

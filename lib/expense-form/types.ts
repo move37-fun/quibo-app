@@ -31,6 +31,7 @@ export type PresentationCategory =
   | "vehicle"
   | "accountancy"
   | "accommodation"
+  | "travel"
   | "subsistence"
   | "other";
 

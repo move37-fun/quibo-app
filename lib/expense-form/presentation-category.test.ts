@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
-import { isSuppressed, presentationCategoryFor } from "./presentation-category";
+import { presentationCategoryFor } from "./presentation-category";
 
 function group(exampleDescription: string): MerchantGroup {
   return {
@@ -43,11 +43,10 @@ describe("presentationCategoryFor", () => {
     ).toBe("other");
   });
 
-  it("suppresses everyday food and shopping", () => {
+  it("shows food for individual work-payment review", () => {
     expect(
       presentationCategoryFor("travel_and_subsistence", group("TESCO STORES")),
     ).toBe("subsistence");
-    expect(isSuppressed("subsistence")).toBe(true);
   });
 
   it("recognises accommodation, which is a question trigger rather than food", () => {
@@ -56,13 +55,10 @@ describe("presentationCategoryFor", () => {
     ).toBe("accommodation");
   });
 
-  it("sends genuine travel and parking to the generic card", () => {
-    // Rich: "do not make a new questionnaire for each category". The rules doc's
-    // per-category journey question belongs to the ANALYST's reference, not the
-    // v3.3 customer flow — do not restore it.
+  it("groups genuine travel and parking for payment-by-payment review", () => {
     expect(
       presentationCategoryFor("travel_and_subsistence", group("NCP CAR PARK")),
-    ).toBe("other");
+    ).toBe("travel");
     expect(presentationCategoryFor("other", group("SOMETHING ODD"))).toBe(
       "other",
     );
@@ -74,19 +70,5 @@ describe("presentationCategoryFor", () => {
     expect(presentationCategoryFor("use_of_home", group("BRITISH GAS"))).toBe(
       "other",
     );
-  });
-
-  it("suppresses nothing else", () => {
-    for (const p of [
-      "tools_materials",
-      "clothing",
-      "phone",
-      "vehicle",
-      "accountancy",
-      "accommodation",
-      "other",
-    ] as const) {
-      expect(isSuppressed(p)).toBe(false);
-    }
   });
 });

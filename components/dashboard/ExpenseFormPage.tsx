@@ -96,8 +96,8 @@ export interface ExpenseFormPageProps {
    * nothing behind its trigger.
    */
   ledgerRows?: readonly LedgerRow[];
-  /** The token journey uses distinct sweep/interview beats; existing callers keep cards. */
-  presentation?: "cards" | "sweep" | "interview";
+  /** The HTML-inspired single-page review shares the existing card and answer logic. */
+  presentation?: "cards" | "sweep" | "interview" | "review";
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -250,6 +250,10 @@ export function ExpenseFormPage({
    * would then jump the subbie forward off the card they had just answered.
    */
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
+  const [reviewSearch, setReviewSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState<"all" | "todo" | "done">(
+    "all",
+  );
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -451,7 +455,13 @@ export function ExpenseFormPage({
     // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
     // category's PLACE without appearing in it — it renders in the excluded
     // slot, which spans every category at once.
-    if (card.status === "excluded") continue;
+    if (
+      card.status === "excluded" &&
+      !(
+        presentation === "review" && card.presentationCategory === "subsistence"
+      )
+    )
+      continue;
     grouped.get(card.presentationCategory)?.push(card);
   }
   // Empties dropped: a category whose every card is excluded has nothing to
@@ -460,7 +470,11 @@ export function ExpenseFormPage({
     .map((category) => [category, grouped.get(category) ?? []] as const)
     .filter(([, cards]) => cards.length > 0);
 
-  const excludedCards = form.cards.filter((c) => c.status === "excluded");
+  const excludedCards = form.cards.filter(
+    (c) =>
+      c.status === "excluded" &&
+      !(presentation === "review" && c.presentationCategory === "subsistence"),
+  );
   // Task 14's reorder, unchanged: the one always-open card sits last of the
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.
@@ -643,6 +657,251 @@ export function ExpenseFormPage({
    */
   const defaultStepId =
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
+
+  if (presentation === "review") {
+    const visibleCategories = categories
+      .map(
+        ([category, cards]) =>
+          [
+            category,
+            cards.filter((card) => {
+              if (reviewFilter === "todo" && card.status !== "needs_answer")
+                return false;
+              if (reviewFilter === "done" && card.status === "needs_answer")
+                return false;
+              const query = reviewSearch.trim().toLowerCase();
+              return (
+                !query ||
+                card.merchants.some((merchant) =>
+                  merchant.toLowerCase().includes(query),
+                ) ||
+                CARD_TITLES[category].toLowerCase().includes(query)
+              );
+            }),
+          ] as const,
+      )
+      .filter(([, cards]) => cards.length > 0);
+    const sortedCount = form.cards.filter(
+      (card) => !isAlwaysOpen(card) && card.status !== "needs_answer",
+    ).length;
+    const reviewCount = form.cards.filter((card) => !isAlwaysOpen(card)).length;
+
+    return (
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 space-y-5">
+          <div>
+            <h2 className="text-2xl font-semibold">Check your work costs</h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Open a merchant to check the payments we found. Your answers save
+              as you go.
+            </p>
+          </div>
+          {error ? (
+            <p role="alert" className="text-destructive text-sm font-medium">
+              {error}
+            </p>
+          ) : null}
+          <div className="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4">
+            <label className="sr-only" htmlFor="review-search">
+              Search merchants
+            </label>
+            <input
+              id="review-search"
+              type="search"
+              value={reviewSearch}
+              onChange={(event) => setReviewSearch(event.target.value)}
+              placeholder="Search a merchant"
+              className="border-input bg-background min-w-44 flex-1 rounded-lg border px-3 py-2 text-sm"
+            />
+            <fieldset className="flex gap-1" aria-label="Filter merchants">
+              {(["all", "todo", "done"] as const).map((filter) => (
+                <Button
+                  key={filter}
+                  type="button"
+                  size="sm"
+                  variant={reviewFilter === filter ? "default" : "outline"}
+                  aria-pressed={reviewFilter === filter}
+                  onClick={() => setReviewFilter(filter)}
+                >
+                  {filter === "all"
+                    ? "All"
+                    : filter === "todo"
+                      ? "Still to sort"
+                      : "Sorted"}
+                </Button>
+              ))}
+            </fieldset>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                document
+                  .getElementById(
+                    `review-${firstOutstandingCard?.presentationCategory}`,
+                  )
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              disabled={!firstOutstandingCard}
+            >
+              Go to next unsorted
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-sm">
+            {FORM_COPY.amountMeaning}
+          </p>
+          <div ref={cardsRef} className="space-y-4">
+            {visibleCategories.length ? (
+              visibleCategories.map(([category, cards]) => (
+                <div
+                  key={category}
+                  id={`review-${category}`}
+                  className="scroll-mt-6"
+                >
+                  <CategoryCardGroup
+                    title={CARD_TITLES[category]}
+                    cards={cards}
+                    valuesFor={valuesFor}
+                    onChange={handleChange}
+                    onSave={(draft) => void handleSave(draft)}
+                    onSavePair={(confirm, amount) =>
+                      void handleSavePair(confirm, amount)
+                    }
+                    ledgerRows={ledgerRows}
+                    ownership={ownership}
+                    paymentSelection
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="border-border bg-card rounded-2xl border p-6 text-sm">
+                Nothing matches. Clear the search or choose All.
+              </p>
+            )}
+          </div>
+          {anythingElseCard ? (
+            <ExpenseCardView
+              card={anythingElseCard}
+              values={valuesFor(anythingElseCard)}
+              onChange={(fieldId, value) =>
+                handleChange(anythingElseCard, fieldId, value)
+              }
+              onSave={(draft) => void handleSave(draft)}
+              onSavePair={(confirm, amount) =>
+                void handleSavePair(confirm, amount)
+              }
+              ledgerRows={ledgerRows}
+              ownership={ownership}
+            />
+          ) : null}
+          {excludedCards.length ? (
+            <Collapsible className="border-border bg-card rounded-2xl border p-5">
+              <CollapsibleTrigger className="font-semibold">
+                Not counted as expenses ({excludedCards.length})
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 pt-4">
+                <p className="text-muted-foreground text-sm">
+                  If we left out a work payment, open it here and put it right.
+                </p>
+                {excludedCards.map((card) => (
+                  <ExpenseCardView
+                    key={card.id}
+                    card={card}
+                    values={valuesFor(card)}
+                    onChange={(fieldId, value) =>
+                      handleChange(card, fieldId, value)
+                    }
+                    onSave={(draft) => void handleSave(draft)}
+                    onSavePair={(confirm, amount) =>
+                      void handleSavePair(confirm, amount)
+                    }
+                    ledgerRows={ledgerRows}
+                    ownership={ownership}
+                  />
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          ) : null}
+          <p className="text-muted-foreground text-sm">
+            Your answers are saved as you go. Nothing is filed until you check
+            and post your finished return.
+          </p>
+        </div>
+        <aside
+          className="space-y-4 lg:sticky lg:top-6 lg:self-start"
+          aria-label="Your work costs summary"
+        >
+          <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+            <p className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
+              Counted for work
+            </p>
+            <p className="mt-2 text-3xl font-bold tabular-nums">
+              {formatPence(form.draftTotalPence)}
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3 border-t pt-4 text-sm">
+              <div>
+                <p className="text-muted-foreground">Waiting on you</p>
+                <p className="font-semibold">{outstandingCards.length}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Sorted</p>
+                <p className="font-semibold">
+                  {sortedCount} of {reviewCount}
+                </p>
+              </div>
+            </div>
+            <Button
+              className="mt-5 w-full"
+              size="lg"
+              onClick={() => {
+                router.refresh();
+                setPressedWithOutstanding(outstandingCards.length > 0);
+                document
+                  .getElementById(
+                    `review-${firstOutstandingCard?.presentationCategory}`,
+                  )
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              Confirm answers
+            </Button>
+            {showOutstanding ? (
+              <p role="status" className="mt-2 text-sm">
+                {outstandingCards.length}{" "}
+                {outstandingCards.length === 1
+                  ? "merchant still needs"
+                  : "merchants still need"}{" "}
+                an answer.
+              </p>
+            ) : null}
+          </div>
+          <nav
+            className="border-border bg-card rounded-2xl border p-5"
+            aria-label="Jump to a category"
+          >
+            <p className="text-xs font-semibold uppercase tracking-widest">
+              Your cost groups
+            </p>
+            <ul className="mt-4 space-y-2">
+              {categories.map(([category, cards]) => (
+                <li key={category}>
+                  <a
+                    className="text-sm underline-offset-2 hover:underline"
+                    href={`#review-${category}`}
+                  >
+                    {CARD_TITLES[category]}{" "}
+                    <span className="text-muted-foreground">
+                      ({outstandingIn(cards)} to sort)
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </aside>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
