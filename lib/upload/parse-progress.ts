@@ -8,8 +8,9 @@
  * documented as one that "MAY name a transcribed figure — that is what makes a
  * failure actionable, and the staff member reading it is already entitled to the
  * source document." THAT ARGUMENT DOES NOT TRANSFER. This shape feeds a page reached
- * from a tokenised link with no account behind it, so it carries a name and a state
- * and nothing else: no storage path, no recon code, no operator detail, and no money.
+ * from a tokenised link with no account behind it, so it carries a name, state, and
+ * opaque token-scoped file reference: no storage path, batch id, recon code, operator
+ * detail, or money.
  *
  * It is a SEPARATE MODULE from the admin view rather than an extra function in it,
  * so the customer route cannot import the wider shape by reaching one field further.
@@ -67,6 +68,8 @@ export type CustomerFileState =
 export interface CustomerFileView {
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
+  /** Opaque token-scoped file reference, resolved only by an ownership-checked route. */
+  fileRef?: string;
   state: CustomerFileState;
   /** Opaque action handle; contains neither a storage path nor a batch id. */
   holdRef?: string;
@@ -314,6 +317,7 @@ export interface ParseProgressBatch {
     name?: string;
     sourceType?: StatementSourceType;
     holdRef?: string;
+    fileRef?: string;
   }[];
   statuses: readonly FileParseStatus[];
   /** Stored proposal rows for this batch, when their table read succeeded. */
@@ -415,6 +419,7 @@ export function buildMergedParseProgress(
       const status = batch.statuses[i];
       return {
         name: file.name ?? `File ${i + 1}`,
+        ...(file.fileRef ? { fileRef: file.fileRef } : {}),
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
         state: STATE_FOR[status?.kind ?? "no_file"],
