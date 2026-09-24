@@ -60,6 +60,7 @@ import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl, listCisFiles } from "@/lib/admin/files";
 import type { Profile } from "@/lib/admin/session";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -100,19 +101,17 @@ export async function POST(request: Request) {
       ? ({ kind: "session", leadId: body.leadId.trim() } as const)
       : null);
   const groupId = typeof body.groupId === "string" ? body.groupId.trim() : "";
+  const fileRef = typeof body.fileRef === "string" ? body.fileRef.trim() : "";
   const kind: Kind | null =
     body.kind === "statement" || body.kind === "cis" ? body.kind : null;
   // Number, not a numeric string: an index is an array position, and coercing "1e0" or
   // " 1 " into one is exactly the sort of latitude an addressing parameter should not have.
   const index = typeof body.index === "number" ? body.index : Number.NaN;
+  const validAddress = fileRef
+    ? kind === "statement" && ownership?.kind === "token"
+    : groupId.length > 0 && Number.isInteger(index) && index >= 0;
 
-  if (
-    ownership === null ||
-    groupId.length === 0 ||
-    kind === null ||
-    !Number.isInteger(index) ||
-    index < 0
-  ) {
+  if (ownership === null || kind === null || !validAddress) {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
       { status: 400 },
@@ -176,9 +175,11 @@ export async function POST(request: Request) {
   }
 
   const resolved =
-    kind === "statement"
-      ? await resolveStatementPath(leadId, groupId, index)
-      : await resolveCisPath(leadId, groupId, index);
+    fileRef && ownership.kind === "token"
+      ? await resolveStatementRefPath(leadId, ownership.token, fileRef)
+      : kind === "statement"
+        ? await resolveStatementPath(leadId, groupId, index)
+        : await resolveCisPath(leadId, groupId, index);
   if (!resolved) return notFound();
 
   const url = await createSignedUrl(
@@ -264,6 +265,29 @@ async function resolveStatementPath(
   if (!batch || batch.leadId !== leadId) return null;
   const path = batch.files[index]?.path;
   return path ? { bucket: "bank-statements", path } : null;
+}
+
+/** Resolve a token-scoped opaque file reference without returning batch IDs. */
+async function resolveStatementRefPath(
+  leadId: string,
+  token: string,
+  fileRef: string,
+): Promise<Resolved | null> {
+  const store = getBankStatementStore();
+  const batchIds = await store.listBatchIdsForLead(leadId);
+  if (!batchIds) return null;
+
+  for (const batchId of batchIds) {
+    const batch = await store.getBatch(batchId);
+    if (!batch || batch.leadId !== leadId) return null;
+    const index = batch.files.findIndex(
+      (_, fileIndex) => holdReference(token, batchId, fileIndex) === fileRef,
+    );
+    if (index < 0) continue;
+    const path = batch.files[index]?.path;
+    return path ? { bucket: "bank-statements", path } : null;
+  }
+  return null;
 }
 
 /**

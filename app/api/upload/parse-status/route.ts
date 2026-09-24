@@ -72,9 +72,9 @@
  * distinct shape, status or message would itself be an enumeration channel — it
  * would tell a caller "that id parses as a lead id" even while refusing it.
  *
- * NO PII AND NO MONEY leave this route — see lib/upload/parse-progress.ts, which is
- * the boundary. The hold endpoint gets only a one-way, token-scoped file reference;
- * it resolves the batch, index and path server-side.
+ * NO PII, MONEY, BATCH ID OR STORAGE PATH leave this route — see
+ * lib/upload/parse-progress.ts, which is the boundary. A file's opaque one-way
+ * token-scoped reference is resolved to its batch, index and path server-side.
  */
 
 import { NextResponse } from "next/server";
@@ -229,12 +229,16 @@ export async function POST(request: Request) {
     // unreadable for one batch.
     const proposalRows = await getProposalsForBatch(batchId);
     batches.push({
-      files: batch.files.map((file, fileIndex) => ({
-        ...file,
-        ...(statuses[fileIndex]?.kind === "failed"
-          ? { holdRef: holdReference(token, batchId, fileIndex) }
-          : {}),
-      })),
+      files: batch.files.map((file, fileIndex) => {
+        const fileRef = holdReference(token, batchId, fileIndex);
+        return {
+          ...file,
+          fileRef,
+          ...(statuses[fileIndex]?.kind === "failed"
+            ? { holdRef: fileRef }
+            : {}),
+        };
+      }),
       statuses,
       // An unreadable proposal table must not produce sorting counts. The
       // `proposalsUnreadable` flag below also makes the stage itself unknown.

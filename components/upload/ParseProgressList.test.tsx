@@ -199,6 +199,7 @@ describe("ParseProgressList", () => {
             name: "spring.pdf",
             state: "read",
             family: "bank",
+            fileRef: "opaque-file-ref",
             periodStart: "2025-04-06",
             periodEnd: "2025-07-05",
           },
@@ -214,19 +215,82 @@ describe("ParseProgressList", () => {
         name: "Statement coverage for 2025/26",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("April: covered")).toBeTruthy();
-    expect(screen.getByText("July: missing")).toBeTruthy();
-    expect(screen.getByText("April to June covered.")).toBeTruthy();
-    expect(screen.getByText("July to March missing.")).toBeTruthy();
+    const april = screen.getByRole("button", {
+      name: "April bank statements: covered. Show details.",
+    });
+    expect(april).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "July bank statements: missing. Show details.",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Credit card statements" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "CIS statements" }),
+    ).toBeNull();
+    await userEvent.click(april);
+    expect((await screen.findAllByText("spring.pdf")).length).toBe(2);
+    expect(
+      screen
+        .getByRole("button", { name: "Open spring.pdf in a new tab" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(
+      screen.getByText("Statement period: 6 Apr 2025 to 5 Jul 2025"),
+    ).toBeTruthy();
+
+    const openedWindow = {
+      opener: window,
+      location: { href: "about:blank" },
+      close: vi.fn(),
+    };
+    const openSpy = vi
+      .spyOn(window, "open")
+      .mockReturnValue(openedWindow as unknown as Window);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ url: "https://signed.example/spring.pdf" }),
+    } as Response);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open spring.pdf in a new tab" }),
+    );
+    await waitFor(() =>
+      expect(openedWindow.location.href).toBe(
+        "https://signed.example/spring.pdf",
+      ),
+    );
+    expect(openedWindow.opener).toBeNull();
+    const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    expect(url).toBe("/api/dashboard/documents/file-url");
+    expect(JSON.parse(String(init.body))).toEqual({
+      ownership: { kind: "token", token: "tok" },
+      kind: "statement",
+      fileRef: "opaque-file-ref",
+    });
+    openSpy.mockRestore();
   });
 
-  it("hides coverage until a parsed date range exists", async () => {
+  it("shows the bank and card rows with missing months before a statement is read", async () => {
     answer(progress());
 
     render(<ParseProgressList token="tok" taxYear="2025/26" />);
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
-    expect(screen.queryByText("Your statement coverage")).toBeNull();
+    expect(
+      await screen.findByRole("region", {
+        name: "Statement coverage for 2025/26",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "April bank statements: missing. Show details.",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "CIS statements" }),
+    ).toBeNull();
   });
 
   it("offers a re-upload for a terminal file, never a retry", async () => {
