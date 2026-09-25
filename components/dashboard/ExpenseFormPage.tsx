@@ -896,6 +896,7 @@ export function ExpenseFormPage({
                 ownership={ownership}
                 manualCostsControl={
                   <ManualCostsControl
+                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
                     items={form.manualCosts}
                     taxYear={form.taxYear}
                     manualVanEligible={manualVanEligible}

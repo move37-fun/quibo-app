@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -52,6 +58,29 @@ async function select(label: string, option: string) {
 afterEach(cleanup);
 
 describe("ManualCostsControl", () => {
+  it("does not restore a deleted cost from an older server refresh", async () => {
+    const onSave = vi.fn(async () => true);
+    const view = render(
+      <ManualCostsControl {...props} items={[RADIO]} onSave={onSave} />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Delete Site radio" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Site radio" })).toBeNull(),
+    );
+    view.rerender(<ManualCostsControl {...props} items={[]} onSave={onSave} />);
+    view.rerender(
+      <ManualCostsControl {...props} items={[RADIO]} onSave={onSave} />,
+    );
+    expect(screen.queryByRole("button", { name: "Site radio" })).toBeNull();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [],
+    });
+  });
+
   it("removes every stale van item in one valid save when the vehicle method changes", async () => {
     const onSave = vi.fn(async (answer: AnswerDraft) =>
       validateManualCostAnswer(answer, "2025/26", [], []),

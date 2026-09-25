@@ -84,9 +84,12 @@ export function ManualCostsControl({
   const months = monthsForTaxYear(taxYear);
   const [seededFor, setSeededFor] = useState(items);
   const [savedItems, setSavedItems] = useState(items);
+  const hasSavedLocally = useRef(false);
   if (seededFor !== items) {
     setSeededFor(items);
-    setSavedItems(items);
+    // A prior router.refresh may arrive after a newer local delete. The POST
+    // has already confirmed the latest list, so older props cannot restore it.
+    if (!hasSavedLocally.current) setSavedItems(items);
   }
   const [label, setLabel] = useState("");
   const [group, setGroup] = useState<ReviewCostGroupId>("tools_and_equipment");
@@ -117,6 +120,7 @@ export function ManualCostsControl({
         setError("We couldn't save that cost. Please try again.");
         return false;
       }
+      hasSavedLocally.current = true;
       setSavedItems(next);
       onSaved?.(next);
       return true;
