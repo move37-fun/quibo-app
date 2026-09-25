@@ -51,18 +51,30 @@ export const NO_TRADE_DECLARED = "unknown";
  * because the day a region question returns is not the day to discover it was
  * dropped on the floor here.
  */
-export function declaredEstimateFrom(monthlyPay: string): EstimateOutcome {
+export type SavedEstimateInputs = Partial<
+  Record<
+    "cis" | "materials" | "expenses" | "assetPurchases" | "assetDisposals",
+    number
+  >
+>;
+
+export function declaredEstimateFrom(
+  monthlyPay: string,
+  saved?: SavedEstimateInputs,
+): EstimateOutcome {
   return estimateFrom(
     {
       monthlyPay,
       // The five refinement fields the calculator can collect are unanswerable here:
       // the lead form asks one question. Blank means "not entered", so the engine
       // applies its own defaults — never 0, which would inflate the refund.
-      cis: "",
-      materials: "",
-      expenses: "",
-      assetPurchases: "",
-      assetDisposals: "",
+      cis: saved?.cis === undefined ? "" : String(saved.cis),
+      materials: saved?.materials === undefined ? "" : String(saved.materials),
+      expenses: saved?.expenses === undefined ? "" : String(saved.expenses),
+      assetPurchases:
+        saved?.assetPurchases === undefined ? "" : String(saved.assetPurchases),
+      assetDisposals:
+        saved?.assetDisposals === undefined ? "" : String(saved.assetDisposals),
     },
     { trade: NO_TRADE_DECLARED, expenseRate: DEFAULT_EXPENSE_RATE },
   );

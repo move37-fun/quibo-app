@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  row: null as { declared_monthly_pay: unknown } | null,
+  row: null as {
+    declared_monthly_pay: unknown;
+    waitlist_estimate_inputs?: unknown;
+  } | null,
   error: null as { message: string } | null,
   client: true,
 }));
@@ -21,7 +24,28 @@ vi.mock("@/lib/supabase/server", () => ({
       : null,
 }));
 
-import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
+import {
+  loadDeclaredMonthlyPay,
+  loadWaitlistEstimateInputs,
+} from "@/lib/estimate/store";
+
+it("loads only valid saved waitlist refinements", async () => {
+  h.client = true;
+  h.error = null;
+  h.row = {
+    declared_monthly_pay: 3000,
+    waitlist_estimate_inputs: { expenses: 8000, materials: 2000 },
+  };
+  expect(await loadWaitlistEstimateInputs("lead-1")).toEqual({
+    expenses: 8000,
+    materials: 2000,
+  });
+  h.row = {
+    declared_monthly_pay: 3000,
+    waitlist_estimate_inputs: { expenses: -1 },
+  };
+  expect(await loadWaitlistEstimateInputs("lead-1")).toBeNull();
+});
 
 describe("loadDeclaredMonthlyPay", () => {
   beforeEach(() => {

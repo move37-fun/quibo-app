@@ -205,6 +205,12 @@ export interface Lead {
    * "ask them", never as zero.
    */
   declaredMonthlyPay?: number;
+  /** Waitlist membership and offer are server-owned; these fields are never read from a request body. */
+  waitlistJoinedAt?: string;
+  waitlistNoticeVersion?: string;
+  waitlistDiscountPercent?: 50;
+  waitlistInviteStatus?: "pending";
+  waitlistEstimateInputs?: Record<string, unknown>;
 }
 
 /** Result of a capture attempt. */
@@ -227,6 +233,8 @@ export interface SaveLeadResult {
    * `ok` stays false: nothing was written by this call.
    */
   duplicateEvidenceRef?: boolean;
+  /** A concurrent insertion already enrolled this address on the waitlist. */
+  duplicateWaitlistEmail?: boolean;
 }
 
 /** Postgres unique-violation SQLSTATE. */
@@ -239,6 +247,7 @@ const UNIQUE_VIOLATION = "23505";
  * than being mistaken for an already-seen consent event.
  */
 const EVIDENCE_REF_INDEX = "leads_consent_evidence_ref_key";
+const WAITLIST_EMAIL_INDEX = "leads_waitlist_email_unique";
 
 /**
  * Whether a Supabase insert error is that index rejecting a repeat consent event.
@@ -525,6 +534,17 @@ class MemoryLeadStore implements LeadStore {
         };
       }
     }
+    if (
+      lead.waitlistJoinedAt &&
+      this.leads.some(
+        (existing) =>
+          existing.waitlistJoinedAt &&
+          existing.email.trim().toLowerCase() ===
+            lead.email.trim().toLowerCase(),
+      )
+    ) {
+      return { ok: false, duplicateWaitlistEmail: true };
+    }
     const id = `lead_${++this.seq}`;
     this.leads.push({ ...lead, id });
     // Visible in dev so we can confirm the flow without a DB.
@@ -757,6 +777,11 @@ export class SupabaseLeadStore implements LeadStore {
         // names its columns: NULL means the capture surface never asked, which the
         // estimate page reads as "ask them" rather than as zero.
         declared_monthly_pay: lead.declaredMonthlyPay ?? null,
+        waitlist_joined_at: lead.waitlistJoinedAt ?? null,
+        waitlist_notice_version: lead.waitlistNoticeVersion ?? null,
+        waitlist_discount_percent: lead.waitlistDiscountPercent ?? null,
+        waitlist_invite_status: lead.waitlistInviteStatus ?? null,
+        waitlist_estimate_inputs: lead.waitlistEstimateInputs ?? null,
         // Billing cohort. Null unless a caller deliberately set it, so a lead is not
         // chargeable by default — /api/leads never populates it from the body.
         cohort: lead.cohort ?? null,
@@ -765,6 +790,14 @@ export class SupabaseLeadStore implements LeadStore {
       .single();
 
     if (error) {
+      if (
+        error.code === UNIQUE_VIOLATION &&
+        `${error.message ?? ""} ${error.details ?? ""}`.includes(
+          WAITLIST_EMAIL_INDEX,
+        )
+      ) {
+        return { ok: false, duplicateWaitlistEmail: true };
+      }
       // A repeat consent event, not a fault: the row is already there. Report it as
       // such, with the existing row's id, so the caller can recognise its own earlier
       // run instead of re-doing the work (and re-messaging the subbie). Deliberately
