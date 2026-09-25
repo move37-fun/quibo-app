@@ -28,6 +28,20 @@ const billing = vi.hoisted(() => ({
   enabled: false,
   chargeable: ["test-2", "first-20"] as string[],
   cohort: "test-2" as string | null,
+  offerKind: "none" as "none" | "member" | "error",
+  launchPricePence: 9_901 as number | null,
+}));
+vi.mock("@/lib/waitlist/store", () => ({
+  getWaitlistStore: () => ({
+    offerFor: async () =>
+      billing.offerKind === "member"
+        ? { kind: "member", percent: 50 }
+        : { kind: billing.offerKind },
+  }),
+}));
+vi.mock("@/lib/billing/waitlist-price", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/billing/waitlist-price")>()),
+  configuredLaunchPricePence: () => billing.launchPricePence,
 }));
 vi.mock("@/config/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/billing")>();
@@ -349,6 +363,8 @@ beforeEach(() => {
   flags.tokenJourneyStepped = true;
   billing.enabled = false;
   billing.cohort = "test-2";
+  billing.offerKind = "none";
+  billing.launchPricePence = 9_901;
   resolveCohortForLead.mockClear();
   resolveCohortForLead.mockImplementation(async () => billing.cohort);
   state.profile = { id: "profile-1", email: "subbie@example.com" };
@@ -1534,6 +1550,42 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     expect(saveAuthorization).toHaveBeenCalledTimes(1);
     // No mandate means no charge, exactly as before.
     expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it.each(["session", "token"])(
+    "refuses a waitlist member in a free cohort without a half-price mandate via %s",
+    async (proof) => {
+      billing.offerKind = "member";
+      billing.cohort = "first-20-free";
+      state.mandate = null;
+      const res = await POST(
+        post(proof === "token" ? { ownership: TOKEN } : { leadId: "lead-1" }),
+      );
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual({ error: "card_required" });
+      expect(saveAuthorization).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an obsolete full-price mandate before saving a waitlist authorisation", async () => {
+    billing.offerKind = "member";
+    billing.cohort = "test-2";
+    state.mandate = { id: "old-full-price", amountPence: 9_900 };
+    const res = await POST(post({ ownership: TOKEN }));
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "card_required" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unavailable waitlist price or failed membership read before authorisation", async () => {
+    billing.offerKind = "member";
+    billing.launchPricePence = null;
+    expect((await POST(post({ ownership: TOKEN }))).status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    billing.offerKind = "error";
+    billing.launchPricePence = 9_901;
+    expect((await POST(post({ leadId: "lead-1" }))).status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
   it("still authorises a lead with NO cohort at all, which `isBillingEligible` refuses", async () => {

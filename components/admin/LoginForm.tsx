@@ -47,6 +47,7 @@ export function LoginForm({
   url,
   anonKey,
   accountsEnabled,
+  staffOnly = false,
 }: {
   url: string;
   anonKey: string;
@@ -60,6 +61,8 @@ export function LoginForm({
    * against when it hides its sign-up link.
    */
   accountsEnabled: boolean;
+  /** Production waitlist mode sends through a server-side staff role check. */
+  staffOnly?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
@@ -74,6 +77,20 @@ export function LoginForm({
    * Returns the message to show, or null when the link went out.
    */
   async function sendLink(): Promise<string | null> {
+    if (staffOnly) {
+      try {
+        const response = await fetch("/api/admin/staff-sign-in", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        return response.ok
+          ? null
+          : "We couldn't send a link just now. Please try again.";
+      } catch {
+        return "We couldn't send a link just now. Please try again.";
+      }
+    }
     const supabase = createAuthBrowserClient(url, anonKey);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),

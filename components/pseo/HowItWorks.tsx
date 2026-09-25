@@ -30,18 +30,29 @@ const STEPS = [
   },
 ];
 
-export function HowItWorks() {
+export function HowItWorks({
+  title = "How it works",
+  intro = "You stay in control the whole way: we do the digging and the paperwork, you file your own claim.",
+  steps = STEPS,
+}: {
+  title?: string;
+  intro?: string;
+  steps?: ReadonlyArray<{ title: string; body: string }>;
+}) {
   return (
     <section className="border-border bg-card/40 border-t">
       <div className="mx-auto w-full max-w-3xl px-5 py-14">
-        <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
-        <p className="text-muted-foreground mt-2">
-          You stay in control the whole way: we do the digging and the
-          paperwork, you file your own claim.
-        </p>
+        <h2 className="text-2xl font-bold sm:text-3xl">{title}</h2>
+        <p className="text-muted-foreground mt-2">{intro}</p>
 
-        <ol className="mt-8 grid gap-4 sm:grid-cols-2">
-          {STEPS.map((step, i) => (
+        <ol
+          className={
+            steps.length === 3
+              ? "mt-8 grid gap-4 sm:grid-cols-3"
+              : "mt-8 grid gap-4 sm:grid-cols-2"
+          }
+        >
+          {steps.map((step, i) => (
             <li
               key={step.title}
               className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5"

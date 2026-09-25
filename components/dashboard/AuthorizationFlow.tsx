@@ -77,6 +77,7 @@ export function AuthorizationFlow({
   applied,
   flags,
   needsCard = false,
+  billingUnavailable = false,
   preparedReturnHref = null,
   onwardStepFollows = false,
   alreadyAuthorized = false,
@@ -133,6 +134,8 @@ export function AuthorizationFlow({
    * call site that passes nothing keeps the no-card screen.
    */
   needsCard?: boolean;
+  /** A waitlist offer or launch price could not be verified server-side. */
+  billingUnavailable?: boolean;
   /**
    * Whether this lead ALREADY has an authorisation, decided server-side.
    *
@@ -418,6 +421,23 @@ export function AuthorizationFlow({
           flags={flags}
           ledgerRows={ledgerRows}
         />
+      </div>
+    );
+  }
+
+  if (billingUnavailable) {
+    return (
+      <div className="flex flex-col gap-4">
+        <FlowSummary
+          result={result}
+          applied={applied}
+          flags={flags}
+          ledgerRows={ledgerRows}
+        />
+        <p role="status" className="text-sm text-muted-foreground">
+          We can&apos;t confirm your launch price right now. Your figures are
+          saved, and payment is unavailable until we can confirm the offer.
+        </p>
       </div>
     );
   }

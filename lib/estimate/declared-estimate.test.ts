@@ -18,6 +18,17 @@ import {
  * lib/engine/calculator.test.ts and deliberately not re-asserted here.
  */
 describe("declaredEstimateFrom", () => {
+  it("replays saved waitlist refinements instead of a default expense guess", () => {
+    const outcome = declaredEstimateFrom("3000", {
+      expenses: 8_000,
+      materials: 2_000,
+    });
+    expect(outcome.kind).toBe("estimate");
+    if (outcome.kind !== "estimate") return;
+    expect(outcome.estimate.breakdown.expenses).toBe(8_000);
+    expect(outcome.estimate.breakdown.materials).toBe(2_000);
+    expect(outcome.estimate.expensesWereDefaulted).toBe(false);
+  });
   it("grosses the declared monthly pay up to the year the engine works on", () => {
     const outcome = declaredEstimateFrom("3000");
 

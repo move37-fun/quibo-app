@@ -26,6 +26,7 @@ import { GoogleButton } from "@/components/auth/GoogleButton";
 import { AUTH_SURFACE_ENABLED } from "@/config/auth-surface";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { GOOGLE_AUTH_ENABLED } from "@/config/google-auth";
+import { waitlistOnlyMode } from "@/config/waitlist";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { signedInHomePath } from "@/lib/auth/home-path";
 import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
@@ -52,6 +53,7 @@ export default async function LoginPage() {
   if (profile) redirect(signedInHomePath(profile.role));
 
   const cfg = getSupabaseAnonConfig();
+  const staffOnly = waitlistOnlyMode();
 
   return (
     <main className="grid min-h-svh lg:grid-cols-2">
@@ -80,7 +82,9 @@ export default async function LoginPage() {
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
             <p className="text-sm text-muted-foreground">
-              Enter your email. We&apos;ll send you a one-time sign-in link.
+              {staffOnly
+                ? "Staff access. Enter your work email for a one-time sign-in link."
+                : "Enter your email. We'll send you a one-time sign-in link."}
             </p>
           </div>
           {cfg ? (
@@ -92,10 +96,11 @@ export default async function LoginPage() {
               <LoginForm
                 url={cfg.url}
                 anonKey={cfg.anonKey}
-                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED && !staffOnly}
+                staffOnly={staffOnly}
               />
 
-              {GOOGLE_AUTH_ENABLED ? (
+              {GOOGLE_AUTH_ENABLED && !staffOnly ? (
                 <>
                   <div className="flex items-center gap-3">
                     <span className="h-px flex-1 bg-border" />
@@ -111,7 +116,7 @@ export default async function LoginPage() {
                   would send a staff member to a dead route — and it would also
                   leak which flags are lit, which is the same reason the rest of
                   this page's copy is audience-neutral. */}
-              {CUSTOMER_DASHBOARD_ENABLED ? (
+              {CUSTOMER_DASHBOARD_ENABLED && !staffOnly ? (
                 <p className="text-sm text-muted-foreground">
                   New here?{" "}
                   <Link href="/signup" className="underline underline-offset-4">

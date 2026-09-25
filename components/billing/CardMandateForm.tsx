@@ -37,7 +37,7 @@ import {
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
-import { formatGBP } from "@/lib/format";
+import { formatFeePence } from "@/lib/format";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // Layout only. Height comes from the Button's stock default size — this string
@@ -216,7 +216,7 @@ function MandateFields({
     <form onSubmit={onSubmit}>
       <h2 className="text-2xl font-bold">Save your card</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        We&apos;ll only take our {formatGBP(amountPence / 100)} fee when your
+        We&apos;ll only take our {formatFeePence(amountPence)} fee when your
         return is ready to file. Nothing is charged now.
       </p>
 
@@ -244,7 +244,7 @@ function MandateFields({
       */}
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         By saving your card, you authorise Quibo to charge{" "}
-        {formatGBP(amountPence / 100)} to this card once we hand you your
+        {formatFeePence(amountPence)} to this card once we hand you your
         completed return to file with HMRC. This is a one-off charge: no
         subscription, and nothing is taken before then. If we never produce your
         return, you are never charged.

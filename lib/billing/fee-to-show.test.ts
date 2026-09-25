@@ -13,6 +13,18 @@ import { feeToShowPence } from "@/lib/billing/fee-to-show";
  * would not act on.
  */
 describe("feeToShowPence", () => {
+  it("shows only the stored half-price mandate to a waitlist member", () => {
+    const member = { kind: "member", percent: 50 } as const;
+    expect(feeToShowPence(INTERNAL_COHORT, 4_951, member, 9_901)).toBe(4_951);
+    expect(feeToShowPence(PAID_COHORT, 9_900, member, 9_901)).toBeNull();
+    expect(feeToShowPence(PAID_COHORT, 4_951, member, null)).toBeNull();
+  });
+
+  it("shows no fee if waitlist membership cannot be read", () => {
+    expect(
+      feeToShowPence(PAID_COHORT, 9_900, { kind: "error" }, 9_901),
+    ).toBeNull();
+  });
   it("shows the amount stored on the mandate", () => {
     expect(feeToShowPence(PAID_COHORT, 4900)).toBe(4900);
   });
