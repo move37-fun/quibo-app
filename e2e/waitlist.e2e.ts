@@ -18,9 +18,7 @@ for (const viewport of [
       page.getByRole("heading", { level: 1, name: /your refund, worked out/i }),
     ).toBeVisible();
     await expect(
-      page.getByText("50% off the launch price once pricing is announced.", {
-        exact: true,
-      }),
+      page.getByText(/50% off the launch price once pricing is announced/i),
     ).toBeVisible();
     await page.getByLabel(/what's your average monthly pay/i).fill("3000");
     await page.getByRole("button", { name: /see my estimate/i }).click();
@@ -33,6 +31,7 @@ for (const viewport of [
     await page
       .getByLabel("Email address")
       .fill(`taylor-${viewport.name}@example.com`);
+    await page.getByRole("checkbox").check();
     const responsePromise = page.waitForResponse(
       (response) =>
         response.url().endsWith("/api/waitlist") &&

@@ -9,6 +9,7 @@ const raw = {
   mobile: " 07412 345678 ",
   email: " Sam@Example.com ",
   monthlyPay: "3,000",
+  consent: true,
 };
 
 describe("waitlist request", () => {
@@ -22,6 +23,8 @@ describe("waitlist request", () => {
     expect(parseWaitlistRequest({ ...raw, monthlyPay: "" })).toBeNull();
     expect(parseWaitlistRequest({ ...raw, monthlyPay: -1 })).toBeNull();
     expect(parseWaitlistRequest({ ...raw, name: "" })).toBeNull();
+    expect(parseWaitlistRequest({ ...raw, consent: false })).toBeNull();
+    expect(parseWaitlistRequest({ ...raw, consent: undefined })).toBeNull();
     expect(
       parseWaitlistRequest({ ...raw, email: "victim*@example.com" }),
     ).toBeNull();

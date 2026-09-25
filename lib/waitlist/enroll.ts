@@ -48,6 +48,7 @@ export function parseWaitlistRequest(raw: unknown): WaitlistInput | null {
   const email = shortText(body.email, 320);
   const pay = parsedMonthlyPay(body.monthlyPay);
   if (
+    body.consent !== true ||
     !name ||
     !mobile ||
     !normalizeE164(mobile) ||
