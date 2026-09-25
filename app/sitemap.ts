@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { waitlistOnlyMode } from "@/config/waitlist";
 import { listSitemapPaths } from "@/lib/content/sitemap";
 import { readEnv } from "@/lib/env";
 
@@ -33,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // trailing slash, but nothing validates that — so normalise, as every other
   // absolute-URL builder in this repo does (see lib/whatsapp/webhook-url.ts).
   const origin = base.replace(/\/$/, "");
+  if (waitlistOnlyMode()) return [{ url: origin }];
   const paths = await listSitemapPaths();
   return paths.map((path) => ({
     url: path === "/" ? origin : `${origin}${path}`,
