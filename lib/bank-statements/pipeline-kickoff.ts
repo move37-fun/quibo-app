@@ -29,6 +29,7 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { preparePipelineDispatch } from "./pipeline-queue";
 
 export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   // Off by default in every environment — see AUTO_PIPELINE_ENABLED's own doc.
@@ -41,6 +42,8 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   if (!base || !token) return;
 
   try {
+    const dispatch = await preparePipelineDispatch(batchId);
+    if (dispatch.kind !== "ready") return;
     const response = await fetch(`${base}${PIPELINE_STEP_PATH}`, {
       method: "POST",
       headers: {

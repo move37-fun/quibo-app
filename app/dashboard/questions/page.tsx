@@ -314,7 +314,9 @@ export default async function QuestionsPage({
   // silently dropped the rest. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
-  const loaded = await loadCaseProposals(selectedCase.leadId);
+  const loaded = await loadCaseProposals(selectedCase.leadId, {
+    allowIncompleteForQuestions: true,
+  });
   if (loaded.kind === "unavailable")
     return <LoadFailureNotice stations={stations} />;
 

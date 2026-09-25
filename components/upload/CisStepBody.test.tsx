@@ -9,15 +9,21 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisStepBody } from "./CisStepBody";
 
-vi.mock("@/components/upload/DocumentUploadCard", () => ({
-  DocumentUploadCard: ({
-    bankStatementsReceived,
+vi.mock("@/components/upload/ParseProgressList", () => ({
+  ParseProgressList: ({
+    token,
+    presentation,
+    nextHref,
   }: {
-    bankStatementsReceived: boolean;
+    token: string;
+    presentation: string;
+    nextHref?: string | null;
   }) => (
     <fieldset
       aria-label="Document upload"
-      data-bank-received={String(bankStatementsReceived)}
+      data-token={token}
+      data-presentation={presentation}
+      data-next={nextHref ?? ""}
     />
   ),
 }));
@@ -59,10 +65,12 @@ describe("CisStepBody", () => {
     expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
   });
 
-  it("passes statement state into the consolidated card", () => {
+  it("passes the token and review destination to the document manager", () => {
     render(<CisStepBody {...base} statementBatchReceived />);
     const card = screen.getByRole("group", { name: "Document upload" });
-    expect(card.getAttribute("data-bank-received")).toBe("true");
+    expect(card.getAttribute("data-token")).toBe("tok");
+    expect(card.getAttribute("data-presentation")).toBe("documents");
+    expect(card.getAttribute("data-next")).toBe("/upload/tok/review");
   });
 
   it("does not render a second completion action outside the card", () => {

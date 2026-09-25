@@ -44,9 +44,11 @@ import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
@@ -79,7 +81,7 @@ import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
-import { CategoryOptions } from "./CategoryOptions";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
@@ -567,7 +569,7 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
 
 /**
  * ⚠️ RADIO, NOT SELECT — and the reason the rest of this file hand-rolls a
- * native `<select>` does not apply. `SegmentedRadio` is built on Base UI
+ * native `<select>` does not apply. `RadioGroup` is built on Base UI
  * **Radio**; only Base UI's **Select** positions through Floating UI, which
  * needs the layout measurements jsdom does not provide. A radio group also
  * cannot be dismissed, so there is no dismiss path that can lose a half-made
@@ -612,7 +614,7 @@ function ChoiceControl({
   const options = field.options ?? [];
   // A list of 4+ reads as a vertical list rather than a segmented track: four
   // segments of "All for work" / "Some for work" / "None for work" / "Not
-  // sure" don't fit a 400px-wide track, and the labels are Rich's regulated
+  // sure" don't fit a compact row, and the labels are Rich's regulated
   // copy, not ours to shorten. This used to also force the vertical list for
   // any list leading with a blank placeholder; no list carries one any more
   // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
@@ -662,36 +664,30 @@ function ChoiceControl({
   }
 
   return (
-    <SegmentedRadio
+    <RadioGroup
       id={id}
       aria-label={field.label}
       value={current === "" ? null : current}
       onValueChange={handleSelect}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >
-      {options.map((o) => (
-        <SegmentedRadioItem key={o.value} value={o.value}>
-          {o.label}
-        </SegmentedRadioItem>
-      ))}
-    </SegmentedRadio>
+      {options.map((o) => {
+        const optionId = `${id}-${o.value}`;
+        return (
+          <div key={o.value} className="flex items-center gap-2">
+            <RadioGroupItem id={optionId} value={o.value} />
+            <Label htmlFor={optionId}>{o.label}</Label>
+          </div>
+        );
+      })}
+    </RadioGroup>
   );
 }
 
 /**
- * ⚠️ THE ONE CONTROL ON THIS PAGE THAT STAYS A NATIVE `<select>`, and
- * deliberately. Nine categories plus a "not for the business" escape hatch is
- * a list, not a segmented choice, and shadcn's `Select` IS the Base UI Select
- * that positions its popup through Floating UI — which needs real layout
- * measurements jsdom does not provide, making it the flakiest thing to test on
- * this whole page. The all/some/none/not_sure controls above moved to radios
- * (Task 11) precisely because `SegmentedRadio` is Radio-based and has no such
- * dependency; this control does, so it stays native. Same class QuestionRunner
- * already uses for its own category pickers (place_unknown/cash_withdrawal).
+ * A category picker with a placeholder until the customer chooses. The category
+ * list is shared with QuestionRunner and the transaction ledger.
  */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
-
 /**
  * The `Answer` kind a `category` control's field saves under — read off the
  * field's OWN `questionId` prefix, exactly like `confirmAnswerDraft` reads the
@@ -746,14 +742,12 @@ function CategoryControl({
     value?.kind === "category" ? (value.category ?? NOT_BUSINESS) : "";
 
   return (
-    <select
-      id={id}
-      className={nativeSelectClass}
-      value={current}
-      onChange={(e) => {
-        const raw = e.target.value;
+    <Select
+      value={current || null}
+      items={categorySelectItems("Not for the business")}
+      onValueChange={(raw) => {
         // Nothing chosen: clear the local draft, save nothing.
-        if (raw === "") {
+        if (raw === null) {
           onChange(null);
           return;
         }
@@ -767,8 +761,13 @@ function CategoryControl({
         onSave(categoryAnswerDraft(field.questionId, category));
       }}
     >
-      <CategoryOptions notBusinessLabel="Not for the business" />
-    </select>
+      <SelectTrigger id={id} aria-label={field.label} className="w-full">
+        <SelectValue placeholder="Choose one" />
+      </SelectTrigger>
+      <SelectContent>
+        <CategoryOptions notBusinessLabel="Not for the business" />
+      </SelectContent>
+    </Select>
   );
 }
 

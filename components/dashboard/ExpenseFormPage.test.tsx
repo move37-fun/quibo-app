@@ -19,6 +19,7 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { Answer } from "@/lib/live-questions/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
@@ -319,12 +320,18 @@ describe("ExpenseFormPage", () => {
       screen.getByRole("heading", { name: "Check your main work costs" }),
     ).toBeTruthy();
     // ON THE CARD, which is what this test is about — so open its category
-    // first. The group trigger also names the figure, but as one run of text
-    // with the merchant count and the status summary ("1 merchant · All
-    // answered · £10,200.00"), and asserting there would pass even if the card
-    // stopped showing the amount found.
+    // first and then look INSIDE the card. The group trigger names the same
+    // figure in its own slot, so an unscoped query matches both and would pass
+    // even if the card stopped showing the amount found. (It used to match one
+    // element by accident, because the trigger ran the figure together with
+    // the merchant count and status in a single span.)
     await openCategory(/Tools & materials/);
-    expect(screen.getByText("£10,200.00")).toBeTruthy();
+    const card = document.querySelector<HTMLElement>(
+      '[data-slot="expense-card"]',
+    );
+    expect(card).toBeTruthy();
+    if (!card) return;
+    expect(within(card).getByText("£10,200.00")).toBeTruthy();
   });
 
   it("reveals the work-amount box only after Some is chosen", async () => {
@@ -1026,9 +1033,9 @@ describe("ExpenseFormPage — excluded cards", () => {
     await userEvent.click(screen.getByText(/Not counted as expenses/));
 
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("That's not what this was"),
-      "materials",
+      "Materials",
     );
 
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);

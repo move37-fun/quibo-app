@@ -1346,7 +1346,9 @@ export async function POST(request: Request) {
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
-  const proposalsResult = await loadCaseProposals(leadId);
+  const proposalsResult = await loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  });
   // ⚠️ THE PER-LINE DECISIONS THE REBUILD BELOW MUST SEE. `buildExpenseForm`
   // and the `askableQuestion` probe both decide whether a question is still
   // open, and `buildQuestions` asks `vehicle_attribution` for a group only some

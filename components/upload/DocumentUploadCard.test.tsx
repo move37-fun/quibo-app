@@ -31,6 +31,93 @@ function renderCard(
 }
 
 describe("DocumentUploadCard", () => {
+  it("acknowledges each account's own file count after a multi-account send", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response(JSON.stringify({ ok: true }), { status: 201 }),
+      ),
+    );
+    renderCard({ reviewHref: undefined });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another bank account" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another credit card" }),
+    );
+    pick(
+      screen.getByLabelText(
+        "Bank statements (Bank account 1)",
+      ) as HTMLInputElement,
+      [pdf("bank-1.pdf"), pdf("bank-2.pdf", 2048, 2)],
+    );
+    pick(
+      screen.getByLabelText(
+        "Bank statements (Bank account 2)",
+      ) as HTMLInputElement,
+      [pdf("bank-3.pdf", 2048, 3)],
+    );
+    pick(
+      screen.getByLabelText(
+        "Credit card statements (Credit card 1)",
+      ) as HTMLInputElement,
+      [pdf("card-1.pdf", 2048, 4)],
+    );
+    pick(
+      screen.getByLabelText(
+        "Credit card statements (Credit card 2)",
+      ) as HTMLInputElement,
+      [pdf("card-2.pdf", 2048, 5), pdf("card-3.pdf", 2048, 6)],
+    );
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 7),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "That's everything I've got" }),
+    );
+
+    const countFor = (heading: string) =>
+      screen.getByText(heading).closest("section")?.textContent;
+    await waitFor(() =>
+      expect(countFor("Bank statements (Bank account 2) sent")).toContain(
+        "1 file received securely.",
+      ),
+    );
+    expect(countFor("Bank statements (Bank account 1) sent")).toContain(
+      "2 files received securely.",
+    );
+    expect(countFor("Credit card statements (Credit card 1) sent")).toContain(
+      "1 file received securely.",
+    );
+    expect(countFor("Credit card statements (Credit card 2) sent")).toContain(
+      "2 files received securely.",
+    );
+  });
+
+  it("notifies the containing page after all upload doors succeed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response(JSON.stringify({ ok: true }), { status: 201 }),
+      ),
+    );
+    const onSubmitted = vi.fn();
+    renderCard({ reviewHref: undefined, onSubmitted });
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "That's everything I've got" }),
+    );
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce());
+  });
+
   it("renders one card with three labelled zones and one global action", () => {
     renderCard();
 

@@ -277,7 +277,9 @@ export async function POST(request: Request) {
   }
 
   // ── The lines this lead actually owns ────────────────────────────────────
-  const loaded = await loadCaseProposals(leadId);
+  const loaded = await loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  });
   if (loaded.kind === "unavailable") {
     // ⚠️ NOT A 400. "We could not read this case's lines" must never be
     // reported as "that line is not yours": the caller would be told their own

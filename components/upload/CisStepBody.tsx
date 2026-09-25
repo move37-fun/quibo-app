@@ -3,7 +3,6 @@ import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Badge } from "@/components/ui/badge";
-import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import {
   STATEMENT_PERIOD_LABEL,
@@ -54,24 +53,17 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  *
  * EXTRACTED FROM `app/upload/[token]/page.tsx` ON 15 SEP 2026 so both the
  * flag-off index page (still the Documents station while `TOKEN_JOURNEY_STEPPED`
- * is off) and the flag-on `/upload/[token]/cis` route mount ONE definition rather
+ * is off) and the flag-on `/upload/[token]/documents` route mount ONE definition rather
  * than two copies that drift. The caller keeps token resolution, the artefact
  * read and the rail construction, and hands the results down: this component
  * is pure presentation.
  *
- * ⚠️ `stepped` IS GONE (22 Sep 2026) AND THERE IS NOW ONE LAYOUT, NOT TWO. The
- * flag used to choose between the consolidated three-zone `DocumentUploadCard`
- * and a CIS-only form that sent the subbie on to a separate bank page, so the
- * two worlds disagreed about how many pages the Documents station has and about
- * whether all three file families can be handed over at once. Production now
- * renders exactly what staging renders. What the two worlds still differ about
- * is only where the page points afterwards, and that is passed in by the caller
- * — which is where the flag actually lives — rather than re-derived here:
+ * Both route shapes render the same document manager. The caller supplies the
+ * onward destination; successful uploads stay on this page so another account
+ * or document family can be sent before continuing.
  *
- *   - `reviewHref` navigates away on a successful send. Supplied only where
- *     `/upload/[token]/review` exists, so the card stays put in production.
- *   - `nextHref` is `ParseProgressList`'s step gate, the ONE onward control on
- *     this screen. See that component's own prop doc for its three states.
+ * `reviewHref` takes precedence when the stepped review route exists.
+ * `nextHref` supplies the onward destination in the unstepped journey.
  *
  * Deriving either from a `stepped` boolean here would put a second copy of the
  * journey's shape in a presentation component, which is exactly what
@@ -81,8 +73,8 @@ export function CisStepBody({
   token,
   status,
   stations,
-  statementBatchReceived = false,
   taxYear = null,
+  initiallyEmpty = false,
   reviewHref,
   nextHref,
   documentUploadHref,
@@ -107,14 +99,21 @@ export function CisStepBody({
    */
   statementBatchReceived?: boolean;
   taxYear?: string | null;
+  initiallyEmpty?: boolean;
   reviewHref?: string;
   nextHref?: string | null;
   documentUploadHref?: string;
 }) {
   return (
     <>
+      {header && (
+        <div className="mx-auto w-full max-w-3xl px-5 pt-10 pb-0 sm:pt-14">
+          <JourneyHeader {...header} />
+        </div>
+      )}
+
       <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
+        <div className="relative mx-auto w-full max-w-3xl px-5 pt-4 pb-4 text-center sm:pt-6">
           <Badge
             variant="outline"
             className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
@@ -128,9 +127,11 @@ export function CisStepBody({
             Send what you have covering {STATEMENT_PERIOD_LABEL}. PDFs only, and
             every file helps us find the costs that count.
           </p>
-          <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
-            Nothing is lost if you stop. Come back to this link any time.
-          </p>
+          {status !== "expired" && (
+            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
+              Nothing is lost if you stop. Come back to this link any time.
+            </p>
+          )}
         </div>
       </section>
 
@@ -141,34 +142,9 @@ export function CisStepBody({
           component, not in either route), so nothing caught it. That test now
           covers this file too. */}
       <section className={JOURNEY_PAGE_SHELL}>
-        {/* ABOVE the rail: the money and the greeting are why the subbie is
-            here, the rail is only where they are. The header renders nothing
-            when it has nothing to say, so no wrapper spacing is needed. */}
-        {header && <JourneyHeader {...header} />}
-
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />
-          </div>
-        )}
-
-        {/* THE ONE ONWARD CONTROL ON THIS SCREEN, and which of its three
-              states applies is the caller's to decide (see `nextHref` on this
-              component and the fuller note on `ParseProgressNext`). While the
-              stepped journey is on, the card below navigates to /review on a
-              successful send and this stays the default anchor; while it is
-              off, /review 404s, so the caller passes the questions step and
-              this gated Next becomes the only route onward — exactly the
-              posture /upload/[token]/bank had before it folded into this
-              page. */}
-        {status !== "expired" && (
-          <div className="mb-10">
-            <ParseProgressList
-              token={token}
-              taxYear={taxYear}
-              nextHref={nextHref}
-              documentUploadHref={documentUploadHref}
-            />
           </div>
         )}
 
@@ -178,11 +154,16 @@ export function CisStepBody({
             body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
         ) : (
-          <div id="bank-statements" className="scroll-mt-4">
-            <DocumentUploadCard
+          <div id="bank-statements" className="scroll-mt-4 mb-10">
+            {/* The same account manager is used on AI Review, including additions. */}
+            <ParseProgressList
               token={token}
-              reviewHref={reviewHref}
-              bankStatementsReceived={statementBatchReceived}
+              presentation="documents"
+              initiallyEmpty={initiallyEmpty}
+              taxYear={taxYear}
+              showAddMore
+              nextHref={reviewHref ?? nextHref}
+              documentUploadHref={documentUploadHref}
             />
           </div>
         )}

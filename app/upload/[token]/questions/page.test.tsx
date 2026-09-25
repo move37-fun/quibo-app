@@ -643,7 +643,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
     expect(link.getAttribute("href")).toBe(
-      "/upload/tok-good/cis#bank-statements",
+      "/upload/tok-good/documents#bank-statements",
     );
   });
 

@@ -66,6 +66,20 @@ export async function POST(request: Request) {
   }
 
   const accountLabel = asString(form.get("accountLabel")).trim();
+  const accountId = asString(form.get("accountId")).trim();
+  const newAccountId = asString(form.get("newAccountId")).trim();
+  const uuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (
+    (accountId && newAccountId) ||
+    (accountId && !uuid.test(accountId)) ||
+    (newAccountId && !uuid.test(newAccountId))
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Please choose a valid account." },
+      { status: 400 },
+    );
+  }
   const periodStart = asString(form.get("periodStart")).trim();
   const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
@@ -170,6 +184,8 @@ export async function POST(request: Request) {
   const result = await getBankStatementStore().submitStatementsByToken({
     token,
     accountLabel: accountLabel || undefined,
+    ...(accountId ? { accountId } : {}),
+    ...(newAccountId ? { newAccountId } : {}),
     periodStart: periodStart || undefined,
     periodEnd: periodEnd || undefined,
     consent,

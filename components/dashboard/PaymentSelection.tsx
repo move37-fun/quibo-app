@@ -2,12 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { formatPence } from "@/lib/expense-form/copy";
-import { isDefaultSelectedPayment } from "@/lib/expense-form/payment-selection";
+import {
+  isDefaultSelectedPayment,
+  isVanFinancePayment,
+} from "@/lib/expense-form/payment-selection";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
 
@@ -80,6 +84,24 @@ export function PaymentSelection({
     }
   }
 
+  // ⚠️ THE ONE PRE-TICKED ROW HAS TO EXPLAIN ITSELF. Van finance starts
+  // selected while everything around it starts clear, and an unexplained tick
+  // on a screen about money reads as the app having decided something on the
+  // subbie's behalf.
+  const financeBadged = (row: LedgerRow) =>
+    category === "motor_and_fuel" &&
+    isVanFinancePayment(row.description, financeProvider);
+
+  // A row's share can differ from its neighbours, and an excluded line stores
+  // zero. Never present one row's percentage as the rule for the entire list.
+  const hasPrivateUse =
+    category === "motor_and_fuel" &&
+    rows.some(
+      (row) =>
+        (row.workUsePercent > 0 && row.workUsePercent < 100) ||
+        ((row.groupWorkUsePercent ?? 100) > 0 &&
+          (row.groupWorkUsePercent ?? 100) < 100),
+    );
   /**
    * Tick or untick every correctable payment at once, in a single batch
    * request — mirrors `TransactionLedger`'s own bulk write for the same
@@ -166,11 +188,12 @@ export function PaymentSelection({
           {error}
         </p>
       ) : null}
-      <ul className="divide-y divide-border rounded-lg border border-border">
+      <ul className="divide-border border-border divide-y overflow-hidden rounded-xl border">
         {rows.map((row) => (
           <PaymentRow
             key={row.lineKey}
             row={row}
+            financeBadged={financeBadged(row)}
             checked={
               overrides.get(row.lineKey) ??
               selected(row, category, financeProvider)
@@ -180,6 +203,12 @@ export function PaymentSelection({
           />
         ))}
       </ul>
+      {!hasPrivateUse ? null : (
+        <p className="text-muted-foreground text-xs">
+          Private use is taken off work payments where a reduced work-use share
+          applies.
+        </p>
+      )}
     </div>
   );
 }
@@ -193,11 +222,13 @@ export function PaymentSelection({
  */
 function PaymentRow({
   row,
+  financeBadged,
   checked,
   disabled,
   onToggle,
 }: {
   row: LedgerRow;
+  financeBadged: boolean;
   checked: boolean;
   disabled: boolean;
   onToggle: (checked: boolean) => void;
@@ -208,7 +239,7 @@ function PaymentRow({
   const [openError, setOpenError] = useState<string | null>(null);
 
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-3">
+    <li className="flex flex-wrap items-center gap-3 px-3 py-3.5">
       <Checkbox
         id={`payment-${row.lineKey}`}
         checked={checked}
@@ -221,7 +252,16 @@ function PaymentRow({
         className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
       >
         <span className="min-w-0">
-          <span className="block truncate font-medium">{row.description}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="block truncate font-medium">
+              {row.description}
+            </span>
+            {financeBadged ? (
+              <Badge className="shrink-0 px-1.5 py-0 text-[10px] uppercase tracking-wide">
+                Finance
+              </Badge>
+            ) : null}
+          </span>
           <span className="text-muted-foreground">{row.date}</span>
         </span>
         <span className="shrink-0 font-medium tabular-nums">

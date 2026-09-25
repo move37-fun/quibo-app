@@ -98,7 +98,7 @@ describe("ParseProgressList", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy(),
+      expect(screen.getByText("Document reading complete")).toBeTruthy(),
     );
     expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
     expect(
@@ -183,7 +183,7 @@ describe("ParseProgressList", () => {
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
     expect(screen.getByText("april.pdf")).toBeTruthy();
-    expect(screen.getByText(/read and checked/i)).toBeTruthy();
+    expect(screen.getAllByText(/read and checked/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/waiting to be read/i)).toBeTruthy();
     // The unreadable row's own line is the action, not a diagnosis (see the
     // "the failure reason" tests below for that).
@@ -340,7 +340,9 @@ describe("ParseProgressList", () => {
       render(<ParseProgressList token="tok" />);
 
       await waitFor(() =>
-        expect(screen.getByText(/read and checked/i)).toBeTruthy(),
+        expect(screen.getAllByText(/read and checked/i).length).toBeGreaterThan(
+          0,
+        ),
       );
       expect(screen.queryByText(/we could not/i)).toBeNull();
       expect(screen.queryByText(/too blurry/i)).toBeNull();
@@ -424,7 +426,9 @@ describe("ParseProgressList", () => {
       render(<ParseProgressList token="tok" />);
 
       await waitFor(() =>
-        expect(screen.getByText(/17 of 18 statements read/i)).toBeTruthy(),
+        expect(
+          screen.getAllByText(/17 of 18 statements read/i).length,
+        ).toBeGreaterThan(0),
       );
       // The claim the counts alone would otherwise make.
       expect(screen.getByText(/214 payments found/i)).toBeTruthy();
@@ -651,11 +655,7 @@ describe("ParseProgressList", () => {
 
       render(<ParseProgressList token="tok" />);
 
-      expect(
-        await screen.findByText(
-          "Reading 1 statement usually takes about a minute.",
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText(/sorting your payments/i)).toBeTruthy();
     });
   });
 
@@ -771,7 +771,7 @@ describe("ParseProgressList", () => {
       render(<ParseProgressList token="tok" />);
 
       await waitFor(() =>
-        expect(screen.getByText(/sorting the payments/i)).toBeTruthy(),
+        expect(screen.getByText(/sorting your payments/i)).toBeTruthy(),
       );
     });
 
@@ -788,8 +788,10 @@ describe("ParseProgressList", () => {
 
       render(<ParseProgressList token="tok" />);
 
-      const status = await screen.findByText(/sorting the payments/i);
-      expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull();
+      const status = await screen.findByText(/sorting your payments/i);
+      expect(
+        status.parentElement?.querySelector('[data-slot="spinner"]'),
+      ).not.toBeNull();
     });
 
     it("shows no sorting line, and so no spinner, once categorising is done", async () => {
@@ -1031,7 +1033,7 @@ describe("ParseProgressList — the link onward", () => {
     render(<ParseProgressList token="tok" />);
 
     await waitFor(() =>
-      expect(screen.getByText(/sorting the payments/i)).toBeTruthy(),
+      expect(screen.getByText(/sorting your payments/i)).toBeTruthy(),
     );
     expect(
       screen.queryByRole("link", { name: /check what we found/i }),
@@ -1314,7 +1316,7 @@ describe("the Next gate (nextHref)", () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
     render(<ParseProgressList token="tok" />);
 
-    expect(await screen.findByText(/payments/i)).toBeTruthy();
+    expect(await screen.findByText("march.pdf")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
     // A plausible wrong implementation renders Next unconditionally once
     // categorisation is done, ignoring the prop entirely — that mutant would
@@ -1322,35 +1324,51 @@ describe("the Next gate (nextHref)", () => {
     expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
   });
 
-  it("disables Next until categorisation reports done", async () => {
+  it("offers the questions route while sorting continues", async () => {
     answer(progress({ categorised: "running" }));
-    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
 
-    const next = await screen.findByRole("button", { name: /next/i });
-    expect(next.hasAttribute("disabled")).toBe(true);
-    // A plausible wrong implementation renders the enabled <a> regardless of
-    // the gate — this rules that mutant out from the other side.
-    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    const next = await screen.findByRole("link", { name: "Answer questions" });
+    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
   it("enables Next once categorisation reports done", async () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
-    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
 
-    const next = await screen.findByRole("link", { name: /next/i });
+    const next = await screen.findByRole("link", { name: "Start reviewing" });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
     // The disabled button must be GONE, not merely enabled: a mutant that
     // renders both would still pass a bare "link exists" assertion.
-    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start reviewing" }),
+    ).toBeNull();
   });
 
-  it("keeps Next disabled on `unknown`, which is a failed read and not a finished one", async () => {
+  it("offers questions without claiming sorting is done when status is unknown", async () => {
     answer(progress({ categorised: "unknown" }));
-    render(<ParseProgressList token="tok" nextHref="/upload/tok/questions" />);
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/questions"
+      />,
+    );
 
-    const next = await screen.findByRole("button", { name: /next/i });
-    expect(next.hasAttribute("disabled")).toBe(true);
-    expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    const next = await screen.findByRole("link", { name: "Answer questions" });
+    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
   // CONTROLLER RULING 8: ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE. Without
@@ -1368,9 +1386,15 @@ describe("the Next gate (nextHref)", () => {
         categorised: "done",
       }),
     );
-    render(<ParseProgressList token="tok" nextHref="/upload/tok/review" />);
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="destination"
+        nextHref="/upload/tok/review"
+      />,
+    );
 
-    await screen.findByRole("link", { name: /next/i });
+    await screen.findByRole("link", { name: "Start reviewing" });
     // A plausible wrong implementation renders the Next control ADDITIVELY,
     // leaving the old anchor in place beside it — that mutant would still
     // pass a bare "Next exists" assertion, so this checks the anchor by its
@@ -1600,6 +1624,18 @@ describe("grouped by family", () => {
           { name: "march.pdf", state: "read", family: "bank" },
           { name: "visa.pdf", state: "read", family: "credit_card" },
         ],
+        uploads: [
+          {
+            receivedAt: null,
+            bankAccount: { id: "bank-1", label: "Bank account 1" },
+            files: [{ name: "march.pdf", state: "read", family: "bank" }],
+          },
+          {
+            receivedAt: null,
+            cardAccount: { id: "card-1", label: "Credit card 1" },
+            files: [{ name: "visa.pdf", state: "read", family: "credit_card" }],
+          },
+        ],
         read: 2,
         total: 2,
       }),
@@ -1611,12 +1647,14 @@ describe("grouped by family", () => {
     // or two both scoped to the same family, would post a card statement as a
     // bank statement — which reconciles perfectly while recording every
     // purchase as income.
-    const bankGroup = (
-      await screen.findByRole("button", { name: /add more bank statements/i })
-    ).closest('[data-slot="collapsible-section"]');
-    const cardGroup = screen
-      .getByRole("button", { name: /add more credit card statements/i })
-      .closest('[data-slot="collapsible-section"]');
+    const addMore = await screen.findAllByRole("button", {
+      name: /Add more documents for/i,
+    });
+    expect(addMore).toHaveLength(2);
+    const bankGroup = addMore[0].closest('[data-document-family="bank"]');
+    const cardGroup = addMore[1].closest(
+      '[data-document-family="credit_card"]',
+    );
 
     expect(bankGroup?.textContent).toContain("march.pdf");
     expect(cardGroup?.textContent).toContain("visa.pdf");

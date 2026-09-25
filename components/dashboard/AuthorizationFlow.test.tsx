@@ -28,6 +28,7 @@ import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { AuthorizationFlow } from "./AuthorizationFlow";
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -789,9 +790,10 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     // ⚠️ ONE GESTURE NOW, NOT THREE. The row's controls are always open
     // (22 Sep 2026), so changing the category IS the correction: there is no
     // "Change this" to reveal it and no "Save" to commit it.
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /^Select category for / }),
+      "Other",
+    );
 
     expect(
       screen.queryByRole("button", { name: /I've checked these/i }),

@@ -265,7 +265,7 @@ describe("stepPathFor", () => {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/tok/cis");
+    ).toBe("/upload/tok/documents");
   });
 
   it("gates AI review and Form without hiding their stations", () => {
@@ -301,7 +301,7 @@ describe("stepPathFor", () => {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/a%2Fb/cis");
+    ).toBe("/upload/a%2Fb/documents");
   });
 });
 
@@ -323,7 +323,7 @@ describe("journey navigation", () => {
 
     expect(byId.documents.nav).toEqual({
       kind: "href",
-      href: "/upload/tok%201/cis",
+      href: "/upload/tok%201/documents",
     });
     expect(byId.questions.nav).toBeUndefined();
     expect(byId.form.nav).toBeUndefined();

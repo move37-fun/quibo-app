@@ -48,7 +48,7 @@ export const metadata: Metadata = {
  * its own read `done` for the whole of the common returning state, which made
  * both document steps' own onward links visible no-ops (see the removal note
  * on `ParseProgressList.tsx`). This page is the wait itself, made into a place,
- * with its own explicit Next.
+ * with its own path to answer questions, available as soon as van setup is saved.
  *
  * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly, not
  * only via the redirector at `/upload/[token]`, so it must 404 the same way its
@@ -170,8 +170,14 @@ export default async function ReviewStepPage({
 
       <Navbar />
 
+      {header && (
+        <div className="mx-auto w-full max-w-3xl px-5 pt-10 pb-0 sm:pt-14">
+          <JourneyHeader {...header} />
+        </div>
+      )}
+
       <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
+        <div className="relative mx-auto w-full max-w-3xl px-5 pt-4 pb-4 text-center sm:pt-6">
           <Badge
             variant="outline"
             className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
@@ -201,14 +207,17 @@ export default async function ReviewStepPage({
               ? "Our AI reads what you sent and groups payments for you to check before anything goes on your return."
               : "A few details help us show your van payments at the right work-use share."}
           </p>
+          {result.status !== "expired" && (
+            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
+              Nothing is lost if you stop. Come back to this link any time.
+            </p>
+          )}
         </div>
       </section>
 
       {/* One measure across every step of this journey; the reasoning for the
           value lives on the constant. */}
       <section className={JOURNEY_PAGE_SHELL}>
-        {header && <JourneyHeader {...header} />}
-
         {stations && (
           <div className="mb-10">
             <JourneyRail stations={stations} />
@@ -241,52 +250,26 @@ export default async function ReviewStepPage({
                 taxYear={taxYear}
               />
             ) : null}
-            {/* THE WAIT ITSELF, made into a place. Its own "Next" gate (added
-                Task 6) is what stops this from being the dead end the auto-advance
-                effect's removal would otherwise have left behind: it stays
-                disabled until categorisation reports `done`, and `done` here
-                means proposals exist, never that anything has been agreed. */}
-            {/*
-              ⛔ THE RE-UPLOAD IS A NEW FILE, NEVER A RETRY, AND THAT IS STILL
-              TRUE NOW THAT IT LIVES INSIDE THE LIST. This repository holds a
-              deliberate rule that a failed parse is never re-run: re-sending is
-              a fresh, irreversible disclosure of a customer's document to a
-              third-party processor, and a password-protected PDF fails
-              identically every time. `showAddMore` puts an "Add more" popover
-              under each document family, and what it opens is a NEW batch with
-              a NEW file, exactly as the bank step does. It is not a "retry"
-              button beside the failed row and must never become one.
-
-              ⚠️ THE WHOLE `StatementUploadForm` CAME OFF THE BOTTOM OF THIS PAGE
-              (16 Sep 2026, Gabriel on staging): the statements were already
-              sent, so a full multi-account form under them asked a subbie
-              adding one late statement to describe their accounts again.
-
-              ⚠️ ONE THING THE POPOVERS CANNOT DO, NAMED SO IT READS AS A
-              DECISION RATHER THAN AN OVERSIGHT. A family with no files renders
-              no group at all, so a subbie who sent only bank statements sees no
-              credit-card popover here. The full two-zone form is one click away
-              on the rail above (the bank station is behind them, and behind is
-              always served), which is the right home for "I have a kind of
-              document I have never sent before" — this control is for adding
-              more of what is already listed under it.
-            */}
-            {vanReady ? (
-              <div className="mb-10">
-                <ParseProgressList
-                  token={token}
-                  presentation="destination"
-                  showAddMore
-                  documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
-                  nextHref={
-                    stepPathFor("questions", token, {
-                      stepped: true,
-                      formReachable: PAPER_POST_FLOW_ENABLED,
-                    }) ?? `/upload/${encodeURIComponent(token)}/questions`
-                  }
-                />
-              </div>
-            ) : null}
+            {/* Parsing continues beside the van setup. Once those answers are
+                saved, the customer can open Questions while the remaining
+                documents are still being read. */}
+            {/* Account additions and document uploads stay available during van setup. */}
+            <div className="mb-10">
+              <ParseProgressList
+                token={token}
+                presentation="destination"
+                taxYear={taxYear}
+                showAddMore
+                showSorting={vanReady}
+                documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
+                nextHref={
+                  stepPathFor("questions", token, {
+                    stepped: true,
+                    formReachable: PAPER_POST_FLOW_ENABLED,
+                  }) ?? `/upload/${encodeURIComponent(token)}/questions`
+                }
+              />
+            </div>
           </>
         )}
 

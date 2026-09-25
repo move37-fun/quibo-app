@@ -291,19 +291,18 @@ export default async function ReturnStepPage({
     body = (
       <Card className="rounded-3xl p-8 text-center">
         <h2 className="text-xl font-bold">
-          We&apos;re still reading your statements
+          Some documents still need processing
         </h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Your return isn&apos;t ready to check until we&apos;ve finished. You
-          can close this page: your link always takes you to wherever your case
-          has got to.
+          Your return is not ready yet. Check your document statuses to see
+          whether processing is still running or a statement needs attention.
         </p>
         <p className="mt-4 text-sm">
           <a
             href={`/upload/${encodeURIComponent(token)}/review`}
             className="underline"
           >
-            See how far we&apos;ve got
+            Review document statuses
           </a>
         </p>
       </Card>
@@ -457,6 +456,11 @@ export default async function ReturnStepPage({
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
             Your return
           </h1>
+          {resolved.status !== "expired" && (
+            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
+              Nothing is lost if you stop. Come back to this link any time.
+            </p>
+          )}
         </div>
       </section>
 

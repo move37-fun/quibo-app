@@ -1,3 +1,8 @@
+import {
+  readCustomerProcessing,
+  statusesWithRequestedRetries,
+} from "./customer-processing";
+import { retirePipelineBatch } from "./pipeline-queue";
 /**
  * ONE STEP of the automatic parse-and-categorise pipeline, plus the hop that asks for
  * the next one.
@@ -43,7 +48,6 @@
 
 import {
   AUTO_PIPELINE_ENABLED,
-  isWithinPipelineCaps,
   MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STEP_PATH,
@@ -55,7 +59,6 @@ import { runCategorize, runParseFile } from "./pipeline";
 import {
   BATCH_WIDE_FILE_INDEX,
   claimPipelineStep,
-  countPipelineClaims,
   expireStalePipelineClaims,
   finishPipelineStep,
 } from "./pipeline-lease";
@@ -235,28 +238,6 @@ export async function advancePipeline(input: {
     const batch = read.batch;
     leadId = batch.leadId;
 
-    const counts = await countPipelineClaims(batchId, leadId);
-    if (!counts) {
-      // FAIL-CLOSED. Zero-filling a failed read would disable every ceiling exactly
-      // when the database is unhealthy — the moment a loop is most likely.
-      //
-      // ALERTED, not merely logged: this is a silent stop like `state_unreadable`
-      // below, and the same argument applies — with the operator click removed, a
-      // customer stuck here has nobody told unless this alert exists. (The reason
-      // code was already named in lib/ops/notify.ts's header, for a call that was
-      // never made — this is that call.)
-      console.error("[pipeline] claim counts unavailable; stopping", {
-        batchId,
-      });
-      return;
-    }
-    const verdict = isWithinPipelineCaps(counts);
-    if (verdict.kind === "exceeded") {
-      // NOTHING IS TRANSMITTED on this path — the ceilings are checked before the
-      // claim, so an exceeded cap costs a stopped chain and one SMS naming which one.
-      return;
-    }
-
     // Immediately before the claim, so a crashed runner cannot hold a step past the
     // TTL against a later automatic attempt at it.
     await expireStalePipelineClaims(batchId);
@@ -289,12 +270,21 @@ export async function advancePipeline(input: {
     // deliberately does NOT call `summarizeProposals` itself, which would need the
     // batch's merchant groups rebuilt to answer a question that does not depend on
     // them.
-    const decision = nextStep(statuses, {
-      attempted: proposalsAttempted(proposalRows),
-    });
+    const processing = await readCustomerProcessing(batchId);
+    if (!processing) return;
+    const decision = nextStep(
+      statusesWithRequestedRetries(statuses, processing.retries),
+      {
+        attempted: proposalsAttempted(proposalRows),
+      },
+    );
 
-    if (decision.kind === "done") return;
+    if (decision.kind === "done") {
+      await retirePipelineBatch(batchId);
+      return;
+    }
     if (decision.kind === "stop") {
+      await retirePipelineBatch(batchId);
       // ⛔ A STOP IS NOW SILENT TO EVERYONE. Reconciliation is zero-tolerance by
       // design, so stopping is a normal outcome rather than an error — but a
       // customer cannot tell it apart from "uploaded thirty seconds ago", and the

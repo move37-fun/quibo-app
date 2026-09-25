@@ -294,7 +294,7 @@ export interface AppEnv {
   PIPELINE_TOKEN?: string;
   /**
    * `"true"` serves the stepped tokenised journey: `/upload/[token]` redirects
-   * to the subbie's current step, and `/upload/[token]/cis` and
+   * to the subbie's current step, and `/upload/[token]/documents` and
    * `/upload/[token]/review` exist. Anything else keeps the single CIS page.
    */
   TOKEN_JOURNEY_STEPPED?: string;

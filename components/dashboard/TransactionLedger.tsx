@@ -13,6 +13,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
@@ -28,8 +34,7 @@ import {
 } from "@/lib/expense-form/transaction-categories";
 import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
-import { cn } from "@/lib/utils";
-import { CATEGORY_SELECT_CLASS, CategoryOptions } from "./CategoryOptions";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
 
 /** The correction a row's control posts. */
@@ -974,19 +979,11 @@ function EditCell({
 
   return (
     <span className="flex w-full flex-wrap items-center gap-2">
-      <label className="sr-only" htmlFor={`cat-${row.lineKey}`}>
-        What was this payment for?
-      </label>
-      <select
-        id={`cat-${row.lineKey}`}
-        className={cn(CATEGORY_SELECT_CLASS, "max-w-56")}
+      <Select
+        items={categorySelectItems("Not for the business")}
         value={choice}
-        // ⚠️ COMMITTED ON CHANGE, not on a later blur. A `<select>` is a
-        // deliberate act with no half-finished state, and the undo bar is
-        // already the way back. The share input below is the opposite case: it
-        // is half-finished on every keystroke, so it waits for blur.
-        onChange={(e) => {
-          const next = e.target.value;
+        onValueChange={(next) => {
+          if (next === null) return;
           setChoice(next);
           const nb = next === NOT_BUSINESS;
           if (!nb && !shareValid) return;
@@ -1005,8 +1002,16 @@ function EditCell({
           });
         }}
       >
-        <CategoryOptions notBusinessLabel="Not for the business" />
-      </select>
+        <SelectTrigger
+          aria-label={`Select category for ${row.description}`}
+          className="w-full max-w-56"
+        >
+          <SelectValue placeholder="Choose one" />
+        </SelectTrigger>
+        <SelectContent>
+          <CategoryOptions notBusinessLabel="Not for the business" />
+        </SelectContent>
+      </Select>
       {/* Hidden for "not for the business": such a line claims nothing, so a
           work share for it is a figure with no meaning. The saved value is 0,
           never whatever was last typed here. */}

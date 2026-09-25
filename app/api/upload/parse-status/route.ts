@@ -1,3 +1,5 @@
+import { readCustomerProcessing } from "@/lib/bank-statements/customer-processing";
+import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
 /**
  * POST /api/upload/parse-status — how far the reading of a subbie's statements has
  * got, for the holder of an upload token.
@@ -202,6 +204,7 @@ export async function POST(request: Request) {
     const batch = await store.getBatch(batchId);
     if (!batch) return cisOnly();
 
+    const processing = await readCustomerProcessing(batchId);
     const parsedRows = await getParsedStatementsForBatch(batchId);
     // null is never the empty array — see the null-is-never-zeros note above. A
     // failure on ONE batch takes the WHOLE list down rather than reporting a
@@ -229,16 +232,41 @@ export async function POST(request: Request) {
     // unreadable for one batch.
     const proposalRows = await getProposalsForBatch(batchId);
     batches.push({
-      files: batch.files.map((file, fileIndex) => {
-        const fileRef = holdReference(token, batchId, fileIndex);
-        return {
-          ...file,
-          fileRef,
-          ...(statuses[fileIndex]?.kind === "failed"
-            ? { holdRef: fileRef }
-            : {}),
-        };
-      }),
+      processingKnown: processing !== null,
+      sortingActive: processing?.sortingActive,
+      queueState: processing?.queueState,
+      uploadedAt: batch.uploadedAt,
+      accountLabel: batch.accountLabel,
+      bankAccount: batch.bankAccount,
+      cardAccount: batch.cardAccount,
+      files: batch.files.map((file, fileIndex) => ({
+        ...file,
+        fileRef: holdReference(token, batchId, fileIndex),
+        openRef: holdReference(token, batchId, fileIndex),
+        retryRequested: processing?.retries.some(
+          (retry) =>
+            retry.file_index === fileIndex &&
+            (!retry.claimed_at ||
+              processing.readingIndices.includes(fileIndex)),
+        ),
+        ...(processing &&
+        !processing.live &&
+        processing.attemptCount < 29 &&
+        proposalRows?.length === 0 &&
+        !processing.retries.some((retry) => retry.file_index === fileIndex) &&
+        statuses[fileIndex]?.kind === "failed" &&
+        parsedRows.filter((row) => row.filePath === file.path).at(-1)
+          ?.reconCode === "invalid_response" &&
+        !parsedRows
+          .filter((row) => row.filePath === file.path)
+          .at(-1)
+          ?.detail?.startsWith("source_mismatch:")
+          ? { retryRef: holdReference(token, batchId, fileIndex) }
+          : {}),
+        ...(statuses[fileIndex]?.kind === "failed"
+          ? { holdRef: holdReference(token, batchId, fileIndex) }
+          : {}),
+      })),
       statuses,
       // An unreadable proposal table must not produce sorting counts. The
       // `proposalsUnreadable` flag below also makes the stage itself unknown.
@@ -256,14 +284,37 @@ export async function POST(request: Request) {
     }
   }
 
+  const pauses = await readPipelinePauses(batchIds);
+  const pausedIds = new Set(pauses?.map((pause) => pause.batchId) ?? []);
+  const pausedRefs = new Set<string>();
+  for (let index = 0; index < batchIds.length; index += 1) {
+    if (pausedIds.has(batchIds[index])) {
+      for (const file of batches[index].files) {
+        if (file.openRef) pausedRefs.add(file.openRef);
+      }
+    }
+  }
+  const merged = buildMergedParseProgress(
+    batches,
+    proposalsUnreadable ? null : proposalsExist,
+    cis,
+  );
+  const markPause = (file: (typeof merged.files)[number]) =>
+    file.state === "waiting" && file.openRef && pausedRefs.has(file.openRef)
+      ? { ...file, processingPaused: true }
+      : file;
   return NextResponse.json({
     ok: true,
     progress: {
-      ...buildMergedParseProgress(
-        batches,
-        proposalsUnreadable ? null : proposalsExist,
-        cis,
-      ),
+      ...merged,
+      files: merged.files.map(markPause),
+      uploads: merged.uploads?.map((upload) => ({
+        ...upload,
+        files: upload.files.map(markPause),
+      })),
+      processingPauses: pauses?.length
+        ? pauses.map(({ retryAt }) => ({ retryAt }))
+        : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a
       // resume blocked at the hop ceiling means nothing automatic is coming (ops

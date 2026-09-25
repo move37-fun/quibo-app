@@ -1,3 +1,7 @@
+vi.mock("./pipeline-queue", () => ({
+  queuedRecoveryCandidates: async (ids: string[]) => ids,
+}));
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,7 +11,7 @@ import {
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
 
-const insert = vi.fn();
+const rpc = vi.fn();
 const update = vi.fn();
 const select = vi.fn();
 
@@ -34,19 +38,19 @@ import {
 
 const mockGetClient = vi.mocked(getServiceSupabase);
 
-/** Fake client whose `.from()` delegates to the module-level insert/update/select
+/** Fake client whose RPC and `.from()` delegate to the module-level spies for
  * spies, so every existing test body configures behaviour exactly as before —
  * only the wiring from getServiceSupabase() to this object changed. */
 const fakeClient = {
+  rpc: (...args: unknown[]) => rpc(...args),
   from: () => ({
-    insert: (row: unknown) => insert(row),
     update: (patch: unknown) => update(patch),
     select: (columns: unknown, opts?: unknown) => select(columns, opts),
   }),
 } as unknown as SupabaseClient;
 
 beforeEach(() => {
-  insert.mockReset();
+  rpc.mockReset();
   update.mockReset();
   select.mockReset();
   mockGetClient.mockReset();
@@ -64,10 +68,9 @@ const parseClaim = {
 
 describe("claimPipelineStep", () => {
   it("claims a free step", async () => {
-    insert.mockReturnValue({
-      select: () => ({
-        single: async () => ({ data: { id: "claim-1" }, error: null }),
-      }),
+    rpc.mockResolvedValue({
+      data: { kind: "claimed", id: "claim-1" },
+      error: null,
     });
 
     await expect(claimPipelineStep(parseClaim)).resolves.toEqual({
@@ -80,11 +83,7 @@ describe("claimPipelineStep", () => {
     // 23505 is Postgres' unique-violation code. The partial index turning a race
     // into this error IS the lock; a throw here would surface as a 500 on a path
     // whose correct behaviour is to stop quietly.
-    insert.mockReturnValue({
-      select: () => ({
-        single: async () => ({ data: null, error: { code: "23505" } }),
-      }),
-    });
+    rpc.mockResolvedValue({ data: null, error: { code: "23505" } });
 
     await expect(claimPipelineStep(parseClaim)).resolves.toEqual({
       kind: "already_claimed",
@@ -94,11 +93,7 @@ describe("claimPipelineStep", () => {
   it("reports any other write failure as unavailable, never as claimed", async () => {
     // Fail-closed: an unavailable verdict must stop the pipeline. Treating a write
     // error as a successful claim would transmit with no lock and no record.
-    insert.mockReturnValue({
-      select: () => ({
-        single: async () => ({ data: null, error: { code: "08006" } }),
-      }),
-    });
+    rpc.mockResolvedValue({ data: null, error: { code: "08006" } });
 
     await expect(claimPipelineStep(parseClaim)).resolves.toEqual({
       kind: "unavailable",
@@ -106,10 +101,9 @@ describe("claimPipelineStep", () => {
   });
 
   it("uses -1 for a batch-wide step so the unique index still bites", async () => {
-    insert.mockReturnValue({
-      select: () => ({
-        single: async () => ({ data: { id: "claim-2" }, error: null }),
-      }),
+    rpc.mockResolvedValue({
+      data: { kind: "claimed", id: "claim-2" },
+      error: null,
     });
 
     await claimPipelineStep({
@@ -118,8 +112,9 @@ describe("claimPipelineStep", () => {
       fileIndex: BATCH_WIDE_FILE_INDEX,
     });
 
-    expect(insert).toHaveBeenCalledWith(
-      expect.objectContaining({ step: "categorise", file_index: -1 }),
+    expect(rpc).toHaveBeenCalledWith(
+      "claim_bank_pipeline_step",
+      expect.objectContaining({ p_step: "categorise", p_file_index: -1 }),
     );
     expect(BATCH_WIDE_FILE_INDEX).toBe(-1);
   });
@@ -130,7 +125,7 @@ describe("claimPipelineStep", () => {
     await expect(claimPipelineStep(parseClaim)).resolves.toEqual({
       kind: "unavailable",
     });
-    expect(insert).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
 
@@ -231,40 +226,34 @@ describe("expireStalePipelineClaims", () => {
  *
  * `singleFilterResult` covers a query with exactly one filter before the result
  * (`.eq("batch_id", …)` or `.gte("created_at", …)` alone); `doubleFilterResult`
- * covers the two-filter lead-batches read (`.eq("lead_id", …).gte("created_at", …)`).
+ * covers the two-filter lead-steps read (`.eq("lead_id", …).gte("created_at", …)`).
  */
 function singleFilterResult(result: Record<string, unknown>) {
   const terminal = async () => result;
   return { eq: terminal, gte: terminal };
 }
 
-/**
- * The lead-batches read chains a third call, `.limit(200)` — the truncation
- * tripwire — after `.eq().gte()`, so the stub must carry the chain one link
- * further than `singleFilterResult`'s two-deep shape.
- */
+/** Exact lead count after the lead and rolling-window filters. */
 function doubleFilterResult(result: Record<string, unknown>) {
-  return { eq: () => ({ gte: () => ({ limit: async () => result }) }) };
+  return { eq: () => ({ gte: async () => result }) };
 }
 
 /** Sets up the three reads countPipelineClaims makes, in call order: batch total,
  * this lead's batch ids in the last 24h, then the global 24h total. */
 function mockCounts({
   batch,
-  leadBatches,
+  leadSteps,
   today,
 }: {
   batch: number;
-  leadBatches: number;
+  leadSteps: number;
   today: number;
 }) {
   select
     .mockReturnValueOnce(singleFilterResult({ count: batch, error: null }))
     .mockReturnValueOnce(
       doubleFilterResult({
-        data: Array.from({ length: leadBatches }, (_, i) => ({
-          batch_id: `batch-${i}`,
-        })),
+        count: leadSteps,
         error: null,
       }),
     )
@@ -274,19 +263,19 @@ function mockCounts({
 /** Same three reads, but one of them fails — the others succeed so the test proves
  * a SINGLE bad read is enough to fail the whole count closed. */
 function mockCountsWithFailureOn(
-  which: "stepsForBatch" | "batchesForLeadToday" | "stepsToday",
+  which: "stepsForBatch" | "stepsForLeadToday" | "stepsToday",
 ) {
   const ok = singleFilterResult({ count: 0, error: null });
-  const okData = doubleFilterResult({ data: [], error: null });
+  const okData = doubleFilterResult({ count: 0, error: null });
   const failCount = singleFilterResult({
     count: null,
     error: { message: "x" },
   });
-  const failData = doubleFilterResult({ data: null, error: { message: "x" } });
+  const failData = doubleFilterResult({ count: null, error: { message: "x" } });
 
   select
     .mockReturnValueOnce(which === "stepsForBatch" ? failCount : ok)
-    .mockReturnValueOnce(which === "batchesForLeadToday" ? failData : okData)
+    .mockReturnValueOnce(which === "stepsForLeadToday" ? failData : okData)
     .mockReturnValueOnce(which === "stepsToday" ? failCount : ok);
 }
 
@@ -303,13 +292,13 @@ describe("countPipelineClaims", () => {
   });
 
   it("returns all three counts when the reads succeed", async () => {
-    mockCounts({ batch: 4, leadBatches: 1, today: 22 });
+    mockCounts({ batch: 4, leadSteps: 1, today: 22 });
 
     await expect(
       countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
     ).resolves.toEqual({
       stepsForBatch: 4,
-      batchesForLeadToday: 1,
+      stepsForLeadToday: 1,
       stepsToday: 22,
     });
   });
@@ -327,7 +316,7 @@ describe("countPipelineClaims", () => {
       // defensive backstop for that shouldn't-happen case, not the primary path.
       const nullNoError = singleFilterResult({ count: null, error: null });
       const ok = singleFilterResult({ count: 0, error: null });
-      const okData = doubleFilterResult({ data: [], error: null });
+      const okData = doubleFilterResult({ count: 0, error: null });
 
       select
         .mockReturnValueOnce(which === "stepsForBatch" ? nullNoError : ok)
@@ -340,39 +329,15 @@ describe("countPipelineClaims", () => {
     },
   );
 
-  it("logs a tripwire, but still returns a count, when the lead-batches read hits the 200-row limit", async () => {
-    // A silent PostgREST truncation carries error: null, so under-counting distinct
-    // batches here would RELAX the per-lead ceiling with nothing else to notice —
-    // fail-open, same class as the null-count case above. The console.error is
-    // what turns that silent truncation into a visible one; it does not itself
-    // stop the pipeline; every insert is bounded well under 200 rows by the caps
-    // (see the comment on `.limit(200)`), so reaching the limit at all is the
-    // signal worth surfacing.
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const rows = Array.from({ length: 200 }, (_, i) => ({
-      batch_id: `batch-${i}`,
-    }));
-
-    select
-      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
-      .mockReturnValueOnce(doubleFilterResult({ data: rows, error: null }))
-      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }));
-
-    const result = await countPipelineClaims(
-      parseClaim.batchId,
-      parseClaim.leadId,
-    );
-
-    expect(result).toEqual({
+  it("uses an exact count beyond the former 200-row read limit", async () => {
+    mockCounts({ batch: 1, leadSteps: 201, today: 201 });
+    expect(
+      await countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).toEqual({
       stepsForBatch: 1,
-      batchesForLeadToday: 200,
-      stepsToday: 1,
+      stepsForLeadToday: 201,
+      stepsToday: 201,
     });
-    expect(errorSpy).toHaveBeenCalledWith(
-      "[pipeline] lead claim rows hit the read limit; count may be truncated",
-      expect.objectContaining({ batchId: parseClaim.batchId }),
-    );
-    errorSpy.mockRestore();
   });
 
   it("returns null, never a zero-filled count, when Supabase is unconfigured", async () => {
@@ -384,55 +349,24 @@ describe("countPipelineClaims", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("EXCLUDES the batch being advanced from batchesForLeadToday", async () => {
-    // Off by one in the direction that strands a customer. The lead's rows include
-    // this batch's own claims the moment its first hop lands, so counting them made
-    // the third batch of a day parse exactly ONE file and then stop with
-    // cap_exceeded — half-parsed, and only an admin click could finish it, on a
-    // re-upload MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY's own comment calls expected.
-    // Two OTHER batches here, so batch three is admitted for its whole run.
-    select
-      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
-      .mockReturnValueOnce(
-        doubleFilterResult({
-          data: [
-            { batch_id: "batch-a" },
-            { batch_id: parseClaim.batchId },
-            { batch_id: "batch-b" },
-            { batch_id: parseClaim.batchId },
-          ],
-          error: null,
-        }),
-      )
-      .mockReturnValueOnce(singleFilterResult({ count: 9, error: null }));
-
-    await expect(
-      countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
-    ).resolves.toEqual({
-      stepsForBatch: 1,
-      batchesForLeadToday: 2,
+  it("includes the running batch in the lead's processing count", async () => {
+    mockCounts({ batch: 2, leadSteps: 4, today: 9 });
+    expect(
+      await countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).toEqual({
+      stepsForBatch: 2,
+      stepsForLeadToday: 4,
       stepsToday: 9,
     });
   });
 
-  it("counts zero other batches when only this one has claimed today", async () => {
-    // The first hop of a lead's first batch: its own claim row is already there, and
-    // must not read as "this lead has run a batch today".
-    select
-      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
-      .mockReturnValueOnce(
-        doubleFilterResult({
-          data: [{ batch_id: parseClaim.batchId }],
-          error: null,
-        }),
-      )
-      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }));
-
-    await expect(
-      countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
-    ).resolves.toEqual({
+  it("counts the first attempt against the lead allowance", async () => {
+    mockCounts({ batch: 1, leadSteps: 1, today: 1 });
+    expect(
+      await countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).toEqual({
       stepsForBatch: 1,
-      batchesForLeadToday: 0,
+      stepsForLeadToday: 1,
       stepsToday: 1,
     });
   });

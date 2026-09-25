@@ -9,6 +9,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
+import { chooseSelectOption, openSelect } from "@/test/select-option";
+import { categorySelectItems } from "./CategoryOptions";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
 // LiveQuestionsFlow re-derives the outstanding set by asking the App Router to
@@ -23,6 +25,23 @@ afterEach(() => {
   cleanup();
   refresh.mockClear();
 });
+
+function chooseCategory(value: string) {
+  const trigger = screen.getByRole("combobox");
+  const label = categorySelectItems("Not for the business").find(
+    (item) => item.value === value,
+  )?.label;
+  if (!label) throw new Error(`Unknown category: ${value}`);
+  const option = trigger
+    .getAttribute("aria-label")
+    ?.startsWith("How should we treat")
+    ? `Actually, this was ${label.toLowerCase()}`
+    : value === "not_business" &&
+        trigger.getAttribute("aria-label")?.includes("cash withdrawal")
+      ? "None of it was for the business"
+      : label;
+  chooseSelectOption(trigger, option);
+}
 
 /**
  * Three real payments, so a group's disclosure has something to disclose.
@@ -815,9 +834,7 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "materials" },
-    });
+    chooseCategory("materials");
     fireEvent.change(screen.getByPlaceholderText(/how much/i), {
       target: { value: "(300)" },
     });
@@ -852,9 +869,7 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "not_business" },
-    });
+    chooseCategory("not_business");
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "place_unknown:mystery merchant",
@@ -874,14 +889,12 @@ describe("QuestionRunner", () => {
         onAnswer={async () => true}
       />,
     );
-    const values = Array.from(
-      screen.getByRole("combobox").querySelectorAll("option"),
-    ).map((o) => o.value);
-    expect(values).not.toContain("use_of_home");
+    openSelect(screen.getByRole("combobox"));
+    expect(screen.queryByRole("option", { name: "Use of home" })).toBeNull();
     // The rest of the list is intact — this is a removal of one option, not a
     // broken picker.
-    expect(values).toContain("materials");
-    expect(values).toContain("motor_and_fuel");
+    expect(screen.getByRole("option", { name: "Materials" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Motor & fuel" })).toBeTruthy();
   });
 
   it("routes an unplaceable merchant to the category the customer names", () => {
@@ -889,9 +902,7 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "materials" },
-    });
+    chooseCategory("materials");
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "place_unknown:mystery merchant",
@@ -908,9 +919,7 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "not_business" },
-    });
+    chooseCategory("not_business");
     // No amount field once "not business" is chosen.
     expect(screen.queryByPlaceholderText(/how much/i)).toBeNull();
     fireEvent.click(screen.getByText("Continue"));
@@ -930,9 +939,7 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "materials" },
-    });
+    chooseCategory("materials");
     fireEvent.change(screen.getByPlaceholderText(/how much/i), {
       target: { value: "300" },
     });
@@ -1275,9 +1282,7 @@ describe("personal_spend", () => {
       <QuestionRunner questions={[personalQuestion]} onAnswer={onAnswer} />,
     );
 
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "tools_and_equipment" },
-    });
+    chooseCategory("tools_and_equipment");
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 
     expect(onAnswer).toHaveBeenCalledWith({

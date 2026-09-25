@@ -537,11 +537,12 @@ describe("CategoryCardGroup", () => {
     renderGroup([answered]);
 
     const trigger = screen.getByRole("button", { name: /Tools & materials/ });
-    // `:scope >`, because the title lives in a nested span that would
-    // otherwise win `span:last-of-type` on document order.
-    const summary = trigger.querySelector(":scope > span:last-of-type");
-    const parts = (summary?.textContent ?? "").split(" · ");
-    expect(parts).toHaveLength(3);
+    // Addressed by slot, not by position: the money now sits in its own span
+    // above the meta line, so `span:last-of-type` names neither of them.
+    const parts = (
+      trigger.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
+    ).split(" · ");
+    expect(parts).toHaveLength(2);
     // Left: a merchant count, which stays a number.
     expect(parts[0]).toMatch(/merchants?$/);
     expect(parts[0]).toMatch(/\d/);
@@ -549,8 +550,12 @@ describe("CategoryCardGroup", () => {
     // none, so a separate `not.toMatch(/\d/)` here would be dead, nothing
     // that fails `toBe` could still pass it.
     expect(parts[1]).toBe("All answered");
-    // Right: the money, untouched.
-    expect(parts[2]?.startsWith("£")).toBe(true);
+    // The money, untouched, now in its own slot.
+    expect(
+      trigger
+        .querySelector('[data-slot="category-total"]')
+        ?.textContent?.startsWith("£"),
+    ).toBe(true);
     // And the accessible name says the same thing, since that is what a
     // screen-reader user hears instead of the spans.
     expect(trigger.getAttribute("aria-label")).toContain(", All answered, ");
@@ -577,17 +582,22 @@ describe("CategoryCardGroup", () => {
     renderGroup([van], "Vehicle costs");
 
     const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
-    const summary = trigger.querySelector(":scope > span:last-of-type");
-    const parts = (summary?.textContent ?? "").split(" · ");
-    expect(parts).toHaveLength(3);
+    const parts = (
+      trigger.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
+    ).split(" · ");
+    expect(parts).toHaveLength(2);
     // Left: the merchant count, which stays a number.
     expect(parts[0]).toMatch(/merchants?$/);
     expect(parts[0]).toMatch(/\d/);
     // Middle: the outstanding phrase, reusing the card's own badge wording,
     // with NO digit: never a card count masquerading as a merchant count.
     expect(parts[1]).toBe(FORM_COPY.needsAnswerBadge);
-    // Right: the money, untouched.
-    expect(parts[2]?.startsWith("£")).toBe(true);
+    // The money, untouched, now in its own slot.
+    expect(
+      trigger
+        .querySelector('[data-slot="category-total"]')
+        ?.textContent?.startsWith("£"),
+    ).toBe(true);
     // And the accessible name says the same thing.
     expect(trigger.getAttribute("aria-label")).toContain(
       `, ${FORM_COPY.needsAnswerBadge}, `,

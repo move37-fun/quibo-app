@@ -11,10 +11,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { questionId } from "@/lib/live-questions/types";
@@ -68,6 +73,16 @@ export function VanSetup({
     details?.financeProvider ?? "",
   );
   const [boughtMonth, setBoughtMonth] = useState(details?.boughtMonth ?? "");
+  const boughtMonthOptions = [
+    { value: "before", label: "Before this tax year" },
+    ...taxYearMonths(taxYear ?? "").map((month) => ({
+      value: month,
+      label: new Intl.DateTimeFormat("en-GB", {
+        month: "long",
+        year: "numeric",
+      }).format(new Date(`${month}-15T00:00:00Z`)),
+    })),
+  ];
   const [purchasePrice, setPurchasePrice] = useState(
     details?.purchasePence ? (details.purchasePence / 100).toFixed(2) : "",
   );
@@ -112,7 +127,8 @@ export function VanSetup({
       ? financeProvider.trim().length > 0 && financeProvider.length <= 120
       : onFinance === false &&
         (boughtMonth === "before" ||
-          (taxYearMonths(taxYear ?? "").includes(boughtMonth) && validPrice));
+          (boughtMonthOptions.some((option) => option.value === boughtMonth) &&
+            validPrice));
   const detailAnswer =
     van && validDetails
       ? {
@@ -155,14 +171,21 @@ export function VanSetup({
         ) : null}
         <div>
           <p className="mb-2 text-sm font-medium">Do you use a van for work?</p>
-          <SegmentedRadio
+          <RadioGroup
             aria-label="Do you use a van for work?"
             value={usesVan === null ? null : usesVan ? "yes" : "no"}
             onValueChange={(value) => setUsesVan(value === "yes")}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2"
           >
-            <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-            <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          </SegmentedRadio>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="van-setup-uses-yes" value="yes" />
+              <Label htmlFor="van-setup-uses-yes">Yes</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="van-setup-uses-no" value="no" />
+              <Label htmlFor="van-setup-uses-no">No</Label>
+            </div>
+          </RadioGroup>
         </div>
         {usesVan ? (
           <>
@@ -189,20 +212,26 @@ export function VanSetup({
                 <p className="mb-2 text-sm font-medium">
                   How much do you use it for work?
                 </p>
-                <SegmentedRadio
+                <RadioGroup
                   aria-label="Van work use"
                   value={use}
                   onValueChange={(value) =>
                     setUse(value as "work_only" | "mixed")
                   }
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
                 >
-                  <SegmentedRadioItem value="work_only">
-                    Work only
-                  </SegmentedRadioItem>
-                  <SegmentedRadioItem value="mixed">
-                    Work and personal
-                  </SegmentedRadioItem>
-                </SegmentedRadio>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem
+                      id="van-setup-work-only"
+                      value="work_only"
+                    />
+                    <Label htmlFor="van-setup-work-only">Work only</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem id="van-setup-mixed" value="mixed" />
+                    <Label htmlFor="van-setup-mixed">Work and personal</Label>
+                  </div>
+                </RadioGroup>
                 {use === "mixed" ? (
                   <div className="mt-3 flex items-center gap-2">
                     <Input
@@ -223,14 +252,21 @@ export function VanSetup({
             {van && decided && privateUsePercent !== null ? (
               <div className="space-y-4 border-t pt-5">
                 <p className="text-sm font-medium">Is the van on finance?</p>
-                <SegmentedRadio
+                <RadioGroup
                   aria-label="Is the van on finance?"
                   value={onFinance === null ? null : onFinance ? "yes" : "no"}
                   onValueChange={(value) => setOnFinance(value === "yes")}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
                 >
-                  <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-                  <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-                </SegmentedRadio>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem id="van-setup-finance-yes" value="yes" />
+                    <Label htmlFor="van-setup-finance-yes">Yes</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem id="van-setup-finance-no" value="no" />
+                    <Label htmlFor="van-setup-finance-no">No</Label>
+                  </div>
+                </RadioGroup>
                 {onFinance === true ? (
                   <div>
                     <label
@@ -263,23 +299,22 @@ export function VanSetup({
                       >
                         When did you buy it?
                       </label>
-                      <select
-                        id="van-bought-month"
-                        value={boughtMonth}
-                        onChange={(event) => setBoughtMonth(event.target.value)}
-                        className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
+                      <Select
+                        value={boughtMonth || null}
+                        items={boughtMonthOptions}
+                        onValueChange={(value) => setBoughtMonth(value ?? "")}
                       >
-                        <option value="">Choose a month</option>
-                        <option value="before">Before this tax year</option>
-                        {taxYearMonths(taxYear ?? "").map((month) => (
-                          <option key={month} value={month}>
-                            {new Intl.DateTimeFormat("en-GB", {
-                              month: "long",
-                              year: "numeric",
-                            }).format(new Date(`${month}-15T00:00:00Z`))}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger id="van-bought-month" className="w-full">
+                          <SelectValue placeholder="Choose a month" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {boughtMonthOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       <p className="text-muted-foreground mt-2 text-sm">
                         If you bought it before 6 April at the start of this tax
                         year, choose “Before this tax year”.
