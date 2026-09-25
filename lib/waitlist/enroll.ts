@@ -18,7 +18,21 @@ export interface WaitlistInput {
   sessionId?: string;
   analyticsGranted?: boolean;
   fbp?: string;
+  estimateInputs?: Partial<
+    Record<
+      "cis" | "materials" | "expenses" | "assetPurchases" | "assetDisposals",
+      number
+    >
+  >;
 }
+
+const ESTIMATE_INPUT_KEYS = [
+  "cis",
+  "materials",
+  "expenses",
+  "assetPurchases",
+  "assetDisposals",
+] as const;
 
 function shortText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
@@ -44,6 +58,33 @@ export function parseWaitlistRequest(raw: unknown): WaitlistInput | null {
     pay.value === undefined
   )
     return null;
+  let estimateInputs: WaitlistInput["estimateInputs"];
+  if (body.estimateInputs !== undefined) {
+    if (
+      !body.estimateInputs ||
+      typeof body.estimateInputs !== "object" ||
+      Array.isArray(body.estimateInputs)
+    )
+      return null;
+    const rawInputs = body.estimateInputs as Record<string, unknown>;
+    if (
+      Object.keys(rawInputs).some(
+        (key) =>
+          !ESTIMATE_INPUT_KEYS.includes(
+            key as (typeof ESTIMATE_INPUT_KEYS)[number],
+          ),
+      )
+    )
+      return null;
+    estimateInputs = {};
+    for (const key of ESTIMATE_INPUT_KEYS) {
+      const value = rawInputs[key];
+      if (value === undefined) continue;
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+        return null;
+      estimateInputs[key] = value;
+    }
+  }
   return {
     name,
     mobile,
@@ -53,6 +94,7 @@ export function parseWaitlistRequest(raw: unknown): WaitlistInput | null {
     sessionId: shortText(body.sessionId, 120) ?? undefined,
     analyticsGranted: body.analyticsGranted === true,
     fbp: shortText(body.fbp, 200) ?? undefined,
+    estimateInputs,
   };
 }
 
@@ -104,6 +146,9 @@ export async function enrollWaitlist(
     taxYearSource: "assumed",
     taxRegion: DEFAULT_TAX_REGION,
     declaredMonthlyPay: input.monthlyPay,
+    assetPurchases: input.estimateInputs?.assetPurchases,
+    assetDisposals: input.estimateInputs?.assetDisposals,
+    waitlistEstimateInputs: input.estimateInputs,
     ref: input.ref,
     sessionId: input.sessionId,
     waitlistJoinedAt: now,

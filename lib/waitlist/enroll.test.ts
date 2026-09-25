@@ -27,6 +27,26 @@ describe("waitlist request", () => {
     ).toBeNull();
   });
 
+  it("accepts finite optional calculator figures and refuses malformed ones", () => {
+    expect(
+      parseWaitlistRequest({
+        ...raw,
+        estimateInputs: {
+          cis: 8400,
+          materials: 500,
+          expenses: 1200,
+          assetPurchases: 0,
+        },
+      })?.estimateInputs,
+    ).toEqual({ cis: 8400, materials: 500, expenses: 1200, assetPurchases: 0 });
+    expect(
+      parseWaitlistRequest({ ...raw, estimateInputs: { cis: -1 } }),
+    ).toBeNull();
+    expect(
+      parseWaitlistRequest({ ...raw, estimateInputs: { cis: "8,400" } }),
+    ).toBeNull();
+  });
+
   it("saves a new lead with the immutable offer and provisions privately", async () => {
     const saved: Lead[] = [];
     const provision = vi.fn(async () => ({
