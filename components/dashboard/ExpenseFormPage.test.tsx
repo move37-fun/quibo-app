@@ -1140,7 +1140,16 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   const SAVED_ITEM: Answer = {
     questionId: "additional_expenses",
     kind: "additional_expenses",
-    items: [{ label: "Site radio", workPence: 4500 }],
+    items: [
+      {
+        id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+        label: "Site radio",
+        group: "tools_and_equipment",
+        category: "tools_and_equipment",
+        month: "2025-09",
+        workPence: 4500,
+      },
+    ],
   };
 
   it("prefills a saved item and CARRIES IT into the next save", async () => {
@@ -1168,9 +1177,14 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
       answer: { items: { label: string; workPence: number }[] };
     };
     // BOTH items — the radio survives the ladder.
-    expect(body.answer.items).toEqual([
-      { label: "Site radio", workPence: 4500 },
-      { label: "Ladder", workPence: 12_000 },
+    expect(body.answer.items).toMatchObject([
+      {
+        label: "Site radio",
+        group: "tools_and_equipment",
+        month: "2025-09",
+        workPence: 4500,
+      },
+      { label: "Ladder", group: "other", month: "2026-03", workPence: 12_000 },
     ]);
   });
 

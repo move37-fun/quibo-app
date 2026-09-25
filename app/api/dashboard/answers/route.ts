@@ -71,6 +71,7 @@ import {
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { validateManualCostAnswer } from "@/lib/expense-form/manual-costs";
 import {
   asWorkUsePercent,
   privateUsePercentFromWorkUse,
@@ -102,6 +103,7 @@ import {
 import {
   isVehicleKind,
   lockFromAnswer,
+  methodsFromAnswers,
   type Vehicle,
   type VehicleKind,
 } from "@/lib/live-questions/method-lock";
@@ -368,8 +370,8 @@ function isValidAnswer(value: unknown): value is Answer {
       return (
         isNonEmptyString(v.merchantKey) && isNonNegativeInteger(v.workPence)
       );
-    // An EMPTY array is valid and is how the card is closed. Each row needs a
-    // non-blank label and whole pence — item and work cost are enough to save.
+    // An EMPTY array is valid and is how the card is closed. The full list is
+    // checked against the case tax year and vehicle method after ownership.
     case "additional_expenses":
       return (
         Array.isArray(v.items) &&
@@ -377,9 +379,11 @@ function isValidAnswer(value: unknown): value is Answer {
           (row: unknown) =>
             typeof row === "object" &&
             row !== null &&
+            typeof (row as Record<string, unknown>).id === "string" &&
             isNonEmptyString((row as Record<string, unknown>).label) &&
-            ((row as Record<string, unknown>).label as string).trim().length >
-              0 &&
+            typeof (row as Record<string, unknown>).group === "string" &&
+            typeof (row as Record<string, unknown>).category === "string" &&
+            typeof (row as Record<string, unknown>).month === "string" &&
             isNonNegativeInteger((row as Record<string, unknown>).workPence),
         )
       );
@@ -1346,6 +1350,19 @@ export async function POST(request: Request) {
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
+  for (const answer of answers) {
+    if (
+      answer.kind === "additional_expenses" &&
+      !validateManualCostAnswer(
+        answer,
+        taxYear,
+        ownedVehicles,
+        methodsFromAnswers(storedAnswers),
+      )
+    ) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+  }
   const proposalsResult = await loadCaseProposals(leadId, {
     allowIncompleteForQuestions: true,
   });

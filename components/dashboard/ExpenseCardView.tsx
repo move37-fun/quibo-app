@@ -60,6 +60,8 @@ import {
 } from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
+import { categoryForReviewGroup } from "@/lib/expense-form/manual-costs";
 import {
   excludablePaymentCategory,
   requiresPaymentSelection,
@@ -1412,8 +1414,6 @@ function BoundedNumberControl({
   );
 }
 
-let nextRowId = 0;
-
 /**
  * Rich's "Anything else?" rows — item + work cost, appended freely.
  *
@@ -1437,22 +1437,42 @@ function ItemAmountRowsControl({
   value: CardAnswerValue | null;
   onSave: (draft: AnswerDraft) => void;
 }) {
+  const defaultMonth = field.taxYear
+    ? `${Number(field.taxYear.slice(0, 4)) + 1}-03`
+    : new Date().toISOString().slice(0, 7);
   const [rows, setRows] = useState<
-    { id: number; label: string; amount: string }[]
+    {
+      id: string;
+      label: string;
+      amount: string;
+      month: string;
+      group: ReviewCostGroupId;
+    }[]
   >(() => {
     const stored =
       value?.kind === "items"
         ? value.items.map((i) => ({
-            id: nextRowId++,
+            id: i.id,
             label: i.label,
             // Pence back to the pounds text the inputs carry — the same
             // conversion MoneyControl seeds itself with.
-            amount: String(i.pence / 100),
+            amount: String(i.workPence / 100),
+            month: i.month,
+            group: i.group,
           }))
         : [];
     // Always one empty row at the end to type the NEXT item into, so an
     // existing list is extended rather than edited over.
-    return [...stored, { id: nextRowId++, label: "", amount: "" }];
+    return [
+      ...stored,
+      {
+        id: crypto.randomUUID(),
+        label: "",
+        amount: "",
+        month: defaultMonth,
+        group: "other",
+      },
+    ];
   });
 
   function commit(next: typeof rows) {
@@ -1463,7 +1483,11 @@ function ItemAmountRowsControl({
       items: next
         .filter((r) => r.label.trim().length > 0)
         .map((r) => ({
+          id: r.id,
           label: r.label.trim(),
+          group: r.group,
+          category: categoryForReviewGroup(r.group),
+          month: r.month,
           workPence: parseAmountToPence(r.amount) ?? 0,
         })),
     });
@@ -1509,7 +1533,13 @@ function ItemAmountRowsControl({
         onClick={() =>
           setRows((prev) => [
             ...prev,
-            { id: nextRowId++, label: "", amount: "" },
+            {
+              id: crypto.randomUUID(),
+              label: "",
+              amount: "",
+              month: defaultMonth,
+              group: "other",
+            },
           ])
         }
       >

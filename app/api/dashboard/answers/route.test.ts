@@ -1512,7 +1512,19 @@ describe("isValidAnswer — the new expense-form kinds", () => {
   });
 
   it("accepts additional expense rows and an empty list", async () => {
-    for (const items of [[], [{ label: "Site radio", workPence: 4_500 }]]) {
+    for (const items of [
+      [],
+      [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    ]) {
       const res = await post({
         questionId: "additional_expenses",
         kind: "additional_expenses",
@@ -1526,9 +1538,64 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     const res = await post({
       questionId: "additional_expenses",
       kind: "additional_expenses",
-      items: [{ label: "  ", workPence: 4_500 }],
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "  ",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
     });
     expect(res.status).toBe(400);
+  });
+
+  it("applies the same month and category validation to session and token writes", async () => {
+    const valid = {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    };
+    for (const ownership of [
+      { kind: "session", leadId: "lead-1" },
+      { kind: "token", token: "tok-good" },
+    ]) {
+      const good = await POST(
+        new Request("http://localhost/api/dashboard/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ownership, answer: valid }),
+        }),
+      );
+      expect(good.status).toBe(201);
+      for (const changes of [{ month: "2026-04" }, { group: "food" }]) {
+        const bad = await POST(
+          new Request("http://localhost/api/dashboard/answers", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ownership,
+              answer: {
+                ...valid,
+                items: [{ ...valid.items[0], ...changes }],
+              },
+            }),
+          }),
+        );
+        expect(bad.status).toBe(400);
+      }
+    }
   });
 
   // ⚠️ The drafts must NOT be accepted AS-IS. They carry a WORK-use

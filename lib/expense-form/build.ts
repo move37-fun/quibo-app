@@ -28,6 +28,7 @@ import {
   exclusionReasonFor,
 } from "./exclusion-reason";
 import { fieldsFor } from "./fields";
+import { manualCostsFromAnswers } from "./manual-costs";
 import { matchSubsistenceSuppression } from "./matchers";
 import {
   applyWorkUse,
@@ -1296,6 +1297,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   // `when` gate. An existing hours figure was therefore invisible and could
   // only be overwritten blind, on the one answer here that reaches the return.
   const additionalItems = byId.get(questionId("additional_expenses"));
+  const manualCosts = manualCostsFromAnswers(answers);
   const homeHours = byId.get(questionId("use_of_home_hours"));
   const hoursAnswered = homeHours?.kind === "use_of_home_hours";
   // ⚠️ ZERO HOURS IS A "NO", NOT AN UNANSWERED TOGGLE. `works_from_home` has no
@@ -1329,6 +1331,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     fields: [
       {
         id: "items",
+        taxYear,
         questionId: questionId("additional_expenses"),
         label: "Item and work cost",
         control: "item_amount_rows",
@@ -1338,12 +1341,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           additionalItems?.kind === "additional_expenses"
             ? {
                 kind: "items",
-                // `Answer` stores `workPence`; the card renders `pence`. Mapped
-                // rather than spread, so the two shapes cannot silently merge.
-                items: additionalItems.items.map((i) => ({
-                  label: i.label,
-                  pence: i.workPence,
-                })),
+                items: additionalItems.items.map((item) => ({ ...item })),
               }
             : null,
         // Case-level (no merchant group), so never subject to the scope filter.
@@ -1429,6 +1427,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
     isSpecimen: input.isSpecimen ?? false,
     cards,
+    manualCosts,
     draftTotalPence,
     heldTotalPence,
     hasUnquantifiedHold,

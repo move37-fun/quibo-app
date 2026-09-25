@@ -343,8 +343,22 @@ describe("describeAnswer", () => {
         questionId: "additional_expenses",
         kind: "additional_expenses",
         items: [
-          { label: "Site radio", workPence: 4_500 },
-          { label: "Ladder", workPence: 5_500 },
+          {
+            id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+            label: "Site radio",
+            group: "tools_and_equipment",
+            category: "tools_and_equipment",
+            month: "2025-09",
+            workPence: 4_500,
+          },
+          {
+            id: "f74d603e-738c-4d7b-8151-4bcf2e6d9cb5",
+            label: "Ladder",
+            group: "tools_and_equipment",
+            category: "tools_and_equipment",
+            month: "2025-10",
+            workPence: 5_500,
+          },
         ],
       }),
     ).toBe("2 extra costs totalling £100.00");

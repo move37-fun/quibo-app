@@ -6,6 +6,7 @@ import type {
 } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExclusionReason } from "./exclusion-reason";
+import type { ManualCostItem } from "./manual-costs";
 import type { WorkUsePercent } from "./percent";
 
 // Re-exported from the same module as `ExpenseCard`, so a consumer of the
@@ -65,7 +66,7 @@ export type CardAnswerValue =
       value: number;
     }
   | { kind: "text"; text: string }
-  | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
+  | { kind: "items"; items: readonly ManualCostItem[] }
   | {
       /**
        * RESERVED for the follow-up PR (spec §8): letting a subbie tick the
@@ -93,6 +94,8 @@ export type CardAnswerValue =
 export interface CardField {
   /** Stable within the card. Matches Rich's field ids where one exists. */
   id: string;
+  /** Case tax year for the temporary item-row editor's paid-month default. */
+  taxYear?: string;
   /**
    * The `live_question_answers` question id this field writes to, or null for a
    * display-only field. The save route REFUSES a null-questionId field.
@@ -256,6 +259,8 @@ export interface ExpenseForm {
   /** True for Rich's specimen. Blocks authorisation. */
   isSpecimen: boolean;
   cards: readonly ExpenseCard[];
+  /** Customer-entered work costs missing from statements, saved as one answer. */
+  manualCosts: readonly ManualCostItem[];
   /** Σ `claimablePence` over `ready_for_draft` cards ONLY. */
   draftTotalPence: Pence;
   /**

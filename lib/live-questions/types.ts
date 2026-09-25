@@ -14,6 +14,7 @@ import type {
   MerchantGroup,
   Proposal,
 } from "@/lib/expense-categorize/types";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExpenseMethod, Vehicle, VehicleKind } from "./method-lock";
 
@@ -608,12 +609,14 @@ export type Answer =
    * closes the card. Absent means still unanswered. Item and work cost are
    * enough to save a row: Rich is explicit that a date or supporting
    * explanation is asked for only where it resolves a real issue, and that a
-   * missing receipt is not an automatic rejection.
+   * missing receipt is not an automatic rejection. The group and paid month
+   * keep the row in the same place the customer chose and the tax year they
+   * are answering for.
    */
   | {
       questionId: string;
       kind: "additional_expenses";
-      items: readonly { label: string; workPence: Pence }[];
+      items: readonly ManualCostItem[];
     };
 // Hours worked at home per month, reached through "Anything else?" rather than
 // asked of everyone, reuses the EXISTING `use_of_home_hours` kind above — it is

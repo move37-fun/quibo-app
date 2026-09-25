@@ -1348,7 +1348,16 @@ describe("buildExpenseForm", () => {
         {
           questionId: "additional_expenses",
           kind: "additional_expenses",
-          items: [{ label: "Site radio", workPence: 4500 }],
+          items: [
+            {
+              id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+              label: "Site radio",
+              group: "tools_and_equipment",
+              category: "tools_and_equipment",
+              month: "2025-09",
+              workPence: 4500,
+            },
+          ],
         },
         {
           questionId: "use_of_home_hours",
@@ -1362,7 +1371,16 @@ describe("buildExpenseForm", () => {
     const fields = card?.fields ?? [];
     expect(fields.find((f) => f.id === "items")?.answer).toEqual({
       kind: "items",
-      items: [{ label: "Site radio", pence: 4500 }],
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4500,
+        },
+      ],
     });
     expect(fields.find((f) => f.id === "works_from_home")?.answer).toEqual({
       kind: "choice",
