@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Info } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,
@@ -87,6 +87,8 @@ export interface CategoryCardGroupProps {
   cards: readonly ExpenseCard[];
   reviewGroupId?: ReviewCostGroupId;
   manualCosts?: readonly ManualCostItem[];
+  revealCardId?: string | null;
+  forceOpen?: boolean;
   valuesFor: (card: ExpenseCard) => ReadonlyMap<string, CardAnswerValue>;
   onChange: (
     card: ExpenseCard,
@@ -106,6 +108,8 @@ export function CategoryCardGroup({
   cards,
   reviewGroupId,
   manualCosts = [],
+  revealCardId = null,
+  forceOpen = false,
   valuesFor,
   onChange,
   onSave,
@@ -122,6 +126,9 @@ export function CategoryCardGroup({
       Boolean(reviewGroupId) ||
       cards.some((card) => card.status === "needs_answer"),
   );
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   const manualTotal = manualCosts.reduce(
     (sum, item) => sum + item.workPence,
     0,
@@ -237,7 +244,7 @@ export function CategoryCardGroup({
     // a low shadow are spent HERE, at the level that groups the work, and
     // deliberately not repeated on every row inside it.
     <Collapsible
-      open={open}
+      open={forceOpen || open}
       onOpenChange={setOpen}
       data-slot="category-group"
       className="bg-card border-border overflow-hidden rounded-xl border shadow-sm"
@@ -344,6 +351,7 @@ export function CategoryCardGroup({
             card={card}
             flatten={flatten}
             review={Boolean(reviewGroupId)}
+            forceOpen={revealCardId === card.id}
           >
             {view(card)}
           </MerchantSection>
@@ -352,6 +360,7 @@ export function CategoryCardGroup({
           <div
             id={`manual-cost-${item.id}`}
             data-manual-cost-id={item.id}
+            tabIndex={-1}
             key={item.id}
             className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
           >
@@ -399,16 +408,21 @@ function MerchantSection({
   card,
   flatten,
   review = false,
+  forceOpen = false,
   children,
 }: {
   card: ExpenseCard;
   flatten: boolean;
   review?: boolean;
+  forceOpen?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(
     () => flatten || card.status === "needs_answer",
   );
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   // ⚠️ THE FIRST MERCHANT NAMES THE ROW ONLY WHEN IT IS THE ONLY ONE. A
   // vehicle card aggregates several groups, so `merchants[0]` would label a
   // row covering Shell, a garage and the DVLA as "Shell" — in the visible
@@ -425,7 +439,7 @@ function MerchantSection({
       // flattens a row whose panel may be closed, and with the trigger gone
       // there would be nothing left to open it with — the card would simply
       // vanish.
-      open={flatten || open}
+      open={flatten || forceOpen || open}
       onOpenChange={setOpen}
       data-slot="merchant-section"
     >

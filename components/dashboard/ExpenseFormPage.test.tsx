@@ -32,6 +32,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 afterEach(() => {
   cleanup();
   refresh.mockClear();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -206,6 +207,47 @@ describe("ExpenseFormPage", () => {
     expect(categoryTrigger(/Materials/)).toBeTruthy();
   });
 
+  it("reveals and focuses the next unsorted merchant even when a filter hides it", async () => {
+    const reviewForm = buildExpenseForm({
+      proposals: twoMaterialsProposals(),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Still to sort (2)" }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /^Sorted/ }));
+    expect(screen.getByText(/Nothing matches/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Go to next unsorted" }),
+    );
+    expect(
+      screen.getByRole("button", { name: /^All/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    const merchant = screen.getByRole("button", {
+      name: /payments to TRAVIS PERKINS/i,
+    });
+    expect(document.activeElement).toBe(merchant);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      behavior: "auto",
+      block: "center",
+    });
+  });
+
   it("includes an outright van purchase in the review total and names its source", () => {
     const reviewForm = form();
     render(
@@ -218,7 +260,7 @@ describe("ExpenseFormPage", () => {
     );
     const summary = screen.getByLabelText("Your work costs summary");
     expect(
-      within(summary).getByText(
+      within(summary).getAllByText(
         `£${((reviewForm.draftTotalPence + 200_000) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}`,
       ),
     ).toBeTruthy();

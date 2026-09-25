@@ -46,7 +46,7 @@
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -57,10 +57,12 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
 import {
   reviewGroupForCard,
   reviewGroups,
 } from "@/lib/expense-form/review-groups";
+import { reviewTotals } from "@/lib/expense-form/review-totals";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import {
   ALWAYS_OPEN_CARD_ID,
@@ -75,6 +77,7 @@ import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { ReviewSummaryRail } from "./ReviewSummaryRail";
 
 export interface ExpenseFormPageProps {
   /**
@@ -107,6 +110,7 @@ export interface ExpenseFormPageProps {
   financeProvider?: string | null;
   vanPurchasePence?: number;
   manualVanEligible?: boolean;
+  runnerQuestionCount?: number;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -239,6 +243,7 @@ export function ExpenseFormPage({
   financeProvider = null,
   vanPurchasePence = 0,
   manualVanEligible = false,
+  runnerQuestionCount = 0,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -266,6 +271,43 @@ export function ExpenseFormPage({
   const [reviewFilter, setReviewFilter] = useState<"all" | "todo" | "done">(
     "all",
   );
+  const [revealTarget, setRevealTarget] = useState<{
+    groupId: ReviewCostGroupId;
+    cardId?: string;
+    manualId?: string;
+  } | null>(null);
+
+  function revealGroup(
+    groupId: ReviewCostGroupId,
+    cardId?: string,
+    manualId?: string,
+  ) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setRevealTarget({ groupId, cardId, manualId });
+  }
+
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    const group = document.getElementById(`review-${revealTarget.groupId}`);
+    const focusTarget = revealTarget.cardId
+      ? group?.querySelector<HTMLElement>(
+          `[data-merchant-trigger="${CSS.escape(revealTarget.cardId)}"]`,
+        )
+      : revealTarget.manualId
+        ? document.getElementById(`manual-cost-${revealTarget.manualId}`)
+        : group?.querySelector<HTMLElement>("[data-category-trigger]");
+    if (!focusTarget) return;
+    const reduce =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    focusTarget.scrollIntoView?.({
+      behavior: reduce ? "auto" : "smooth",
+      block: "center",
+    });
+    focusTarget.focus();
+    const timer = window.setTimeout(() => setRevealTarget(null), 0);
+    return () => window.clearTimeout(timer);
+  }, [revealTarget]);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -674,6 +716,26 @@ export function ExpenseFormPage({
 
   if (presentation === "review") {
     const allReviewGroups = reviewGroups(form);
+    const totals = reviewTotals(form, ledgerRows, vanPurchasePence);
+    const filterCounts = {
+      all: allReviewGroups.reduce(
+        (sum, group) => sum + group.cards.length + group.manualCosts.length,
+        0,
+      ),
+      todo: allReviewGroups.reduce(
+        (sum, group) =>
+          sum +
+          group.cards.filter((card) => card.status === "needs_answer").length,
+        0,
+      ),
+      done: allReviewGroups.reduce(
+        (sum, group) =>
+          sum +
+          group.cards.filter((card) => card.status !== "needs_answer").length +
+          group.manualCosts.length,
+        0,
+      ),
+    };
     const query = reviewSearch.trim().toLowerCase();
     const visibleCategories = allReviewGroups
       .map((group) => ({
@@ -699,11 +761,6 @@ export function ExpenseFormPage({
       .filter(
         (group) => group.cards.length > 0 || group.manualCosts.length > 0,
       );
-    const sortedCount = form.cards.filter(
-      (card) => !isAlwaysOpen(card) && card.status !== "needs_answer",
-    ).length;
-    const reviewCount = form.cards.filter((card) => !isAlwaysOpen(card)).length;
-
     return (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-5">
@@ -745,7 +802,8 @@ export function ExpenseFormPage({
                     ? "All"
                     : filter === "todo"
                       ? "Still to sort"
-                      : "Sorted"}
+                      : "Sorted"}{" "}
+                  ({filterCounts[filter]})
                 </Button>
               ))}
             </fieldset>
@@ -754,11 +812,11 @@ export function ExpenseFormPage({
               size="sm"
               variant="outline"
               onClick={() =>
-                document
-                  .getElementById(
-                    `review-${firstOutstandingCard ? reviewGroupForCard(firstOutstandingCard) : ""}`,
-                  )
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                firstOutstandingCard &&
+                revealGroup(
+                  reviewGroupForCard(firstOutstandingCard),
+                  firstOutstandingCard.id,
+                )
               }
               disabled={!firstOutstandingCard}
             >
@@ -782,6 +840,8 @@ export function ExpenseFormPage({
                     cards={group.cards}
                     reviewGroupId={group.id}
                     manualCosts={group.manualCosts}
+                    forceOpen={revealTarget?.groupId === group.id}
+                    revealCardId={revealTarget?.cardId}
                     valuesFor={valuesFor}
                     onChange={handleChange}
                     onSave={(draft) => void handleSave(draft)}
@@ -796,9 +856,21 @@ export function ExpenseFormPage({
                 </div>
               ))
             ) : (
-              <p className="border-border bg-card rounded-2xl border p-6 text-sm">
-                Nothing matches. Clear the search or choose All.
-              </p>
+              <div className="border-border bg-card rounded-2xl border p-6 text-sm">
+                <p>Nothing matches. Clear the search or choose All.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => {
+                    setReviewSearch("");
+                    setReviewFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
             )}
           </div>
           {anythingElseCard ? (
@@ -820,6 +892,12 @@ export function ExpenseFormPage({
                   taxYear={form.taxYear}
                   manualVanEligible={manualVanEligible}
                   onSave={handleSave}
+                  onJumpToManualCost={(id) => {
+                    const item = form.manualCosts.find(
+                      (candidate) => candidate.id === id,
+                    );
+                    if (item) revealGroup(item.group, undefined, id);
+                  }}
                 />
               }
             />
@@ -857,84 +935,32 @@ export function ExpenseFormPage({
             and post your finished return.
           </p>
         </div>
-        <aside
-          className="space-y-4 lg:sticky lg:top-6 lg:self-start"
-          aria-label="Your work costs summary"
-        >
-          <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
-            <p className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-              Counted for work
-            </p>
-            <p className="mt-2 text-3xl font-bold tabular-nums">
-              {formatPence(form.draftTotalPence + vanPurchasePence)}
-            </p>
-            {vanPurchasePence > 0 ? (
-              <p className="mt-2 text-muted-foreground text-sm">
-                Includes {formatPence(vanPurchasePence)} for your van bought
-                outright, after its work-use share.
-              </p>
-            ) : null}
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t pt-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Waiting on you</p>
-                <p className="font-semibold">{outstandingCards.length}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Sorted</p>
-                <p className="font-semibold">
-                  {sortedCount} of {reviewCount}
-                </p>
-              </div>
-            </div>
-            <Button
-              className="mt-5 w-full"
-              size="lg"
-              onClick={() => {
-                router.refresh();
-                setPressedWithOutstanding(outstandingCards.length > 0);
-                document
-                  .getElementById(
-                    `review-${firstOutstandingCard ? reviewGroupForCard(firstOutstandingCard) : ""}`,
-                  )
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-            >
-              Confirm answers
-            </Button>
-            {showOutstanding ? (
-              <p role="status" className="mt-2 text-sm">
-                {outstandingCards.length}{" "}
-                {outstandingCards.length === 1
-                  ? "merchant still needs"
-                  : "merchants still need"}{" "}
-                an answer.
-              </p>
-            ) : null}
-          </div>
-          <nav
-            className="border-border bg-card rounded-2xl border p-5"
-            aria-label="Jump to a category"
-          >
-            <p className="text-xs font-semibold uppercase tracking-widest">
-              Your cost groups
-            </p>
-            <ul className="mt-4 space-y-2">
-              {allReviewGroups.map((group) => (
-                <li key={group.id}>
-                  <a
-                    className="text-sm underline-offset-2 hover:underline"
-                    href={`#review-${group.id}`}
-                  >
-                    {group.title}{" "}
-                    <span className="text-muted-foreground">
-                      ({outstandingIn(group.cards)} to sort)
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </aside>
+        <ReviewSummaryRail
+          totals={totals}
+          groups={allReviewGroups}
+          onConfirm={() => {
+            router.refresh();
+            setPressedWithOutstanding(true);
+            if (firstOutstandingCard)
+              revealGroup(
+                reviewGroupForCard(firstOutstandingCard),
+                firstOutstandingCard.id,
+              );
+          }}
+          onJumpToGroup={(id) => revealGroup(id)}
+          showOutstanding={
+            showOutstanding ||
+            (pressedWithOutstanding && runnerQuestionCount > 0)
+          }
+          showConfirmed={
+            pressedWithOutstanding &&
+            outstandingCards.length === 0 &&
+            runnerQuestionCount === 0
+          }
+          outstandingCount={outstandingCards.length}
+          runnerQuestionCount={runnerQuestionCount}
+          vanPurchasePence={vanPurchasePence}
+        />
       </div>
     );
   }
