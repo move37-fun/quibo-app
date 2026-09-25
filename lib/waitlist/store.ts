@@ -23,6 +23,9 @@ export interface WaitlistSummary {
 }
 
 export interface WaitlistStore {
+  /** Local stub hooks: Supabase persists these fields through LeadStore itself. */
+  registerNew?(row: WaitlistCandidate): void;
+  registerExisting?(row: Omit<WaitlistCandidate, "noticeVersion">): void;
   enrollExisting(leadId: string, noticeVersion: string): Promise<boolean>;
   offerFor(leadId: string): Promise<WaitlistOffer>;
   claimBatch(limit: number): Promise<WaitlistCandidate[]>;
@@ -41,6 +44,12 @@ interface MemoryRow extends WaitlistCandidate {
 
 export class MemoryWaitlistStore implements WaitlistStore {
   private rows = new Map<string, MemoryRow>();
+  registerNew(row: WaitlistCandidate): void {
+    this.rows.set(row.id, { ...row, status: "pending" });
+  }
+  registerExisting(row: Omit<WaitlistCandidate, "noticeVersion">): void {
+    if (!this.rows.has(row.id)) this.seed(row);
+  }
   seed(row: Omit<WaitlistCandidate, "noticeVersion">): void {
     this.rows.set(row.id, { ...row, noticeVersion: "", status: "none" });
   }
@@ -49,7 +58,7 @@ export class MemoryWaitlistStore implements WaitlistStore {
     noticeVersion: string,
   ): Promise<boolean> {
     const row = this.rows.get(leadId);
-    if (!row || row.status !== "none") return false;
+    if (row?.status !== "none") return false;
     if (
       [...this.rows.values()].some(
         (other) =>
@@ -85,7 +94,7 @@ export class MemoryWaitlistStore implements WaitlistStore {
   }
   async markSent(leadId: string, sid: string): Promise<boolean> {
     const row = this.rows.get(leadId);
-    if (!row || row.status !== "sending") return false;
+    if (row?.status !== "sending") return false;
     row.status = "sent";
     row.sid = sid;
     return true;

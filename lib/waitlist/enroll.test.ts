@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TAX_YEAR } from "@/config/tax-rates";
 import type { Lead, LeadStore } from "@/lib/leads/store";
 import { enrollWaitlist, parseWaitlistRequest } from "./enroll";
-import type { WaitlistStore } from "./store";
+import { MemoryWaitlistStore, type WaitlistStore } from "./store";
 
 const raw = {
   name: " Sam Smith ",
@@ -86,6 +86,26 @@ describe("waitlist request", () => {
       email: "Sam@Example.com",
       name: "Sam Smith",
     });
+  });
+
+  it("registers a new member in the local memory store too", async () => {
+    const waitlistStore = new MemoryWaitlistStore();
+    const leadStore = {
+      findLeadByEmail: async () => null,
+      save: async () => ({ ok: true, id: "lead-local" }),
+    } as unknown as LeadStore;
+    const input = parseWaitlistRequest(raw);
+    if (!input) throw new Error("invalid fixture");
+    await enrollWaitlist(input, {
+      leadStore,
+      waitlistStore,
+      provision: async () => ({ account: true }),
+    });
+    expect(await waitlistStore.offerFor("lead-local")).toEqual({
+      kind: "member",
+      percent: 50,
+    });
+    expect((await waitlistStore.summary()).pending).toBe(1);
   });
 
   it("uses stored contact on repeat and never replaces it with submitted values", async () => {

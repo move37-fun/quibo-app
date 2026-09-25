@@ -103,7 +103,10 @@ interface EnrollmentDependencies {
     LeadStore,
     "findLeadByEmail" | "save" | "nameFor" | "emailFor"
   >;
-  waitlistStore: Pick<WaitlistStore, "enrollExisting">;
+  waitlistStore: Pick<
+    WaitlistStore,
+    "enrollExisting" | "registerNew" | "registerExisting"
+  >;
   provision: typeof provisionCapturedLead;
   ensureAccount: (email: string, name: string) => Promise<unknown>;
 }
@@ -119,12 +122,20 @@ export async function enrollWaitlist(
 
   const existing = await leadStore.findLeadByEmail(input.email);
   if (existing) {
+    const storedEmail = await leadStore.emailFor(existing.id);
+    const storedName = await leadStore.nameFor(existing.id);
+    if (storedEmail && storedName)
+      waitlistStore.registerExisting?.({
+        id: existing.id,
+        email: storedEmail,
+        name: storedName,
+        mobile: existing.mobile ?? "",
+        declaredMonthlyPay: existing.declaredMonthlyPay,
+      });
     const newMembership = await waitlistStore.enrollExisting(
       existing.id,
       WAITLIST_WHATSAPP_NOTICE.version,
     );
-    const storedEmail = await leadStore.emailFor(existing.id);
-    const storedName = await leadStore.nameFor(existing.id);
     if (storedEmail && storedName)
       await ensureAccount(storedEmail, storedName).catch(() => undefined);
     return { newMembership, leadId: existing.id };
@@ -162,6 +173,14 @@ export async function enrollWaitlist(
     return { newMembership: false, leadId: raced?.id ?? null };
   }
   if (!saved.ok || !saved.id) return { newMembership: false, leadId: null };
+  waitlistStore.registerNew?.({
+    id: saved.id,
+    name: lead.name,
+    email: lead.email,
+    mobile: lead.mobile,
+    declaredMonthlyPay: input.monthlyPay,
+    noticeVersion: WAITLIST_WHATSAPP_NOTICE.version,
+  });
   await provision({
     leadId: saved.id,
     email: lead.email,
