@@ -17,6 +17,7 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
 }));
 vi.mock("@/lib/upload/cis-arrival", () => ({ loadCisArrival: vi.fn() }));
 
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
@@ -120,11 +121,17 @@ describe("POST /api/upload/parse-status", () => {
         // assertion stays exact rather than becoming a subset match: it is the
         // privacy boundary, so a new key appearing here must be a conscious act
         // rather than something a loosened test absorbs. It carries no new
-        // information (the batch already knew each file's `sourceType`) and it
-        // is still names and states only, never a path, a recon code, a figure
-        // or `detail`.
+        // information (the batch already knew each file's `sourceType`). Its
+        // only locator is one opaque token-scoped reference, never a batch id,
+        // path, recon code, figure or `detail`.
         files: [
-          { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
+          {
+            name: "march.pdf",
+            fileRef: holdReference(TOKEN, NEWEST, 0),
+            state: "waiting",
+            reason: null,
+            family: "bank",
+          },
         ],
         read: 0,
         total: 1,
@@ -364,7 +371,13 @@ describe("POST /api/upload/parse-status", () => {
       };
 
       expect(body.progress?.files).toEqual([
-        { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
+        {
+          name: "march.pdf",
+          fileRef: holdReference(TOKEN, NEWEST, 0),
+          state: "waiting",
+          reason: null,
+          family: "bank",
+        },
       ]);
     });
 

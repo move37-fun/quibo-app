@@ -1,8 +1,57 @@
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 
-/** The bank payments that require an explicit, individual work-cost decision. */
+/**
+ * The bank payments that require an explicit, individual work-cost decision.
+ *
+ * ⛔ THIS IS NOT JUST A UI SWITCH. `lib/live-questions/apply.ts`'s
+ * `reconcileGroupLines` reads this SAME predicate to decide how a claim for
+ * the category is actually computed: for these two, an undecided payment
+ * (no per-line disposition) defaults to EXCLUDED unless
+ * `isDefaultSelectedPayment` says otherwise, because van/travel/accommodation/
+ * food genuinely mix personal and business spend under one merchant. Widening
+ * this list to a category that is normally ALL business for a subbie (materials,
+ * tools, clothing, professional fees) would silently exclude every existing
+ * customer's spend there the moment they have no per-line dispositions yet —
+ * which is effectively everyone, since that mechanism is barely used outside
+ * van/travel today. Confirmed the hard way: widening this to `"materials"`
+ * turned a £10,200 confirmed claim into £0 in `ExpenseCardView.test.tsx`'s own
+ * fixture. A per-payment EXCLUDE control for those other categories needs its
+ * own UI, built on the group's existing confirm/`group_work_amount` answer as
+ * the default (via `lib/dispositions/resolve.ts`'s `reconciledWorkUsePercent`),
+ * never by joining this list.
+ */
 export function requiresPaymentSelection(category: ExpenseCategoryId): boolean {
   return category === "motor_and_fuel" || category === "travel_and_subsistence";
+}
+
+/**
+ * Categories whose classifier-accepted spend is normally ALL business for a
+ * subbie (a builders' merchant, a tool shop, protective clothing, an
+ * accountant's fee) — where a per-payment control's job is narrower than
+ * `requiresPaymentSelection`'s: not "decide every payment from scratch", but
+ * "pull ONE wrong payment back out of an otherwise-accepted merchant group".
+ *
+ * ⛔ DELIBERATELY SEPARATE FROM `requiresPaymentSelection` AND READ BY NEITHER
+ * `PaymentSelection` NOR `apply.ts`. `PaymentInclusion` (the component built
+ * for this list) defaults every payment CHECKED, from the row's own current
+ * category/share — i.e. whatever the group's confirm/`group_work_amount`
+ * answer already claims — so mounting this control can never itself shrink a
+ * claim already accepted elsewhere on the page. `motor_and_fuel` and
+ * `travel_and_subsistence` are excluded here on purpose: they already have
+ * their own, different, default-UNCHECKED control (`PaymentSelection`), and
+ * `apply.ts`'s `reconcileGroupLines` branches on `requiresPaymentSelection`
+ * alone, so a category can never sit in both lists.
+ */
+export function excludablePaymentCategory(
+  category: ExpenseCategoryId,
+): boolean {
+  return (
+    category === "materials" ||
+    category === "tools_and_equipment" ||
+    category === "protective_clothing" ||
+    category === "professional_fees" ||
+    category === "other"
+  );
 }
 
 /**
