@@ -23,7 +23,6 @@
  */
 import { NextResponse } from "next/server";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
-import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -32,6 +31,10 @@ import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
+import {
+  authorizationBillingState,
+  configuredLaunchPricePence,
+} from "@/lib/billing/waitlist-price";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -49,6 +52,7 @@ import {
   hashAuthorizeCode,
 } from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
+import { getWaitlistStore } from "@/lib/waitlist/store";
 
 /**
  * Does the request acknowledge EXACTLY the flags that fired on this request?
@@ -540,12 +544,9 @@ export async function POST(request: Request) {
   // the fee BAND server-side in the same stage; the symmetric hole, whether a fee
   // exists AT ALL, was missed with it.
   //
-  // ⚠️ THE SAME EXPRESSION THE PAGE USES, deliberately, so the screen and the
-  // route cannot disagree about who owes a card: `isBillingEligible(cohort) &&
-  // mandate === null`. An UNPRICED cohort (null, internal, the legacy free one)
-  // makes `isBillingEligible` false, so a dashboard customer in one still
-  // authorises exactly as they do today — which is the case this guard must not
-  // catch and the reason it is expressed this way rather than as "no mandate".
+  // One shared decision with both screens. A waitlist member owes half the
+  // announced launch price regardless of an older free or paid cohort. A failed
+  // membership read or unset price cannot become a free authorisation.
   //
   // ⚠️ BELOW THE FIGURE GATE, NEVER ABOVE IT. `resolveCohortForLead` WRITES the
   // cohort the first time it is called, and `/upload/[token]/return` is careful
@@ -558,7 +559,20 @@ export async function POST(request: Request) {
   // in the same request.
   const cohort = await resolveCohortForLead(leadId);
   const payment = await getPaymentStore().latestMandateForLead(leadId);
-  if (isBillingEligible(cohort) && payment === null) {
+  const offer = await getWaitlistStore()
+    .offerFor(leadId)
+    .catch(() => ({ kind: "error" }) as const);
+  const billingState = authorizationBillingState(
+    cohort,
+    offer,
+    configuredLaunchPricePence(),
+    payment?.amountPence,
+    payment !== null,
+  );
+  if (billingState === "pricing_unavailable") {
+    return NextResponse.json({ error: "pricing_unavailable" }, { status: 409 });
+  }
+  if (billingState === "card_required") {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
   }
 

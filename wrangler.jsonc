@@ -72,6 +72,10 @@
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
+        // While active, only the waitlist, legal notices, and authenticated staff
+        // surfaces are reachable. Tokens may be minted but cannot open a journey.
+        "WAITLIST_ONLY_MODE": "true",
+        "WAITLIST_HOME_ENABLED": "true",
         // Admin dashboard ON for production. Requires (out-of-band): the admin_profiles
         // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
         // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
@@ -421,6 +425,8 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
+        // Staging starts at the waitlist but keeps the calculator and journey open.
+        "WAITLIST_HOME_ENABLED": "true",
         // Admin dashboard ON for staging (quibo-test already has admins seeded).
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.

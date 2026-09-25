@@ -191,6 +191,16 @@ describe("AuthorizationFlow — a lead that has already authorised", () => {
   });
 });
 
+describe("AuthorizationFlow — waitlist pricing unavailable", () => {
+  it("shows a temporary pricing state without exposing an authorise control", () => {
+    renderFlow({ billingUnavailable: true });
+    expect(
+      screen.getByText(/can't confirm your launch price right now/i),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+});
+
 /**
  * ⛔ ONE COMPONENT, TWO MOUNTS, AND THE DONE SENTENCE IS ONLY TRUE ON ONE OF THEM
  * unless the caller says otherwise (fixed 16 Sep 2026).

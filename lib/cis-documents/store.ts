@@ -137,6 +137,35 @@ export type ResolveTokenResult =
   | { status: "expired" }
   | { status: "used" };
 
+/** Staff launch needs to distinguish a lapsed credential from one explicitly revoked. */
+export type TokenForLeadState =
+  | { kind: "active"; value: string }
+  | { kind: "expired" | "revoked" | "missing" | "error" };
+
+export function tokenStateFromRow(
+  row: {
+    upload_token?: unknown;
+    token_expires_at?: unknown;
+    revoked_at?: unknown;
+  } | null,
+  now = new Date(),
+  readError = false,
+): TokenForLeadState {
+  if (readError) return { kind: "error" };
+  if (!row) return { kind: "missing" };
+  if (row.revoked_at) return { kind: "revoked" };
+  if (typeof row.upload_token !== "string" || !row.upload_token)
+    return { kind: "error" };
+  const expiry =
+    typeof row.token_expires_at === "string"
+      ? Date.parse(row.token_expires_at)
+      : Number.NaN;
+  if (!Number.isFinite(expiry)) return { kind: "error" };
+  return expiry <= now.getTime()
+    ? { kind: "expired" }
+    : { kind: "active", value: row.upload_token };
+}
+
 export interface SubmitInput {
   token: string;
   utr: string;
@@ -290,6 +319,7 @@ export interface CisDocumentStore {
    * expired, revoked or unreadable, which the caller cannot tell apart on purpose.
    */
   findActiveTokenForLead(leadId: string): Promise<string | null>;
+  tokenForLeadState(leadId: string): Promise<TokenForLeadState>;
 
   /**
    * Revoke every live upload link for a lead. Idempotent: revoking twice is not an
@@ -412,6 +442,17 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       if (entry.leadId === leadId && !entry.revoked) return token;
     }
     return null;
+  }
+
+  async tokenForLeadState(leadId: string): Promise<TokenForLeadState> {
+    const rows = [...this.tokens.entries()].filter(
+      ([, row]) => row.leadId === leadId,
+    );
+    const latest = rows.at(-1);
+    if (!latest) return { kind: "missing" };
+    return latest[1].revoked
+      ? { kind: "revoked" }
+      : { kind: "active", value: latest[0] };
   }
 
   async revokeUploadLink(
@@ -677,6 +718,22 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
     return String(data.upload_token);
+  }
+
+  async tokenForLeadState(leadId: string): Promise<TokenForLeadState> {
+    if (!leadId) return { kind: "error" };
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("upload_token, token_expires_at, revoked_at")
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error("[cis] launch token lookup failed", error.message);
+      return { kind: "error" };
+    }
+    return tokenStateFromRow(data);
   }
 
   async revokeUploadLink(

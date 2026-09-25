@@ -84,7 +84,6 @@ import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
-import { isBillingEligible } from "@/config/billing";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
@@ -92,6 +91,10 @@ import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
+import {
+  authorizationBillingState,
+  configuredLaunchPricePence,
+} from "@/lib/billing/waitlist-price";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -105,6 +108,7 @@ import {
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
+import { getWaitlistStore } from "@/lib/waitlist/store";
 
 // Per-token live state (validity, figure, mandate) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -347,11 +351,27 @@ export default async function ReturnStepPage({
     // one we DO hold is worth. Reading the row twice would let the two answers
     // disagree about the same person in the same render.
     const mandate = await getPaymentStore().latestMandateForLead(leadId);
-    const needsCard = isBillingEligible(cohort) && mandate === null;
+    const offer = await getWaitlistStore()
+      .offerFor(leadId)
+      .catch(() => ({ kind: "error" }) as const);
+    const launchPrice = configuredLaunchPricePence();
     // The STORED amount, never a re-derived price. `feeToShowPence` owns both
     // rules and says why: the stored value is what `chargeFilingFee` bills, and
     // an ineligible cohort shows nothing even holding a mandate.
-    const feePence = feeToShowPence(cohort, mandate?.amountPence);
+    const feePence = feeToShowPence(
+      cohort,
+      mandate?.amountPence,
+      offer,
+      launchPrice,
+    );
+    const billingState = authorizationBillingState(
+      cohort,
+      offer,
+      launchPrice,
+      mandate?.amountPence,
+      mandate !== null,
+    );
+    const needsCard = billingState === "card_required";
 
     // ⛔ PLAIN DATA ONLY ACROSS THIS BOUNDARY. A function passed from a Server
     // Component to a Client Component throws the masked React error #441, and a
@@ -369,6 +389,7 @@ export default async function ReturnStepPage({
         flags={figure.flags}
         ledgerRows={load.ledgerRows}
         needsCard={needsCard}
+        billingUnavailable={billingState === "pricing_unavailable"}
         feePence={feePence}
         alreadyAuthorized={alreadyAuthorized}
         // ⛔ DERIVED FROM `return_declarations`, NEVER FROM CLIENT STATE. The

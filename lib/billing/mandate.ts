@@ -13,11 +13,7 @@
  */
 
 import "server-only";
-import {
-  feeToChargePence,
-  isBillingEligible,
-  QUIBO_FEE_CURRENCY,
-} from "@/config/billing";
+import { PAID_COHORT, QUIBO_FEE_CURRENCY } from "@/config/billing";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import {
@@ -26,6 +22,12 @@ import {
 } from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
 import { getStripe } from "@/lib/stripe/server";
+import { getWaitlistStore, type WaitlistOffer } from "@/lib/waitlist/store";
+import {
+  billingEligibleForLead,
+  configuredLaunchPricePence,
+  priceForLead,
+} from "./waitlist-price";
 
 export interface CreateMandateInput {
   /**
@@ -103,14 +105,37 @@ export async function createMandate(
   // Assigns one on first use, from the served-client count, then never re-decides —
   // see lib/billing/cohort.ts for the policy and why it is write-once.
   const cohort = await resolveCohortForLead(input.leadId);
+  const offer: WaitlistOffer = await getWaitlistStore()
+    .offerFor(input.leadId)
+    .catch(() => ({ kind: "error" }));
 
   // Safety gate — an absent or unrecognised cohort gets no mandate. Passing it
   // also NARROWS `cohort` to `ChargeableCohort`, which is what lets it be handed
   // to `feeToChargePence` below: the type system will not let this function price
   // a claim it has not gated first.
-  if (!isBillingEligible(cohort)) {
+  if (!billingEligibleForLead(cohort, offer)) {
     return { ok: false, error: "Billing is not enabled for this flow." };
   }
+
+  const amountPence = priceForLead(
+    cohort,
+    input.claimPence,
+    offer,
+    configuredLaunchPricePence(),
+  );
+  if (amountPence === null) {
+    return {
+      ok: false,
+      error:
+        offer.kind === "member"
+          ? "Launch price has not been announced."
+          : "Could not price this claim.",
+    };
+  }
+  // A waitlist member may have joined from an older lead with no cohort. The
+  // payment row requires one; use the paid cohort as its marker while the
+  // separate waitlist membership owns the actual half-price entitlement.
+  const paymentCohort = cohort ?? PAID_COHORT;
 
   const stripe = getStripe();
   const publishableKey = readEnv("STRIPE_PUBLISHABLE_KEY");
@@ -125,13 +150,6 @@ export async function createMandate(
   // they save a card and cannot drift with the served-client count afterwards.
   // Throws on an invalid claim, which the route has already rejected; caught below
   // and reported as a client-safe refusal.
-  let amountPence: number;
-  try {
-    amountPence = feeToChargePence(cohort, input.claimPence);
-  } catch {
-    return { ok: false, error: "Could not price this claim." };
-  }
-
   try {
     // The Stripe calls themselves live in ./stripe-transport (ungated, so the
     // probe can exercise them); this function keeps the gate, the persistence and
@@ -166,7 +184,7 @@ export async function createMandate(
         // null would read on the Stripe dashboard as a profile id that resolves
         // to nothing.
         profileId: input.profileId ?? undefined,
-        cohort,
+        cohort: paymentCohort,
       }));
 
     const { setupIntentId, clientSecret } = await createSetupIntentForCustomer(
@@ -191,7 +209,7 @@ export async function createMandate(
       profileId: input.profileId ?? undefined,
       // The RESOLVED cohort, so chargeFilingFee later re-checks the same value this
       // mandate was created under rather than anything a caller supplies.
-      cohort,
+      cohort: paymentCohort,
       stripeCustomerId: customerId,
       stripeSetupIntentId: setupIntentId,
       amountPence,

@@ -13,6 +13,9 @@ import { resolveEventSessionId } from "@/lib/session";
 export type TrackEvent =
   | "calc_done"
   | "lead_captured"
+  // Written once from the waitlist capture route after a new membership is saved.
+  // The generic browser response never reveals whether an address was already on file.
+  | "waitlist_joined"
   | "page_view"
   // Fired SERVER-SIDE by lib/events/station-visit.ts, NOT by track(), when a
   // journey page is served to a known lead. Listed here so the event vocabulary
