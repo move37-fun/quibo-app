@@ -11,6 +11,49 @@ projects.
 
 Config lives in [wrangler.jsonc](../wrangler.jsonc) (`env.production` / `env.preview`).
 
+## Waitlist release and later launch
+
+The waitlist migration (`20260925120000_waitlist_leads.sql`) must reach the **test**
+Supabase project before staging, then the **live** project before production. The
+audit vocabulary migration (`20260925123000_waitlist_audit_vocabulary.sql`) follows
+the same order. Use the linked CLI with the correct project ref and verify migration
+history before each Worker deploy. The live Supabase MCP is read-only.
+
+For the waitlist campaign, deploy `WAITLIST_HOME_ENABLED=true` to staging; leave
+`WAITLIST_ONLY_MODE` unset there so `/calculator` and all development routes work.
+Production uses both flags as `true`, closing customer journeys, legacy capture
+routes, and non-legal marketing pages. Staff `/login` and `/admin` stay reachable.
+Leave `WAITLIST_SIGNUP_CLOSED`, `WAITLIST_LAUNCH_PRICE_PENCE` and
+`WAITLIST_LAUNCH_TEMPLATE_SID` unset for this release. Signup stores the member and
+private token, but sends no WhatsApp message and returns no link. The staff send
+button remains disabled while public token routes are closed.
+
+After each deployment, probe `/`, `/privacy`, `/cookie-policy`, `/admin`, and a
+deliberately invalid token URL. On production, `/calculator`, `/estimate/<invalid>`,
+`/upload/<invalid>`, and `/dashboard` must redirect to `/`; `POST /api/leads` must
+be closed. On staging, `/calculator` must still render and legacy routes must reach
+their normal handlers. Confirm the waitlist signup creates a lead with the 50%
+offer and `pending` invitation status, and that Twilio has no outbound message for
+the test lead. Check robots on staging remains `Disallow: /`.
+
+When the product and price are ready, configure a positive
+`WAITLIST_LAUNCH_PRICE_PENCE` and an approved Utility template SID in
+`WAITLIST_LAUNCH_TEMPLATE_SID`. The template must contain positional variables
+`{{1}}` (first name) and `{{2}}` (private link), and no other variables. Set
+`WAITLIST_SIGNUP_CLOSED=true`, `WAITLIST_ONLY_MODE=false` and
+`WAITLIST_HOME_ENABLED=false` in production, then deploy and verify a staff test
+token opens the estimate and journey. Only then use `/admin/waitlist` to send a
+single batch of at most 20. Check its Twilio receipts, the invitation status and
+the audit log before continuing. Held or stale sending cases require staff to
+check Twilio and either record a confirmed SID or explicitly return the lead to
+pending; there is no automatic retry.
+
+If a waitlist release must be rolled back, restore the prior Worker deployment or
+set `WAITLIST_ONLY_MODE=true` and `WAITLIST_HOME_ENABLED=true` to close public
+journeys. Keep the additive waitlist columns and membership records; dropping them
+would erase the offer and invite state. Stop staff batch sends until the issue is
+resolved.
+
 ## How leads are stored
 
 The capture form POSTs to `POST /api/leads` (a route handler on the Worker).

@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { WaitlistCalculator } from "./WaitlistCalculator";
 
 const faqs = [
@@ -34,13 +33,8 @@ export function WaitlistLanding() {
             aria-label="Quibo home"
             className="flex items-center gap-2 text-lg font-bold tracking-tight"
           >
-            <Image
-              src="/brandmark.svg"
-              alt=""
-              width={32}
-              height={32}
-              style={{ width: 32, height: "auto" }}
-            />
+            {/* biome-ignore lint/performance/noImgElement: fixed-size local SVG, matching the existing site brandmark */}
+            <img src="/brandmark.svg" alt="" className="h-8 w-8" />
             Quibo
           </a>
           <a
