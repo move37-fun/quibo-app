@@ -263,18 +263,21 @@ working check. The direction of harm is an accepted under-claim (a subbie who fo
 loses £120–£312/year on HMRC's flat-rate bands); the remedy, if that proves too costly, is putting
 the question back on the page outright — never resurrecting the circular gate.
 
-⛔ **`additional_expenses` IS RECORD-ONLY IN THIS RELEASE, and the card's copy says so.**
-Nothing in [lib/recompute/](../../lib/recompute/) or `lib/live-questions/apply.ts` reads the
-items: they are stored on the case for a human to read, and they reach no box and no figure.
-That is controller ruling 25, not an oversight — a free-text, customer-declared cost with no
-evidence and no categorisation is an allowability question for Aaron, and we do not have his
-sign-off, so wiring it into `recompute` would put an unsigned deduction on a return. Removing
-the card instead would drop a section Rich requires (his `optional_item_and_work_cost`). So it
-stays and states its status: `FORM_COPY.anythingElseHelp` promises we will REVIEW the item and
-says plainly that it is not in the total yet. **If it is ever wired into a figure, that sentence
-changes in the same commit** — a card that collects a claim and silently drops it is worse than
-no card. Note the ONE answer on that card that does reach the return is `use_of_home_hours`,
-through `computeExpenseComponents`.
+**`additional_expenses` counts immediately in the saved tax figure (Gabriel, 25 Sep 2026).**
+Gabriel and Rich approved the HTML's four-field added-cost flow and Gabriel explicitly replaced
+the earlier record-only ruling. Each item has an id, description, one of the nine visible groups,
+paid month within the case tax year, and a positive work amount. The answer route validates the
+whole list; `computeExpenseComponents` adds its total once to box 20, and the authorisation
+snapshot carries the item detail. The Questions groups and breakdown read the same saved items,
+never a browser-only figure. The old accountant-review footer is removed.
+
+⛔ **A manually added Van costs item is valid only with exactly one known van on actual costs in
+this tax year.** The answer route checks the current roster and `methodsFromAnswers`, not the
+cross-year method locks. If later answers make a saved van item ineligible, `caseFigureFrom` and
+`recompute` refuse `manual_van_cost_needs_correction`; the Questions pages point back to the
+added-cost register, and authorisation returns 409. Never silently omit it or claim it under
+mileage. Customer-declared amounts remain separate from statement dispositions; a description
+match is not proof that two costs are duplicates.
 
 **All three "Anything else?" fields prefill from what is stored** — the items list, the
 `works_from_home` toggle and the hours. The toggle's displayed value is DERIVED from the stored

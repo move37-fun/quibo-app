@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
 import type { CaseProposals } from "@/lib/live-questions/case-proposals";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
 
 const state = vi.hoisted(() => ({
   leadId: "lead-from-token" as string | null,
@@ -125,7 +126,9 @@ vi.mock("@/lib/events/station-visit", () => ({
 }));
 
 const listMethodLocks = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
-const listVehicles = vi.hoisted(() => vi.fn(async (_owner: unknown) => []));
+const listVehicles = vi.hoisted(() =>
+  vi.fn(async (_owner: unknown): Promise<Vehicle[]> => []),
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: async () => state.answers,
@@ -172,15 +175,27 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     ownership,
     presentation,
+    form,
+    manualVanEligible,
+    runnerQuestionCount,
   }: {
     ownership: { kind: string; token?: string };
     presentation?: string;
+    form: { manualCosts: readonly { workPence: number }[] };
+    manualVanEligible?: boolean;
+    runnerQuestionCount?: number;
   }) => (
     <div
       data-testid="expense-form"
       data-kind={ownership.kind}
       data-token={ownership.token ?? ""}
       data-presentation={presentation ?? "cards"}
+      data-manual-total={form.manualCosts.reduce(
+        (sum, item) => sum + item.workPence,
+        0,
+      )}
+      data-van-eligible={String(manualVanEligible)}
+      data-runner-count={runnerQuestionCount}
     />
   ),
   statementSweepCards: (form: {
@@ -267,6 +282,40 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
+  it("passes saved added costs and this year's van method into the shared review", async () => {
+    listVehicles.mockResolvedValueOnce([
+      { id: "veh-1", label: "Van", kind: "van" },
+    ]);
+    state.answers = [
+      {
+        questionId: "motor_method:veh-1",
+        kind: "motor_method",
+        vehicleId: "veh-1",
+        method: "actuals",
+      },
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 12000,
+          },
+        ],
+      },
+    ];
+    await renderPage();
+    const review = screen.getByTestId("expense-form");
+    expect(review.dataset.manualTotal).toBe("12000");
+    expect(review.dataset.vanEligible).toBe("true");
+    expect(Number(review.dataset.runnerCount)).toBeGreaterThan(0);
+    expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
+  });
+
   it("renders the single-page review with the remaining interview questions", async () => {
     await renderPage();
     expect(screen.getByTestId("runner")).toBeTruthy();
@@ -544,6 +593,40 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
         "review",
       );
+    });
+
+    it("replaces the return link with a correction when an added van item is ineligible", async () => {
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = [
+        ...EVERYTHING_ANSWERED,
+        {
+          questionId: "additional_expenses",
+          kind: "additional_expenses",
+          items: [
+            {
+              id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+              label: "Van repair",
+              group: "van",
+              category: "motor_and_fuel",
+              month: "2025-09",
+              workPence: 12000,
+            },
+          ],
+        },
+      ];
+      await renderPage();
+      expect(
+        screen.getByText(/An added Van costs item no longer matches/),
+      ).toBeTruthy();
+      expect(
+        screen
+          .getByRole("link", { name: /correct the added cost/i })
+          .getAttribute("href"),
+      ).toBe("#manual-costs");
+      expect(
+        screen.queryByRole("link", { name: /Next: your return/ }),
+      ).toBeNull();
     });
 
     it("keeps the sign-in panel, and offers NO return link, while the stepped journey is off", async () => {

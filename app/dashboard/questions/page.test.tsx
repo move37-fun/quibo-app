@@ -182,10 +182,25 @@ vi.mock("@/components/dashboard/QuestionRunner", () => ({
 vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     form,
+    manualVanEligible,
+    runnerQuestionCount,
   }: {
-    form: { cards: readonly { id: string }[] };
+    form: {
+      cards: readonly { id: string }[];
+      manualCosts: readonly { workPence: number }[];
+    };
+    manualVanEligible?: boolean;
+    runnerQuestionCount?: number;
   }) => (
-    <ul data-testid="questions">
+    <ul
+      data-testid="questions"
+      data-manual-total={form.manualCosts.reduce(
+        (sum, item) => sum + item.workPence,
+        0,
+      )}
+      data-van-eligible={String(manualVanEligible)}
+      data-runner-count={runnerQuestionCount}
+    >
       {form.cards.map((c) => (
         <li key={c.id}>{c.id}</li>
       ))}
@@ -290,6 +305,45 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/dashboard/questions", () => {
+  it("passes saved added costs and this year's van method into the shared review", async () => {
+    listVehicles.mockResolvedValue([
+      { id: "veh-1", label: "Van", kind: "van" },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "motor_method:veh-1",
+        kind: "motor_method",
+        vehicleId: "veh-1",
+        method: "actuals",
+      },
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 12000,
+          },
+        ],
+      },
+    ] as Answer[]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    render(
+      await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      }),
+    );
+    const review = screen.getByTestId("questions");
+    expect(review.dataset.manualTotal).toBe("12000");
+    expect(review.dataset.vanEligible).toBe("true");
+    expect(Number(review.dataset.runnerCount)).toBeGreaterThan(0);
+    expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
+  });
+
   it("404s while the customer dashboard is dark", async () => {
     flags.customerDashboardEnabled = false;
     await expect(
@@ -501,6 +555,59 @@ describe("/dashboard/questions", () => {
     expect(screen.getByTestId("questions").textContent).toContain(
       "additional_expenses",
     );
+  });
+
+  it("withholds authorisation and points to the added-cost correction when a saved van item becomes ineligible", async () => {
+    listAnswers.mockResolvedValue([
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Van repair",
+            group: "van",
+            category: "motor_and_fuel",
+            month: "2025-09",
+            workPence: 12000,
+          },
+        ],
+      },
+    ] as Answer[]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    render(
+      await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      }),
+    );
+    expect(
+      screen.getByText(/An added Van costs item no longer matches/),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: /correct the added cost/i })
+        .getAttribute("href"),
+    ).toBe("#manual-costs");
+    expect(
+      screen.queryByRole("button", { name: /Authorise this figure/ }),
+    ).toBeNull();
   });
 
   it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {

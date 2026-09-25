@@ -111,6 +111,8 @@ export interface ExpenseFormPageProps {
   vanPurchasePence?: number;
   manualVanEligible?: boolean;
   runnerQuestionCount?: number;
+  /** Development preview only: stores sample answers in the preview tab. */
+  onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -244,6 +246,7 @@ export function ExpenseFormPage({
   vanPurchasePence = 0,
   manualVanEligible = false,
   runnerQuestionCount = 0,
+  onSaveRequest,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -415,12 +418,16 @@ export function ExpenseFormPage({
   async function post(body: AnswersRequest) {
     setError(null);
     try {
-      const res = await fetch("/api/dashboard/answers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
+      const ok = onSaveRequest
+        ? await onSaveRequest(answersOf(body))
+        : (
+            await fetch("/api/dashboard/answers", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            })
+          ).ok;
+      if (!ok) {
         setError(
           "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
@@ -454,7 +461,7 @@ export function ExpenseFormPage({
       for (const key of saved) next.delete(key);
       return next;
     });
-    router.refresh();
+    if (!onSaveRequest) router.refresh();
     return true;
   }
 
@@ -874,33 +881,35 @@ export function ExpenseFormPage({
             )}
           </div>
           {anythingElseCard ? (
-            <ExpenseCardView
-              card={anythingElseCard}
-              values={valuesFor(anythingElseCard)}
-              onChange={(fieldId, value) =>
-                handleChange(anythingElseCard, fieldId, value)
-              }
-              onSave={(draft) => void handleSave(draft)}
-              onSavePair={(confirm, amount) =>
-                void handleSavePair(confirm, amount)
-              }
-              ledgerRows={ledgerRows}
-              ownership={ownership}
-              manualCostsControl={
-                <ManualCostsControl
-                  items={form.manualCosts}
-                  taxYear={form.taxYear}
-                  manualVanEligible={manualVanEligible}
-                  onSave={handleSave}
-                  onJumpToManualCost={(id) => {
-                    const item = form.manualCosts.find(
-                      (candidate) => candidate.id === id,
-                    );
-                    if (item) revealGroup(item.group, undefined, id);
-                  }}
-                />
-              }
-            />
+            <div id="manual-costs" className="scroll-mt-6">
+              <ExpenseCardView
+                card={anythingElseCard}
+                values={valuesFor(anythingElseCard)}
+                onChange={(fieldId, value) =>
+                  handleChange(anythingElseCard, fieldId, value)
+                }
+                onSave={(draft) => void handleSave(draft)}
+                onSavePair={(confirm, amount) =>
+                  void handleSavePair(confirm, amount)
+                }
+                ledgerRows={ledgerRows}
+                ownership={ownership}
+                manualCostsControl={
+                  <ManualCostsControl
+                    items={form.manualCosts}
+                    taxYear={form.taxYear}
+                    manualVanEligible={manualVanEligible}
+                    onSave={handleSave}
+                    onJumpToManualCost={(id) => {
+                      const item = form.manualCosts.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      if (item) revealGroup(item.group, undefined, id);
+                    }}
+                  />
+                }
+              />
+            </div>
           ) : null}
           {excludedCards.length ? (
             <Collapsible className="border-border bg-card rounded-2xl border p-5">

@@ -20,7 +20,7 @@ import type {
 
 const BAND_STYLE: Record<ReviewBand["id"], string> = {
   counted: "bg-primary",
-  waiting: "bg-amber-500",
+  waiting: "bg-chart-2",
   left_out: "bg-muted-foreground/35",
 };
 
@@ -243,7 +243,7 @@ export function ReviewSummaryRail({
                   className="hover:bg-muted flex w-full items-start gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
-                    className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${waiting ? "bg-amber-100 text-amber-900" : "bg-primary/20 text-foreground"}`}
+                    className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${waiting ? "bg-primary/30 text-foreground" : "bg-primary/20 text-foreground"}`}
                   >
                     {waiting || "✓"}
                   </span>

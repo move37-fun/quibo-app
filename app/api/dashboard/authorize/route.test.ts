@@ -624,6 +624,31 @@ describe("POST /api/dashboard/authorize", () => {
     expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
+  it("returns 409 without saving or charging when an added van cost no longer fits the vehicle answers", async () => {
+    state.answers = [
+      ...DEFAULT_ANSWERS,
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Van repair",
+            group: "van",
+            category: "motor_and_fuel",
+            month: "2025-09",
+            workPence: 12_000,
+          },
+        ],
+      },
+    ];
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("manual_van_cost_needs_correction");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
   it("refuses to authorise while uploaded statements are still unprocessed", async () => {
     // The statements exist and their expenses are missing from any figure
     // computed right now — authorising would charge for a return that

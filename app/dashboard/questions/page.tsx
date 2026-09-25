@@ -47,6 +47,7 @@ import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import { ManualVanCorrectionNotice } from "@/components/dashboard/ManualVanCorrectionNotice";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -66,6 +67,7 @@ import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { manualVanEligible } from "@/lib/expense-form/manual-costs";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type {
   JourneyKnowledge,
@@ -82,6 +84,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
+import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -100,12 +103,11 @@ export const dynamic = "force-dynamic";
  * into an unreadable ribbon. Gabriel, 10 Sep 2026: *"we can't read the
  * transaction's description, it reads as a column."*
  *
- * `max-w-3xl` (768px) gives the description real room while keeping the
- * question copy inside a readable measure. ⛔ Do not narrow this back without
- * also changing GroupLines' row layout — the two are load-bearing on each other.
+ * The review now has a main column and a summary rail, so the whole shell
+ * needs `max-w-6xl`. The question text itself remains in its own column.
  */
 const PAGE_SHELL =
-  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * The panel that stands in for the figure while `loadCaseProposals` reports
@@ -367,6 +369,10 @@ export default async function QuestionsPage({
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+  const canAddVanCost = manualVanEligible(
+    knownVehicles,
+    methodsFromAnswers(scopedAnswers),
+  );
   const vanSetup = vanSetupState(scopedAnswers, knownVehicles);
   const vanPurchasePence = vanPurchaseClaimPence(
     scopedAnswers,
@@ -499,6 +505,8 @@ export default async function QuestionsPage({
           form={expenseForm}
           ledgerRows={ledgerRows}
           presentation="review"
+          manualVanEligible={canAddVanCost}
+          runnerQuestionCount={surface.runnerQuestions.length}
           vanPurchasePence={vanPurchasePence}
           financeProvider={
             vanSetup.details?.onFinance
@@ -684,17 +692,22 @@ export default async function QuestionsPage({
           blockedFamilies={blockedFamilies}
           reviewHref={reviewHref}
         />
-        <Card>
-          <CardHeader>
-            <CardTitle>Nothing outstanding right now</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            <p>
-              You&apos;ve answered everything we&apos;ve asked so far.
-              We&apos;ll let you know if anything else comes up.
-            </p>
-          </CardContent>
-        </Card>
+        {figure.kind === "refused" &&
+        figure.refusal === "manual_van_cost_needs_correction" ? (
+          <ManualVanCorrectionNotice />
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Nothing outstanding right now</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              <p>
+                You&apos;ve answered everything we&apos;ve asked so far.
+                We&apos;ll let you know if anything else comes up.
+              </p>
+            </CardContent>
+          </Card>
+        )}
         {/* The branch that most needs both: this is where `recompute` REFUSED
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
@@ -769,6 +782,8 @@ export default async function QuestionsPage({
           form={expenseForm}
           ledgerRows={ledgerRows}
           presentation="review"
+          manualVanEligible={canAddVanCost}
+          runnerQuestionCount={surface.runnerQuestions.length}
           vanPurchasePence={vanPurchasePence}
           financeProvider={
             vanSetup.details?.onFinance
