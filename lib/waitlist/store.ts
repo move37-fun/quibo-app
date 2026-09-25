@@ -1,0 +1,263 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+export type WaitlistOffer =
+  | { kind: "none" }
+  | { kind: "member"; percent: 50 }
+  | { kind: "error" };
+
+export interface WaitlistCandidate {
+  id: string;
+  name: string;
+  mobile: string;
+  email: string;
+  declaredMonthlyPay: number | null;
+  noticeVersion: string;
+}
+
+export interface WaitlistSummary {
+  pending: number;
+  sending: number;
+  sent: number;
+  held: number;
+}
+
+export interface WaitlistStore {
+  enrollExisting(leadId: string, noticeVersion: string): Promise<boolean>;
+  offerFor(leadId: string): Promise<WaitlistOffer>;
+  claimBatch(limit: number): Promise<WaitlistCandidate[]>;
+  markSent(leadId: string, sid: string): Promise<boolean>;
+  markHeld(leadId: string, reason: string): Promise<void>;
+  releaseForRetry(leadId: string): Promise<boolean>;
+  confirmSentAfterReview(leadId: string, sid: string): Promise<boolean>;
+  summary(): Promise<WaitlistSummary>;
+}
+
+interface MemoryRow extends WaitlistCandidate {
+  status: "none" | "pending" | "sending" | "sent" | "held";
+  sid?: string;
+  holdReason?: string;
+}
+
+export class MemoryWaitlistStore implements WaitlistStore {
+  private rows = new Map<string, MemoryRow>();
+  seed(row: Omit<WaitlistCandidate, "noticeVersion">): void {
+    this.rows.set(row.id, { ...row, noticeVersion: "", status: "none" });
+  }
+  async enrollExisting(
+    leadId: string,
+    noticeVersion: string,
+  ): Promise<boolean> {
+    const row = this.rows.get(leadId);
+    if (!row || row.status !== "none") return false;
+    if (
+      [...this.rows.values()].some(
+        (other) =>
+          other.status !== "none" &&
+          other.email.trim().toLowerCase() === row.email.trim().toLowerCase(),
+      )
+    )
+      return false;
+    row.status = "pending";
+    row.noticeVersion = noticeVersion;
+    return true;
+  }
+  async offerFor(leadId: string): Promise<WaitlistOffer> {
+    return this.rows.get(leadId)?.status === "none" || !this.rows.has(leadId)
+      ? { kind: "none" }
+      : { kind: "member", percent: 50 };
+  }
+  async claimBatch(limit: number): Promise<WaitlistCandidate[]> {
+    const claimed = [...this.rows.values()]
+      .filter((row) => row.status === "pending")
+      .slice(0, Math.max(0, Math.min(20, limit)));
+    for (const row of claimed) row.status = "sending";
+    return claimed.map(
+      ({ id, name, mobile, email, declaredMonthlyPay, noticeVersion }) => ({
+        id,
+        name,
+        mobile,
+        email,
+        declaredMonthlyPay,
+        noticeVersion,
+      }),
+    );
+  }
+  async markSent(leadId: string, sid: string): Promise<boolean> {
+    const row = this.rows.get(leadId);
+    if (!row || row.status !== "sending") return false;
+    row.status = "sent";
+    row.sid = sid;
+    return true;
+  }
+  async markHeld(leadId: string, reason: string): Promise<void> {
+    const row = this.rows.get(leadId);
+    if (row?.status === "sending") {
+      row.status = "held";
+      row.holdReason = reason;
+    }
+  }
+  async releaseForRetry(leadId: string): Promise<boolean> {
+    const row = this.rows.get(leadId);
+    if (row?.status !== "held") return false;
+    row.status = "pending";
+    row.holdReason = undefined;
+    return true;
+  }
+  async confirmSentAfterReview(leadId: string, sid: string): Promise<boolean> {
+    const row = this.rows.get(leadId);
+    if (row?.status !== "held") return false;
+    row.status = "sent";
+    row.sid = sid;
+    return true;
+  }
+  async summary(): Promise<WaitlistSummary> {
+    const rows = [...this.rows.values()];
+    return {
+      pending: rows.filter((row) => row.status === "pending").length,
+      sending: rows.filter((row) => row.status === "sending").length,
+      sent: rows.filter((row) => row.status === "sent").length,
+      held: rows.filter((row) => row.status === "held").length,
+    };
+  }
+}
+
+export class SupabaseWaitlistStore implements WaitlistStore {
+  constructor(private readonly client: SupabaseClient) {}
+  async enrollExisting(
+    leadId: string,
+    noticeVersion: string,
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("leads")
+      .update({
+        waitlist_joined_at: new Date().toISOString(),
+        waitlist_notice_version: noticeVersion,
+        waitlist_discount_percent: 50,
+        waitlist_invite_status: "pending",
+      })
+      .eq("id", leadId)
+      .is("waitlist_joined_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      if (error.code === "23505") return false;
+      throw new Error("waitlist_enrollment_failed");
+    }
+    return Boolean(data);
+  }
+  async offerFor(leadId: string): Promise<WaitlistOffer> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("waitlist_joined_at,waitlist_discount_percent")
+      .eq("id", leadId)
+      .maybeSingle();
+    if (error) return { kind: "error" };
+    if (!data?.waitlist_joined_at) return { kind: "none" };
+    return data.waitlist_discount_percent === 50
+      ? { kind: "member", percent: 50 }
+      : { kind: "error" };
+  }
+  async claimBatch(limit: number): Promise<WaitlistCandidate[]> {
+    const { data, error } = await this.client.rpc(
+      "claim_waitlist_launch_batch",
+      { p_limit: Math.max(1, Math.min(20, Math.floor(limit))) },
+    );
+    if (error) throw new Error("waitlist_claim_failed");
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      name: String(row.name ?? ""),
+      mobile: String(row.mobile ?? ""),
+      email: String(row.email ?? ""),
+      declaredMonthlyPay:
+        row.declared_monthly_pay == null
+          ? null
+          : Number(row.declared_monthly_pay),
+      noticeVersion: String(row.waitlist_notice_version ?? ""),
+    }));
+  }
+  async markSent(leadId: string, sid: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("leads")
+      .update({
+        waitlist_invite_status: "sent",
+        waitlist_message_sid: sid,
+        waitlist_sent_at: new Date().toISOString(),
+        waitlist_hold_reason: null,
+      })
+      .eq("id", leadId)
+      .eq("waitlist_invite_status", "sending")
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error("waitlist_mark_sent_failed");
+    return Boolean(data);
+  }
+  async markHeld(leadId: string, reason: string): Promise<void> {
+    const { error } = await this.client
+      .from("leads")
+      .update({
+        waitlist_invite_status: "held",
+        waitlist_hold_reason: reason.slice(0, 120),
+      })
+      .eq("id", leadId)
+      .eq("waitlist_invite_status", "sending");
+    if (error) throw new Error("waitlist_mark_held_failed");
+  }
+  async releaseForRetry(leadId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("leads")
+      .update({
+        waitlist_invite_status: "pending",
+        waitlist_hold_reason: null,
+        waitlist_claimed_at: null,
+      })
+      .eq("id", leadId)
+      .eq("waitlist_invite_status", "held")
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error("waitlist_release_failed");
+    return Boolean(data);
+  }
+  async confirmSentAfterReview(leadId: string, sid: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("leads")
+      .update({
+        waitlist_invite_status: "sent",
+        waitlist_message_sid: sid,
+        waitlist_sent_at: new Date().toISOString(),
+        waitlist_hold_reason: null,
+      })
+      .eq("id", leadId)
+      .eq("waitlist_invite_status", "held")
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error("waitlist_confirm_failed");
+    return Boolean(data);
+  }
+  async summary(): Promise<WaitlistSummary> {
+    const states = ["pending", "sending", "sent", "held"] as const;
+    const counts = await Promise.all(
+      states.map((state) =>
+        this.client
+          .from("leads")
+          .select("id", { count: "exact", head: true })
+          .eq("waitlist_invite_status", state),
+      ),
+    );
+    if (counts.some(({ error }) => error))
+      throw new Error("waitlist_summary_failed");
+    return {
+      pending: counts[0].count ?? 0,
+      sending: counts[1].count ?? 0,
+      sent: counts[2].count ?? 0,
+      held: counts[3].count ?? 0,
+    };
+  }
+}
+
+const memoryWaitlistStore = new MemoryWaitlistStore();
+
+export function getWaitlistStore(): WaitlistStore {
+  const client = getServiceSupabase();
+  return client ? new SupabaseWaitlistStore(client) : memoryWaitlistStore;
+}

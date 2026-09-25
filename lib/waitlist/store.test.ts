@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { MemoryWaitlistStore } from "./store";
+
+describe("waitlist membership and invitations", () => {
+  it("enrols an existing lead exactly once and preserves the 50% offer", async () => {
+    const store = new MemoryWaitlistStore();
+    store.seed({
+      id: "lead_1",
+      name: "Pat Jones",
+      mobile: "+447700900001",
+      email: "Pat@Example.com",
+      declaredMonthlyPay: 3000,
+    });
+
+    expect(await store.enrollExisting("lead_1", "waitlist-2026-09-v1")).toBe(
+      true,
+    );
+    expect(await store.enrollExisting("lead_1", "waitlist-2026-09-v1")).toBe(
+      false,
+    );
+    expect(await store.offerFor("lead_1")).toEqual({
+      kind: "member",
+      percent: 50,
+    });
+    expect(await store.summary()).toEqual({
+      pending: 1,
+      sending: 0,
+      sent: 0,
+      held: 0,
+    });
+  });
+
+  it("claims pending leads once, records a confirmed send, and never reclaims it", async () => {
+    const store = new MemoryWaitlistStore();
+    store.seed({
+      id: "lead_2",
+      name: "Sam Jones",
+      mobile: "+447700900002",
+      email: "sam@example.com",
+      declaredMonthlyPay: 2500,
+    });
+    await store.enrollExisting("lead_2", "waitlist-2026-09-v1");
+
+    expect(await store.claimBatch(20)).toMatchObject([
+      {
+        id: "lead_2",
+        name: "Sam Jones",
+        mobile: "+447700900002",
+        email: "sam@example.com",
+        declaredMonthlyPay: 2500,
+      },
+    ]);
+    expect(await store.claimBatch(20)).toEqual([]);
+    expect(await store.markSent("lead_2", "SM123")).toBe(true);
+    expect(await store.markSent("lead_2", "SM456")).toBe(false);
+    expect(await store.claimBatch(20)).toEqual([]);
+    expect(await store.summary()).toEqual({
+      pending: 0,
+      sending: 0,
+      sent: 1,
+      held: 0,
+    });
+  });
+
+  it("holds an uncertain send until explicit staff review", async () => {
+    const store = new MemoryWaitlistStore();
+    store.seed({
+      id: "lead_3",
+      name: "Lee Jones",
+      mobile: "+447700900003",
+      email: "lee@example.com",
+      declaredMonthlyPay: 2000,
+    });
+    await store.enrollExisting("lead_3", "waitlist-2026-09-v1");
+
+    await store.markHeld("lead_3", "transport_uncertain");
+    expect(await store.summary()).toMatchObject({ pending: 1, held: 0 });
+    await store.claimBatch(1);
+    await store.markHeld("lead_3", "transport_uncertain");
+    expect(await store.claimBatch(1)).toEqual([]);
+    expect(await store.summary()).toMatchObject({ pending: 0, held: 1 });
+    expect(await store.releaseForRetry("lead_3")).toBe(true);
+    expect(await store.claimBatch(1)).toHaveLength(1);
+  });
+});
