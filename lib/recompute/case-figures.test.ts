@@ -115,6 +115,37 @@ function figureFrom(
 }
 
 describe("caseFigureFrom", () => {
+  it("refuses a saved manual van item if the known vehicle roster changed", () => {
+    const manual: Answer = {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Fuel",
+          group: "van",
+          category: "motor_and_fuel",
+          month: "2025-09",
+          workPence: 12_000,
+        },
+      ],
+    };
+    const out = figureFrom([
+      ...CASE_ANSWERS,
+      {
+        questionId: "motor_method:v1",
+        kind: "motor_method",
+        vehicleId: "v1",
+        method: "actuals",
+        businessMiles: null,
+      },
+      manual,
+    ]);
+    expect(out).toEqual({
+      kind: "refused",
+      refusal: "manual_van_cost_needs_correction",
+    });
+  });
   it("produces NO figure at all while a question is still outstanding", () => {
     // Turnover IS answered here, so a figure could have been computed — which
     // is the point. The outstanding question is the disposal one, and a

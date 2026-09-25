@@ -59,6 +59,8 @@ function result(
     outstandingCount: 0,
     expenses: {
       confirmedClaimsPence: box20 * 100,
+      manualCostsPence: 0,
+      manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
       useOfHomePence: null,

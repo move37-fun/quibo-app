@@ -261,7 +261,7 @@ export interface ExpenseForm {
   cards: readonly ExpenseCard[];
   /** Customer-entered work costs missing from statements, saved as one answer. */
   manualCosts: readonly ManualCostItem[];
-  /** Σ `claimablePence` over `ready_for_draft` cards ONLY. */
+  /** Σ `claimablePence` over ready cards plus saved manual work costs. */
   draftTotalPence: Pence;
   /**
    * Σ `possiblePence` over held cards. Displayed separately, NEVER added in.

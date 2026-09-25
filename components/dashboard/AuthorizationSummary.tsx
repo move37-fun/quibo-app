@@ -20,6 +20,10 @@ import {
   type ExpenseCategoryId,
 } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import {
+  manualCostMonthLabel,
+  REVIEW_COST_GROUPS,
+} from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
@@ -603,7 +607,9 @@ export function AuthorizationSummary({
             and no allowances previously got "What makes up this figure" over
             nothing at all — which reads as a broken control rather than an
             empty list. */}
-        {(categoryRows.length > 0 || allowances.length > 0) && (
+        {(categoryRows.length > 0 ||
+          allowances.length > 0 ||
+          result.expenses.manualCostsPence > 0) && (
           <div className="flex flex-col gap-4">
             <h3 className="font-medium">Your expenses by category</h3>
             {categoryRows.map((row) => (
@@ -686,6 +692,46 @@ export function AuthorizationSummary({
                 </Collapsible>
               </div>
             ))}
+            {result.expenses.manualCostsPence > 0 && (
+              <Collapsible
+                data-slot="manual-cost-summary"
+                className="border-border border-b pb-3"
+              >
+                <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 text-left">
+                  <span className="font-medium">Added by you</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatPence(result.expenses.manualCostsPence)}
+                  </span>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="space-y-3 pt-3">
+                  <p className="text-sm text-muted-foreground">
+                    You told us these were work costs missing from your
+                    statements.
+                  </p>
+                  {result.expenses.manualCosts.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex justify-between gap-4 text-sm"
+                    >
+                      <div>
+                        <p>{item.label}</p>
+                        <p className="text-muted-foreground">
+                          {
+                            REVIEW_COST_GROUPS.find(
+                              (group) => group.id === item.group,
+                            )?.label
+                          }{" "}
+                          · {manualCostMonthLabel(item.month)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 tabular-nums">
+                        {formatPence(item.workPence)}
+                      </span>
+                    </div>
+                  ))}
+                </CollapsibleContent>
+              </Collapsible>
+            )}
             {/* Flat rows, no disclosure: these have no payment lines to expand.
                 Listed AFTER the merchant claims so the order reads the way the
                 total is built. */}

@@ -26,6 +26,7 @@ import {
   MAX_MANUAL_LABEL_LENGTH,
   MAX_MANUAL_TOTAL_PENCE,
   type ManualCostItem,
+  manualCostMonthLabel,
   manualCostTotal,
   REVIEW_COST_GROUPS,
   type ReviewCostGroupId,
@@ -59,11 +60,6 @@ function monthsForTaxYear(
       label: `${MONTH_NAMES[month - 1]} ${year}`,
     };
   });
-}
-
-function monthLabel(month: string): string {
-  const [year, number] = month.split("-");
-  return `${MONTH_NAMES[Number(number) - 1] ?? month} ${year}`;
 }
 
 type SortColumn = "name" | "group" | "month" | "amount";
@@ -422,7 +418,7 @@ export function ManualCostsControl({
                     </Select>
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {monthLabel(item.month)}
+                    {manualCostMonthLabel(item.month)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatPence(item.workPence)}

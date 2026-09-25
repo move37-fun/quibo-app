@@ -28,7 +28,7 @@ import {
   exclusionReasonFor,
 } from "./exclusion-reason";
 import { fieldsFor } from "./fields";
-import { manualCostsFromAnswers } from "./manual-costs";
+import { manualCostsFromAnswers, manualCostTotal } from "./manual-costs";
 import { matchSubsistenceSuppression } from "./matchers";
 import {
   applyWorkUse,
@@ -1393,11 +1393,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     lines: [],
   });
 
-  const draftTotalPence = cards.reduce(
-    (sum, c) =>
-      sum + (c.status === "ready_for_draft" ? (c.claimablePence ?? 0) : 0),
-    0,
-  );
+  const draftTotalPence =
+    manualCostTotal(manualCosts) +
+    cards.reduce(
+      (sum, c) =>
+        sum + (c.status === "ready_for_draft" ? (c.claimablePence ?? 0) : 0),
+      0,
+    );
   const heldTotalPence = cards.reduce(
     (sum, c) =>
       sum +

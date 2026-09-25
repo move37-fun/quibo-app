@@ -1368,6 +1368,8 @@ describe("buildExpenseForm", () => {
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "additional_expenses");
+    expect(form.manualCosts).toHaveLength(1);
+    expect(form.draftTotalPence).toBe(4_500);
     const fields = card?.fields ?? [];
     expect(fields.find((f) => f.id === "items")?.answer).toEqual({
       kind: "items",

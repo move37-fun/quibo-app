@@ -55,6 +55,26 @@ export const MAX_MANUAL_ITEM_PENCE = 100_000_000;
 export const MAX_MANUAL_TOTAL_PENCE = 100_000_000;
 export const MAX_MANUAL_LABEL_LENGTH = 120;
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+export function manualCostMonthLabel(month: string): string {
+  const [year, number] = month.split("-");
+  return `${MONTH_NAMES[Number(number) - 1] ?? month} ${year}`;
+}
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

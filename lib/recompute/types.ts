@@ -12,6 +12,7 @@ import type { AllowanceTreatment } from "@/config/capital-allowances";
 import type { DisposalWithheldReason } from "@/config/disposal";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
@@ -63,6 +64,7 @@ export type WithheldReason =
 export type RecomputeRefusal =
   | "unsupported_tax_year"
   | "missing_turnover"
+  | "manual_van_cost_needs_correction"
   /**
    * A region we hold no signed-off band table for — Scotland today.
    *
@@ -128,6 +130,10 @@ export interface RecomputeInput {
 export interface ExpenseComponents {
   /** Σ claimablePence over every ConfirmedClaim. */
   confirmedClaimsPence: Pence;
+  /** Saved work costs missing from the statements, declared by the customer. */
+  manualCostsPence: Pence;
+  /** Itemisation and customer-assertion evidence for that component. */
+  manualCosts: readonly ManualCostItem[];
   /** Vehicle costs the statement never saw. Only claimable on ACTUALS. */
   missingVehiclePence: Pence;
   /** Outright van purchase bought in this tax year, after the van's work share. Optional on older saved return snapshots. */
