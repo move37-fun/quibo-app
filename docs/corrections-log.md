@@ -11,6 +11,8 @@ current claim and this is the history behind it.
 
 ## Full entries, as they stood on 7 Sep 2026
 
+- **Waitlist visual system drift (25 Sep 2026).** Gabriel reviewed the first waitlist page and found its inputs, buttons, colours and overall page styling inconsistent with the existing calculator. The implementation had recreated the monthly pay form with native elements and custom heights, built a second contact form without the app's shared `TextField` or `Checkbox`, and added separate header, footer, FAQ and step layouts. This created a visual break exactly at the Facebook ad's lead capture point, and duplicated the calculator's input validation. The revision mounts the existing calculator `InputStep` with its schema, uses shared shadcn form controls for the separate waitlist capture flow, and composes the site's Navbar, Footer, Card, Badge, HowItWorks and FaqSection. The original calculator form remains untouched. Future campaign pages should start by locating the established components and extend them only for campaign-specific copy or route restrictions. Current operational rule: [design-system.md](../.claude/rules/design-system.md).
+
 
 A running list of mistakes to not repeat. **Append whenever a correction is given**, each as
 a tight **Trap → why it silently breaks → do instead** entry (the shape below).

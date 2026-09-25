@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("identifies an invalid phone before posting the waitlist form", () => {
+it("identifies an invalid phone before posting the waitlist form", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   render(
@@ -23,7 +23,10 @@ it("identifies an invalid phone before posting the waitlist form", () => {
   fireEvent.change(screen.getByLabelText("Email address"), {
     target: { value: "alex@example.com" },
   });
+  fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: /save my place/i }));
-  expect(screen.getByRole("alert").textContent).toMatch(/valid phone number/i);
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /valid phone number/i,
+  );
   expect(fetchMock).not.toHaveBeenCalled();
 });

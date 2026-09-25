@@ -1,8 +1,52 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
+import { TextField } from "@/components/forms/TextField";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+} from "@/components/ui/field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
 import { WAITLIST_WHATSAPP_NOTICE } from "@/config/consent-statements";
 import { normalizeE164 } from "@/lib/admin/phone";
+
+const captureSchema = z.object({
+  name: z.string().trim().min(1, "Please enter your name."),
+  mobile: z
+    .string()
+    .trim()
+    .refine((value) => normalizeE164(value) !== null, {
+      message: "Enter a valid phone number for your WhatsApp link.",
+    }),
+  email: z
+    .string()
+    .trim()
+    .refine((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), {
+      message: "Please enter a valid email address.",
+    }),
+  consent: z.boolean().refine((value) => value === true, {
+    message: "Please tick the box so we can get back to you.",
+  }),
+});
+
+type CaptureValues = z.infer<typeof captureSchema>;
 
 export function WaitlistCapture({
   monthlyPay,
@@ -20,26 +64,16 @@ export function WaitlistCapture({
   onBack: () => void;
   onDone: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [mobile, setMobile] = useState("");
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [phoneError, setPhoneError] = useState("");
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  const phoneRef = useRef<HTMLInputElement>(null);
+  const form = useForm<CaptureValues>({
+    resolver: zodResolver(captureSchema),
+    shouldFocusError: false,
+    defaultValues: { name: "", mobile: "", email: "", consent: false },
+  });
+  const [serverError, setServerError] = useState<string | null>(null);
+  const consentGiven = form.watch("consent");
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    if (!normalizeE164(mobile)) {
-      setPhoneError("Enter a valid phone number for your WhatsApp link.");
-      phoneRef.current?.focus();
-      return;
-    }
-    setPhoneError("");
-    setBusy(true);
-    setError("");
+  async function onSubmit(values: CaptureValues) {
+    setServerError(null);
     try {
       const ref = new URLSearchParams(window.location.search)
         .get("ref")
@@ -48,9 +82,10 @@ export function WaitlistCapture({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          mobile,
-          email,
+          name: values.name,
+          mobile: values.mobile,
+          email: values.email,
+          consent: values.consent,
           monthlyPay,
           estimateInputs,
           ref,
@@ -59,129 +94,117 @@ export function WaitlistCapture({
       if (!response.ok) throw new Error("capture_failed");
       onDone();
     } catch {
-      setError(
+      setServerError(
         "We couldn't save your place. Please check your details and try again.",
       );
-      requestAnimationFrame(() => errorRef.current?.focus());
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="space-y-5"
-      aria-label="Join the Quibo waitlist"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-            One last step
-          </p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight">
-            Save your place
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-sm font-medium underline underline-offset-4"
-        >
-          Edit estimate
-        </button>
-      </div>
-      <p className="rounded-lg bg-primary/10 px-4 py-3 text-sm leading-relaxed">
-        Join the waitlist and get{" "}
-        <strong>50% off the launch price once pricing is announced.</strong>
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-medium">
-          Full name
-          <input
-            required
-            autoComplete="name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="mt-2 block h-12 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </label>
-        <label className="block text-sm font-medium">
-          Phone number
-          <input
-            ref={phoneRef}
-            required
-            type="tel"
-            autoComplete="tel"
-            inputMode="tel"
-            value={mobile}
-            onChange={(event) => {
-              setMobile(event.target.value);
-              setPhoneError("");
-            }}
-            aria-invalid={phoneError ? true : undefined}
-            aria-describedby={phoneError ? "waitlist-phone-error" : undefined}
-            className="mt-2 block h-12 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </label>
-        {phoneError && (
-          <p
-            id="waitlist-phone-error"
-            role="alert"
-            className="text-sm text-destructive"
-          >
-            {phoneError}
-          </p>
-        )}
-      </div>
-      <label className="block text-sm font-medium">
-        Email address
-        <input
-          required
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className="mt-2 block h-12 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </label>
-      <p className="text-sm text-muted-foreground">
-        Monthly pay after CIS:{" "}
-        <strong className="text-foreground">
-          £{monthlyPay.toLocaleString("en-GB")}
-        </strong>
-      </p>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {WAITLIST_WHATSAPP_NOTICE.text} Read our{" "}
-        <a href="/privacy" className="underline underline-offset-2">
-          privacy notice
-        </a>{" "}
-        and{" "}
-        <a href="/cookie-policy" className="underline underline-offset-2">
-          cookie notice
-        </a>
-        .
-      </p>
-      {error && (
-        <p
-          ref={errorRef}
-          tabIndex={-1}
-          role="alert"
-          className="text-sm text-destructive"
-        >
-          {error}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={busy}
-        className="flex h-12 w-full items-center justify-center rounded-lg bg-primary px-5 text-base font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        aria-label="Join the Quibo waitlist"
       >
-        {busy ? "Saving your place…" : "Save my place"}
-      </button>
-      <p className="text-center text-xs text-muted-foreground">
-        Free to join. No card or payment now.
-      </p>
-    </form>
+        <FormErrorSummary className="mb-4" />
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-bold">Save your place</h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Get 50% off the launch price once pricing is announced.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="subtle-link"
+            className="w-auto"
+            onClick={onBack}
+          >
+            Edit estimate
+          </Button>
+        </div>
+        <FieldGroup className="mt-4">
+          <TextField
+            control={form.control}
+            name="name"
+            label="Full name"
+            placeholder="e.g. John Smith"
+            autoComplete="name"
+          />
+          <TextField
+            control={form.control}
+            name="mobile"
+            label="Phone number"
+            placeholder="e.g. 07700 900123"
+            inputMode="tel"
+            autoComplete="tel"
+          />
+          <TextField
+            control={form.control}
+            name="email"
+            label="Email address"
+            placeholder="e.g. you@example.com"
+            inputMode="email"
+            autoComplete="email"
+          />
+        </FieldGroup>
+        <p className="text-muted-foreground mt-4 text-sm">
+          Monthly pay after CIS:{" "}
+          <strong className="text-foreground">
+            £{monthlyPay.toLocaleString("en-GB")}
+          </strong>
+        </p>
+        <FormField
+          control={form.control}
+          name="consent"
+          render={({ field }) => (
+            <FormItem orientation="horizontal" className="mt-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(value) => field.onChange(value === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
+                  {WAITLIST_WHATSAPP_NOTICE.text}
+                </FormLabel>
+                <FieldDescription>
+                  See our{" "}
+                  <Link
+                    href="/privacy"
+                    className="underline underline-offset-4"
+                  >
+                    Privacy Policy
+                  </Link>{" "}
+                  for what we do with your details.
+                </FieldDescription>
+                <FormMessage />
+              </FieldContent>
+            </FormItem>
+          )}
+        />
+        {serverError && (
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
+        )}
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting || !consentGiven}
+          className="mt-5 w-full"
+        >
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Saving your place…
+            </>
+          ) : (
+            "Save my place"
+          )}
+        </Button>
+        <p className="text-muted-foreground mt-3 text-center text-xs">
+          Free to join. No card or payment now.
+        </p>
+      </form>
+    </Form>
   );
 }
