@@ -14,6 +14,9 @@ export interface AppEnv {
   WAITLIST_ONLY_MODE?: string;
   WAITLIST_HOME_ENABLED?: string;
   WAITLIST_SIGNUP_CLOSED?: string;
+  /** Server-side Meta Conversions API credentials; the token is a Worker secret. */
+  META_PIXEL_ID?: string;
+  META_CAPI_ACCESS_TOKEN?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */

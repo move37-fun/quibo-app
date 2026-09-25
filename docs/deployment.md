@@ -32,12 +32,22 @@ back to an in-memory stub (handy for local dev/tests).
 | `CIS_OPS_TOKEN`               | Cloudflare secret (`wrangler secret put`)       | **yes** |
 | `PAPER_POST_FLOW_ENABLED`     | `vars` per env in `wrangler.jsonc`              | no      |
 | `FILE_HELP_PREVIEW_ENABLED`   | `vars` per env in `wrangler.jsonc`              | no      |
+| `META_PIXEL_ID`               | `vars` per env in `wrangler.jsonc`              | no      |
+| `META_CAPI_ACCESS_TOKEN`      | Cloudflare secret (`wrangler secret put`)       | **yes** |
 
 `BASE_URL` is the absolute site origin (no trailing slash) used to build CIS upload
 links. `SUPABASE_PII_ENCRYPTION_KEY` is the pgcrypto symmetric key that encrypts UTR /
 NI at rest — **rotating it makes existing ciphertext undecryptable** (keep the old key
 or re-encrypt). `CIS_OPS_TOKEN` gates the ops-only "mint an upload link" endpoint
 (`POST /api/cis-documents/link`, `Authorization: Bearer <token>`).
+
+New waitlist signups record one server-side `waitlist_joined` event. If the browser has
+accepted analytics and advertising cookies and has a valid `_fbp` cookie, the server
+can also send a bare Meta Conversions API `Lead` event. Configure `META_PIXEL_ID` and
+the `META_CAPI_ACCESS_TOKEN` Worker secret for the relevant environment; without
+both, signup and first-party measurement still work, but Meta receives no server
+conversion. No name, phone number, email, income, estimate or private link is sent
+in this event.
 
 ### Filing-flow gates
 

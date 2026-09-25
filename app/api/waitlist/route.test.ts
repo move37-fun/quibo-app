@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { enroll, homeEnabled, closed } = vi.hoisted(() => ({
-  enroll: vi.fn(),
-  homeEnabled: vi.fn(),
-  closed: vi.fn(),
-}));
+const { enroll, homeEnabled, closed, record, meta, tracking } = vi.hoisted(
+  () => ({
+    enroll: vi.fn(),
+    homeEnabled: vi.fn(),
+    closed: vi.fn(),
+    record: vi.fn(),
+    meta: vi.fn(),
+    tracking: vi.fn(),
+  }),
+);
 vi.mock("@/lib/waitlist/enroll", async () => ({
   parseWaitlistRequest: (body: unknown) => body,
   enrollWaitlist: enroll,
@@ -12,6 +17,11 @@ vi.mock("@/lib/waitlist/enroll", async () => ({
 vi.mock("@/config/waitlist", () => ({
   waitlistHomepageEnabled: homeEnabled,
   waitlistSignupClosed: closed,
+}));
+vi.mock("@/lib/waitlist/analytics", () => ({
+  recordWaitlistJoined: record,
+  sendMetaLead: meta,
+  trackingForRequest: tracking,
 }));
 
 import { POST } from "./route";
@@ -22,6 +32,10 @@ describe("POST /api/waitlist", () => {
     homeEnabled.mockReturnValue(true);
     closed.mockReturnValue(false);
     enroll.mockResolvedValue({ newMembership: true, leadId: "private-id" });
+    tracking.mockReturnValue({
+      consentAnalytics: false,
+      sessionId: "server:waitlist-join",
+    });
   });
   it("returns one generic success body for new and repeat membership", async () => {
     const request = () =>
@@ -41,6 +55,13 @@ describe("POST /api/waitlist", () => {
     expect(repeat.status).toBe(200);
     expect(await first.json()).toEqual({ ok: true });
     expect(await repeat.json()).toEqual({ ok: true });
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith({
+      leadId: "private-id",
+      consentAnalytics: false,
+      sessionId: "server:waitlist-join",
+    });
+    expect(meta).not.toHaveBeenCalled();
   });
   it("closes signup after launch", async () => {
     closed.mockReturnValue(true);
