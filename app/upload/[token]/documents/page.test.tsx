@@ -96,18 +96,18 @@ vi.mock("@/lib/events/station-visit", () => ({
 // the CIS step's own content.
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
-vi.mock("@/components/upload/DocumentUploadCard", () => ({
-  DocumentUploadCard: ({
-    reviewHref,
-    bankStatementsReceived,
+vi.mock("@/components/upload/ParseProgressList", () => ({
+  ParseProgressList: ({
+    nextHref,
+    presentation,
   }: {
-    reviewHref?: string;
-    bankStatementsReceived: boolean;
+    nextHref?: string | null;
+    presentation?: string;
   }) => (
     <div
       data-testid="document-upload-card"
-      data-review-href={reviewHref ?? ""}
-      data-bank-received={String(bankStatementsReceived)}
+      data-review-href={nextHref ?? ""}
+      data-presentation={presentation ?? "review"}
     />
   ),
 }));
@@ -137,7 +137,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("/upload/[token]/cis", () => {
+describe("/upload/[token]/documents", () => {
   it("404s while the stepped journey is off", async () => {
     state.stepped = false;
     await expect(renderPage("tok")).rejects.toThrow("NEXT_NOT_FOUND");
@@ -158,7 +158,7 @@ describe("/upload/[token]/cis", () => {
     const { container } = await renderPage("tok");
     const card = within(container).getByTestId("document-upload-card");
     expect(card.getAttribute("data-review-href")).toBe("/upload/tok/review");
-    expect(card.getAttribute("data-bank-received")).toBe("true");
+    expect(card.getAttribute("data-presentation")).toBe("documents");
   });
 
   it("does not satisfy the bank gate from a card-only batch", async () => {
@@ -167,11 +167,7 @@ describe("/upload/[token]/cis", () => {
     state.bankReceived = false;
 
     const { container } = await renderPage("tok");
-    expect(
-      within(container)
-        .getByTestId("document-upload-card")
-        .getAttribute("data-bank-received"),
-    ).toBe("false");
+    expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
   /**

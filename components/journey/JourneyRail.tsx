@@ -45,10 +45,8 @@ import { type JourneyRailModel, journeyCaption } from "@/lib/journey/stations";
  * a document navigation.
  *
  * THE ANCHOR WRAPS BOTH the indicator and the title, where the old markup
- * linked the label alone. A 32px target beside an already-underlined word is
- * the easier thing to hit on a phone, and the accessible name is unchanged
- * because the indicator's tick is `aria-hidden` and its number is part of the
- * step's own name either way.
+ * linked the label alone. The whole step is clickable, while only its title is
+ * underlined so the indicator number keeps its clean appearance.
  */
 function StationBody({
   entry,
@@ -60,17 +58,19 @@ function StationBody({
   const inner = (
     <>
       <StepperIndicator state={entry.state}>{position}</StepperIndicator>
-      <StepperTitle state={entry.state}>{entry.label}</StepperTitle>
+      <StepperTitle
+        state={entry.state}
+        className={entry.nav ? "underline underline-offset-2" : undefined}
+      >
+        {entry.label}
+      </StepperTitle>
     </>
   );
 
   if (!entry.nav) return inner;
 
   return (
-    <a
-      href={entry.nav.href}
-      className="flex flex-col items-start gap-2.5 underline underline-offset-2"
-    >
+    <a href={entry.nav.href} className="flex flex-col items-start gap-2.5">
       {inner}
     </a>
   );

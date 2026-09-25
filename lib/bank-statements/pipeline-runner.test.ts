@@ -1,3 +1,19 @@
+vi.mock("./customer-processing", () => ({
+  readCustomerProcessing: async () => ({
+    retries: [],
+    readingIndices: [],
+    live: false,
+    attemptCount: 0,
+    sortingActive: false,
+    queueState: null,
+  }),
+  statusesWithRequestedRetries: (statuses: unknown) => statuses,
+}));
+vi.mock("./pipeline-queue", () => ({
+  preparePipelineDispatch: async () => ({ kind: "ready" }),
+  retirePipelineBatch: async () => {},
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_CHAIN_DEPTH,
@@ -173,7 +189,7 @@ beforeEach(() => {
   });
   h.countPipelineClaims.mockResolvedValue({
     stepsForBatch: 0,
-    batchesForLeadToday: 0,
+    stepsForLeadToday: 0,
     stepsToday: 0,
   });
   h.expireStalePipelineClaims.mockResolvedValue(undefined);
@@ -250,30 +266,21 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("stops without transmitting when the caps are exceeded", async () => {
-    h.countPipelineClaims.mockResolvedValue({
-      stepsForBatch: MAX_PIPELINE_STEPS_PER_BATCH,
-      batchesForLeadToday: 0,
-      stepsToday: 0,
+  it("stops without transmitting when the atomic reservation pauses the batch", async () => {
+    h.claimPipelineStep.mockResolvedValue({
+      kind: "paused",
+      retryAt: "2026-09-25T12:00:00Z",
     });
-
     await advancePipeline({ batchId: BATCH, hop: 0 });
-
-    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("stops and alerts when the counts cannot be read, rather than assuming zero", async () => {
-    // Counting a failed read as zero would disable every ceiling exactly when the
-    // database is unhealthy — the moment a loop is most likely. And with the
-    // operator click removed, a customer stalled here has nobody told unless this
-    // alerts — the reason code was already named in lib/ops/notify.ts's header for
-    // a call that was never made until now.
-    h.countPipelineClaims.mockResolvedValue(null);
-
+  it("stops when the atomic reservation is unavailable", async () => {
+    h.claimPipelineStep.mockResolvedValue({ kind: "unavailable" });
     await advancePipeline({ batchId: BATCH, hop: 0 });
-
-    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
     expect(h.fetch).not.toHaveBeenCalled();
   });

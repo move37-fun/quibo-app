@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
 
@@ -128,33 +129,36 @@ export function CisTaxReview({ token }: { token: string }) {
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <label className="text-sm">
-          Gross income (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
+        <div className="text-sm">
+          <label htmlFor="cis-gross-pence">Gross income (pence)</label>
+          <Input
+            id="cis-gross-pence"
+            className="mt-1"
             inputMode="numeric"
             value={gross}
             onChange={(event) => setGross(event.target.value)}
           />
-        </label>
-        <label className="text-sm">
-          CIS deducted (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
+        </div>
+        <div className="text-sm">
+          <label htmlFor="cis-deducted-pence">CIS deducted (pence)</label>
+          <Input
+            id="cis-deducted-pence"
+            className="mt-1"
             inputMode="numeric"
             value={deducted}
             onChange={(event) => setDeducted(event.target.value)}
           />
-        </label>
-        <label className="text-sm">
-          Materials shown (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
+        </div>
+        <div className="text-sm">
+          <label htmlFor="cis-materials-pence">Materials shown (pence)</label>
+          <Input
+            id="cis-materials-pence"
+            className="mt-1"
             inputMode="numeric"
             value={materials}
             onChange={(event) => setMaterials(event.target.value)}
           />
-        </label>
+        </div>
       </div>
       {/* htmlFor rather than a wrapping `<label>`: Base UI's Checkbox renders
           a `<button role="checkbox">`, which a wrapping label cannot forward a

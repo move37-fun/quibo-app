@@ -19,6 +19,7 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { Answer } from "@/lib/live-questions/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
@@ -1032,9 +1033,9 @@ describe("ExpenseFormPage — excluded cards", () => {
     await userEvent.click(screen.getByText(/Not counted as expenses/));
 
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("That's not what this was"),
-      "materials",
+      "Materials",
     );
 
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);

@@ -16,6 +16,18 @@ import type { UploadFile } from "@/lib/uploads/files";
 vi.mock("./pipeline-kickoff", () => ({
   kickOffStatementPipeline: vi.fn(async () => undefined),
 }));
+vi.mock("@/lib/uploads/duplicates", () => ({
+  prepareUniqueFiles: async (
+    _client: unknown,
+    _leadId: string,
+    files: UploadFile[],
+  ) => ({
+    ok: true,
+    files: files.map((file) => ({ ...file, sha256: "fixture-sha256" })),
+    duplicates: [],
+  }),
+  removeRejectedFiles: async () => undefined,
+}));
 
 import { kickOffStatementPipeline } from "./pipeline-kickoff";
 import {
@@ -23,6 +35,15 @@ import {
   type SubmitStatementsInput,
   SupabaseBankStatementStore,
 } from "./store";
+
+const commitResult = (args: { p_target_id: string; p_files: unknown[] }) => ({
+  data: {
+    id: args.p_target_id,
+    acceptedCount: args.p_files.length,
+    duplicates: [],
+  },
+  error: null,
+});
 
 const pdf = (over: Partial<UploadFile> = {}): UploadFile => ({
   name: "statement.pdf",
@@ -151,6 +172,20 @@ function fakeClient(opts: {
             ? { error: { message: "upload failed" } }
             : { error: null },
       }),
+    },
+    rpc: async (
+      _functionName: string,
+      args: {
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = { ...args.p_metadata, files: args.p_files };
+      return opts.insertError
+        ? { data: null, error: { message: "insert failed" } }
+        : commitResult(args);
     },
   } as unknown as SupabaseClient;
 }
@@ -345,6 +380,23 @@ function uploadCapturingFakeClient(opts: {
   captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: {
+        p_lead_id: string;
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = {
+          lead_id: args.p_lead_id,
+          ...args.p_metadata,
+          files: args.p_files,
+        };
+      return commitResult(args);
+    },
     from(table: string) {
       if (table === "leads") {
         return {
@@ -458,6 +510,23 @@ function tokenFakeClient(opts: {
   captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: {
+        p_lead_id: string;
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = {
+          lead_id: args.p_lead_id,
+          ...args.p_metadata,
+          files: args.p_files,
+        };
+      return commitResult(args);
+    },
     from(table: string) {
       if (table === "cis_documents") {
         return {
@@ -915,6 +984,10 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
  */
 function doorFakeClient(): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: { p_target_id: string; p_files: unknown[] },
+    ) => commitResult(args),
     from(table: string) {
       if (table === "leads") {
         return {

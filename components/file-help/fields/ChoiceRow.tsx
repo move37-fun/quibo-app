@@ -7,10 +7,8 @@ import {
   FormItem,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 /**
  * The sentinel for "not answered yet". Must stay distinguishable from a real answer:
@@ -29,7 +27,7 @@ export const YES_NO_OPTIONS = [
 ] as const;
 
 /**
- * One question rendered as a row: the question on the left, a segmented control on the
+ * One question rendered as a row: the question on the left, a radio group on the
  * right, separated from its neighbours by a hairline. Below `sm` the control drops
  * beneath the question and goes full width.
  *
@@ -64,7 +62,7 @@ function ChoiceRow<TFieldValues extends FieldValues>({
       name={name}
       render={({ field }) => (
         // `sm:*:w-auto` is load-bearing: Field's default vertical orientation sets
-        // `*:w-full` on every child, which would stretch the segmented control across
+        // `*:w-full` on every child, which would stretch the radio group across
         // the row and make `justify-between` a no-op. Field also ships a `responsive`
         // orientation, but its breakpoints are container queries scoped to
         // `@container/field-group`, so it only works inside a FieldGroup — a viewport
@@ -83,7 +81,7 @@ function ChoiceRow<TFieldValues extends FieldValues>({
             <FormMessage />
           </div>
           <FormControl>
-            <SegmentedRadio
+            <RadioGroup
               // Registered with react-hook-form so `setFocus`/`shouldFocusError` can
               // reach this question — an unanswered one is the single most likely
               // reason a submit fails on this form, and without a ref focus could
@@ -116,18 +114,23 @@ function ChoiceRow<TFieldValues extends FieldValues>({
               // handler behind an invisible bubble — the form would silently do nothing
               // on click. aria-required announces the obligation with none of that.
               aria-required="true"
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
               value={field.value || null}
               // Base UI clears to null; the schema works in strings, so map it back.
               onValueChange={(value) =>
                 field.onChange(value ?? CHOICE_UNANSWERED)
               }
             >
-              {options.map((option) => (
-                <SegmentedRadioItem key={option.value} value={option.value}>
-                  {option.label}
-                </SegmentedRadioItem>
-              ))}
-            </SegmentedRadio>
+              {options.map((option) => {
+                const optionId = `${String(name)}-${option.value}`;
+                return (
+                  <div key={option.value} className="flex items-center gap-2">
+                    <RadioGroupItem id={optionId} value={option.value} />
+                    <Label htmlFor={optionId}>{option.label}</Label>
+                  </div>
+                );
+              })}
+            </RadioGroup>
           </FormControl>
         </FormItem>
       )}

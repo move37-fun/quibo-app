@@ -19,6 +19,7 @@ export type ParseFailureReason =
   | "unreadable_pages"
   | "figures_missing"
   | "does_not_add_up"
+  | "ai_response"
   | "wrong_document"
   | "generic";
 
@@ -36,7 +37,8 @@ const REASON_FOR: Record<string, ParseFailureReason> = {
   missing_balances: "figures_missing",
   balance_mismatch: "does_not_add_up",
   declared_unreadable: "unreadable_pages",
-  invalid_response: "wrong_document",
+  invalid_response: "ai_response",
+  source_mismatch: "wrong_document",
   file_unavailable: "generic",
   transport_failed: "generic",
 };

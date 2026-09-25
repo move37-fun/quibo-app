@@ -43,10 +43,15 @@ import {
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type {
   VehicleFinanceType,
   VehicleOwnerOption,
@@ -73,8 +78,7 @@ import {
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
-import { cn } from "@/lib/utils";
-import { CategoryOptions } from "./CategoryOptions";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { GroupLines } from "./GroupLines";
 
 export interface QuestionRunnerProps {
@@ -92,16 +96,6 @@ export interface QuestionRunnerProps {
    */
   onAnswer: (answer: AnswerDraft) => Promise<boolean>;
 }
-
-/** A native `<select>` styled to match `Input` — see the module doc for why a
- * native element rather than the Base UI `Select` is used here: Base UI's
- * popup positions itself through Floating UI, which needs real layout
- * measurements jsdom does not provide, making it the flakiest thing to test
- * in this whole runner. A native `<select>` is fully keyboard/touch
- * accessible on its own and needs no such measurement. */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
 
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
@@ -759,14 +753,21 @@ function VehicleRosterQuestion({
       <CardContent className="flex flex-col gap-5">
         <div>
           <p className="mb-2 text-sm font-medium">Do you use a van for work?</p>
-          <SegmentedRadio
+          <RadioGroup
             aria-label="Do you use a van for work?"
             value={usesVan === null ? null : usesVan ? "yes" : "no"}
             onValueChange={(value) => setUsesVan(value === "yes")}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2"
           >
-            <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-            <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          </SegmentedRadio>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="question-van-yes" value="yes" />
+              <Label htmlFor="question-van-yes">Yes</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="question-van-no" value="no" />
+              <Label htmlFor="question-van-no">No</Label>
+            </div>
+          </RadioGroup>
         </div>
         {usesVan ? (
           <div>
@@ -1413,14 +1414,21 @@ function DisposalProceedsQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <SegmentedRadio
+        <RadioGroup
           aria-label="Did you sell any tools, plant or equipment this year?"
           value={sold === null ? null : sold ? "yes" : "no"}
           onValueChange={(value) => setSold(value === "yes")}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
-          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-        </SegmentedRadio>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="disposal-sold-no" value="no" />
+            <Label htmlFor="disposal-sold-no">No</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="disposal-sold-yes" value="yes" />
+            <Label htmlFor="disposal-sold-yes">Yes</Label>
+          </div>
+        </RadioGroup>
         {sold === true && (
           <div className="flex flex-col gap-1">
             <span className="text-sm">What did you sell it for, in total?</span>
@@ -1663,17 +1671,25 @@ function PlaceUnknownQuestion({
         {/* null: naming the category IS this question, so there is nothing to
             show yet — see GroupLines' doc on why the prop is still required. */}
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
-          value={category}
-          onChange={(e) =>
+        <Select
+          value={category || null}
+          items={categorySelectItems("Not for the business")}
+          onValueChange={(value) =>
             setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+              (value ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
             )
           }
         >
-          <CategoryOptions notBusinessLabel="Not for the business" />
-        </select>
+          <SelectTrigger
+            aria-label="What does this business sell?"
+            className="w-full"
+          >
+            <SelectValue placeholder="Choose one" />
+          </SelectTrigger>
+          <SelectContent>
+            <CategoryOptions notBusinessLabel="Not for the business" />
+          </SelectContent>
+        </Select>
       </CardContent>
       <CardFooter className="justify-end">
         <Button disabled={category === ""} onClick={submit}>
@@ -1719,22 +1735,36 @@ function PersonalSpendQuestion({
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
+        <Select
           value={category}
-          onChange={(e) =>
-            setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS,
-            )
-          }
+          items={[
+            { value: NOT_BUSINESS, label: "Leave it out" },
+            ...TRANSACTION_CATEGORIES.map((categoryOption) => ({
+              value: categoryOption.id,
+              label: `Actually, this was ${categoryOption.label.toLowerCase()}`,
+            })),
+          ]}
+          onValueChange={(value) => {
+            if (value !== null) {
+              setCategory(value as ExpenseCategoryId | typeof NOT_BUSINESS);
+            }
+          }}
         >
-          <option value={NOT_BUSINESS}>Leave it out</option>
-          {TRANSACTION_CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              Actually, this was {c.label.toLowerCase()}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            aria-label={`How should we treat ${question.group.exampleDescription}?`}
+            className="w-full"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NOT_BUSINESS}>Leave it out</SelectItem>
+            {TRANSACTION_CATEGORIES.map((categoryOption) => (
+              <SelectItem key={categoryOption.id} value={categoryOption.id}>
+                Actually, this was {categoryOption.label.toLowerCase()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </CardContent>
       <CardFooter className="justify-end">
         <Button
@@ -1811,17 +1841,25 @@ function CashWithdrawalQuestion({
         {/* null: a cash withdrawal has no category until they say what it was
             spent on, which is precisely what this question asks. */}
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
-          value={category}
-          onChange={(e) =>
+        <Select
+          value={category || null}
+          items={categorySelectItems("None of it was for the business")}
+          onValueChange={(value) =>
             setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+              (value ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
             )
           }
         >
-          <CategoryOptions notBusinessLabel="None of it was for the business" />
-        </select>
+          <SelectTrigger
+            aria-label="What was this cash withdrawal for?"
+            className="w-full"
+          >
+            <SelectValue placeholder="Choose one" />
+          </SelectTrigger>
+          <SelectContent>
+            <CategoryOptions notBusinessLabel="None of it was for the business" />
+          </SelectContent>
+        </Select>
         {isBusiness && (
           <Input
             inputMode="decimal"
@@ -2019,14 +2057,21 @@ function VehicleAcquisitionQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <SegmentedRadio
+        <RadioGroup
           aria-label={`Did you buy the ${question.vehicle.label} during the tax year?`}
           value={acquired === null ? null : acquired ? "yes" : "no"}
           onValueChange={(value) => setAcquired(value === "yes")}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
-          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-        </SegmentedRadio>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="vehicle-acquired-no" value="no" />
+            <Label htmlFor="vehicle-acquired-no">No</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="vehicle-acquired-yes" value="yes" />
+            <Label htmlFor="vehicle-acquired-yes">Yes</Label>
+          </div>
+        </RadioGroup>
         {acquired === true && (
           <div className="flex flex-col gap-1">
             <label htmlFor="vehicle-acquisition-cost" className="text-sm">
@@ -2623,7 +2668,7 @@ function BatchSweep({
  * whole reason this flow exists: the classifier used to offer a gym membership
  * as an allowable expense that a customer had to actively reject.
  *
- * ONE `<select>` per row rather than a checkbox that reveals a picker: it is a
+ * ONE Select per row rather than a checkbox that reveals a picker: it is a
  * single control, always in a submittable state, and its default IS the answer
  * we expect. Options come from the shared `TRANSACTION_CATEGORIES`, so
  * `use_of_home` is excluded here exactly as it is on `PlaceUnknownQuestion`.
@@ -2704,9 +2749,15 @@ function PersonalSweep({
                     classified" rather than a blank cell. */}
                 <GroupLines group={q.group} category={null} />
               </div>
-              <select
-                className={nativeSelectClass}
+              <Select
                 value={choice[q.id] ?? NOT_BUSINESS}
+                items={[
+                  { value: NOT_BUSINESS, label: "Leave it out" },
+                  ...TRANSACTION_CATEGORIES.map((categoryOption) => ({
+                    value: categoryOption.id,
+                    label: `Actually, this was ${categoryOption.label.toLowerCase()}`,
+                  })),
+                ]}
                 // One select per merchant with no visible label of its own (the
                 // merchant name sits in the paragraph above, not associated with
                 // the control) — fine with a single trigger, ambiguous here where
@@ -2715,24 +2766,33 @@ function PersonalSweep({
                 // Leave it out" controls otherwise has no way to tell them apart
                 // on the one screen where the wrong choice moves real money.
                 aria-label={`How should we treat ${q.group.exampleDescription}?`}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   setChoice((prev) => ({
                     ...prev,
-                    [q.id]: e.target.value as
+                    [q.id]: (value ?? NOT_BUSINESS) as
                       | ExpenseCategoryId
                       | typeof NOT_BUSINESS,
                   }))
                 }
               >
-                {/* No disabled placeholder, unlike CategoryOptions: the default
-                    here is a real answer, not an empty state to be filled in. */}
-                <option value={NOT_BUSINESS}>Leave it out</option>
-                {TRANSACTION_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Actually, this was {c.label.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="w-full"
+                  aria-label={`How should we treat ${q.group.exampleDescription}?`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_BUSINESS}>Leave it out</SelectItem>
+                  {TRANSACTION_CATEGORIES.map((categoryOption) => (
+                    <SelectItem
+                      key={categoryOption.id}
+                      value={categoryOption.id}
+                    >
+                      Actually, this was {categoryOption.label.toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           );
         })}

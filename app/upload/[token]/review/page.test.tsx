@@ -212,7 +212,7 @@ describe("/upload/[token]/review", () => {
     const ui = await renderPage("tok");
 
     expect(
-      await within(ui).findByRole("heading", { name: "Reading" }),
+      await within(ui).findByRole("heading", { name: "Your documents" }),
     ).toBeTruthy();
     // ⛔ THE ASSERTION THIS TEST'S OWN NAME PROMISES AND A BARE HEADING CHECK
     // WOULD NOT PROVE: a plausible wrong implementation renders the heading
@@ -237,7 +237,7 @@ describe("/upload/[token]/review", () => {
     // the instruction with nothing under it to press is the exact failure
     // this test exists to catch.
     expect(
-      within(ui).getByRole("button", { name: /add more bank statements/i }),
+      within(ui).getByRole("button", { name: /add another bank account/i }),
     ).toBeTruthy();
   });
 
@@ -290,7 +290,7 @@ describe("/upload/[token]/review", () => {
         declarationCount: 0,
       };
       await expect(renderPage("tok")).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok/cis",
+        "NEXT_REDIRECT:/upload/tok/documents",
       );
     });
 
@@ -329,7 +329,7 @@ describe("/upload/[token]/review", () => {
       const ui = await renderPage("tok");
       expect(redirectMock).not.toHaveBeenCalled();
       expect(
-        await within(ui).findByRole("heading", { name: "Reading" }),
+        await within(ui).findByRole("heading", { name: "Your documents" }),
       ).toBeTruthy();
     });
   });

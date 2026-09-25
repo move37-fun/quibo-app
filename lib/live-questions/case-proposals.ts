@@ -221,6 +221,7 @@ function familiesIn(
 
 export async function loadCaseProposals(
   leadId: string,
+  options: { allowIncompleteForQuestions?: boolean } = {},
 ): Promise<CaseProposals> {
   const store = getBankStatementStore();
 
@@ -301,6 +302,19 @@ export async function loadCaseProposals(
     // invisible under-claim this merge exists to end, moved to the other end
     // of it.
     if (verdict.kind === "incomplete") {
+      if (
+        options.allowIncompleteForQuestions &&
+        statuses.length > 0 &&
+        !statuses.some((status) => status.kind === "unparsed")
+      ) {
+        for (const source of new Set(
+          batch.files.map((file) => file.sourceType ?? "bank"),
+        )) {
+          unusableFamilies.push({ source, reason: "unreadable" });
+        }
+        continue;
+      }
+
       // TEMPORARY: still parsing, or a file nothing has attempted yet. It is
       // going to become usable, so hold the whole case rather than answer
       // with a figure that is about to change. This is exactly what the

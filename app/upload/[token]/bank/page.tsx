@@ -27,9 +27,9 @@ export const metadata: Metadata = {
  * tabs working, which is the entire reason the route still exists.
  *
  * ⚠️ THE TARGET DIFFERS BY FLAG, BECAUSE THE PAGES DO. With `TOKEN_JOURNEY_STEPPED`
- * on, the Documents station is /upload/[token]/cis and /upload/[token] is a
- * redirector; with it off, /upload/[token] IS the Documents page and /cis 404s.
- * Sending the flag-off world to /cis would 404 a subbie who followed a link we
+ * on, the Documents station is /upload/[token]/documents and /upload/[token] is a
+ * redirector; with it off, /upload/[token] IS the Documents page and /documents 404s.
+ * Sending the flag-off world to /documents would 404 a subbie who followed a link we
  * texted them.
  *
  * ⛔ TOKEN VALIDATION STAYS ABOVE THE REDIRECT. A guessed credential must look
@@ -58,7 +58,7 @@ export default async function BankUploadPage({
   if (result.status === "not_found") notFound();
 
   const documentsPath = TOKEN_JOURNEY_STEPPED
-    ? `/upload/${encodeURIComponent(token)}/cis`
+    ? `/upload/${encodeURIComponent(token)}/documents`
     : `/upload/${encodeURIComponent(token)}`;
   redirect(documentsPath);
 }

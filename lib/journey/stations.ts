@@ -282,7 +282,7 @@ export function hasArtifact(
  * below.
  *
  * `documents` moves: it is the index page while the stepped journey is off and
- * the consolidated `/cis` page while it is on.
+ * the consolidated `/documents` page while it is on.
  *
  * ⛔ `formReachable` IS REQUIRED, AND NOT MERELY THE RAIL'S BUSINESS. It used to
  * be `journeyStationsFrom`'s option alone, which meant the rail withheld the
@@ -304,7 +304,7 @@ export function stepPathFor(
     case "estimate":
       return null;
     case "documents":
-      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
+      return options.stepped ? `/upload/${t}/documents` : `/upload/${t}`;
     case "ai_review":
       // A wait with nothing to open until the stepped journey gives it a page.
       return options.stepped ? `/upload/${t}/review` : null;

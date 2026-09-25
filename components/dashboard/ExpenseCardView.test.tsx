@@ -27,6 +27,7 @@ import {
   type AnswerDraft,
   questionId,
 } from "@/lib/live-questions/types";
+import { chooseSelectOption, openSelect } from "@/test/select-option";
 import { ExpenseCardView } from "./ExpenseCardView";
 
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
@@ -769,6 +770,7 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
+    openSelect(screen.getByRole("combobox"));
     expect(screen.queryByRole("option", { name: /home/i })).toBeNull();
   });
 
@@ -783,9 +785,9 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("That's not what this was"),
-      "materials",
+      "Materials",
     );
     expect(onSave).toHaveBeenCalledWith({
       questionId: "deny_list_correction:travis perkins",
@@ -793,7 +795,7 @@ describe("ExpenseCardView", () => {
       category: "materials",
     });
 
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("That's not what this was"),
       "Not for the business",
     );
@@ -815,9 +817,9 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("Was any of this for work?"),
-      "materials",
+      "Materials",
     );
     expect(onSave).toHaveBeenCalledWith({
       questionId: "personal_spend:netflix",
@@ -2497,9 +2499,9 @@ describe("ExpenseCardView payment disclosure", () => {
     // editable control per row is the fix. Counted on the category picker
     // itself since the "Change this" button that used to reveal it was
     // removed (22 Sep 2026): the controls are now always on the row.
-    expect(screen.getAllByLabelText("What was this payment for?")).toHaveLength(
-      7,
-    );
+    expect(
+      screen.getAllByRole("combobox", { name: /^Select category for / }),
+    ).toHaveLength(7);
   });
 
   it("passes the card's own merchantKey as the initial filter", () => {

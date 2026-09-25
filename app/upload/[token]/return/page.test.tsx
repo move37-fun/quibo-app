@@ -562,10 +562,14 @@ describe("/upload/[token]/return — the states with no figure", () => {
 
     const ui = await renderPage("tok");
 
-    expect(within(ui).getByText(/still reading your statements/i)).toBeTruthy();
+    expect(
+      within(ui).getByText(/some documents still need processing/i),
+    ).toBeTruthy();
     // Actionable, not merely descriptive: the review step is where the
     // per-file progress actually renders.
-    const link = within(ui).getByRole("link", { name: /how far/i });
+    const link = within(ui).getByRole("link", {
+      name: /review document statuses/i,
+    });
     expect(link.getAttribute("href")).toBe("/upload/tok/review");
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });

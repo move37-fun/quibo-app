@@ -943,7 +943,7 @@ describe("runParseFile", () => {
 
       expect(result).toMatchObject({
         kind: "ok",
-        report: { outcome: "failed", reconCode: "invalid_response" },
+        report: { outcome: "failed", reconCode: "source_mismatch" },
       });
       if (result.kind === "ok") {
         expect(result.report.detail).toMatch(/source_mismatch/);
@@ -982,7 +982,7 @@ describe("runParseFile", () => {
 
       expect(result).toMatchObject({
         kind: "ok",
-        report: { outcome: "failed", reconCode: "invalid_response" },
+        report: { outcome: "failed", reconCode: "source_mismatch" },
       });
       if (result.kind === "ok") {
         expect(result.report.detail).toMatch(/source_mismatch/);
