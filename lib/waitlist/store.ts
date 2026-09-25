@@ -22,6 +22,14 @@ export interface WaitlistSummary {
   held: number;
 }
 
+export interface WaitlistReviewCase {
+  id: string;
+  name: string;
+  status: "sending" | "held";
+  holdReason: string | null;
+  claimedAt: string | null;
+}
+
 export interface WaitlistStore {
   /** Local stub hooks: Supabase persists these fields through LeadStore itself. */
   registerNew?(row: WaitlistCandidate): void;
@@ -34,6 +42,8 @@ export interface WaitlistStore {
   releaseForRetry(leadId: string): Promise<boolean>;
   confirmSentAfterReview(leadId: string, sid: string): Promise<boolean>;
   summary(): Promise<WaitlistSummary>;
+  reviewQueue(limit: number): Promise<WaitlistReviewCase[]>;
+  reviewCase(leadId: string): Promise<WaitlistReviewCase | null>;
 }
 
 interface MemoryRow extends WaitlistCandidate {
@@ -108,14 +118,14 @@ export class MemoryWaitlistStore implements WaitlistStore {
   }
   async releaseForRetry(leadId: string): Promise<boolean> {
     const row = this.rows.get(leadId);
-    if (row?.status !== "held") return false;
+    if (row?.status !== "held" && row?.status !== "sending") return false;
     row.status = "pending";
     row.holdReason = undefined;
     return true;
   }
   async confirmSentAfterReview(leadId: string, sid: string): Promise<boolean> {
     const row = this.rows.get(leadId);
-    if (row?.status !== "held") return false;
+    if (row?.status !== "held" && row?.status !== "sending") return false;
     row.status = "sent";
     row.sid = sid;
     return true;
@@ -128,6 +138,23 @@ export class MemoryWaitlistStore implements WaitlistStore {
       sent: rows.filter((row) => row.status === "sent").length,
       held: rows.filter((row) => row.status === "held").length,
     };
+  }
+  async reviewQueue(limit: number): Promise<WaitlistReviewCase[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.status === "sending" || row.status === "held")
+      .slice(0, Math.max(0, Math.min(limit, 50)))
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status as "sending" | "held",
+        holdReason: row.holdReason ?? null,
+        claimedAt: null,
+      }));
+  }
+  async reviewCase(leadId: string): Promise<WaitlistReviewCase | null> {
+    return (
+      (await this.reviewQueue(50)).find((row) => row.id === leadId) ?? null
+    );
   }
 }
 
@@ -221,7 +248,7 @@ export class SupabaseWaitlistStore implements WaitlistStore {
         waitlist_claimed_at: null,
       })
       .eq("id", leadId)
-      .eq("waitlist_invite_status", "held")
+      .in("waitlist_invite_status", ["held", "sending"])
       .select("id")
       .maybeSingle();
     if (error) throw new Error("waitlist_release_failed");
@@ -237,7 +264,7 @@ export class SupabaseWaitlistStore implements WaitlistStore {
         waitlist_hold_reason: null,
       })
       .eq("id", leadId)
-      .eq("waitlist_invite_status", "held")
+      .in("waitlist_invite_status", ["held", "sending"])
       .select("id")
       .maybeSingle();
     if (error) throw new Error("waitlist_confirm_failed");
@@ -261,6 +288,44 @@ export class SupabaseWaitlistStore implements WaitlistStore {
       sent: counts[2].count ?? 0,
       held: counts[3].count ?? 0,
     };
+  }
+  async reviewQueue(limit: number): Promise<WaitlistReviewCase[]> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select(
+        "id,name,waitlist_invite_status,waitlist_hold_reason,waitlist_claimed_at",
+      )
+      .in("waitlist_invite_status", ["sending", "held"])
+      .order("waitlist_claimed_at", { ascending: true })
+      .limit(Math.max(1, Math.min(limit, 50)));
+    if (error) throw new Error("waitlist_review_queue_failed");
+    return (data ?? []).map((row) => ({
+      id: row.id as string,
+      name: String(row.name ?? ""),
+      status: row.waitlist_invite_status as "sending" | "held",
+      holdReason: row.waitlist_hold_reason as string | null,
+      claimedAt: row.waitlist_claimed_at as string | null,
+    }));
+  }
+  async reviewCase(leadId: string): Promise<WaitlistReviewCase | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select(
+        "id,name,waitlist_invite_status,waitlist_hold_reason,waitlist_claimed_at",
+      )
+      .eq("id", leadId)
+      .in("waitlist_invite_status", ["sending", "held"])
+      .maybeSingle();
+    if (error) throw new Error("waitlist_review_case_failed");
+    return data
+      ? {
+          id: data.id as string,
+          name: String(data.name ?? ""),
+          status: data.waitlist_invite_status as "sending" | "held",
+          holdReason: data.waitlist_hold_reason as string | null,
+          claimedAt: data.waitlist_claimed_at as string | null,
+        }
+      : null;
   }
 }
 

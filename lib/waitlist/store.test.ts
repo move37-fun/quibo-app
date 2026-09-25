@@ -82,4 +82,23 @@ describe("waitlist membership and invitations", () => {
     expect(await store.releaseForRetry("lead_3")).toBe(true);
     expect(await store.claimBatch(1)).toHaveLength(1);
   });
+
+  it("shows unresolved sending cases and lets staff confirm delivery without another send", async () => {
+    const store = new MemoryWaitlistStore();
+    store.registerNew({
+      id: "lead_4",
+      name: "Alex Jones",
+      mobile: "+447700900004",
+      email: "alex@example.com",
+      declaredMonthlyPay: 2100,
+      noticeVersion: "waitlist-2026-09-v1",
+    });
+    await store.claimBatch(1);
+    expect(await store.reviewQueue(10)).toMatchObject([
+      { id: "lead_4", status: "sending" },
+    ]);
+    expect(await store.confirmSentAfterReview("lead_4", "SM123")).toBe(true);
+    expect(await store.claimBatch(1)).toEqual([]);
+    expect(await store.reviewQueue(10)).toEqual([]);
+  });
 });
