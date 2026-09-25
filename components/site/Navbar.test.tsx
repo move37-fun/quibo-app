@@ -51,6 +51,19 @@ afterEach(() => {
  * flag on.
  */
 describe("Navbar", () => {
+  it("shows only the waitlist call to action on the restricted homepage", () => {
+    render(<Navbar waitlist />);
+    expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: /get early access/i })
+        .getAttribute("href"),
+    ).toBe("/#estimate");
+    expect(
+      screen.queryByRole("link", { name: /check your refund/i }),
+    ).toBeNull();
+  });
+
   it("offers a way into an account when the customer dashboard is lit", () => {
     flags.customerDashboard = true;
     render(<Navbar />);

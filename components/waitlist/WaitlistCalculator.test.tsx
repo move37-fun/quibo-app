@@ -15,17 +15,23 @@ afterEach(() => {
 });
 
 describe("waitlist calculator", () => {
-  it("asks the existing monthly after-CIS question, then shows a range and caveat", () => {
+  it("asks the existing monthly after-CIS question, then shows a range and caveat", async () => {
     render(<WaitlistCalculator />);
     const pay = screen.getByLabelText(
       "What's your average monthly pay?",
     ) as HTMLInputElement;
-    expect(pay.required).toBe(true);
+    expect(pay.getAttribute("data-slot")).toBe("form-control");
+    expect(
+      screen
+        .getByRole("button", { name: /see my estimate/i })
+        .getAttribute("data-slot"),
+    ).toBe("button");
     expect(
       screen.getByText(/lands in your bank, after CIS comes off/i),
     ).toBeTruthy();
     fireEvent.change(pay, { target: { value: "3,000" } });
     fireEvent.click(screen.getByRole("button", { name: /see my estimate/i }));
+    await screen.findByRole("button", { name: /join the waitlist/i });
     expect(screen.getByText(/estimate.*confirm before you file/i)).toBeTruthy();
     expect(screen.getByText(/£[\d,]+\s*[–-]\s*£[\d,]+/)).toBeTruthy();
   });
@@ -42,12 +48,13 @@ describe("waitlist calculator", () => {
       { target: { value: "3,000" } },
     );
     fireEvent.click(screen.getByRole("button", { name: /see my estimate/i }));
-    fireEvent.click(screen.getByRole("button", { name: /join the waitlist/i }));
-    for (const label of ["Full name", "Phone number", "Email address"]) {
-      expect((screen.getByLabelText(label) as HTMLInputElement).required).toBe(
-        true,
+    fireEvent.click(
+      await screen.findByRole("button", { name: /join the waitlist/i }),
+    );
+    for (const label of ["Full name", "Phone number", "Email address"])
+      expect(screen.getByLabelText(label).getAttribute("data-slot")).toBe(
+        "form-control",
       );
-    }
     expect(
       screen.getByText(/50% off the launch price once pricing is announced/i),
     ).toBeTruthy();
@@ -60,9 +67,14 @@ describe("waitlist calculator", () => {
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "sam@example.com" },
     });
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /save my place/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/waitlist");
+    const submitted = JSON.parse(
+      String((fetchMock.mock.calls[0][1] as { body: string }).body),
+    );
+    expect(submitted.consent).toBe(true);
     expect(
       screen.getByText(
         /we'll send your private link by WhatsApp when Quibo is ready/i,
@@ -82,7 +94,9 @@ describe("waitlist calculator", () => {
       { target: { value: "3,000" } },
     );
     fireEvent.click(screen.getByRole("button", { name: /see my estimate/i }));
-    fireEvent.click(screen.getByRole("button", { name: /edit my numbers/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /edit my numbers/i }),
+    );
     expect(screen.getByLabelText("CIS tax already deducted")).toBeTruthy();
     expect(
       screen.getByLabelText("Materials shown on your CIS statements"),
@@ -96,7 +110,9 @@ describe("waitlist calculator", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /update my estimate/i }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /join the waitlist/i }),
+    );
     fireEvent.change(screen.getByLabelText("Full name"), {
       target: { value: "Sam Smith" },
     });
@@ -106,6 +122,7 @@ describe("waitlist calculator", () => {
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "sam@example.com" },
     });
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /save my place/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const sent = JSON.parse(
