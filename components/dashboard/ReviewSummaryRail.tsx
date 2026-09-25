@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -34,14 +34,30 @@ function BandPopover({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const suppressReturnedFocus = useRef(false);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) suppressReturnedFocus.current = true;
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger
         render={<button type="button" />}
         className={`${className} focus-visible:ring-ring rounded-sm focus-visible:outline-none focus-visible:ring-2`}
         style={style}
         aria-label={`${band.label}, ${formatPence(band.pence)}. Show breakdown`}
-        onMouseEnter={() => setOpen(true)}
+        onFocus={() => {
+          if (!suppressReturnedFocus.current) setOpen(true);
+        }}
+        onBlur={() => {
+          suppressReturnedFocus.current = false;
+        }}
+        onMouseEnter={() => {
+          suppressReturnedFocus.current = false;
+          setOpen(true);
+        }}
         onMouseDownCapture={() => setOpen(false)}
       >
         {className.includes("band-line") ? (

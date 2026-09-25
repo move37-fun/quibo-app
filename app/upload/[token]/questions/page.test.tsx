@@ -617,11 +617,11 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       ];
       await renderPage();
       expect(
-        screen.getByText(/An added Van costs item no longer matches/),
+        screen.getByText(/Your added Van costs no longer match/),
       ).toBeTruthy();
       expect(
         screen
-          .getByRole("link", { name: /correct the added cost/i })
+          .getByRole("link", { name: /correct added van costs/i })
           .getAttribute("href"),
       ).toBe("#manual-costs");
       expect(

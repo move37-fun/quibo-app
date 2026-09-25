@@ -2,7 +2,11 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
+import {
+  type ManualCostItem,
+  validateManualCostAnswer,
+} from "@/lib/expense-form/manual-costs";
+import type { AnswerDraft } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { ManualCostsControl } from "./ManualCostsControl";
 
@@ -14,6 +18,23 @@ const RADIO: ManualCostItem = {
   month: "2025-09",
   workPence: 4_500,
 };
+
+const VAN_COSTS: readonly ManualCostItem[] = [
+  {
+    ...RADIO,
+    id: "8144c76d-b41b-4494-8142-61891d95ef40",
+    label: "Van fuel",
+    group: "van",
+    category: "motor_and_fuel",
+  },
+  {
+    ...RADIO,
+    id: "8144c76d-b41b-4494-8142-61891d95ef41",
+    label: "Van insurance",
+    group: "van",
+    category: "motor_and_fuel",
+  },
+];
 
 const props = {
   items: [] as readonly ManualCostItem[],
@@ -31,6 +52,38 @@ async function select(label: string, option: string) {
 afterEach(cleanup);
 
 describe("ManualCostsControl", () => {
+  it("removes every stale van item in one valid save when the vehicle method changes", async () => {
+    const onSave = vi.fn(async (answer: AnswerDraft) =>
+      validateManualCostAnswer(answer, "2025/26", [], []),
+    );
+    render(
+      <ManualCostsControl
+        {...props}
+        items={[RADIO, ...VAN_COSTS]}
+        onSave={onSave}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Add cost" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Delete Site radio" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove all added van costs" }),
+    );
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [RADIO],
+    });
+    expect(screen.queryByText("Van fuel")).toBeNull();
+    expect(screen.queryByText("Van insurance")).toBeNull();
+    expect(screen.getByText("Site radio")).toBeTruthy();
+  });
+
   it("adds the HTML's four-field cost as one saved answer", async () => {
     const onSave = vi.fn(async () => true);
     render(<ManualCostsControl {...props} onSave={onSave} />);

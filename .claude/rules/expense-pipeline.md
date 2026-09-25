@@ -269,13 +269,16 @@ the earlier record-only ruling. Each item has an id, description, one of the nin
 paid month within the case tax year, and a positive work amount. The answer route validates the
 whole list; `computeExpenseComponents` adds its total once to box 20, and the authorisation
 snapshot carries the item detail. The Questions groups and breakdown read the same saved items,
-never a browser-only figure. The old accountant-review footer is removed.
+never a browser-only figure. The second check includes these items in the materials comparison
+and single-cost threshold, so its warnings agree with box 20. The old accountant-review footer
+is removed.
 
 ⛔ **A manually added Van costs item is valid only with exactly one known van on actual costs in
 this tax year.** The answer route checks the current roster and `methodsFromAnswers`, not the
 cross-year method locks. If later answers make a saved van item ineligible, `caseFigureFrom` and
 `recompute` refuse `manual_van_cost_needs_correction`; the Questions pages point back to the
-added-cost register, and authorisation returns 409. Never silently omit it or claim it under
+added-cost register, where all stale van items can be removed in one save, and authorisation
+returns 409. Never silently omit it or claim it under
 mileage. Customer-declared amounts remain separate from statement dispositions; a description
 match is not proof that two costs are duplicates.
 

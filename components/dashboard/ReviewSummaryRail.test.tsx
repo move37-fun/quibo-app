@@ -73,6 +73,10 @@ describe("ReviewSummaryRail", () => {
     expect(
       screen.getAllByRole("button", { name: /Counted for work/ }),
     ).toHaveLength(2);
+    await userEvent.tab();
+    expect(await screen.findByText("Builders merchant")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("Builders merchant")).toBeNull();
     await userEvent.click(
       screen.getAllByRole("button", { name: /Counted for work/ })[1],
     );

@@ -728,7 +728,11 @@ describe("POST /api/dashboard/authorize", () => {
   it("RECORDS what was acknowledged, because a confirmation nobody stored is not evidence", async () => {
     state.secondCheckFlags = [
       { code: "expense_ratio_high", message: "m", merchantKey: null },
-      { code: "single_claim_large", message: "m", merchantKey: "screwfix" },
+      {
+        code: "single_claim_large",
+        message: "Check the work cost you added.",
+        merchantKey: null,
+      },
     ];
     await POST(
       post({

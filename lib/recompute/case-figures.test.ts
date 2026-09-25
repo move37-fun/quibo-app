@@ -233,6 +233,37 @@ describe("caseFigureFrom", () => {
     expect(out.region).toBe("rest_of_uk");
   });
 
+  it("passes added costs into the same second-check flags used at authorisation", () => {
+    const out = figureFrom([
+      ...CASE_ANSWERS,
+      confirmAnswer,
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "6c251a38-5ac3-42a6-8ecd-ce29604c9a3f",
+            label: "Cash-paid insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 600_000,
+          },
+        ],
+      },
+    ]);
+    if (out.kind !== "ready")
+      throw new Error(`expected ready, got ${out.kind}`);
+    expect(out.result.expenses.manualCostsPence).toBe(600_000);
+    expect(out.flags).toContainEqual(
+      expect.objectContaining({
+        code: "single_claim_large",
+        message: expect.stringContaining("Cash-paid insurance"),
+        merchantKey: null,
+      }),
+    );
+  });
+
   // ⚠️ RENAMED, body untouched. It used to be titled "uses the SCOPED answers,
   // never the raw list", which overstated what it can prove: `caseFigureFrom`
   // receives ONE list and structurally cannot tell which one it was given. That

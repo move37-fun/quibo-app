@@ -99,6 +99,8 @@ export function ManualCostsControl({
     column: SortColumn;
     direction: "asc" | "desc";
   }>({ column: "name", direction: "asc" });
+  const hasStaleVanCosts =
+    !manualVanEligible && savedItems.some((item) => item.group === "van");
 
   async function save(next: readonly ManualCostItem[]): Promise<boolean> {
     if (savingRef.current) return false;
@@ -249,7 +251,7 @@ export function ManualCostsControl({
             value={label}
             maxLength={MAX_MANUAL_LABEL_LENGTH}
             onChange={(event) => setLabel(event.target.value)}
-            disabled={saving}
+            disabled={saving || hasStaleVanCosts}
           />
         </div>
         <div className="space-y-1.5">
@@ -260,7 +262,7 @@ export function ManualCostsControl({
             items={groupItems}
             value={group}
             onValueChange={(value) => setGroup(value as ReviewCostGroupId)}
-            disabled={saving}
+            disabled={saving || hasStaleVanCosts}
           >
             <SelectTrigger
               aria-labelledby="manual-cost-group-label"
@@ -285,7 +287,7 @@ export function ManualCostsControl({
             items={months}
             value={month}
             onValueChange={(value) => setMonth(value ?? "")}
-            disabled={saving}
+            disabled={saving || hasStaleVanCosts}
           >
             <SelectTrigger
               aria-labelledby="manual-cost-month-label"
@@ -314,13 +316,36 @@ export function ManualCostsControl({
             placeholder="0.00"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
-            disabled={saving}
+            disabled={saving || hasStaleVanCosts}
           />
         </div>
       </div>
-      <Button type="button" onClick={() => void add()} disabled={saving}>
+      <Button
+        type="button"
+        onClick={() => void add()}
+        disabled={saving || hasStaleVanCosts}
+      >
         Add cost
       </Button>
+      {hasStaleVanCosts ? (
+        <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <p>
+            Your van answers have changed. Remove all added van costs together
+            before changing any other costs. The other costs you added will
+            stay.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={() =>
+              void save(savedItems.filter((item) => item.group !== "van"))
+            }
+          >
+            Remove all added van costs
+          </Button>
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -396,7 +421,7 @@ export function ManualCostsControl({
                       onValueChange={(value) =>
                         void changeGroup(item.id, value as ReviewCostGroupId)
                       }
-                      disabled={saving}
+                      disabled={saving || hasStaleVanCosts}
                     >
                       <SelectTrigger
                         aria-label={`Which group ${item.label} belongs to`}
@@ -428,7 +453,7 @@ export function ManualCostsControl({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={saving}
+                      disabled={saving || hasStaleVanCosts}
                       aria-label={`Delete ${item.label}`}
                       onClick={() => void remove(item.id)}
                     >

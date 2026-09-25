@@ -44,7 +44,7 @@ export const FORM_COPY = {
   anythingElseHelp:
     "Add a work cost missing from these statements. Once saved, it counts in your work-cost total. Leave this blank if there's nothing else.",
   manualVanCorrection:
-    "An added Van costs item no longer matches your saved vehicle and method answers. In Anything else?, change its group or delete it, then check your vehicle answers before continuing.",
+    "Your added Van costs no longer match your saved vehicle and method answers. In Anything else?, remove those costs together, then check your vehicle answers before continuing.",
   addAnother: "+ Add another cost",
   /**
    * What qualifies as a work food cost, shown on the Food group's tooltip and

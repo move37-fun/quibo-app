@@ -5,6 +5,7 @@ import {
   SECOND_CHECK_THRESHOLDS,
   type SecondCheckThresholds,
 } from "@/config/second-check";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import { evaluateSecondCheck, runSecondCheck } from "./second-check";
 import type { RecomputeResult } from "./types";
@@ -93,6 +94,31 @@ function result(
 // `if (SECOND_CHECK_SIGNED_OFF)` would assert nothing for the entire life of a
 // closed flag, which is most of the time that matters.
 describe("evaluateSecondCheck", () => {
+  it("counts an added materials cost in the CIS comparison and checks its individual size", () => {
+    const added: ManualCostItem = {
+      id: "ee37854f-7e5a-44f7-8bc9-ef0b9bdd9714",
+      label: "Timber paid in cash",
+      group: "materials",
+      category: "materials",
+      month: "2025-09",
+      workPence: 600_000,
+    };
+    const base = result(30_000, 6_000, 600_000);
+    const withAdded: RecomputeResult = {
+      ...base,
+      expenses: {
+        ...base.expenses,
+        confirmedClaimsPence: 0,
+        manualCostsPence: added.workPence,
+        manualCosts: [added],
+      },
+    };
+    const flags = evaluateSecondCheck(withAdded, [], THRESHOLDS);
+    expect(flags.map((flag) => flag.code)).toEqual(["single_claim_large"]);
+    expect(flags[0].message).toContain("Timber paid in cash");
+    expect(flags[0].merchantKey).toBeNull();
+  });
+
   it("passes a modest claim", () => {
     // £2,000 on £30,000 turnover — under every threshold. Deliberately NOT
     // £5,000: the single-claim ceiling is inclusive ("at or above"), so a
