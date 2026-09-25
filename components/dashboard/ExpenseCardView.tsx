@@ -153,6 +153,8 @@ export interface ExpenseCardViewProps {
   financeProvider?: string | null;
   /** Review layout replaces the legacy item rows while keeping home-working fields. */
   manualCostsControl?: ReactNode;
+  /** Use the merchant row above as the header in the reference review. */
+  compact?: boolean;
 }
 
 /**
@@ -1872,6 +1874,7 @@ export function ExpenseCardView({
   paymentSelection = false,
   financeProvider = null,
   manualCostsControl,
+  compact = false,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values).filter(
     (field) => !(manualCostsControl && field.control === "item_amount_rows"),
@@ -1892,27 +1895,33 @@ export function ExpenseCardView({
       // own id) fragment-navigate here when the card happens to already be
       // mounted.
       id={card.id}
-      className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
+      className={cn(
+        outstanding && "border-primary/60 bg-primary/[0.03]",
+        compact &&
+          "rounded-none bg-transparent py-0 ring-0 shadow-none [--card-spacing:0]",
+      )}
     >
-      <CardHeader>
-        <div className="flex items-baseline justify-between gap-4">
-          <div className="flex items-center gap-2">
-            {/* Default is unchanged: every caller that passes nothing still
+      {compact ? null : (
+        <CardHeader>
+          <div className="flex items-baseline justify-between gap-4">
+            <div className="flex items-center gap-2">
+              {/* Default is unchanged: every caller that passes nothing still
                 gets the title. Only a grouped mount suppresses it, and only
                 when the group heading already says the same words. */}
-            {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
-            {outstanding ? (
-              <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
-            ) : null}
+              {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
+              {outstanding ? (
+                <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
+              ) : null}
+            </div>
+            {/* The amount found — ALWAYS shown, whatever the status. */}
+            <span className="shrink-0 font-semibold text-lg tabular-nums">
+              {formatPence(card.statementTotalPence)}
+            </span>
           </div>
-          {/* The amount found — ALWAYS shown, whatever the status. */}
-          <span className="shrink-0 font-semibold text-lg tabular-nums">
-            {formatPence(card.statementTotalPence)}
-          </span>
-        </div>
-        <CardDescription>{card.amountMeaning}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+          <CardDescription>{card.amountMeaning}</CardDescription>
+        </CardHeader>
+      )}
+      <CardContent className={cn("flex flex-col gap-4", compact && "px-0")}>
         {manualCostsControl}
         {/* Above the questions: Aaron's condition is that the subbie can
             inspect the individual payments BEFORE answering (7 Aug 2026). */}
@@ -1985,9 +1994,13 @@ export function ExpenseCardView({
           />
         ))}
       </CardContent>
-      <CardFooter>
-        <p className="text-sm text-muted-foreground">{cardStatusLine(card)}</p>
-      </CardFooter>
+      {compact ? null : (
+        <CardFooter>
+          <p className="text-sm text-muted-foreground">
+            {cardStatusLine(card)}
+          </p>
+        </CardFooter>
+      )}
     </Card>
   );
 }

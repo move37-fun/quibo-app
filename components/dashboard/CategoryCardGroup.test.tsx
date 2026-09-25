@@ -166,6 +166,63 @@ function renderGroup(
 }
 
 describe("CategoryCardGroup", () => {
+  it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {
+    const cards = mixedStatusCards();
+    render(
+      <CategoryCardGroup
+        title="Tools & equipment"
+        cards={[cards[1]]}
+        reviewGroupId="tools_and_equipment"
+        manualCosts={[]}
+        valuesFor={() => new Map()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={[]}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: /Tools & equipment.*found.*counted.*waiting/i,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /payments to Screwfix/i }),
+    ).toBeTruthy();
+  });
+  it("shows a saved manual cost in its chosen group even with no statement merchant", () => {
+    render(
+      <CategoryCardGroup
+        title="Professional fees"
+        cards={[]}
+        reviewGroupId="professional_fees"
+        manualCosts={[
+          {
+            id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+            label: "Insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 12_000,
+          },
+        ]}
+        valuesFor={() => new Map()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={[]}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: /Professional fees.*£120.00 counted/i,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Insurance")).toBeTruthy();
+    expect(screen.getByText(/September 2025/)).toBeTruthy();
+  });
   it("renders several merchants under ONE category trigger", async () => {
     const cards = twoSameCategoryCards();
     expect(cards.length).toBe(2);

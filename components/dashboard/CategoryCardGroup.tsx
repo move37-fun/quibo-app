@@ -15,10 +15,34 @@ import {
 } from "@/components/ui/tooltip";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import {
+  type ManualCostItem,
+  manualCostMonthLabel,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
+
+const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
+  tools_and_equipment:
+    "Tools count in the year you paid for them, however big the purchase.",
+  materials:
+    "Only materials you paid for yourself. Anything the contractor supplied should not be here.",
+  van: "Your van method and work-use answers decide how much of these costs is counted.",
+  protective_clothing:
+    "Safety gear and workwear count. Everyday clothes do not, even if you only wear them on site.",
+  phone_and_internet:
+    "Only the work share of a bill used for both work and personal calls counts.",
+  travel_and_accommodation:
+    "Getting to a job and staying over can count. Your normal commute to one regular place does not.",
+  food: FORM_COPY.foodQualifies,
+  professional_fees:
+    "Accountancy, trade body membership and public liability count. Personal advice does not.",
+  other:
+    "Only costs that were for work. If something was partly personal, tell us roughly what share was for the job.",
+};
 
 /**
  * One presentation category, collapsible, holding its merchants.
@@ -61,6 +85,8 @@ import { ExpenseCardView } from "./ExpenseCardView";
 export interface CategoryCardGroupProps {
   title: string;
   cards: readonly ExpenseCard[];
+  reviewGroupId?: ReviewCostGroupId;
+  manualCosts?: readonly ManualCostItem[];
   valuesFor: (card: ExpenseCard) => ReadonlyMap<string, CardAnswerValue>;
   onChange: (
     card: ExpenseCard,
@@ -78,6 +104,8 @@ export interface CategoryCardGroupProps {
 export function CategoryCardGroup({
   title,
   cards,
+  reviewGroupId,
+  manualCosts = [],
   valuesFor,
   onChange,
   onSave,
@@ -89,10 +117,29 @@ export function CategoryCardGroup({
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
-  const [open, setOpen] = useState(() =>
-    cards.some((card) => card.status === "needs_answer"),
+  const [open, setOpen] = useState(
+    () =>
+      Boolean(reviewGroupId) ||
+      cards.some((card) => card.status === "needs_answer"),
   );
-  const total = cards.reduce((sum, card) => sum + card.statementTotalPence, 0);
+  const manualTotal = manualCosts.reduce(
+    (sum, item) => sum + item.workPence,
+    0,
+  );
+  const total =
+    cards.reduce((sum, card) => sum + card.statementTotalPence, 0) +
+    manualTotal;
+  const counted =
+    cards.reduce((sum, card) => sum + (card.claimablePence ?? 0), 0) +
+    manualTotal;
+  const waiting = cards.reduce(
+    (sum, card) =>
+      sum +
+      (card.status === "needs_answer" || card.status === "needs_review"
+        ? (card.possiblePence ?? card.statementTotalPence)
+        : 0),
+    0,
+  );
   const outstanding = cards.filter(
     (card) => card.status === "needs_answer",
   ).length;
@@ -103,7 +150,7 @@ export function CategoryCardGroup({
   // card inside it. An earlier version latched this in a ref precisely because
   // the shape used to flip; that latch is gone, and with it the one
   // render-phase ref mutation in this file.
-  const flatten = cards.length === 1;
+  const flatten = !reviewGroupId && cards.length === 1;
 
   // ⛔ KEYED OFF THE PRESENTATION CATEGORY, NEVER OFF `title`. `title` is
   // `CARD_TITLES[presentation]`, display copy that has already been renamed
@@ -154,10 +201,9 @@ export function CategoryCardGroup({
   // own doc). A subbie with Shell, a garage and the DVLA was being told
   // "Vehicle costs, 1 merchant". `Math.max(1, …)` because a card with no
   // named merchant (the fixtures' bare groups) is still one thing to look at.
-  const merchantCount = cards.reduce(
-    (n, card) => n + Math.max(1, card.merchants.length),
-    0,
-  );
+  const merchantCount =
+    manualCosts.length +
+    cards.reduce((n, card) => n + Math.max(1, card.merchants.length), 0);
   const merchantSummary =
     merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
 
@@ -180,6 +226,7 @@ export function CategoryCardGroup({
       // a generic "Vehicle costs" group, and hiding that would delete the one
       // word telling a subbie which vehicle they are looking at.
       hideTitle={card.title === title}
+      compact={Boolean(reviewGroupId)}
     />
   );
 
@@ -221,7 +268,11 @@ export function CategoryCardGroup({
           // carries it.
           data-category-trigger=""
           className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-3 text-left font-medium transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
+          aria-label={
+            reviewGroupId
+              ? `${title}, ${merchantSummary}, ${formatPence(total)} found, ${formatPence(counted)} counted, ${formatPence(waiting)} waiting`
+              : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
+          }
         >
           <span className="flex min-w-0 items-center gap-2">
             <ChevronDown
@@ -238,13 +289,17 @@ export function CategoryCardGroup({
               data-slot="category-total"
               className="text-foreground text-sm font-semibold tabular-nums"
             >
-              {formatPence(total)}
+              {reviewGroupId
+                ? `${formatPence(counted)} counted`
+                : formatPence(total)}
             </span>
             <span
               data-slot="category-meta"
               className="text-muted-foreground text-xs"
             >
-              {merchantSummary} · {statusSummary}
+              {reviewGroupId
+                ? `${merchantSummary} · ${formatPence(total)} found${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
+                : `${merchantSummary} · ${statusSummary}`}
             </span>
           </span>
         </CollapsibleTrigger>
@@ -253,7 +308,7 @@ export function CategoryCardGroup({
             appears at all — and on the trigger it sat on, its own `aria-label`
             overrode it for screen readers too, so the guidance reached nobody.
             Base UI opens this popup on tap as well as hover and focus. */}
-        {isFood ? (
+        {isFood || reviewGroupId ? (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -266,7 +321,11 @@ export function CategoryCardGroup({
                 </button>
               }
             />
-            <TooltipContent>{FORM_COPY.foodQualifies}</TooltipContent>
+            <TooltipContent>
+              {reviewGroupId
+                ? REVIEW_GROUP_HELP[reviewGroupId]
+                : FORM_COPY.foodQualifies}
+            </TooltipContent>
           </Tooltip>
         ) : null}
       </div>
@@ -280,9 +339,33 @@ export function CategoryCardGroup({
           </p>
         ) : null}
         {cards.map((card) => (
-          <MerchantSection key={card.id} card={card} flatten={flatten}>
+          <MerchantSection
+            key={card.id}
+            card={card}
+            flatten={flatten}
+            review={Boolean(reviewGroupId)}
+          >
             {view(card)}
           </MerchantSection>
+        ))}
+        {manualCosts.map((item) => (
+          <div
+            id={`manual-cost-${item.id}`}
+            data-manual-cost-id={item.id}
+            key={item.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
+          >
+            <div className="min-w-0">
+              <p className="font-medium">{item.label}</p>
+              <p className="text-muted-foreground">
+                {manualCostMonthLabel(item.month)} ·{" "}
+                <Badge variant="secondary">Added by you</Badge>
+              </p>
+            </div>
+            <span className="font-semibold tabular-nums">
+              {formatPence(item.workPence)} counted
+            </span>
+          </div>
         ))}
       </CollapsibleContent>
     </Collapsible>
@@ -315,10 +398,12 @@ export function CategoryCardGroup({
 function MerchantSection({
   card,
   flatten,
+  review = false,
   children,
 }: {
   card: ExpenseCard;
   flatten: boolean;
+  review?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(
@@ -352,7 +437,12 @@ function MerchantSection({
       {flatten ? null : (
         <CollapsibleTrigger
           className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
+          data-merchant-trigger={card.id}
+          aria-label={
+            review
+              ? `${open ? "Hide" : "Show"} payments to ${name}, ${formatPence(card.statementTotalPence)} found, ${formatPence(card.claimablePence ?? 0)} counted`
+              : `${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`
+          }
         >
           <span className="flex min-w-0 items-center gap-2">
             <ChevronDown
@@ -368,7 +458,23 @@ function MerchantSection({
                 so there is nothing to double and it shows in both states —
                 which is also what stops a fully answered category reading as a
                 column of bare amounts. */}
-            {outstanding ? (
+            {review ? (
+              <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                <span>
+                  {card.groups.reduce(
+                    (sum, group) => sum + group.lines.length,
+                    0,
+                  )}{" "}
+                  payments
+                </span>
+                <Badge variant="outline">
+                  {card.groups.length > 0 ? "Statement" : "Your answers"}
+                </Badge>
+                <Badge variant={outstanding ? "secondary" : "outline"}>
+                  {outstanding ? "Still to sort" : "Sorted"}
+                </Badge>
+              </span>
+            ) : outstanding ? (
               !open ? (
                 <Badge className="shrink-0" variant="secondary">
                   {FORM_COPY.needsAnswerBadge}
@@ -380,8 +486,19 @@ function MerchantSection({
               </span>
             )}
           </span>
-          <span className="text-muted-foreground shrink-0 tabular-nums">
-            {formatPence(card.statementTotalPence)}
+          <span className="text-muted-foreground shrink-0 text-right tabular-nums">
+            {review ? (
+              <>
+                <span className="block">
+                  {formatPence(card.statementTotalPence)} found
+                </span>
+                <span className="block font-medium text-foreground">
+                  {formatPence(card.claimablePence ?? 0)} counted
+                </span>
+              </>
+            ) : (
+              formatPence(card.statementTotalPence)
+            )}
           </span>
         </CollapsibleTrigger>
       )}

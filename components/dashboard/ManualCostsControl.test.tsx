@@ -76,7 +76,7 @@ describe("ManualCostsControl", () => {
     await userEvent.click(screen.getByRole("button", { name: "How much" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("Site radio")).toBeTruthy();
-    await select("Which group Site radio belongs to", "Other costs");
+    await select("Which group Site radio belongs to", "Other work costs");
     expect(onSave).toHaveBeenLastCalledWith(
       expect.objectContaining({
         items: [

@@ -57,6 +57,10 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import {
+  reviewGroupForCard,
+  reviewGroups,
+} from "@/lib/expense-form/review-groups";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import {
   ALWAYS_OPEN_CARD_ID,
@@ -669,28 +673,32 @@ export function ExpenseFormPage({
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
 
   if (presentation === "review") {
-    const visibleCategories = categories
-      .map(
-        ([category, cards]) =>
-          [
-            category,
-            cards.filter((card) => {
-              if (reviewFilter === "todo" && card.status !== "needs_answer")
-                return false;
-              if (reviewFilter === "done" && card.status === "needs_answer")
-                return false;
-              const query = reviewSearch.trim().toLowerCase();
-              return (
-                !query ||
-                card.merchants.some((merchant) =>
-                  merchant.toLowerCase().includes(query),
-                ) ||
-                CARD_TITLES[category].toLowerCase().includes(query)
-              );
-            }),
-          ] as const,
-      )
-      .filter(([, cards]) => cards.length > 0);
+    const allReviewGroups = reviewGroups(form);
+    const query = reviewSearch.trim().toLowerCase();
+    const visibleCategories = allReviewGroups
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || card.status === "needs_answer") &&
+            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+        manualCosts: group.manualCosts.filter(
+          (item) =>
+            reviewFilter !== "todo" &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              item.label.toLowerCase().includes(query)),
+        ),
+      }))
+      .filter(
+        (group) => group.cards.length > 0 || group.manualCosts.length > 0,
+      );
     const sortedCount = form.cards.filter(
       (card) => !isAlwaysOpen(card) && card.status !== "needs_answer",
     ).length;
@@ -748,7 +756,7 @@ export function ExpenseFormPage({
               onClick={() =>
                 document
                   .getElementById(
-                    `review-${firstOutstandingCard?.presentationCategory}`,
+                    `review-${firstOutstandingCard ? reviewGroupForCard(firstOutstandingCard) : ""}`,
                   )
                   ?.scrollIntoView({ behavior: "smooth", block: "start" })
               }
@@ -762,15 +770,18 @@ export function ExpenseFormPage({
           </p>
           <div ref={cardsRef} className="space-y-4">
             {visibleCategories.length ? (
-              visibleCategories.map(([category, cards]) => (
+              visibleCategories.map((group) => (
                 <div
-                  key={category}
-                  id={`review-${category}`}
+                  key={group.id}
+                  id={`review-${group.id}`}
+                  data-testid="review-group"
                   className="scroll-mt-6"
                 >
                   <CategoryCardGroup
-                    title={CARD_TITLES[category]}
-                    cards={cards}
+                    title={group.title}
+                    cards={group.cards}
+                    reviewGroupId={group.id}
+                    manualCosts={group.manualCosts}
                     valuesFor={valuesFor}
                     onChange={handleChange}
                     onSave={(draft) => void handleSave(draft)}
@@ -883,7 +894,7 @@ export function ExpenseFormPage({
                 setPressedWithOutstanding(outstandingCards.length > 0);
                 document
                   .getElementById(
-                    `review-${firstOutstandingCard?.presentationCategory}`,
+                    `review-${firstOutstandingCard ? reviewGroupForCard(firstOutstandingCard) : ""}`,
                   )
                   ?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
@@ -908,15 +919,15 @@ export function ExpenseFormPage({
               Your cost groups
             </p>
             <ul className="mt-4 space-y-2">
-              {categories.map(([category, cards]) => (
-                <li key={category}>
+              {allReviewGroups.map((group) => (
+                <li key={group.id}>
                   <a
                     className="text-sm underline-offset-2 hover:underline"
-                    href={`#review-${category}`}
+                    href={`#review-${group.id}`}
                   >
-                    {CARD_TITLES[category]}{" "}
+                    {group.title}{" "}
                     <span className="text-muted-foreground">
-                      ({outstandingIn(cards)} to sort)
+                      ({outstandingIn(group.cards)} to sort)
                     </span>
                   </a>
                 </li>

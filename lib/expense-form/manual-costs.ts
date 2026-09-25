@@ -13,7 +13,7 @@ export const REVIEW_COST_GROUPS = [
   { id: "van", label: "Van costs", category: "motor_and_fuel" },
   {
     id: "protective_clothing",
-    label: "Protective clothing",
+    label: "Workwear & boots",
     category: "protective_clothing",
   },
   {
@@ -32,7 +32,7 @@ export const REVIEW_COST_GROUPS = [
     label: "Professional fees",
     category: "professional_fees",
   },
-  { id: "other", label: "Other costs", category: "other" },
+  { id: "other", label: "Other work costs", category: "other" },
 ] as const satisfies readonly {
   id: string;
   label: string;

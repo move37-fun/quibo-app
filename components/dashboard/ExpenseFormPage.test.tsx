@@ -184,6 +184,28 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("shows tools and materials in separate reference groups on the one-page review", () => {
+    const reviewForm = buildExpenseForm({
+      proposals: twoMaterialsProposals(),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+
+    const groups = screen.getAllByTestId("review-group");
+    expect(groups).toHaveLength(2);
+    expect(groups[0].id).toBe("review-tools_and_equipment");
+    expect(groups[1].id).toBe("review-materials");
+    expect(categoryTrigger(/Tools & equipment/)).toBeTruthy();
+    expect(categoryTrigger(/Materials/)).toBeTruthy();
+  });
+
   it("includes an outright van purchase in the review total and names its source", () => {
     const reviewForm = form();
     render(
