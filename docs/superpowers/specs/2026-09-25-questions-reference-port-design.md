@@ -2,7 +2,7 @@
 
 **Date:** 25 September 2026
 **Branch:** `feature/questions-reference-port`
-**Status:** written design awaiting Gabriel's review
+**Status:** approved for implementation planning by Gabriel
 
 ## Intent and scope
 
