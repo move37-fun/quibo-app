@@ -66,6 +66,10 @@ export type CustomerFileState =
   | "held";
 
 export interface CustomerFileView {
+  retryRef?: string;
+  retryRequested?: boolean;
+  /** Processing is durably paused; a waiting file should not animate as reading. */
+  processingPaused?: boolean;
   /** The name the subbie's own file had. NEVER a storage path. */
   name: string;
   /** Opaque token-scoped file reference, resolved only by an ownership-checked route. */
@@ -73,6 +77,8 @@ export interface CustomerFileView {
   state: CustomerFileState;
   /** Opaque action handle; contains neither a storage path nor a batch id. */
   holdRef?: string;
+  /** Opaque token-scoped reference for opening this private document. */
+  openRef?: string;
   /**
    * Why a `failed` file could not be used, from the closed set
    * `failureReasonFor` maps a recon code onto — or null for every other
@@ -96,6 +102,16 @@ export interface CustomerFileView {
   periodEnd?: string | null;
   /** Which arithmetic identity earned the reconciliation brand. */
   reconciliationKind?: "bank_balance" | "card_balance";
+}
+
+/** One bank/card upload, kept intact so the UI can show its own receipt date. */
+export interface CustomerUploadBatchView {
+  sortingState?: BatchSortingState;
+  receivedAt: string | null;
+  accountLabel?: string | null;
+  bankAccount?: { id: string; label: string } | null;
+  cardAccount?: { id: string; label: string } | null;
+  files: readonly CustomerFileView[];
 }
 
 export interface SortingCount {
@@ -138,7 +154,16 @@ export interface SortingCount {
  * and never a claim; only the live-questions step produces `Confirmed`. Copy driven
  * by this must not imply anything has been agreed.
  */
-export type CategorizeState = "pending" | "running" | "done" | "unknown";
+export type BatchSortingState =
+  | "unchained"
+  | "pending"
+  | "queued"
+  | "running"
+  | "done"
+  | "paused"
+  | "blocked"
+  | "unknown";
+export type CategorizeState = BatchSortingState | "partial";
 
 /**
  * The CIS statements we already hold, as the route reads them.
@@ -158,6 +183,17 @@ export interface CisArrivalInput {
   }[];
   /** Whichever arrival marker fired, or null when neither carried a time. */
   receivedAt: string | null;
+  /** Each CIS upload keeps its own receipt time and file references. */
+  uploads?: readonly {
+    receivedAt: string | null;
+    files: readonly {
+      name: string;
+      path?: string;
+      openRef?: string;
+      state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+      reason?: "unreadable" | "could_not_check" | "generic";
+    }[];
+  }[];
   stateReadFailed?: boolean;
 }
 
@@ -171,15 +207,29 @@ export interface CisArrivalInput {
 export interface CisArrivalView {
   files: readonly {
     name: string;
+    openRef?: string;
     state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
   }[];
   receivedAt: string | null;
+  uploads?: readonly {
+    receivedAt: string | null;
+    files: readonly {
+      name: string;
+      openRef?: string;
+      state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+      reason?: "unreadable" | "could_not_check" | "generic";
+    }[];
+  }[];
   stateReadFailed?: boolean;
 }
 
 export interface ParseProgress {
+  /** Durable bank/card pauses, scoped to this claim. No internal IDs or budget counts. */
+  processingPauses?: readonly { retryAt: string | null }[];
   files: readonly CustomerFileView[];
+  /** Per-upload grouping, present when the route has batch receipt timestamps. */
+  uploads?: readonly CustomerUploadBatchView[];
   /** Files read and reconciled. */
   read: number;
   /** Files in the batch. */
@@ -313,11 +363,22 @@ export function buildParseProgress(
  * 16 Sep 2026 against the real reconcilers.
  */
 export interface ParseProgressBatch {
+  sortingActive?: boolean;
+  queueState?: string | null;
+  processingKnown?: boolean;
+  /** Database-stamped batch arrival time. Optional for older pure callers. */
+  uploadedAt?: string;
+  accountLabel?: string | null;
+  bankAccount?: { id: string; label: string } | null;
+  cardAccount?: { id: string; label: string } | null;
   files: readonly {
     name?: string;
     sourceType?: StatementSourceType;
     holdRef?: string;
     fileRef?: string;
+    openRef?: string;
+    retryRef?: string;
+    retryRequested?: boolean;
   }[];
   statuses: readonly FileParseStatus[];
   /** Stored proposal rows for this batch, when their table read succeeded. */
@@ -414,16 +475,76 @@ export function buildMergedParseProgress(
   proposalsExist: boolean | null = null,
   cis: CisArrivalInput | null = null,
 ): ParseProgress {
-  const views = batches.flatMap((batch) =>
-    batch.files.map((file, i) => {
+  const batchStates: BatchSortingState[] = batches.map((batch) => {
+    if (batch.files.length === 0) return "unknown";
+    if (batch.processingKnown === false) return "unknown";
+    if (batch.sortingActive) return "running";
+    if (batch.queueState === "paused") return "paused";
+    if (batch.queueState === "blocked") return "blocked";
+    const verdict = assessBatchForGrouping(
+      batch.statuses.slice(0, batch.files.length),
+    );
+    if (
+      batch.statuses.some((status) => status.kind === "unparsed") ||
+      batch.files.some((file) => file.retryRequested)
+    )
+      return "pending";
+    if (verdict.kind === "unchained") return "unchained";
+    if (verdict.kind !== "ready") return "blocked";
+    if (
+      batch.proposals?.length ||
+      (batch.proposals === undefined && proposalsExist === true) ||
+      candidateLinesForVerdict(verdict).length === 0
+    )
+      // A held document is an acknowledged exclusion, not an unresolved failure.
+      return verdict.blocked.some((family) => family.reason !== "held")
+        ? "blocked"
+        : "done";
+    if (batch.proposals === undefined && proposalsExist === null)
+      return "unknown";
+    return "queued";
+  });
+  const categorised: CategorizeState = batchStates.includes("running")
+    ? "running"
+    : batchStates.includes("unknown")
+      ? "unknown"
+      : batchStates.includes("pending")
+        ? "pending"
+        : batchStates.includes("queued")
+          ? "queued"
+          : batchStates.includes("paused")
+            ? "paused"
+            : batchStates.includes("blocked") ||
+                batchStates.includes("unchained")
+              ? batchStates.includes("done") ||
+                batches.some((batch) => batch.proposals?.length)
+                ? "partial"
+                : batchStates.includes("blocked")
+                  ? "blocked"
+                  : "unchained"
+              : batchStates.length
+                ? "done"
+                : "unknown";
+  const uploads = batches.map((batch, batchIndex) => ({
+    sortingState: batchStates[batchIndex],
+    receivedAt: batch.uploadedAt ?? null,
+    ...(batch.accountLabel ? { accountLabel: batch.accountLabel } : {}),
+    ...(batch.bankAccount ? { bankAccount: batch.bankAccount } : {}),
+    ...(batch.cardAccount ? { cardAccount: batch.cardAccount } : {}),
+    files: batch.files.map((file, i) => {
       const status = batch.statuses[i];
       return {
         name: file.name ?? `File ${i + 1}`,
         ...(file.fileRef ? { fileRef: file.fileRef } : {}),
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
-        state: STATE_FOR[status?.kind ?? "no_file"],
+        state: file.retryRequested
+          ? ("waiting" as const)
+          : STATE_FOR[status?.kind ?? "no_file"],
         ...(file.holdRef ? { holdRef: file.holdRef } : {}),
+        ...(file.openRef ? { openRef: file.openRef } : {}),
+        ...(file.retryRef ? { retryRef: file.retryRef } : {}),
+        ...(file.retryRequested ? { retryRequested: true } : {}),
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
@@ -435,7 +556,8 @@ export function buildMergedParseProgress(
         ...fileEvidence(status),
       };
     }),
-  );
+  }));
+  const views = uploads.flatMap((upload) => upload.files);
 
   // Costs no model call and no read — arithmetic over statements already in memory
   // (see assessBatchForGrouping's own note). `ready` now requires only at least
@@ -451,7 +573,6 @@ export function buildMergedParseProgress(
   // collapse to zero for exactly the subbie this function now serves.
   const lines: CandidateLine[] = [];
   const blockedLists: (readonly BlockedFamily[])[] = [];
-  let anyReady = false;
   for (const batch of batches) {
     // ONLY over the statuses this batch's own file list accounts for. A mismatched
     // pair would otherwise let the grouping see files that are not in the list
@@ -460,7 +581,6 @@ export function buildMergedParseProgress(
       batch.statuses.slice(0, batch.files.length),
     );
     if (verdict.kind !== "ready") continue;
-    anyReady = true;
     lines.push(...candidateLinesForVerdict(verdict));
     blockedLists.push(verdict.blocked);
   }
@@ -506,6 +626,9 @@ export function buildMergedParseProgress(
 
   return {
     files: views,
+    ...(batches.some((batch) => batch.uploadedAt !== undefined)
+      ? { uploads }
+      : {}),
     read:
       views.filter((v) => v.state === "read").length +
       cisCounted.filter((f) => f.state === "reconciled").length,
@@ -518,23 +641,8 @@ export function buildMergedParseProgress(
     // disclose (the counts above are already 0 in both). Straight off the
     // verdict, never re-derived, for the same reason `spendLines`/`merchants` are.
     blockedFamilies: mergeBlockedFamilies(blockedLists),
-    // ORDERED SO THE EVIDENCE WINS, and so the absence of evidence is not mistaken
-    // for evidence of absence. An unreadable table answers `unknown` BEFORE
-    // anything else is consulted. Then a stored proposal row is a fact about work
-    // that has happened, so it decides `done` on its own; the grouping verdict only
-    // separates "cannot have started" from "should be under way". Reading the
-    // verdict first would let a batch that grouped, categorised and then had its
-    // chain re-assessed report itself as still running.
-    categorised:
-      proposalsExist === null
-        ? "unknown"
-        : proposalsExist
-          ? "done"
-          : anyReady && groups.length === 0
-            ? "done"
-            : anyReady
-              ? "running"
-              : "pending",
+    // Aggregate actual batch states; completed batches cannot hide blocked ones.
+    categorised,
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
     // field later cannot carry it across this boundary by default — the same
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.
@@ -545,6 +653,21 @@ export function buildMergedParseProgress(
             ...(file.state ? { state: file.state } : {}),
             ...(file.reason ? { reason: file.reason } : {}),
           })),
+          ...(cis.uploads
+            ? {
+                uploads: cis.uploads.map((upload) => ({
+                  receivedAt: upload.receivedAt,
+                  files: upload.files.map(
+                    ({ name, state, reason, openRef }) => ({
+                      name,
+                      ...(openRef ? { openRef } : {}),
+                      ...(state ? { state } : {}),
+                      ...(reason ? { reason } : {}),
+                    }),
+                  ),
+                })),
+              }
+            : {}),
           receivedAt: cis.receivedAt,
           ...(cis.stateReadFailed ? { stateReadFailed: true } : {}),
         }

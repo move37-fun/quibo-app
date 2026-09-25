@@ -73,6 +73,12 @@ import {
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
+import {
+  type CommittedUpload,
+  prepareUniqueFiles,
+  removeRejectedFiles,
+} from "@/lib/uploads/duplicates";
 import {
   type StatementSourceType,
   sanitizeFilename,
@@ -122,6 +128,9 @@ export interface SubmitStatementsInput {
 export interface SubmitStatementsByTokenInput {
   /** Opaque upload token from the tokenised link. Proves ownership on its own. */
   token: string;
+  /** Existing account, or a retry-stable UUID for a newly created account. */
+  accountId?: string;
+  newAccountId?: string;
   /** Free-text account label, e.g. "Barclays current account". Optional. */
   accountLabel?: string;
   /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
@@ -163,7 +172,7 @@ export interface SubmitStatementsForCaseInput {
   files: UploadFile[];
 }
 
-export interface SubmitStatementsResult {
+export interface SubmitStatementsResult extends UploadReceipt {
   ok: boolean;
   /** The upload (batch) id on success. */
   id?: string;
@@ -183,6 +192,10 @@ export interface BatchRow {
    * no hop ever ran.
    */
   uploadedAt: string;
+  /** Optional free-text account label already stored on the upload row. */
+  accountLabel?: string | null;
+  bankAccount?: { id: string; label: string } | null;
+  cardAccount?: { id: string; label: string } | null;
   files: {
     name: string;
     type: string;
@@ -633,6 +646,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     leadId: string,
     sessionId: string | null,
     input: {
+      accountId?: string;
+      newAccountId?: string;
       accountLabel?: string;
       periodStart?: string;
       periodEnd?: string;
@@ -641,6 +656,37 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       files: UploadFile[];
     },
   ): Promise<SubmitStatementsResult> {
+    const prepared = await prepareUniqueFiles(this.client, leadId, input.files);
+    if (!prepared.ok) return prepared;
+    if (prepared.files.length === 0)
+      return { ok: true, acceptedCount: 0, duplicates: prepared.duplicates };
+
+    // Resolve identity only after ownership is proven, before storing any bytes.
+    // Older upload doors remain compatible and keep their batch-only metadata.
+    let account: { id: string; label: string } | null = null;
+    const family = input.files[0]?.sourceType ?? "bank";
+    if (input.accountId || input.newAccountId) {
+      if (input.files.some((file) => (file.sourceType ?? "bank") !== family)) {
+        return { ok: false, error: "Please send one account at a time." };
+      }
+      const { data, error } = await this.client.rpc(
+        "resolve_statement_account",
+        {
+          p_lead_id: leadId,
+          p_family: family,
+          p_account_id: input.accountId ?? null,
+          p_new_account_id: input.newAccountId ?? null,
+        },
+      );
+      if (error || !data?.[0]) {
+        return {
+          ok: false,
+          error: "Could not find or create this account. Please try again.",
+        };
+      }
+      account = data[0];
+    }
+
     // One row per batch — a fresh id doubles as the storage-path prefix so files and the
     // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{index}-{filename}.
     // The index prefix ensures uniqueness: the page mounts two drop zones (bank + card),
@@ -654,8 +700,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // idempotent per filename WITHIN one entry — see the index prefix below for why
     // that is no longer the same thing as "per file". Do this BEFORE inserting the
     // row so a failed upload never leaves a batch row pointing at missing objects.
-    const stored: ReturnType<typeof fileMetadata>[] = [];
-    for (const [index, file] of input.files.entries()) {
+    const stored: (ReturnType<typeof fileMetadata> & { sha256: string })[] = [];
+    for (const [index, file] of prepared.files.entries()) {
       const safeName = sanitizeFilename(file.name);
       // The index is part of the path, not just the filename, because the page 5
       // upload form runs TWO independent drop zones (bank + card), each deduping
@@ -686,36 +732,53 @@ export class SupabaseBankStatementStore implements BankStatementStore {
           error: "Couldn't upload one of your files. Please try again.",
         };
       }
-      stored.push(fileMetadata(file, path));
+      stored.push({ ...fileMetadata(file, path), sha256: file.sha256 });
     }
 
-    const { data: row, error: insertError } = await this.client
-      .from("bank_statement_uploads")
-      .insert({
-        id: batchId,
-        lead_id: leadId,
-        session_id: sessionId,
-        account_label: input.accountLabel?.trim() || null,
-        period_start: input.periodStart || null,
-        period_end: input.periodEnd || null,
-        files: stored,
-        file_count: stored.length,
-        consent: input.consent,
-        consent_at: input.consentAt,
-        // uploaded_at is server-stamped by the DB default (now()); never client-supplied.
-      })
-      .select("id")
-      .single();
-    if (insertError) {
+    // File receipts and their unique fingerprints commit in one transaction.
+    const { data: committed, error: insertError } = await this.client.rpc(
+      "commit_document_upload",
+      {
+        p_lead_id: leadId,
+        p_bucket: BUCKET,
+        p_target_id: batchId,
+        p_files: stored,
+        p_metadata: {
+          session_id: sessionId,
+          account_label: account?.label ?? (input.accountLabel?.trim() || null),
+          ...(account
+            ? {
+                [family === "bank" ? "bank_account_id" : "card_account_id"]:
+                  account.id,
+              }
+            : {}),
+          period_start: input.periodStart || null,
+          period_end: input.periodEnd || null,
+          consent_at: input.consentAt,
+        },
+      },
+    );
+    if (insertError || !committed) {
       console.error(
         "[bank-statements] batch insert failed",
-        insertError.message,
+        insertError?.message,
       );
       return {
         ok: false,
         error: "Could not save your upload. Please try again.",
       };
     }
+
+    const receipt = committed as CommittedUpload;
+    await removeRejectedFiles(
+      this.client,
+      BUCKET,
+      stored.map((file) => file.path),
+      receipt,
+    );
+    const duplicates = [...prepared.duplicates, ...receipt.duplicates];
+    if (receipt.acceptedCount === 0)
+      return { ok: true, acceptedCount: 0, duplicates };
 
     // ⚠️ ONE side effect lives here now; there were two. The "documents received" ops
     // text went with the SMS notifications (Sep 2026), so nothing tells a human that a
@@ -728,7 +791,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // signed-in customer uploading from their own dashboard. Awaited and
     // self-swallowing: the upload has already succeeded and is reported as such.
     try {
-      await kickOffStatementPipeline(String(row.id));
+      await kickOffStatementPipeline(receipt.id);
     } catch (err) {
       console.error(
         "[bank-statements] pipeline kickoff failed",
@@ -736,7 +799,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       );
     }
 
-    return { ok: true, id: String(row.id) };
+    return {
+      ok: true,
+      id: receipt.id,
+      acceptedCount: receipt.acceptedCount,
+      duplicates,
+    };
   }
 
   /**
@@ -769,7 +837,9 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     try {
       const { data, error } = await this.client
         .from("bank_statement_uploads")
-        .select("id, lead_id, uploaded_at, files")
+        .select(
+          "id, lead_id, uploaded_at, account_label, files, bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(id,label), cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(id,label)",
+        )
         .eq("id", uploadId)
         .maybeSingle();
       if (error) {
@@ -787,6 +857,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
           // than trusted so a malformed value cannot reach a Date comparison as
           // `undefined` and silently make every batch look infinitely stale.
           uploadedAt: String(data.uploaded_at),
+          accountLabel: data.account_label ? String(data.account_label) : null,
+          // PostgREST returns to-one relations for these foreign keys.
+          bankAccount: data.bankAccount as unknown as BatchRow["bankAccount"],
+          cardAccount: data.cardAccount as unknown as BatchRow["cardAccount"],
           files: (data.files ?? []) as BatchRow["files"],
         },
       };

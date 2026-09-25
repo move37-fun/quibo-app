@@ -119,34 +119,31 @@ vi.mock("@/components/bank-statements/StatementUploadForm", () => ({
 // Its `token` is surfaced because the token IS the ownership proof on this door:
 // a mock that swallowed it would let the page hand the card nothing with nothing
 // failing here.
-vi.mock("@/components/upload/DocumentUploadCard", () => ({
-  DocumentUploadCard: ({
-    token,
-    reviewHref,
-    bankStatementsReceived,
-  }: {
-    token: string;
-    reviewHref?: string;
-    bankStatementsReceived: boolean;
-  }) => (
-    <fieldset
-      aria-label="Document upload"
-      data-testid="document-upload-card"
-      data-token={token}
-      data-review={reviewHref ?? ""}
-      data-bank-received={String(bankStatementsReceived)}
-    />
-  ),
-}));
 // `nextHref` is surfaced for the same reason the bank page's form mock surfaced
 // it: this list owns the ONE onward control on the consolidated page, so a mock
 // that dropped the prop would let the page point nowhere undetected.
 vi.mock("@/components/upload/ParseProgressList", () => ({
-  ParseProgressList: ({ nextHref }: { nextHref?: string | null }) => (
+  ParseProgressList: ({
+    token,
+    nextHref,
+    presentation,
+  }: {
+    token: string;
+    nextHref?: string | null;
+    presentation?: string;
+  }) => (
     <div
       data-testid="parse-progress"
+      data-token={token}
+      data-presentation={presentation ?? "review"}
       data-next={nextHref === null ? "TERMINAL" : (nextHref ?? "DEFAULT")}
-    />
+    >
+      <div
+        data-testid="document-upload-card"
+        data-token={token}
+        data-review=""
+      />
+    </div>
   ),
 }));
 
@@ -502,7 +499,7 @@ describe("/upload/[token] — the redirector", () => {
       declarationCount: 0,
     };
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/cis");
+    expect(redirectSpy).toHaveBeenCalledWith("/upload/tok-1/documents");
     // ⛔ THE REDIRECTOR MUST RECORD NO STATION VISIT. A wrong implementation
     // that still redirects correctly but records the visit BEFORE the
     // redirect (or unconditionally) would pass the assertion above and only

@@ -26,6 +26,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
 import type { Mock } from "vitest";
@@ -106,11 +107,7 @@ function labeled(text: string) {
  */
 function answer(question: string, choice: "Yes" | "No") {
   const group = screen.getByRole("radiogroup", { name: question });
-  fireEvent.click(
-    Array.from(group.querySelectorAll('[role="radio"]')).find(
-      (radio) => radio.textContent?.trim() === choice,
-    ) as HTMLElement,
-  );
+  fireEvent.click(within(group).getByRole("radio", { name: choice }));
 }
 
 /**
@@ -262,11 +259,7 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
     expect(screen.getByText(/0 of 9 answered/i)).toBeTruthy();
 
     const first = questionControl(SA100_TR2_QUESTIONS[0].label);
-    fireEvent.click(
-      Array.from(first.querySelectorAll('[role="radio"]')).find(
-        (radio) => radio.textContent?.trim() === "No",
-      ) as HTMLElement,
-    );
+    fireEvent.click(within(first).getByRole("radio", { name: "No" }));
 
     expect(screen.getByText(/1 of 9 answered/i)).toBeTruthy();
   });

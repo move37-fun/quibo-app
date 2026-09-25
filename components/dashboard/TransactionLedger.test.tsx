@@ -10,6 +10,8 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { chooseSelectOption } from "@/test/select-option";
+import { categorySelectItems } from "./CategoryOptions";
 import { StatementOpenerProvider } from "./StatementOpener";
 import { TransactionLedger } from "./TransactionLedger";
 
@@ -21,6 +23,17 @@ afterEach(() => {
 
 /** The proof a token-journey mount would send. Read by the write path only. */
 const TOKEN_OWNERSHIP: CaseOwnership = { kind: "token", token: "tok-good" };
+
+function chooseCategory(index: number, value: string) {
+  const trigger = screen.getAllByRole("combobox", {
+    name: /^Select category for /,
+  })[index];
+  const label = categorySelectItems("Not for the business").find(
+    (item) => item.value === value,
+  )?.label;
+  if (!label) throw new Error(`Unknown category: ${value}`);
+  chooseSelectOption(trigger, label);
+}
 
 const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   lineKey: "k1",
@@ -159,7 +172,9 @@ describe("TransactionLedger", () => {
     // absence of a "Change this" button, and once that button was deleted the
     // test passed against a ledger handing every control to a reader with no
     // proof of ownership at all.
-    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: /^Select category for / }),
+    ).toBeNull();
     expect(screen.queryByLabelText("How much of it was for work?")).toBeNull();
     expect(
       screen.queryByRole("button", { name: /^Apply this category/ }),
@@ -178,13 +193,6 @@ describe("TransactionLedger", () => {
  * pending/undo batch, which is the point: one write path, two doors.
  */
 describe("TransactionLedger — apply to all from one merchant", () => {
-  const chooseCategory = (index: number, value: string) => {
-    fireEvent.change(
-      screen.getAllByLabelText("What was this payment for?")[index],
-      { target: { value } },
-    );
-  };
-
   const typeShare = (index: number, value: string) => {
     const input = screen.getAllByLabelText("How much of it was for work?")[
       index
@@ -392,12 +400,6 @@ describe("TransactionLedger — correcting one payment", () => {
    * `open()` / change / `Save` sequence has collapsed into these two helpers,
    * and `index` picks the row rather than a preceding click doing it.
    */
-  const chooseCategory = (index: number, value: string) => {
-    fireEvent.change(
-      screen.getAllByLabelText("What was this payment for?")[index],
-      { target: { value } },
-    );
-  };
 
   /**
    * What one row PRINTS as its category. Queried by testid rather than text:
@@ -819,7 +821,9 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => true)}
       />,
     );
-    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: /^Select category for / }),
+    ).toBeNull();
     expect(screen.getByTestId("ledger-row-not-editable").textContent).toContain(
       "as a whole",
     );
@@ -839,7 +843,9 @@ describe("TransactionLedger — correcting one payment", () => {
         onSave={vi.fn(async () => true)}
       />,
     );
-    expect(screen.queryByLabelText("What was this payment for?")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: /^Select category for / }),
+    ).toBeNull();
     const said = screen.getByTestId("ledger-row-not-editable").textContent;
     expect(said).toContain("sorted this merchant out yet");
     expect(said).not.toContain("as a whole");
@@ -1138,12 +1144,6 @@ describe("TransactionLedger bulk edit", () => {
   };
 
   /** Change one row's own category, the way the per-row tests above do. */
-  const chooseCategory = (index: number, value: string) => {
-    fireEvent.change(
-      screen.getAllByLabelText("What was this payment for?")[index],
-      { target: { value } },
-    );
-  };
 
   it("sets several rows to one category in ONE request, once its undo window closes", async () => {
     vi.useFakeTimers();

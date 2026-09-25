@@ -763,7 +763,7 @@ export function PrepareReturnForm({
             return the subbie signs and posts. The estimate can default to rest-of-UK
             and stay honest as an estimate; a return cannot. See the note in InputStep.
 
-            A <Select> rather than SegmentedRadio: the options spell "Northern Ireland"
+            A <Select> rather than a radio group: the options spell "Northern Ireland"
             out in full, because in a tax product "NI" reads as National Insurance, and
             that does not fit two side-by-side segments. NOTHING is pre-selected — same
             rule as the nine TR2 questions, because a defaulted answer here is a

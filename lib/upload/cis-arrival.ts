@@ -24,6 +24,7 @@
 
 import "server-only";
 import { listCisFiles } from "@/lib/admin/files";
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getCisParseTarget } from "@/lib/cis-documents/parse-target";
 import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-store";
 import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
@@ -73,6 +74,7 @@ export async function loadCisArrival(
   if (error || !data || data.length === 0) return null;
 
   const files: CisArrivalInput["files"][number][] = [];
+  const uploads: NonNullable<CisArrivalInput["uploads"]>[number][] = [];
   let stateReadFailed = false;
   let receivedAt: string | null = null;
 
@@ -93,9 +95,18 @@ export async function loadCisArrival(
     // column. Preserve the receipt projection in that compatibility window.
     if (!row.id) {
       try {
-        for (const file of await listCisFiles(leadId, token)) {
+        const listed = await listCisFiles(leadId, token);
+        for (const file of listed) {
           files.push({ name: file.name, path: file.path });
         }
+        uploads.push({
+          receivedAt: row.submitted_at ?? row.statements_received_at ?? null,
+          files: listed.map((file, index) => ({
+            name: file.name,
+            path: file.path,
+            openRef: holdReference(token, "", index),
+          })),
+        });
       } catch {
         // The arrival marker remains authoritative even when storage is unavailable.
       }
@@ -104,11 +115,24 @@ export async function loadCisArrival(
 
     try {
       const target = await getCisParseTarget(String(row.id));
+      const receivedAt = newer(
+        row.submitted_at ? String(row.submitted_at) : null,
+        row.statements_received_at ? String(row.statements_received_at) : null,
+      );
       if (!target.ok) {
         stateReadFailed = true;
-        for (const file of await listCisFiles(leadId, token)) {
+        const listed = await listCisFiles(leadId, token);
+        for (const file of listed) {
           files.push({ name: file.name, path: file.path });
         }
+        uploads.push({
+          receivedAt,
+          files: listed.map((file, index) => ({
+            name: file.name,
+            path: file.path,
+            openRef: holdReference(token, String(row.id), index),
+          })),
+        });
         continue;
       }
       const [parsed, activity] = await Promise.all([
@@ -120,6 +144,14 @@ export async function loadCisArrival(
         for (const file of target.target.files) {
           files.push({ name: file.name, path: file.path });
         }
+        uploads.push({
+          receivedAt,
+          files: target.target.files.map((file, index) => ({
+            name: file.name,
+            path: file.path,
+            openRef: holdReference(token, String(row.id), index),
+          })),
+        });
         continue;
       }
       const statuses = summarizeCisFiles(
@@ -144,6 +176,16 @@ export async function loadCisArrival(
           ...(file.reason ? { reason: file.reason } : {}),
         });
       }
+      uploads.push({
+        receivedAt,
+        files: statuses.map((file, index) => ({
+          name: file.name,
+          path: file.path ?? undefined,
+          openRef: holdReference(token, String(row.id), index),
+          state: file.state,
+          ...(file.reason ? { reason: file.reason } : {}),
+        })),
+      });
     } catch (err) {
       // A storage listing failure must not hide the submission itself. The row
       // proves they sent something, which is the more important fact, so the
@@ -157,6 +199,7 @@ export async function loadCisArrival(
 
   return {
     files,
+    uploads,
     receivedAt,
     ...(stateReadFailed ? { stateReadFailed: true } : {}),
   };

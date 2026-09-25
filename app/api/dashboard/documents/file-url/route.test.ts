@@ -106,6 +106,9 @@ vi.mock("@/lib/supabase/server", () => ({
       select: () => ({
         eq: () => ({
           maybeSingle: async () => ({ data: state.cisRow, error: null }),
+          or: () => ({
+            maybeSingle: async () => ({ data: state.cisRow, error: null }),
+          }),
         }),
       }),
     }),

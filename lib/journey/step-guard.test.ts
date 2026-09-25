@@ -16,10 +16,10 @@ describe("redirectTargetForStep", () => {
 
   it("redirects a step ahead of the position to the actual step", () => {
     expect(redirectTargetForStep("questions", "documents", "tok")).toBe(
-      "/upload/tok/cis",
+      "/upload/tok/documents",
     );
     expect(redirectTargetForStep("ai_review", "documents", "tok")).toBe(
-      "/upload/tok/cis",
+      "/upload/tok/documents",
     );
   });
 

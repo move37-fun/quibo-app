@@ -67,7 +67,6 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { loadJourneyHeader } from "@/lib/journey/header";
-import { positionWhileProcessing } from "@/lib/journey/processing-position";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -80,6 +79,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
 
 // Per-token live state — must never be cached, and never prerendered.
@@ -165,32 +165,45 @@ export default async function TokenQuestionsPage({
   // proposals read must not also blank out where the subbie stands.
   const artifacts = await loadCaseArtefacts(leadId);
 
-  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
-  // position redirects to where they really are; one BEHIND it is served,
-  // because going back is legitimate. This page has no top-of-function flag
-  // gate, so both `TOKEN_JOURNEY_STEPPED` and `artifacts` gate it here.
-  // Being the last built station, this is the one page that can actually be
-  // redirected AWAY FROM by this guard (a subbie whose artefacts have not yet
-  // reached `questions` deep-linking straight to it) — never redirected INTO
-  // wrongly, because the target is always the real position, never a
-  // hardcoded later station. `redirect()` throws `NEXT_REDIRECT` and must
-  // stay outside any try/catch — there is none here.
+  // ⛔ NAVIGATION RULE: a request ahead of the current station normally
+  // redirects to the station the artefacts support. One deliberate exception
+  // lets the customer reach Questions while parsing continues, once documents
+  // are submitted and the van setup is complete. `redirect()` throws
+  // `NEXT_REDIRECT` and must stay outside any try/catch.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
-    const artifactPosition = positionFromArtifacts(artifacts);
-    const proposalKind =
-      artifactPosition === "questions" || artifactPosition === "form"
-        ? (
-            await loadCaseProposals(leadId).catch(() => ({
-              kind: "unavailable" as const,
-            }))
-          ).kind
-        : "none";
-    const target = redirectTargetForStep(
-      "questions",
-      positionWhileProcessing(artifactPosition, proposalKind),
-      token,
-    );
-    if (target) redirect(target);
+    const position = positionFromArtifacts(artifacts);
+    const target = redirectTargetForStep("questions", position, token);
+    if (target) {
+      let vanSetupReady = false;
+      if (position === "ai_review" && artifacts.statementBatchCount > 0) {
+        try {
+          const questionStore = getLiveQuestionStore();
+          const [vanAnswers, vehicles] = await Promise.all([
+            questionStore.listAnswers(leadId),
+            questionStore.listVehicles({ kind: "lead", leadId }),
+          ]);
+          vanSetupReady = vanSetupState(vanAnswers, vehicles).ready;
+        } catch (error) {
+          console.error(
+            "[questions] van setup gate read failed",
+            error instanceof Error ? error.message : "unknown error",
+          );
+        }
+      }
+
+      // Van answers are independent of categorization. Once the subbie has
+      // completed setup, they can answer the questions already available while
+      // the AI continues reading statements in the background.
+      if (
+        !(
+          position === "ai_review" &&
+          artifacts.statementBatchCount > 0 &&
+          vanSetupReady
+        )
+      ) {
+        redirect(target);
+      }
+    }
   }
 
   // Records that the step was opened, which no artefact can show. BELOW the
@@ -225,7 +238,7 @@ export default async function TokenQuestionsPage({
           // has reached, so the rail is still monotone; this is what stops it
           // lighting a station you are not standing on.
           //
-          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /cis, /review AND /return, WHICH
+          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /documents, /review AND /return, WHICH
           // PASS IT UNCONDITIONALLY. This page has no `TOKEN_JOURNEY_STEPPED`
           // gate: it rides `EXPENSE_TAXONOMY_SIGNED_OFF` alone (see the module
           // doc), so it renders in the un-stepped production world too, where
@@ -281,7 +294,9 @@ export default async function TokenQuestionsPage({
         Promise.resolve(null),
     ]);
 
-  const loaded = await loadCaseProposals(leadId).catch(() => ({
+  const loaded = await loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  }).catch(() => ({
     kind: "unavailable" as const,
   }));
 
@@ -375,6 +390,9 @@ export default async function TokenQuestionsPage({
           </div>
         )}
         <h1 className="text-3xl font-bold sm:text-4xl">Check what we found</h1>
+        <p className="text-muted-foreground text-sm">
+          Nothing is lost if you stop. Come back to this link any time.
+        </p>
 
         {/* WHICH DOCUMENTS ARE THESE? A count and a date settle in a glance
             what would otherwise read as a failed parse.
@@ -437,7 +455,7 @@ export default async function TokenQuestionsPage({
             // see the prop's own doc for why this is per-mount rather than a
             // new default.
             familiesDefaultOpen={false}
-            documentUploadHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
+            documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
           />
         </div>
 
@@ -464,7 +482,7 @@ export default async function TokenQuestionsPage({
               blockedFamilies={
                 loaded.kind === "ready" ? loaded.blockedFamilies : []
               }
-              reviewHref={`/upload/${encodeURIComponent(token)}/cis#bank-statements`}
+              reviewHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
             />
 
             {/*
@@ -594,18 +612,13 @@ export default async function TokenQuestionsPage({
                     That&apos;s everything we needed from you. The last step is
                     your Self Assessment return.
                   </p>
-                  {/* A plain anchor inside the Button's `render`, never
-                      `<Link>`: the path carries the token, which is a
-                      credential, and prefetching it would put it through the
-                      router's own cache. Same rule as every other onward
-                      control in this journey. */}
                   <Button
-                    className="mt-4"
+                    className="mt-5"
                     render={
                       <a href={`/upload/${encodeURIComponent(token)}/return`} />
                     }
                   >
-                    Next
+                    Next: your return
                   </Button>
                 </div>
               ) : (

@@ -1,3 +1,19 @@
+vi.mock("./customer-processing", () => ({
+  readCustomerProcessing: async () => ({
+    retries: [],
+    readingIndices: [],
+    live: false,
+    attemptCount: 0,
+    sortingActive: false,
+    queueState: null,
+  }),
+  statusesWithRequestedRetries: (statuses: unknown) => statuses,
+}));
+vi.mock("./pipeline-queue", () => ({
+  preparePipelineDispatch: async () => ({ kind: "ready" }),
+  retirePipelineBatch: async () => {},
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_PIPELINE_STEPS_PER_BATCH,

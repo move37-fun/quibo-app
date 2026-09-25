@@ -78,7 +78,16 @@ export function addFiles(
 
   const seen = new Set(current.files.map(identityOf));
   return revised(
-    [...current.files, ...incoming.filter((f) => !seen.has(identityOf(f)))],
+    [
+      ...current.files,
+      ...incoming.filter((file) => {
+        const identity = identityOf(file);
+        if (seen.has(identity)) return false;
+        // Also cover repeated entries within this single picker/drop event.
+        seen.add(identity);
+        return true;
+      }),
+    ],
     maxFiles,
   );
 }

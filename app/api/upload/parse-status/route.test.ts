@@ -1,3 +1,18 @@
+vi.mock("@/lib/bank-statements/customer-processing", () => ({
+  readCustomerProcessing: async () => ({
+    retries: [],
+    readingIndices: [],
+    live: false,
+    attemptCount: 0,
+    sortingActive: false,
+    queueState: null,
+  }),
+  statusesWithRequestedRetries: (statuses: unknown) => statuses,
+}));
+vi.mock("@/lib/bank-statements/pipeline-queue", () => ({
+  readPipelinePauses: async () => [],
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/cis-documents/store", () => ({ getCisDocumentStore: vi.fn() }));
@@ -128,6 +143,7 @@ describe("POST /api/upload/parse-status", () => {
           {
             name: "march.pdf",
             fileRef: holdReference(TOKEN, NEWEST, 0),
+            openRef: holdReference(TOKEN, NEWEST, 0),
             state: "waiting",
             reason: null,
             family: "bank",
@@ -146,6 +162,22 @@ describe("POST /api/upload/parse-status", () => {
         // No CIS statements in this fixture, so the screen draws no CIS section.
         cis: null,
         restarted: false,
+        uploads: [
+          {
+            files: [
+              {
+                name: "march.pdf",
+                fileRef: holdReference(TOKEN, NEWEST, 0),
+                openRef: holdReference(TOKEN, NEWEST, 0),
+                state: "waiting",
+                reason: null,
+                family: "bank",
+              },
+            ],
+            receivedAt: "2026-09-09T10:00:00.000Z",
+            sortingState: "pending",
+          },
+        ],
       },
     });
   });
@@ -339,7 +371,7 @@ describe("POST /api/upload/parse-status", () => {
   });
 
   describe("the categorise stage", () => {
-    it("reports it as done once a proposal row exists", async () => {
+    it("waits for unread statements even when a proposal row exists", async () => {
       mockProposals.mockResolvedValue([
         { batchId: NEWEST },
       ] as unknown as Awaited<ReturnType<typeof getProposalsForBatch>>);
@@ -348,17 +380,17 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("done");
+      expect(body.progress.categorised).toBe("pending");
     });
 
-    it("reports it as unknown when the proposal table cannot be read", async () => {
+    it("keeps unread statements pending when the proposal table cannot be read", async () => {
       mockProposals.mockResolvedValue(null);
 
       const body = (await (await post({ token: TOKEN })).json()) as {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("unknown");
+      expect(body.progress.categorised).toBe("pending");
     });
 
     it("still reports the per-file list when only the proposals fail", async () => {
@@ -374,6 +406,7 @@ describe("POST /api/upload/parse-status", () => {
         {
           name: "march.pdf",
           fileRef: holdReference(TOKEN, NEWEST, 0),
+          openRef: holdReference(TOKEN, NEWEST, 0),
           state: "waiting",
           reason: null,
           family: "bank",
@@ -381,7 +414,7 @@ describe("POST /api/upload/parse-status", () => {
       ]);
     });
 
-    it("is done when every batch has a proposal", async () => {
+    it("waits for unread statements in every batch despite proposals", async () => {
       // A POSITIVE CONTROL ONLY, and named as one. Both batches answer the same
       // non-empty rows (the mock is shared), so it survives a newest-only, a
       // last-wins and an OR implementation alike and pins none of them. The AND
@@ -395,7 +428,7 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("done");
+      expect(body.progress.categorised).toBe("pending");
     });
 
     it("is not done while one account of several is still awaiting categorisation", async () => {
@@ -421,7 +454,7 @@ describe("POST /api/upload/parse-status", () => {
       expect(body.progress.categorised).not.toBe("done");
     });
 
-    it("turns unknown when ANY batch's proposal read fails, even if the newest one succeeded", async () => {
+    it("keeps unread batches pending when a proposal read fails", async () => {
       // The screen claims the payments have been sorted; one unreadable account
       // makes that claim unsafe to make at all — null, never a stale boolean.
       bankStore({ ids: [NEWEST, OLDER] });
@@ -439,7 +472,7 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("unknown");
+      expect(body.progress.categorised).toBe("pending");
     });
   });
 

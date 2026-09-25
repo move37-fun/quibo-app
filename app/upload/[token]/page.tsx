@@ -25,7 +25,7 @@ import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  // ⚠️ ALL THREE FAMILIES AGAIN SINCE 22 SEP 2026, matching /upload/[token]/cis.
+  // ⚠️ ALL THREE FAMILIES AGAIN SINCE 22 SEP 2026, matching /upload/[token]/documents.
   // The identity questions (UTR, NI number) left this page on 10 Sep 2026 and
   // have not come back; the bank statements left on 14 Sep 2026 and HAVE, along
   // with credit card statements. A CIS-only title is the kind of copy this
@@ -65,7 +65,7 @@ export default async function UploadPage({
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)
     : null;
-  // Read for the SAME reasons /upload/[token]/cis reads them, now that this page
+  // Read for the SAME reasons /upload/[token]/documents reads them, now that this page
   // renders the same consolidated card: the tax year labels the coverage strip,
   // and persisted bank statements are what let the card's send button open for a
   // returning subbie who has already sent them and only wants to add a CIS one.
@@ -211,6 +211,11 @@ export default async function UploadPage({
         stations={stations}
         header={header}
         statementBatchReceived={bankStatementsReceived}
+        initiallyEmpty={
+          !!artifacts &&
+          artifacts.statementBatchCount === 0 &&
+          !artifacts.cisDocumentsReceived
+        }
         taxYear={taxYear}
         // ⛔ THROUGH `stepPathFor`, NEVER A HAND-BUILT PATH: one definition of
         // where each station lives. With the flag off this is the questions

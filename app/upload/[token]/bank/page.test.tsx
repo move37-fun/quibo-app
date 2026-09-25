@@ -11,7 +11,7 @@
  *
  * Everything it used to assert (the upload form's ownership proof, the rail, the
  * `ParseProgressList` hand-off) is asserted where those things now live —
- * `app/upload/[token]/page.test.tsx` and `app/upload/[token]/cis/page.test.tsx`.
+ * `app/upload/[token]/page.test.tsx` and `app/upload/[token]/documents/page.test.tsx`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,7 +87,7 @@ afterEach(() => {
 describe("/upload/[token]/bank", () => {
   /**
    * ⛔ THE TARGET DIFFERS BY FLAG BECAUSE THE PAGES DO, and getting it backwards
-   * 404s a subbie who followed a link we texted them: /cis exists only while the
+   * 404s a subbie who followed a link we texted them: /documents exists only while the
    * flag is on, and /upload/[token] is a redirector rather than a page while it
    * is on. A single hard-coded destination would be wrong in one of the two
    * worlds, always.
@@ -97,9 +97,9 @@ describe("/upload/[token]/bank", () => {
     expect(await run()).toBe("NEXT_REDIRECT:/upload/tok-1");
   });
 
-  it("forwards to /cis while the stepped journey is on", async () => {
+  it("forwards to /documents while the stepped journey is on", async () => {
     state.stepped = true;
-    expect(await run()).toBe("NEXT_REDIRECT:/upload/tok-1/cis");
+    expect(await run()).toBe("NEXT_REDIRECT:/upload/tok-1/documents");
   });
 
   /**

@@ -161,7 +161,12 @@ async function parseAndReconcile<
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
-    return args.fail("invalid_response", parsed.error);
+    return args.fail(
+      parsed.error.startsWith("source_mismatch:")
+        ? "source_mismatch"
+        : "invalid_response",
+      parsed.error,
+    );
   }
 
   const outcome = args.reconcile(parsed.value);

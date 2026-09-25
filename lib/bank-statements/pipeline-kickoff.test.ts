@@ -1,3 +1,8 @@
+vi.mock("./pipeline-queue", () => ({
+  preparePipelineDispatch: async () => ({ kind: "ready" }),
+  retirePipelineBatch: async () => {},
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**

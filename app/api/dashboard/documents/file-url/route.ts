@@ -107,11 +107,16 @@ export async function POST(request: Request) {
   // Number, not a numeric string: an index is an array position, and coercing "1e0" or
   // " 1 " into one is exactly the sort of latitude an addressing parameter should not have.
   const index = typeof body.index === "number" ? body.index : Number.NaN;
-  const validAddress = fileRef
-    ? kind === "statement" && ownership?.kind === "token"
-    : groupId.length > 0 && Number.isInteger(index) && index >= 0;
+  const tokenReference = ownership?.kind === "token" && fileRef.length > 0;
 
-  if (ownership === null || kind === null || !validAddress) {
+  if (
+    ownership === null ||
+    (!tokenReference &&
+      (groupId.length === 0 ||
+        kind === null ||
+        !Number.isInteger(index) ||
+        index < 0))
+  ) {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
       { status: 400 },
@@ -175,8 +180,8 @@ export async function POST(request: Request) {
   }
 
   const resolved =
-    fileRef && ownership.kind === "token"
-      ? await resolveStatementRefPath(leadId, ownership.token, fileRef)
+    tokenReference && ownership.kind === "token"
+      ? await resolveTokenFileReference(leadId, ownership.token, fileRef)
       : kind === "statement"
         ? await resolveStatementPath(leadId, groupId, index)
         : await resolveCisPath(leadId, groupId, index);
@@ -243,6 +248,48 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true, url });
 }
 
+/** Resolve an opaque token-scoped file handle without sending database ids to the browser. */
+async function resolveTokenFileReference(
+  leadId: string,
+  token: string,
+  fileRef: string,
+): Promise<Resolved | null> {
+  const bank = getBankStatementStore();
+  const batchIds = await bank.listBatchIdsForLead(leadId);
+  if (batchIds) {
+    for (const batchId of batchIds) {
+      const batch = await bank.getBatch(batchId);
+      if (!batch || batch.leadId !== leadId) continue;
+      for (let index = 0; index < batch.files.length; index++) {
+        if (holdReference(token, batchId, index) !== fileRef) continue;
+        const path = batch.files[index]?.path;
+        return path ? { bucket: "bank-statements", path } : null;
+      }
+    }
+  }
+
+  const client = getServiceSupabase();
+  if (!client) return null;
+  const { data, error } = await client
+    .from("cis_documents")
+    .select("id, upload_token, submitted_at, statements_received_at")
+    .eq("lead_id", leadId)
+    .or("submitted_at.not.is.null,statements_received_at.not.is.null");
+  if (error || !data) return null;
+  for (const row of data) {
+    const documentToken = String(row.upload_token ?? "");
+    const documentId = String(row.id ?? "");
+    if (!documentToken || !documentId) continue;
+    const files = await listCisFiles(leadId, documentToken);
+    for (let index = 0; index < files.length; index++) {
+      if (holdReference(documentToken, documentId, index) !== fileRef) continue;
+      const path = files[index]?.path;
+      return path ? { bucket: "cis-statements", path } : null;
+    }
+  }
+  return null;
+}
+
 interface Resolved {
   bucket: "bank-statements" | "cis-statements";
   path: string;
@@ -265,29 +312,6 @@ async function resolveStatementPath(
   if (!batch || batch.leadId !== leadId) return null;
   const path = batch.files[index]?.path;
   return path ? { bucket: "bank-statements", path } : null;
-}
-
-/** Resolve a token-scoped opaque file reference without returning batch IDs. */
-async function resolveStatementRefPath(
-  leadId: string,
-  token: string,
-  fileRef: string,
-): Promise<Resolved | null> {
-  const store = getBankStatementStore();
-  const batchIds = await store.listBatchIdsForLead(leadId);
-  if (!batchIds) return null;
-
-  for (const batchId of batchIds) {
-    const batch = await store.getBatch(batchId);
-    if (!batch || batch.leadId !== leadId) return null;
-    const index = batch.files.findIndex(
-      (_, fileIndex) => holdReference(token, batchId, fileIndex) === fileRef,
-    );
-    if (index < 0) continue;
-    const path = batch.files[index]?.path;
-    return path ? { bucket: "bank-statements", path } : null;
-  }
-  return null;
 }
 
 /**

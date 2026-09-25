@@ -46,6 +46,23 @@ export async function listCisFiles(
   leadId: string,
   token: string,
 ): Promise<StoredFile[]> {
+  // New uploads have immutable nested paths. Only committed metadata may expose
+  // them; bucket-only listing remains the fallback for historical flat uploads.
+  const { data: row, error: manifestError } = await getAdminSupabase()
+    .from("cis_documents")
+    .select("files")
+    .eq("lead_id", leadId)
+    .eq("upload_token", token)
+    .maybeSingle();
+  if (manifestError) return [];
+  if (Array.isArray(row?.files) && row.files.length > 0) {
+    return row.files
+      .filter(
+        (file: StoredFile) =>
+          typeof file.path === "string" && typeof file.name === "string",
+      )
+      .map((file: StoredFile) => ({ name: file.name, path: file.path }));
+  }
   const prefix = `${leadId}/${token}`;
   const { data, error } = await getAdminSupabase()
     .storage.from("cis-statements")

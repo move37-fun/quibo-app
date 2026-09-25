@@ -1,15 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
@@ -19,42 +19,14 @@ import {
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
+import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 /**
- * "Add more" for ONE document family, in a popover under that family's own list.
- *
- * *"Remove the send us your statements section at the bottom, and put a small
- * button under each collapsible instead."* (Gabriel, staging, 16 Sep 2026.) The
- * review page used to end in the whole of `StatementUploadForm`, which asked a
- * subbie who had already sent everything to fill in accounts and periods again
- * to add one late statement.
- *
- * ⛔ THIS IS NOT A NEW DOOR, FOR ANY OF THE THREE FAMILIES. It posts to the same
- * routes the document step already posts to — `/api/bank-statements/submit-by-token`
- * for bank and card files, `/api/cis-documents/statements-by-token` for CIS ones
- * (added 21 Sep 2026) — with the same ownership proof (the token, in the BODY,
- * never a header) and the same consent wording. No new validation path exists for
- * these files, and the server still re-checks everything. Both routes are
- * repeatable and neither claims the token, which is what makes "add one more"
- * safe to offer at all.
- *
- * ⚠️ IT IS ONLY CORRECT ON TOP OF THE BATCH MERGE (16 Sep 2026). Each send
- * creates a NEW batch; while `loadCaseProposals` read the newest batch alone,
- * pressing this would have superseded everything already reviewed, so "add one
- * more statement" would have silently discarded the other twelve.
- *
- * ⚠️ AND IT MAKES THE OPEN OVER-CLAIM RISK ROUTINE RATHER THAN UNUSUAL. Merging
- * batches means a period sent twice is counted twice unless the line-level
- * dedupe catches it, and that dedupe keys on the narrative, so a re-issued
- * export of the SAME month in different wording gets through. This control is an
- * invitation to send more documents, which is exactly the path that leads there.
- * The reasoning, and what a real fix would take, is on `dedupeCandidateLines`.
- *
- * WHY NOT `StatementUploadForm` ITSELF, shrunk. That component owns multi-account
- * state, per-account periods, and a partial-send recovery model for when three of
- * four accounts posted. None of that belongs in a popover holding one drop zone,
- * and importing it would drag all three in.
+ * One inline uploader, shared by Documents and AI Review. An account's files
+ * remain visible above it. Each send creates a separate processing batch.
+ * Failed submissions retain files and consent; a new account's UUID survives
+ * retries so those retries never allocate another account number.
  */
 
 /**
@@ -135,12 +107,21 @@ const TRIGGER_LABEL: Record<AddMoreFamily, string> = {
 export function AddMoreStatements({
   token,
   family,
+  accountLabel,
+  accountId,
+  newAccount = false,
+  defaultOpen = false,
   onSent,
-  triggerText = "Add more",
+  triggerText = "Add more documents",
 }: {
   /** The ownership proof. Goes in the body; never a header, never a lead id. */
   token: string;
   family: AddMoreFamily;
+  /** Keep later batches grouped under the account whose control was used. */
+  accountLabel?: string;
+  accountId?: string;
+  newAccount?: boolean;
+  defaultOpen?: boolean;
   /**
    * Called once the batch is stored. The review list restarts its poll here, so
    * the new files appear as "waiting to be read" and animate exactly like the
@@ -150,19 +131,30 @@ export function AddMoreStatements({
   /** Review failures use the concrete preferred action from the parsing spec. */
   triggerText?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [consent, setConsent] = useState(false);
   const [sending, setSending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<
+    (UploadReceipt & { duplicateKeys: string[] }) | null
+  >(null);
   const selected = useSelectedFiles(MAX_FILES[family]);
   const consentId = useId();
+  const newAccountId = useRef<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
 
   async function send() {
     // Truthy means a problem: the hook stores and returns the message. This is
     // the one place an EMPTY selection is an error.
-    if (selected.validate()) return;
+    if (sending || !consent || selected.validate()) return;
 
     setSending(true);
+    setReceipt(null);
     setServerError(null);
 
     const body = new FormData();
@@ -171,26 +163,30 @@ export function AddMoreStatements({
     // Send button is disabled until it does, so "false" is unreachable here, and
     // sending the literal keeps the field's meaning explicit at the wire.
     body.set("consent", "true");
-    // No `accountLabel` and no period. Both are optional on the route, and this
-    // popover deliberately asks for neither: one late statement is not an account
-    // to describe, and the form that does ask is one step back. The consequence
-    // is recorded on `dedupeCandidateLines` (these batches carry NULL period
-    // columns), and it is not the blocker it first looks like: a reconciled
-    // statement carries its own machine-read period, which is a better basis for
-    // any future overlap check than a customer-typed one that was always optional.
+    // Preserve account identity from the group whose control was used. Periods
+    // remain omitted: a reconciled statement carries its own machine-read period.
+    if (accountId) body.set("accountId", accountId);
+    else if (newAccount && family !== "cis") {
+      newAccountId.current ??= crypto.randomUUID();
+      body.set("newAccountId", newAccountId.current);
+    } else if (accountLabel) body.set("accountLabel", accountLabel);
     // Endpoint and field read from ONE record, in one statement, so a family can
     // never be posted to the wrong route under the right field name.
     const { endpoint, field } = DESTINATION[family];
     for (const file of selected.files) body.append(field, file);
 
-    let result: { ok: boolean; error?: string };
+    let result: { ok: boolean; error?: string } & UploadReceipt;
     try {
       // No Content-Type header: the browser sets the multipart boundary itself.
       const res = await fetch(endpoint, {
         method: "POST",
         body,
       });
-      result = (await res.json()) as { ok: boolean; error?: string };
+      result = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+      } & UploadReceipt;
+      if (!res.ok) result.ok = false;
     } catch {
       result = { ok: false, error: "Network error. Please try again." };
     }
@@ -198,90 +194,162 @@ export function AddMoreStatements({
     setSending(false);
 
     if (!result.ok) {
-      // The popover STAYS OPEN on failure, holding the selection: closing it
+      // The uploader stays open on failure, holding the selection: closing it
       // would take away both the error and the files the subbie just chose.
       setServerError(result.error ?? "Something went wrong. Please try again.");
       return;
     }
 
+    setReceipt({
+      ...result,
+      duplicateKeys: (result.duplicates ?? []).map(() => crypto.randomUUID()),
+    });
     selected.clear();
     setConsent(false);
-    setOpen(false);
+    newAccountId.current = null;
+    close();
     onSent();
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
+    <Collapsible
+      open={open}
+      onOpenChange={(value) => {
+        if (!sending) setOpen(value);
+      }}
+    >
+      <CollapsibleTrigger
         render={
           <Button
             type="button"
             variant="outline"
             size="sm"
-            aria-label={TRIGGER_LABEL[family]}
+            ref={triggerRef}
+            disabled={sending}
+            aria-label={
+              accountLabel
+                ? `${triggerText} for ${accountLabel}`
+                : newAccount
+                  ? triggerText
+                  : TRIGGER_LABEL[family]
+            }
           />
         }
       >
         {triggerText}
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-4">
-        <FileDropzone
-          onFiles={selected.add}
-          prompt={PROMPT[family]}
-          disabled={selected.atLimit}
-          accept={ACCEPT}
-          multiple
-        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-4">
+        <fieldset disabled={sending} aria-busy={sending} className="min-w-0">
+          <legend className="sr-only">{accountLabel ?? triggerText}</legend>
+          <FileDropzone
+            onFiles={selected.add}
+            prompt={
+              newAccount
+                ? family === "bank"
+                  ? "Upload bank statements"
+                  : "Upload credit card statements"
+                : PROMPT[family]
+            }
+            disabled={sending || selected.atLimit}
+            accept={ACCEPT}
+            multiple
+          />
 
-        {selected.error && (
-          <FieldError className="mt-2">{selected.error}</FieldError>
-        )}
+          {selected.error && (
+            <FieldError className="mt-2">{selected.error}</FieldError>
+          )}
 
-        <SelectedFiles
-          files={selected.files}
-          maxFiles={MAX_FILES[family]}
-          onRemove={selected.remove}
-          onClear={selected.clear}
-        />
+          <SelectedFiles
+            files={selected.files}
+            maxFiles={MAX_FILES[family]}
+            onRemove={selected.remove}
+            onClear={selected.clear}
+          />
 
-        {/* Verbatim from StatementUploadForm: this is the disclosure the whole
+          {/* Verbatim from StatementUploadForm: this is the disclosure the whole
             upload path relies on, so the two must not drift into saying
             different things about the same storage. */}
-        <div className="mt-4 flex items-start gap-2">
-          <Checkbox
-            id={consentId}
-            checked={consent}
-            onCheckedChange={(v) => setConsent(v === true)}
-          />
-          <Label
-            htmlFor={consentId}
-            className="text-muted-foreground items-start font-normal leading-snug"
-          >
-            I agree to Quibo securely storing these statements to check my
-            refund.
-          </Label>
-        </div>
+          <div className="mt-4 flex items-start gap-2">
+            <Checkbox
+              id={consentId}
+              checked={consent}
+              onCheckedChange={(v) => setConsent(v === true)}
+            />
+            <Label
+              htmlFor={consentId}
+              className="text-muted-foreground items-start font-normal leading-snug"
+            >
+              I agree to Quibo securely storing these statements to check my
+              refund.
+            </Label>
+          </div>
 
-        {serverError && (
-          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
-        )}
-
-        <Button
-          type="button"
-          onClick={send}
-          disabled={sending || !consent}
-          className="mt-4 w-full"
-        >
-          {sending ? (
-            <>
-              <Spinner />
-              Sending…
-            </>
-          ) : (
-            "Send"
+          {serverError && (
+            <FieldError className="mt-3 font-medium">{serverError}</FieldError>
           )}
-        </Button>
-      </PopoverContent>
-    </Popover>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button
+              type="button"
+              onClick={send}
+              disabled={sending || !consent}
+              className="w-full sm:w-auto"
+            >
+              {sending ? (
+                <>
+                  <Spinner />
+                  Sending…
+                </>
+              ) : (
+                "Send"
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={sending}
+              onClick={close}
+            >
+              Cancel
+            </Button>
+          </div>
+        </fieldset>
+      </CollapsibleContent>
+      {!!receipt?.duplicates?.length && (
+        <div
+          role="status"
+          className="bg-muted/40 mt-3 rounded-lg border border-border p-3 text-sm"
+        >
+          <p className="font-medium">
+            {receipt.acceptedCount
+              ? `${receipt.acceptedCount} new ${receipt.acceptedCount === 1 ? "file uploaded" : "files uploaded"}. Duplicate files were skipped.`
+              : "These files are already included. No extra copies were uploaded."}
+          </p>
+          <ul className="mt-2 space-y-2 text-muted-foreground">
+            {receipt.duplicates.map((file, index) => (
+              <li key={receipt.duplicateKeys[index]} className="break-words">
+                <span className="font-medium text-foreground">{file.name}</span>
+                {file.receivedAt ? (
+                  <>
+                    : already uploaded
+                    {file.accountLabel ? ` to ${file.accountLabel}` : ""} on{" "}
+                    {new Intl.DateTimeFormat("en-GB", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(new Date(file.receivedAt))}
+                    .
+                  </>
+                ) : (
+                  ": already included in this upload."
+                )}
+                {file.originalName !== file.name && (
+                  <> Saved as {file.originalName}.</>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Collapsible>
   );
 }

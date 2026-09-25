@@ -89,7 +89,7 @@ beforeEach(() => {
 
 describe("loadCisArrival", () => {
   it("names the statements we hold and reports when they arrived", async () => {
-    await expect(loadCisArrival(LEAD)).resolves.toEqual({
+    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
       files: [
         { name: "statement.pdf", path: "lead-1/tok-secret/statement.pdf" },
       ],
@@ -175,7 +175,7 @@ describe("loadCisArrival", () => {
   it("still reports the arrival when the files cannot be listed", async () => {
     state.filesThrow = true;
 
-    await expect(loadCisArrival(LEAD)).resolves.toEqual({
+    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
       files: [],
       receivedAt: "2026-08-19T09:00:00Z",
     });
@@ -193,7 +193,7 @@ describe("loadCisArrival", () => {
       error: null,
     };
 
-    await expect(loadCisArrival(LEAD)).resolves.toEqual({
+    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
       files: [],
       receivedAt: "2026-08-19T09:00:00Z",
     });

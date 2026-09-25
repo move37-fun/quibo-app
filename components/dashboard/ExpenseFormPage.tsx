@@ -53,6 +53,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
@@ -710,13 +711,13 @@ export function ExpenseFormPage({
             <label className="sr-only" htmlFor="review-search">
               Search merchants
             </label>
-            <input
+            <Input
               id="review-search"
               type="search"
               value={reviewSearch}
               onChange={(event) => setReviewSearch(event.target.value)}
               placeholder="Search a merchant"
-              className="border-input bg-background min-w-44 flex-1 rounded-lg border px-3 py-2 text-sm"
+              className="min-w-44 flex-1"
             />
             <fieldset className="flex gap-1" aria-label="Filter merchants">
               {(["all", "todo", "done"] as const).map((filter) => (
