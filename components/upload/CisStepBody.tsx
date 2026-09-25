@@ -3,8 +3,7 @@ import { JourneyHeader } from "@/components/journey/JourneyHeader";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Badge } from "@/components/ui/badge";
-import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
-import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { DocumentStepPanels } from "@/components/upload/DocumentStepPanels";
 import {
   STATEMENT_PERIOD_LABEL,
   UPLOAD_TOKEN_TTL_DAYS,
@@ -162,14 +161,14 @@ export function CisStepBody({
               posture /upload/[token]/bank had before it folded into this
               page. */}
         {status !== "expired" && (
-          <div className="mb-10">
-            <ParseProgressList
-              token={token}
-              taxYear={taxYear}
-              nextHref={nextHref}
-              documentUploadHref={documentUploadHref}
-            />
-          </div>
+          <DocumentStepPanels
+            token={token}
+            taxYear={taxYear}
+            nextHref={nextHref}
+            documentUploadHref={documentUploadHref}
+            reviewHref={reviewHref}
+            statementBatchReceived={statementBatchReceived}
+          />
         )}
 
         {status === "expired" ? (
@@ -177,15 +176,7 @@ export function CisStepBody({
             title="This link has expired"
             body={`For your security, upload links last ${UPLOAD_TOKEN_TTL_DAYS} days.`}
           />
-        ) : (
-          <div id="bank-statements" className="scroll-mt-4">
-            <DocumentUploadCard
-              token={token}
-              reviewHref={reviewHref}
-              bankStatementsReceived={statementBatchReceived}
-            />
-          </div>
-        )}
+        ) : null}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
           Your details are encrypted and only used to check your CIS refund.

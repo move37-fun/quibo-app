@@ -1042,7 +1042,7 @@ export function ParseProgressList(
     // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
     // of the component, so Biome's useExhaustiveDependencies treats listing it as an
     // unnecessary dependency. The token is the only thing that may restart this
-    // loop.
+    // loop; a successful upload remounts this component from the containing page.
   }, [token]);
 
   if (!progress) return null;

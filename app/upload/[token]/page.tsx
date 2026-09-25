@@ -10,6 +10,7 @@ import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { loadJourneyHeader } from "@/lib/journey/header";
+import { positionWhileProcessing } from "@/lib/journey/processing-position";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -17,6 +18,7 @@ import {
   stepPathFor,
 } from "@/lib/journey/stations";
 import { getLeadStore } from "@/lib/leads/store";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -88,8 +90,19 @@ export default async function UploadPage({
   // ⚠️ ONLY WITH ARTEFACTS IN HAND. An expired token has no step to send anyone
   // to, and an unreadable count set must not be guessed at: both fall through to
   // the panel below, which is what they already do today.
-  if (TOKEN_JOURNEY_STEPPED && artifacts) {
-    const position = positionFromArtifacts(artifacts);
+  if (TOKEN_JOURNEY_STEPPED && artifacts && progressLeadId) {
+    const artifactPosition = positionFromArtifacts(artifacts);
+    const position =
+      artifactPosition === "questions" || artifactPosition === "form"
+        ? positionWhileProcessing(
+            artifactPosition,
+            (
+              await loadCaseProposals(progressLeadId).catch(() => ({
+                kind: "unavailable" as const,
+              }))
+            ).kind,
+          )
+        : artifactPosition;
     // ⚠️ `form` NOW HAS A PAGE — Stage 4's /upload/<token>/return — so the
     // fallback below is no longer the ordinary route for a finished subbie. It
     // is still reached, which is why it stays: `stepPathFor` returns null for

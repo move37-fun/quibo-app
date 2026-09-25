@@ -67,6 +67,7 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { loadJourneyHeader } from "@/lib/journey/header";
+import { positionWhileProcessing } from "@/lib/journey/processing-position";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -175,9 +176,18 @@ export default async function TokenQuestionsPage({
   // hardcoded later station. `redirect()` throws `NEXT_REDIRECT` and must
   // stay outside any try/catch — there is none here.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
+    const artifactPosition = positionFromArtifacts(artifacts);
+    const proposalKind =
+      artifactPosition === "questions" || artifactPosition === "form"
+        ? (
+            await loadCaseProposals(leadId).catch(() => ({
+              kind: "unavailable" as const,
+            }))
+          ).kind
+        : "none";
     const target = redirectTargetForStep(
       "questions",
-      positionFromArtifacts(artifacts),
+      positionWhileProcessing(artifactPosition, proposalKind),
       token,
     );
     if (target) redirect(target);

@@ -115,10 +115,12 @@ export function DocumentUploadCard({
   token: _token,
   reviewHref: _reviewHref,
   bankStatementsReceived,
+  onSubmitted,
 }: {
   token: string;
   reviewHref?: string;
   bankStatementsReceived: boolean;
+  onSubmitted?: () => void;
 }) {
   const [documents, setDocuments] = useState<UploadDocument[]>([]);
   /**
@@ -136,8 +138,8 @@ export function DocumentUploadCard({
   }>({ bank: 1, credit_card: 1 });
   const [consent, setConsent] = useState(false);
   const [sentStatementCounts, setSentStatementCounts] = useState<{
-    bank: number;
-    credit_card: number;
+    bank: number[];
+    credit_card: number[];
   } | null>(null);
   /**
    * Whether a statement batch has landed from THIS card at any point, as opposed
@@ -343,8 +345,16 @@ export function DocumentUploadCard({
       }
 
       setSentStatementCounts({
-        bank: bank.length,
-        credit_card: card.length,
+        bank: Array.from(
+          { length: accounts.bank },
+          (_, account) =>
+            bank.filter((item) => item.account === account).length,
+        ),
+        credit_card: Array.from(
+          { length: accounts.credit_card },
+          (_, account) =>
+            card.filter((item) => item.account === account).length,
+        ),
       });
       setStatementBatchSent(true);
     }
@@ -369,6 +379,7 @@ export function DocumentUploadCard({
     }
 
     setSending(false);
+    onSubmitted?.();
     if (_reviewHref) window.location.assign(_reviewHref);
   }
 
@@ -466,7 +477,9 @@ export function DocumentUploadCard({
     // renders on is terminal, so leaving CIS files selected there would have sent
     // the same statements a second time and paid to parse them twice.
     const sentCount =
-      family === "cis" ? sentCisCount : (sentStatementCounts?.[family] ?? null);
+      family === "cis"
+        ? sentCisCount
+        : (sentStatementCounts?.[family][account] ?? null);
     if (sentCount !== null) {
       return (
         <section className="border-border border-t pt-5" role="status">
