@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
+import { chooseSelectOption } from "@/test/select-option";
+import { ManualCostsControl } from "./ManualCostsControl";
+
+const RADIO: ManualCostItem = {
+  id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+  label: "Site radio",
+  group: "tools_and_equipment",
+  category: "tools_and_equipment",
+  month: "2025-09",
+  workPence: 4_500,
+};
+
+const props = {
+  items: [] as readonly ManualCostItem[],
+  taxYear: "2025/26",
+  manualVanEligible: false,
+  onSave: vi.fn(async () => true),
+  onSaved: vi.fn(),
+  onJumpToManualCost: vi.fn(),
+};
+
+async function select(label: string, option: string) {
+  chooseSelectOption(screen.getByRole("combobox", { name: label }), option);
+}
+
+afterEach(cleanup);
+
+describe("ManualCostsControl", () => {
+  it("adds the HTML's four-field cost as one saved answer", async () => {
+    const onSave = vi.fn(async () => true);
+    render(<ManualCostsControl {...props} onSave={onSave} />);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "What was it?" }),
+      "Public liability insurance",
+    );
+    await select("Which group?", "Professional fees");
+    await select("When?", "September 2025");
+    await userEvent.type(
+      screen.getByRole("spinbutton", { name: "How much?" }),
+      "120.00",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add cost" }));
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        expect.objectContaining({
+          id: expect.any(String),
+          label: "Public liability insurance",
+          group: "professional_fees",
+          category: "professional_fees",
+          month: "2025-09",
+          workPence: 12_000,
+        }),
+      ],
+    });
+  });
+
+  it("changes group, sorts the register and deletes only the selected saved row", async () => {
+    const onSave = vi.fn(async () => true);
+    const ladder: ManualCostItem = {
+      ...RADIO,
+      id: "f74d603e-738c-4d7b-8151-4bcf2e6d9cb5",
+      label: "Ladder",
+      month: "2026-02",
+      workPence: 12_000,
+    };
+    render(
+      <ManualCostsControl {...props} items={[RADIO, ladder]} onSave={onSave} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "How much" }));
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("Site radio")).toBeTruthy();
+    await select("Which group Site radio belongs to", "Other costs");
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            id: RADIO.id,
+            group: "other",
+            category: "other",
+          }),
+          ladder,
+        ],
+      }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Delete Ladder" }),
+    );
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        items: [expect.objectContaining({ id: RADIO.id })],
+      }),
+    );
+  });
+
+  it("keeps attempted values and blocks another write while a save is pending", async () => {
+    let finish: (value: boolean) => void = () => {};
+    const onSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<ManualCostsControl {...props} items={[RADIO]} onSave={onSave} />);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "What was it?" }),
+      "Ladder",
+    );
+    await userEvent.type(
+      screen.getByRole("spinbutton", { name: "How much?" }),
+      "0",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add cost" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/more than zero/i);
+    await userEvent.clear(
+      screen.getByRole("spinbutton", { name: "How much?" }),
+    );
+    await userEvent.type(
+      screen.getByRole("spinbutton", { name: "How much?" }),
+      "12.00",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add cost" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Delete Site radio" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    finish(false);
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      expect.stringMatching(/couldn't save/i),
+    );
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "What was it?",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("Ladder");
+  });
+});

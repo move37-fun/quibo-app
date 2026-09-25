@@ -151,6 +151,8 @@ export interface ExpenseCardViewProps {
   hideTitle?: boolean;
   paymentSelection?: boolean;
   financeProvider?: string | null;
+  /** Review layout replaces the legacy item rows while keeping home-working fields. */
+  manualCostsControl?: ReactNode;
 }
 
 /**
@@ -1869,8 +1871,11 @@ export function ExpenseCardView({
   hideTitle = false,
   paymentSelection = false,
   financeProvider = null,
+  manualCostsControl,
 }: ExpenseCardViewProps) {
-  const visible = visibleCardFields(card.fields, values);
+  const visible = visibleCardFields(card.fields, values).filter(
+    (field) => !(manualCostsControl && field.control === "item_amount_rows"),
+  );
   // Computed once for the card, from the SAME draft map `visibleCardFields`
   // reads — so the box the "some" draft reveals is the box that carries that
   // draft's confirmation to the server.
@@ -1908,6 +1913,7 @@ export function ExpenseCardView({
         <CardDescription>{card.amountMeaning}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {manualCostsControl}
         {/* Above the questions: Aaron's condition is that the subbie can
             inspect the individual payments BEFORE answering (7 Aug 2026). */}
         {card.groups.map((group) => (

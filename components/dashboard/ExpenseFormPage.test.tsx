@@ -1219,18 +1219,24 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     expect(hours.value).toBe("50");
   });
 
-  it("says the item will be reviewed, never that it is already included", () => {
-    // Controller ruling 25: `additional_expenses` is RECORD-ONLY in this
-    // release (nothing in lib/recompute reads it), so the copy must not imply
-    // the amount reaches the total.
+  it("shows the reference add form once and keeps the home-working questions", () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
-        form={formWith([])}
+        form={formWith([
+          {
+            questionId: "use_of_home_hours",
+            kind: "use_of_home_hours",
+            hoursPerMonth: 50,
+          },
+        ])}
+        presentation="review"
       />,
     );
-    expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
-    expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "What was it?" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Add cost" })).toHaveLength(1);
+    expect(screen.getByLabelText("Do you do paperwork at home?")).toBeTruthy();
+    expect(screen.queryByText(/accountant reviews anything added/i)).toBeNull();
   });
 });
 

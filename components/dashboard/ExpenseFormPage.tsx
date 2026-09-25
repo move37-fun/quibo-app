@@ -69,6 +69,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 
 export interface ExpenseFormPageProps {
@@ -101,6 +102,7 @@ export interface ExpenseFormPageProps {
   presentation?: "cards" | "sweep" | "interview" | "review";
   financeProvider?: string | null;
   vanPurchasePence?: number;
+  manualVanEligible?: boolean;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -232,6 +234,7 @@ export function ExpenseFormPage({
   presentation = "cards",
   financeProvider = null,
   vanPurchasePence = 0,
+  manualVanEligible = false,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -375,13 +378,13 @@ export function ExpenseFormPage({
         setError(
           "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
-        return;
+        return false;
       }
     } catch {
       setError(
         "Network error. Please try again, or come back later and we'll ask again.",
       );
-      return;
+      return false;
     }
     // SAVED, so these keys go back to being the server's to own — the refresh
     // below will re-seed them from what actually landed. Only on success: a
@@ -406,11 +409,12 @@ export function ExpenseFormPage({
       return next;
     });
     router.refresh();
+    return true;
   }
 
   /** One field's answer — every control on the page except the paired money box. */
   async function handleSave(answer: AnswerDraft) {
-    await post({ ownership, answer });
+    return await post({ ownership, answer });
   }
 
   /**
@@ -799,6 +803,14 @@ export function ExpenseFormPage({
               }
               ledgerRows={ledgerRows}
               ownership={ownership}
+              manualCostsControl={
+                <ManualCostsControl
+                  items={form.manualCosts}
+                  taxYear={form.taxYear}
+                  manualVanEligible={manualVanEligible}
+                  onSave={handleSave}
+                />
+              }
             />
           ) : null}
           {excludedCards.length ? (
