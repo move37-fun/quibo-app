@@ -13,6 +13,7 @@ const candidate = {
   email: "sam@example.com",
   declaredMonthlyPay: 3000,
   noticeVersion: WAITLIST_WHATSAPP_NOTICE.version,
+  claimedAt: "2026-09-25T12:00:00.000Z",
 };
 
 const h = {
@@ -78,7 +79,11 @@ describe("staff-triggered launch batch", () => {
         link: "https://quibo.co.uk/estimate/opaque",
       }),
     );
-    expect(h.store.markSent).toHaveBeenCalledWith("lead-1", "SMone");
+    expect(h.store.markSent).toHaveBeenCalledWith(
+      "lead-1",
+      "SMone",
+      candidate.claimedAt,
+    );
   });
 
   it("holds a revoked token without minting or messaging", async () => {
@@ -86,7 +91,11 @@ describe("staff-triggered launch batch", () => {
     expect(await sendWaitlistBatch(20, deps)).toEqual({ sent: 0, held: 1 });
     expect(h.tokens.createUploadLink).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
-    expect(h.store.markHeld).toHaveBeenCalledWith("lead-1", "token_revoked");
+    expect(h.store.markHeld).toHaveBeenCalledWith(
+      "lead-1",
+      "token_revoked",
+      candidate.claimedAt,
+    );
   });
 
   it("refreshes an expired token before sending", async () => {
@@ -102,7 +111,11 @@ describe("staff-triggered launch batch", () => {
   it("holds an uncertain send and never reclaims it automatically", async () => {
     h.send.mockResolvedValue({ messageSent: false });
     expect(await sendWaitlistBatch(20, deps)).toEqual({ sent: 0, held: 1 });
-    expect(h.store.markHeld).toHaveBeenCalledWith("lead-1", "send_unconfirmed");
+    expect(h.store.markHeld).toHaveBeenCalledWith(
+      "lead-1",
+      "send_unconfirmed",
+      candidate.claimedAt,
+    );
   });
 
   it("keeps a confirmed Twilio send held for review if the database update fails", async () => {
@@ -111,6 +124,7 @@ describe("staff-triggered launch batch", () => {
     expect(h.store.markHeld).toHaveBeenCalledWith(
       "lead-1",
       "sent_status_unconfirmed",
+      candidate.claimedAt,
     );
   });
 

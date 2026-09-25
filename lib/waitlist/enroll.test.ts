@@ -108,6 +108,51 @@ describe("waitlist request", () => {
     expect((await waitlistStore.summary()).pending).toBe(1);
   });
 
+  it("treats simultaneous case-variant inserts as one membership after a unique conflict", async () => {
+    const waitlistStore = new MemoryWaitlistStore();
+    const provision = vi.fn(async () => ({ account: true }));
+    let initialReads = 0;
+    let releaseReads!: () => void;
+    const bothRead = new Promise<void>((resolve) => {
+      releaseReads = resolve;
+    });
+    let savedLead: Lead | null = null;
+    const leadStore = {
+      findLeadByEmail: async () => {
+        if (++initialReads <= 2) {
+          if (initialReads === 2) releaseReads();
+          await bothRead;
+          return null;
+        }
+        return savedLead
+          ? {
+              id: "one-lead",
+              mobile: savedLead.mobile,
+              declaredMonthlyPay: savedLead.declaredMonthlyPay ?? null,
+            }
+          : null;
+      },
+      save: async (lead: Lead) => {
+        if (savedLead) return { ok: false, duplicateWaitlistEmail: true };
+        savedLead = lead;
+        return { ok: true, id: "one-lead" };
+      },
+    } as unknown as LeadStore;
+    const first = parseWaitlistRequest(raw);
+    const second = parseWaitlistRequest({ ...raw, email: "sam@example.com" });
+    if (!first || !second) throw new Error("Expected valid waitlist requests");
+    const results = await Promise.all([
+      enrollWaitlist(first, { leadStore, waitlistStore, provision }),
+      enrollWaitlist(second, { leadStore, waitlistStore, provision }),
+    ]);
+    expect(results).toEqual([
+      { newMembership: true, leadId: "one-lead" },
+      { newMembership: false, leadId: "one-lead" },
+    ]);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect((await waitlistStore.summary()).pending).toBe(1);
+  });
+
   it("uses stored contact on repeat and never replaces it with submitted values", async () => {
     const save = vi.fn();
     const provision = vi.fn();

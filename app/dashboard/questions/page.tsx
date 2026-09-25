@@ -62,7 +62,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import {
-  billingEligibleForLead,
+  authorizationBillingState,
   configuredLaunchPricePence,
 } from "@/lib/billing/waitlist-price";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
@@ -610,10 +610,14 @@ export default async function QuestionsPage({
         offer,
         launchPrice,
       );
-      const needsCard =
-        billingEligibleForLead(cohort, offer) &&
-        (offer.kind !== "member" || launchPrice !== null) &&
-        savedFeePence === null;
+      const billingState = authorizationBillingState(
+        cohort,
+        offer,
+        launchPrice,
+        mandate?.amountPence,
+        mandate !== null,
+      );
+      const needsCard = billingState === "card_required";
 
       // The "done" state lived only in AuthorizationFlow's client state, so a
       // reload used to bring the authorise button back with no sign the customer
@@ -657,6 +661,7 @@ export default async function QuestionsPage({
               ledgerRows={ledgerRows}
               reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
               needsCard={needsCard}
+              billingUnavailable={billingState === "pricing_unavailable"}
               // Resolved HERE, server-side, exactly like `needsCard` — the component
               // never works out who is chargeable or what they pay.
               savedFeePence={savedFeePence}

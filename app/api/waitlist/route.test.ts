@@ -74,4 +74,24 @@ describe("POST /api/waitlist", () => {
     expect(response.status).toBe(404);
     expect(enroll).not.toHaveBeenCalled();
   });
+  it("returns identical acknowledgements for two simultaneous outcomes but records one conversion", async () => {
+    enroll
+      .mockResolvedValueOnce({ newMembership: true, leadId: "one-lead" })
+      .mockResolvedValueOnce({ newMembership: false, leadId: "one-lead" });
+    const request = () =>
+      new Request("http://localhost/api/waitlist", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Sam",
+          mobile: "07412 345678",
+          email: "sam@example.com",
+          monthlyPay: "3,000",
+        }),
+      });
+    const responses = await Promise.all([POST(request()), POST(request())]);
+    expect(
+      await Promise.all(responses.map((response) => response.json())),
+    ).toEqual([{ ok: true }, { ok: true }]);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
 });

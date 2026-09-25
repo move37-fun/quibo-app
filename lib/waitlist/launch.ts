@@ -121,10 +121,14 @@ export async function sendWaitlistBatch(
   let sent = 0;
   let held = 0;
 
-  async function hold(leadId: string, reason: string): Promise<void> {
+  async function hold(
+    leadId: string,
+    reason: string,
+    claimedAt: string,
+  ): Promise<void> {
     held += 1;
     try {
-      await store.markHeld(leadId, reason);
+      await store.markHeld(leadId, reason, claimedAt);
     } catch {
       // A sending row is deliberately never re-claimed automatically.
       console.error("[waitlist] invitation needs manual review", {
@@ -140,28 +144,28 @@ export async function sendWaitlistBatch(
         lead.noticeVersion as (typeof WAITLIST_WHATSAPP_NOTICE_VERSIONS)[number],
       )
     ) {
-      await hold(lead.id, "notice_not_recognized");
+      await hold(lead.id, "notice_not_recognized", lead.claimedAt);
       continue;
     }
     if (!lead.mobile || !normalizeE164(lead.mobile)) {
-      await hold(lead.id, "missing_mobile");
+      await hold(lead.id, "missing_mobile", lead.claimedAt);
       continue;
     }
     const account = await ensureAccount(lead.email, lead.name).catch(() => ({
       ok: false,
     }));
     if (!account.ok) {
-      await hold(lead.id, "account_unavailable");
+      await hold(lead.id, "account_unavailable", lead.claimedAt);
       continue;
     }
     const token = await usableTokenForLaunch(lead.id, tokens);
     if (!token.ok) {
-      await hold(lead.id, token.reason);
+      await hold(lead.id, token.reason, lead.claimedAt);
       continue;
     }
     const link = linkFor(token.value);
     if (!link?.startsWith("https://")) {
-      await hold(lead.id, "estimate_link_unavailable");
+      await hold(lead.id, "estimate_link_unavailable", lead.claimedAt);
       continue;
     }
     let outcome: Awaited<ReturnType<typeof sendIntakeLink>>;
@@ -176,21 +180,21 @@ export async function sendWaitlistBatch(
         whatsappNamedInConsent: true,
       });
     } catch {
-      await hold(lead.id, "send_unconfirmed");
+      await hold(lead.id, "send_unconfirmed", lead.claimedAt);
       continue;
     }
     if (!outcome.messageSent || !outcome.messageSid) {
-      await hold(lead.id, "send_unconfirmed");
+      await hold(lead.id, "send_unconfirmed", lead.claimedAt);
       continue;
     }
     try {
-      if (await store.markSent(lead.id, outcome.messageSid)) {
+      if (await store.markSent(lead.id, outcome.messageSid, lead.claimedAt)) {
         sent += 1;
       } else {
-        await hold(lead.id, "sent_status_unconfirmed");
+        await hold(lead.id, "sent_status_unconfirmed", lead.claimedAt);
       }
     } catch {
-      await hold(lead.id, "sent_status_unconfirmed");
+      await hold(lead.id, "sent_status_unconfirmed", lead.claimedAt);
     }
   }
   return { sent, held };

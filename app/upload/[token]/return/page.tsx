@@ -92,7 +92,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import {
-  billingEligibleForLead,
+  authorizationBillingState,
   configuredLaunchPricePence,
 } from "@/lib/billing/waitlist-price";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
@@ -364,10 +364,14 @@ export default async function ReturnStepPage({
       offer,
       launchPrice,
     );
-    const needsCard =
-      billingEligibleForLead(cohort, offer) &&
-      (offer.kind !== "member" || launchPrice !== null) &&
-      feePence === null;
+    const billingState = authorizationBillingState(
+      cohort,
+      offer,
+      launchPrice,
+      mandate?.amountPence,
+      mandate !== null,
+    );
+    const needsCard = billingState === "card_required";
 
     // ⛔ PLAIN DATA ONLY ACROSS THIS BOUNDARY. A function passed from a Server
     // Component to a Client Component throws the masked React error #441, and a
@@ -385,6 +389,7 @@ export default async function ReturnStepPage({
         flags={figure.flags}
         ledgerRows={load.ledgerRows}
         needsCard={needsCard}
+        billingUnavailable={billingState === "pricing_unavailable"}
         feePence={feePence}
         alreadyAuthorized={alreadyAuthorized}
         // ⛔ DERIVED FROM `return_declarations`, NEVER FROM CLIENT STATE. The

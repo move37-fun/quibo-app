@@ -87,7 +87,11 @@ describe("staff review of uncertain launch invitations", () => {
       request({ leadId: LEAD_ID, action: "confirm_sent", sid: SID }),
     );
     expect(result.status).toBe(200);
-    expect(confirmSentAfterReview).toHaveBeenCalledWith(LEAD_ID, SID);
+    expect(confirmSentAfterReview).toHaveBeenCalledWith(
+      LEAD_ID,
+      SID,
+      expect.objectContaining({ id: LEAD_ID, status: "held" }),
+    );
     expect(releaseForRetry).not.toHaveBeenCalled();
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -124,6 +128,9 @@ describe("staff review of uncertain launch invitations", () => {
       }),
     );
     expect(result.status).toBe(200);
-    expect(releaseForRetry).toHaveBeenCalledWith(LEAD_ID);
+    expect(releaseForRetry).toHaveBeenCalledWith(
+      LEAD_ID,
+      expect.objectContaining({ id: LEAD_ID, status: "sending" }),
+    );
   });
 });

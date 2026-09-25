@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { priceForLead, validLaunchPrice } from "./waitlist-price";
+import {
+  authorizationBillingState,
+  priceForLead,
+  validLaunchPrice,
+} from "./waitlist-price";
 
 describe("waitlist launch price", () => {
   it("rounds an odd-pence half price up and overrides a paid cohort", () => {
@@ -32,5 +36,45 @@ describe("waitlist launch price", () => {
     expect(validLaunchPrice("£99.01")).toBeNull();
     expect(validLaunchPrice("9.9")).toBeNull();
     expect(validLaunchPrice(undefined)).toBeNull();
+  });
+});
+
+describe("waitlist authorization billing state", () => {
+  const member = { kind: "member", percent: 50 } as const;
+  it("requires a half-price mandate even for a free historical cohort", () => {
+    expect(
+      authorizationBillingState("internal", member, 9_901, null, false),
+    ).toBe("card_required");
+    expect(
+      authorizationBillingState("internal", member, 9_901, 9_900, true),
+    ).toBe("card_required");
+    expect(
+      authorizationBillingState("internal", member, 9_901, 4_951, true),
+    ).toBe("ready");
+  });
+  it("blocks authorization when membership or launch pricing cannot be read", () => {
+    expect(
+      authorizationBillingState("first-20-free", member, null, null, false),
+    ).toBe("pricing_unavailable");
+    expect(
+      authorizationBillingState(
+        "test-2",
+        { kind: "error" },
+        9_901,
+        9_900,
+        true,
+      ),
+    ).toBe("pricing_unavailable");
+  });
+  it("keeps existing nonmember free-cohort authorization", () => {
+    expect(
+      authorizationBillingState(
+        "internal",
+        { kind: "none" },
+        null,
+        null,
+        false,
+      ),
+    ).toBe("ready");
   });
 });

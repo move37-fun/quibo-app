@@ -42,7 +42,8 @@ returns table (
   mobile text,
   email text,
   declared_monthly_pay numeric,
-  waitlist_notice_version text
+  waitlist_notice_version text,
+  waitlist_claimed_at timestamptz
 )
 language sql volatile security invoker set search_path = '' as $$
   with candidates as (
@@ -57,7 +58,7 @@ language sql volatile security invoker set search_path = '' as $$
     from candidates c
    where l.id = c.id
   returning l.id, l.name, l.mobile, l.email,
-            l.declared_monthly_pay, l.waitlist_notice_version;
+            l.declared_monthly_pay, l.waitlist_notice_version, l.waitlist_claimed_at;
 $$;
 
 revoke all on function public.claim_waitlist_launch_batch(integer)

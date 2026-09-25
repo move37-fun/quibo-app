@@ -1,3 +1,5 @@
+import { PageView } from "@/components/analytics/PageView";
+import { CATCH_ALL_TRADE } from "@/config/trades";
 import { WaitlistCalculator } from "./WaitlistCalculator";
 
 const faqs = [
@@ -26,6 +28,7 @@ const faqs = [
 export function WaitlistLanding() {
   return (
     <main id="top" className="min-h-dvh bg-background text-foreground">
+      <PageView product={CATCH_ALL_TRADE.id} source="waitlist" />
       <header className="border-b border-border/70 bg-background/95">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
           <a

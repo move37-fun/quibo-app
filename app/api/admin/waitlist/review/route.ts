@@ -58,8 +58,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
     const updated =
       action === "confirm_sent"
-        ? await store.confirmSentAfterReview(body.leadId, sid)
-        : await store.releaseForRetry(body.leadId);
+        ? await store.confirmSentAfterReview(body.leadId, sid, reviewCase)
+        : await store.releaseForRetry(body.leadId, reviewCase);
     if (!updated)
       return NextResponse.json({ error: "not_reviewable" }, { status: 409 });
     return NextResponse.json({ ok: true });

@@ -52,3 +52,32 @@ export function billingEligibleForLead(
   if (offer.kind === "member") return BILLING_ENABLED;
   return isBillingEligible(cohort);
 }
+
+export type AuthorizationBillingState =
+  | "ready"
+  | "card_required"
+  | "pricing_unavailable";
+
+/** One decision shared by both authorisation screens and the POST that saves it. */
+export function authorizationBillingState(
+  cohort: string | null | undefined,
+  offer: WaitlistOffer,
+  launchPricePence: number | null,
+  mandateAmountPence: number | null | undefined,
+  hasMandate: boolean,
+): AuthorizationBillingState {
+  if (offer.kind === "error") return "pricing_unavailable";
+  if (offer.kind === "member") {
+    if (
+      !BILLING_ENABLED ||
+      launchPricePence === null ||
+      !Number.isSafeInteger(launchPricePence) ||
+      launchPricePence <= 0
+    )
+      return "pricing_unavailable";
+    return mandateAmountPence === Math.ceil(launchPricePence / 2)
+      ? "ready"
+      : "card_required";
+  }
+  return isBillingEligible(cohort) && !hasMandate ? "card_required" : "ready";
+}

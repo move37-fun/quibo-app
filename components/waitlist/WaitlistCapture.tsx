@@ -2,6 +2,7 @@
 
 import { type FormEvent, useRef, useState } from "react";
 import { WAITLIST_WHATSAPP_NOTICE } from "@/config/consent-statements";
+import { normalizeE164 } from "@/lib/admin/phone";
 
 export function WaitlistCapture({
   monthlyPay,
@@ -24,11 +25,19 @@ export function WaitlistCapture({
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (!normalizeE164(mobile)) {
+      setPhoneError("Enter a valid phone number for your WhatsApp link.");
+      phoneRef.current?.focus();
+      return;
+    }
+    setPhoneError("");
     setBusy(true);
     setError("");
     try {
@@ -100,15 +109,30 @@ export function WaitlistCapture({
         <label className="block text-sm font-medium">
           Phone number
           <input
+            ref={phoneRef}
             required
             type="tel"
             autoComplete="tel"
             inputMode="tel"
             value={mobile}
-            onChange={(event) => setMobile(event.target.value)}
+            onChange={(event) => {
+              setMobile(event.target.value);
+              setPhoneError("");
+            }}
+            aria-invalid={phoneError ? true : undefined}
+            aria-describedby={phoneError ? "waitlist-phone-error" : undefined}
             className="mt-2 block h-12 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
+        {phoneError && (
+          <p
+            id="waitlist-phone-error"
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {phoneError}
+          </p>
+        )}
       </div>
       <label className="block text-sm font-medium">
         Email address
