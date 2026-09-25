@@ -135,7 +135,7 @@ export function WaitlistCapture({
             control={form.control}
             name="mobile"
             label="Phone number"
-            placeholder="e.g. 07700 900123"
+            description="UK mobile number, starting 07 or +44."
             inputMode="tel"
             autoComplete="tel"
           />
