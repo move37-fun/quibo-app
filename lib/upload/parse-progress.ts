@@ -504,7 +504,7 @@ export function buildMergedParseProgress(
       return "unknown";
     return "queued";
   });
-  const categorised: CategorizeState = batchStates.includes("running")
+  const categorized: CategorizeState = batchStates.includes("running")
     ? "running"
     : batchStates.includes("unknown")
       ? "unknown"
@@ -642,7 +642,7 @@ export function buildMergedParseProgress(
     // verdict, never re-derived, for the same reason `spendLines`/`merchants` are.
     blockedFamilies: mergeBlockedFamilies(blockedLists),
     // Aggregate actual batch states; completed batches cannot hide blocked ones.
-    categorised,
+    categorised: categorized,
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
     // field later cannot carry it across this boundary by default — the same
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.
