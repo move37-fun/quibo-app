@@ -11,6 +11,9 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
+  WAITLIST_ONLY_MODE?: string;
+  WAITLIST_HOME_ENABLED?: string;
+  WAITLIST_SIGNUP_CLOSED?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */
