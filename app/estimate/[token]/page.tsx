@@ -11,7 +11,10 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
+import {
+  loadDeclaredMonthlyPay,
+  loadWaitlistEstimateInputs,
+} from "@/lib/estimate/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -122,6 +125,7 @@ export default async function EstimatePage({
   // Either way the panel asks the question instead of asserting a £0 refund to someone
   // we invited by WhatsApp.
   const declared = leadId ? await loadDeclaredMonthlyPay(leadId) : null;
+  const savedInputs = leadId ? await loadWaitlistEstimateInputs(leadId) : null;
 
   // The rail's own read, independent of the declared-pay read above: a lead with
   // no declared pay yet can still have a case worth showing progress on.
@@ -186,6 +190,7 @@ export default async function EstimatePage({
                 tokens. */}
             <EstimatePanel
               initialMonthlyPay={declared === null ? "" : String(declared)}
+              initialInputs={savedInputs}
               uploadHref={`/upload/${token}`}
             />
           </div>

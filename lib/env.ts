@@ -14,6 +14,7 @@ export interface AppEnv {
   WAITLIST_ONLY_MODE?: string;
   WAITLIST_HOME_ENABLED?: string;
   WAITLIST_SIGNUP_CLOSED?: string;
+  WAITLIST_LAUNCH_PRICE_PENCE?: string;
   /** Server-side Meta Conversions API credentials; the token is a Worker secret. */
   META_PIXEL_ID?: string;
   META_CAPI_ACCESS_TOKEN?: string;

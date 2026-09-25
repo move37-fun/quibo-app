@@ -53,7 +53,6 @@ import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener"
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VanSetup } from "@/components/upload/VanSetup";
-import { isBillingEligible } from "@/config/billing";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
@@ -62,6 +61,10 @@ import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
+import {
+  billingEligibleForLead,
+  configuredLaunchPricePence,
+} from "@/lib/billing/waitlist-price";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -87,6 +90,7 @@ import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
+import { getWaitlistStore } from "@/lib/waitlist/store";
 
 export const dynamic = "force-dynamic";
 
@@ -591,13 +595,25 @@ export default async function QuestionsPage({
       const mandate = await getPaymentStore().latestMandateForLead(
         selectedCase.leadId,
       );
-      const needsCard = isBillingEligible(cohort) && mandate === null;
+      const offer = await getWaitlistStore()
+        .offerFor(selectedCase.leadId)
+        .catch(() => ({ kind: "error" }) as const);
+      const launchPrice = configuredLaunchPricePence();
 
       // What the customer is TOLD they will pay, from the amount stored on the
       // mandate — never re-derived from config. `feeToShowPence` owns both rules and
       // says why: the stored value is what `chargeFilingFee` bills, and an
       // ineligible cohort shows nothing even holding a mandate.
-      const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
+      const savedFeePence = feeToShowPence(
+        cohort,
+        mandate?.amountPence,
+        offer,
+        launchPrice,
+      );
+      const needsCard =
+        billingEligibleForLead(cohort, offer) &&
+        (offer.kind !== "member" || launchPrice !== null) &&
+        savedFeePence === null;
 
       // The "done" state lived only in AuthorizationFlow's client state, so a
       // reload used to bring the authorise button back with no sign the customer
