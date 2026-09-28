@@ -2,14 +2,7 @@
 
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
-import { Bar, BarChart, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
 import {
   Popover,
   PopoverContent,
@@ -31,12 +24,6 @@ const BAND_STYLE: Record<ReviewBand["id"], string> = {
   waiting: "bg-chart-2",
   left_out: "bg-chart-3",
 };
-
-const chartConfig = {
-  counted: { label: "Counted for work", color: "var(--chart-1)" },
-  waiting: { label: "Waiting on you", color: "var(--chart-2)" },
-  left_out: { label: "Personal or left out", color: "var(--chart-3)" },
-} satisfies ChartConfig;
 
 function BandPopover({ band }: { band: ReviewBand }) {
   const [open, setOpen] = useState(false);
@@ -162,21 +149,6 @@ export function ReviewSummaryRail({
   vanPurchasePence = 0,
 }: ReviewSummaryRailProps) {
   const hasMissingAnswers = outstandingCount > 0 || runnerQuestionCount > 0;
-  const chartData = [
-    {
-      name: "Work costs",
-      counted: totals.countedPence,
-      waiting: totals.waitingPence,
-      left_out: totals.leftOutPence,
-    },
-  ];
-  // Only the exposed ends of the stack are rounded; a zero-value band cannot
-  // leave an apparently open edge between adjacent bands.
-  const visibleBandIds = totals.bands
-    .filter((band) => band.pence > 0)
-    .map((band) => band.id);
-  const firstBandId = visibleBandIds[0];
-  const lastBandId = visibleBandIds.at(-1);
   return (
     <aside
       className="space-y-4 lg:sticky lg:top-6 lg:self-start"
@@ -205,63 +177,6 @@ export function ReviewSummaryRail({
             {formatPence(totals.foundPence)} found
           </p>
         </div>
-        <ChartContainer
-          config={chartConfig}
-          role="img"
-          aria-label={`Work cost breakdown. ${totals.bands.map((band) => `${band.label} ${formatPence(band.pence)}`).join("; ")}.`}
-          className="bg-muted/50 mt-3 aspect-auto h-14 w-full rounded-xl px-2"
-        >
-          <BarChart
-            accessibilityLayer={false}
-            data={chartData}
-            layout="vertical"
-            margin={{ top: 8, right: 0, bottom: 8, left: 0 }}
-            barSize={26}
-          >
-            <XAxis type="number" domain={[0, "dataMax"]} hide />
-            <YAxis type="category" dataKey="name" hide />
-            <ChartTooltip
-              cursor={false}
-              content={
-                <ChartTooltipContent
-                  hideLabel
-                  className="min-w-56 p-3"
-                  formatter={(value, _name, item) => (
-                    <>
-                      <span
-                        aria-hidden
-                        className="size-2.5 shrink-0 rounded-[2px]"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="text-muted-foreground flex-1">
-                        {chartConfig[item.dataKey as keyof typeof chartConfig]
-                          ?.label ?? item.name}
-                      </span>
-                      <strong className="tabular-nums">
-                        {formatPence(Number(value))}
-                      </strong>
-                    </>
-                  )}
-                />
-              }
-            />
-            {totals.bands.map((band) => (
-              <Bar
-                key={band.id}
-                dataKey={band.id}
-                stackId="work-costs"
-                fill={`var(--color-${band.id})`}
-                isAnimationActive={false}
-                radius={[
-                  band.id === lastBandId ? 7 : 0,
-                  band.id === lastBandId ? 7 : 0,
-                  band.id === firstBandId ? 7 : 0,
-                  band.id === firstBandId ? 7 : 0,
-                ]}
-              />
-            ))}
-          </BarChart>
-        </ChartContainer>
         <div className="mt-3 space-y-0.5">
           {totals.bands.map((band) => (
             <BandPopover key={band.id} band={band} />

@@ -70,10 +70,8 @@ describe("ReviewSummaryRail", () => {
       />,
     );
     expect(
-      screen.getByRole("img", {
-        name: /Counted for work £10,639\.20.*Waiting on you £5,610\.00.*Personal or left out £136\.80/,
-      }),
-    ).toBeTruthy();
+      screen.queryByRole("img", { name: /Work cost breakdown/ }),
+    ).toBeNull();
     expect(screen.getAllByText("£10,639.20")).toHaveLength(2);
     expect(screen.getByText("£5,610.00")).toBeTruthy();
     expect(screen.getByText("£136.80")).toBeTruthy();

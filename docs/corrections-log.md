@@ -65,7 +65,11 @@ Gabriel reported that the "What counts as Materials?" icon did not open its guid
 
 ## 28 Sep 2026: Questions work-cost breakdown looked cramped and hid small slices
 
-Gabriel called out the 12px segmented strip in the Questions summary rail as unprofessional and requested a Recharts stacked bar that could also inform a near-term dashboard. The strip made each slice a popover button; the £136.80 personal or left-out amount occupied less than 1% of the width, leaving about a 2px target. The rail now uses the existing shadcn Recharts wrapper for a taller horizontal stack with theme colors and a sterling tooltip that shows all three amounts. The three labeled rows remain visible and open the detailed popovers by mouse, touch, or keyboard. The chart has a text alternative containing every category and amount, so the narrow slice does not carry information by color or hit area alone. Desktop and phone browser checks confirmed the proportions and no horizontal overflow.
+Gabriel called out the 12px segmented strip in the Questions summary rail as unprofessional and requested a Recharts stacked bar that could also inform a near-term dashboard. The strip made each slice a popover button; the £136.80 personal or left-out amount occupied less than 1% of the width, leaving about a 2px target. At that point, the rail used the existing shadcn Recharts wrapper for a taller horizontal stack with theme colors and a sterling tooltip that showed all three amounts. The three labeled rows stayed visible and opened the detailed popovers by mouse, touch, or keyboard. The chart had a text alternative containing every category and amount, so the narrow slice did not carry information by color or hit area alone. Desktop and phone browser checks confirmed the proportions and no horizontal overflow. The later correction below removed the chart.
+
+## 28 Sep 2026: Questions chart duplicated the breakdown rows
+
+After reviewing the live page, Gabriel asked to remove the Recharts stack altogether. The three labeled rows underneath already showed each amount and opened the merchant-level breakdown, so the chart repeated the same information and crowded the rail. `ReviewSummaryRail` now renders just the heading, total found, and the three currency-labeled popover rows. Recharts remains in the project for other dashboard charts; this decision concerns the Questions rail.
 
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
