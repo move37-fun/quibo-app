@@ -1999,7 +1999,7 @@ export function ExpenseCardView({
       className={cn(
         outstanding && "border-primary/60 bg-primary/[0.03]",
         compact &&
-          "rounded-none bg-transparent py-0 ring-0 shadow-none [--card-spacing:0]",
+          "overflow-visible rounded-none bg-transparent py-0 ring-0 shadow-none [--card-spacing:0]",
       )}
     >
       {compact ? null : (

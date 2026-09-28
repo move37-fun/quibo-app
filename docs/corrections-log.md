@@ -71,6 +71,10 @@ Gabriel called out the 12px segmented strip in the Questions summary rail as unp
 
 After reviewing the live page, Gabriel asked to remove the Recharts stack altogether. The three labeled rows underneath already showed each amount and opened the merchant-level breakdown, so the chart repeated the same information and crowded the rail. `ReviewSummaryRail` now renders just the heading, total found, and the three currency-labeled popover rows. Recharts remains in the project for other dashboard charts; this decision concerns the Questions rail.
 
+## 28 Sep 2026: Phone amount input focus ring was clipped
+
+Gabriel reported that the outer focus ring on the phone work-amount input was partly hidden on its left edge. A live browser inspection showed the input and its compact `ExpenseCardView` both started at x=50 on a 390px viewport. The shared shadcn `Card` has `overflow-hidden`, so it clipped the ring at that exact edge. The compact card now uses `overflow-visible`; the outer cost-group card still has `overflow-hidden`, but begins 26px farther left, leaving room for the ring. Browser checks at 390px and 1440px confirmed the focused input and the layout geometry.
+
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
 Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
