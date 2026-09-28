@@ -200,6 +200,15 @@ describe("CategoryCardGroup", () => {
     const payments = screen.getByRole("button", {
       name: /Show payments to TRAVIS PERKINS/,
     });
+    const category = screen.getByRole("button", { name: /^Materials,/ });
+    expect(category.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(
+      within(category.parentElement as HTMLElement).getByText("Materials", {
+        exact: true,
+      }),
+    );
+    expect(category.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(screen.getByText("TRAVIS PERKINS", { exact: true }));
     expect(payments.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.queryByTestId("ledger-row")).toBeNull();
@@ -474,13 +483,11 @@ describe("CategoryCardGroup", () => {
     // is that the merchant level contributes no TRIGGER.
     const section = container.querySelector('[data-slot="merchant-section"]');
     expect(section).toBeTruthy();
-    // ⚠️ `:scope >`, a DIRECT child. An unscoped `[data-slot=
-    // "collapsible-trigger"]` also matches `ExpenseCardView`'s own "See the N
-    // payments" disclosure deeper inside the panel, so it would fail against
-    // a correct implementation.
-    expect(
-      section?.querySelector(':scope > [data-slot="collapsible-trigger"]'),
-    ).toBeNull();
+    // The merchant marker is scoped to this section. A generic nested
+    // collapsible-trigger query would also find ExpenseCardView's own payment
+    // disclosure, and a direct-child query would miss the new icon button
+    // inside its static header.
+    expect(section?.querySelector("[data-merchant-trigger]")).toBeNull();
     // And the panel really is open, so the card is reachable with no click at
     // all — a suppressed trigger over a CLOSED panel would hide it for ever.
     expect(
@@ -631,7 +638,7 @@ describe("CategoryCardGroup", () => {
   it("says the category name ONCE, not again on every card inside it", async () => {
     const cards = twoSameCategoryCards();
     // The premise: `build.ts` titles each card at the CATEGORY level, so both
-    // of these carry the very words the group trigger carries.
+    // of these carry the very words the group header carries.
     expect(cards.every((card) => card.title === "Tools & materials")).toBe(
       true,
     );
@@ -647,7 +654,7 @@ describe("CategoryCardGroup", () => {
     expect(
       document.querySelectorAll('[data-slot="expense-card"]'),
     ).toHaveLength(2);
-    // ...and the heading appears exactly once, on the trigger.
+    // ...and the heading appears exactly once, in the static header.
     expect(screen.getAllByText("Tools & materials")).toHaveLength(1);
   });
 
@@ -694,14 +701,15 @@ describe("CategoryCardGroup", () => {
     // OPEN, seeded from its own status. The card inside carries the badge, so
     // the row must not repeat it: exactly one on the page, and not in the row.
     expect(trigger.hasAttribute("data-panel-open")).toBe(true);
-    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    const header = trigger.parentElement as HTMLElement;
+    expect(within(header).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
     expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
 
     // CLOSED: Base UI unmounts the panel, taking the card's own badge with it,
     // so the row has to say it itself — and still only once.
     await userEvent.click(trigger);
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
-    expect(within(trigger).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
+    expect(within(header).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
     expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
   });
 
@@ -719,9 +727,10 @@ describe("CategoryCardGroup", () => {
       name: new RegExp(`^${answered.merchants[0]}`),
     });
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
-    expect(within(trigger).getByText("Answered")).toBeTruthy();
+    const header = trigger.parentElement as HTMLElement;
+    expect(within(header).getByText("Answered")).toBeTruthy();
     // Never the other word: this row is not asking for anything.
-    expect(within(trigger).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
+    expect(within(header).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
   });
 
   /**
@@ -775,7 +784,7 @@ describe("CategoryCardGroup", () => {
     const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
     const expected = `${van.merchants.length} merchants`;
     expect(trigger.getAttribute("aria-label")).toContain(expected);
-    expect(trigger.textContent).toContain(expected);
+    expect(trigger.parentElement?.textContent).toContain(expected);
     // Never the card count, which is what it used to say. ⚠️ Asserted against
     // the `aria-label`, NOT `textContent`: the visible spans join on " · " and
     // never on ", ", so a `textContent` check for "1 merchant," could not fail
@@ -796,10 +805,12 @@ describe("CategoryCardGroup", () => {
     });
     expect(row).toBeTruthy();
     expect(row.getAttribute("aria-label")).not.toContain(van.merchants[0]);
-    expect(within(row).getByText(van.title)).toBeTruthy();
+    expect(
+      within(row.parentElement as HTMLElement).getByText(van.title),
+    ).toBeTruthy();
   });
 
-  it("totals the group's statement amount on the trigger", () => {
+  it("totals the group's statement amount in the header", () => {
     const cards = twoSameCategoryCards();
     renderGroup(cards);
 
@@ -811,7 +822,7 @@ describe("CategoryCardGroup", () => {
     // else: summing the WRONG FIELD, or the claimable rather than the
     // statement total, would move both sides together and still pass. The
     // fixture is £500.00 (Travis Perkins) + £120.00 (Screwfix).
-    expect(trigger.textContent).toContain("£620.00");
+    expect(trigger.parentElement?.textContent).toContain("£620.00");
   });
 
   /**
@@ -838,10 +849,11 @@ describe("CategoryCardGroup", () => {
     renderGroup([answered]);
 
     const trigger = screen.getByRole("button", { name: /Tools & materials/ });
+    const header = trigger.parentElement as HTMLElement;
     // Addressed by slot, not by position: the money now sits in its own span
     // above the meta line, so `span:last-of-type` names neither of them.
     const parts = (
-      trigger.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
+      header.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
     ).split(" · ");
     expect(parts).toHaveLength(2);
     // Left: a merchant count, which stays a number.
@@ -853,7 +865,7 @@ describe("CategoryCardGroup", () => {
     expect(parts[1]).toBe("All answered");
     // The money, untouched, now in its own slot.
     expect(
-      trigger
+      header
         .querySelector('[data-slot="category-total"]')
         ?.textContent?.startsWith("£"),
     ).toBe(true);
@@ -883,8 +895,9 @@ describe("CategoryCardGroup", () => {
     renderGroup([van], "Vehicle costs");
 
     const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
+    const header = trigger.parentElement as HTMLElement;
     const parts = (
-      trigger.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
+      header.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
     ).split(" · ");
     expect(parts).toHaveLength(2);
     // Left: the merchant count, which stays a number.
@@ -895,7 +908,7 @@ describe("CategoryCardGroup", () => {
     expect(parts[1]).toBe(FORM_COPY.needsAnswerBadge);
     // The money, untouched, now in its own slot.
     expect(
-      trigger
+      header
         .querySelector('[data-slot="category-total"]')
         ?.textContent?.startsWith("£"),
     ).toBe(true);

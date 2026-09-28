@@ -3,6 +3,7 @@
 import { ChevronDown, Info } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -254,15 +255,14 @@ export function CategoryCardGroup({
           `data-[panel-open]:rotate-180` on the chevron matches nothing and the
           arrow stays frozen while the panel opens underneath it — reported on
           staging on 16 Sep 2026 and the reason `collapsible-section.tsx`
-          exists. Same coupling here.
-          An explicit `aria-label` because the two spans concatenate without
-          whitespace, so the computed name was "Boots & clothing1 to answer". */}
+          exists. Same coupling here. The icon-only button needs an explicit
+          accessible name that includes the group's status and amount. */}
       {/* ⛔ THE TOOLTIP TRIGGER IS A SIBLING OF THE COLLAPSIBLE TRIGGER, NEVER A
           CHILD OF IT. Both render a <button>, and a button inside a button is
           invalid HTML that React will not nest reliably — the inner one
           swallows the click, so tapping "what counts?" would toggle the panel
           instead of explaining anything. */}
-      <div className="flex items-center gap-1 p-1">
+      <div className="flex items-center gap-1 px-3 py-1">
         <CollapsibleTrigger
           // ⛔ THE HOOK `ExpenseFormPage` FOCUSES ITS OUTSTANDING CATEGORY BY.
           // It used to find this with `:scope > [data-slot=
@@ -274,19 +274,22 @@ export function CategoryCardGroup({
           // disclosures nested deeper in the panel, because only this trigger
           // carries it.
           data-category-trigger=""
-          className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-3 text-left font-medium transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          render={<Button variant="ghost" size="icon" />}
+          className="group shrink-0"
           aria-label={
             reviewGroupId
               ? `${title}, ${merchantSummary}, ${formatPence(total)} found, ${formatPence(counted)} counted, ${formatPence(waiting)} waiting`
               : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
           }
         >
-          <span className="flex min-w-0 items-center gap-2">
-            <ChevronDown
-              aria-hidden
-              className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
-            />
-            <span className="truncate">{title}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+          />
+        </CollapsibleTrigger>
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 font-medium">
+          <span className="min-w-0">
+            <span className="block break-words">{title}</span>
           </span>
           {/* The money carries its own weight rather than sitting third in a
               muted run-on line: on a phone that line wrapped, and the figure a
@@ -309,7 +312,7 @@ export function CategoryCardGroup({
                 : `${merchantSummary} · ${statusSummary}`}
             </span>
           </span>
-        </CollapsibleTrigger>
+        </div>
         {/* This info button must open on tap as well as hover. Base UI tooltips
             close on click and are unavailable on touch, so use its popover. */}
         {isFood || reviewGroupId ? (
@@ -446,65 +449,72 @@ function MerchantSection({
           which would leave a control in the accessibility tree that does not
           do anything. The panel above is forced open instead.
           Same `group`/`group-data-` coupling as the category trigger, and an
-          explicit label for the same concatenation reason. */}
+          explicit label so the icon-only button names the merchant. */}
       {flatten ? null : (
-        <CollapsibleTrigger
+        <div
           className={
             review
-              ? "group hover:bg-muted/50 flex w-full cursor-pointer flex-col items-stretch gap-2 rounded-md px-3 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between"
-              : "group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          }
-          data-merchant-trigger={card.id}
-          aria-label={
-            review
-              ? `${open ? "Hide" : "Show"} payments to ${name}, ${formatPence(card.statementTotalPence)} found, ${formatPence(card.claimablePence ?? 0)} counted`
-              : `${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`
+              ? "flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+              : "flex items-center justify-between gap-4 px-4 py-1.5 text-sm"
           }
         >
-          <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <ChevronDown
-              aria-hidden
-              className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
-            />
-            <span
-              className={
-                review ? "min-w-0 font-medium break-words" : "truncate"
+          <div className="flex min-w-0 items-center gap-1">
+            <CollapsibleTrigger
+              render={<Button variant="ghost" size="icon" />}
+              className="group shrink-0"
+              data-merchant-trigger={card.id}
+              aria-label={
+                review
+                  ? `${open ? "Hide" : "Show"} payments to ${name}, ${formatPence(card.statementTotalPence)} found, ${formatPence(card.claimablePence ?? 0)} counted`
+                  : `${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`
               }
             >
-              {name}
-            </span>
-            {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
-                shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
-                own and Base UI unmounts a closed panel: unconditional would
-                show it twice on an open row, and omitting it left a collapsed
-                row saying nothing. "Answered" has no counterpart on the card,
-                so there is nothing to double and it shows in both states —
-                which is also what stops a fully answered category reading as a
-                column of bare amounts. */}
-            {review ? (
-              <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                <span>
-                  {paymentCount} payment{paymentCount === 1 ? "" : "s"}
+              <ChevronDown
+                aria-hidden
+                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+              />
+            </CollapsibleTrigger>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span
+                className={
+                  review ? "min-w-0 font-medium break-words" : "truncate"
+                }
+              >
+                {name}
+              </span>
+              {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
+                  shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
+                  own and Base UI unmounts a closed panel: unconditional would
+                  show it twice on an open row, and omitting it left a collapsed
+                  row saying nothing. "Answered" has no counterpart on the card,
+                  so there is nothing to double and it shows in both states —
+                  which is also what stops a fully answered category reading as a
+                  column of bare amounts. */}
+              {review ? (
+                <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+                  <span>
+                    {paymentCount} payment{paymentCount === 1 ? "" : "s"}
+                  </span>
+                  <Badge variant="outline">
+                    {card.groups.length > 0 ? "Statement" : "Your answers"}
+                  </Badge>
+                  <Badge variant={outstanding ? "secondary" : "outline"}>
+                    {outstanding ? "Still to sort" : "Sorted"}
+                  </Badge>
                 </span>
-                <Badge variant="outline">
-                  {card.groups.length > 0 ? "Statement" : "Your answers"}
-                </Badge>
-                <Badge variant={outstanding ? "secondary" : "outline"}>
-                  {outstanding ? "Still to sort" : "Sorted"}
-                </Badge>
-              </span>
-            ) : outstanding ? (
-              !open ? (
-                <Badge className="shrink-0" variant="secondary">
-                  {FORM_COPY.needsAnswerBadge}
-                </Badge>
-              ) : null
-            ) : (
-              <span className="text-muted-foreground shrink-0 text-xs">
-                Answered
-              </span>
-            )}
-          </span>
+              ) : outstanding ? (
+                !open ? (
+                  <Badge className="shrink-0" variant="secondary">
+                    {FORM_COPY.needsAnswerBadge}
+                  </Badge>
+                ) : null
+              ) : (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  Answered
+                </span>
+              )}
+            </div>
+          </div>
           <span className="text-muted-foreground shrink-0 text-left tabular-nums sm:text-right">
             {review ? (
               <>
@@ -519,7 +529,7 @@ function MerchantSection({
               formatPence(card.statementTotalPence)
             )}
           </span>
-        </CollapsibleTrigger>
+        </div>
       )}
       {review ? (
         <div className="px-3 pb-3">{children}</div>

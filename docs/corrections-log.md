@@ -75,6 +75,10 @@ After reviewing the live page, Gabriel asked to remove the Recharts stack altoge
 
 Gabriel reported that the outer focus ring on the phone work-amount input was partly hidden on its left edge. A live browser inspection showed the input and its compact `ExpenseCardView` both started at x=50 on a 390px viewport. The shared shadcn `Card` has `overflow-hidden`, so it clipped the ring at that exact edge. The compact card now uses `overflow-visible`; the outer cost-group card still has `overflow-hidden`, but begins 26px farther left, leaving room for the ring. Browser checks at 390px and 1440px confirmed the focused input and the layout geometry.
 
+## 28 Sep 2026: Questions headers toggled from any point on the row
+
+Gabriel asked for a dedicated toggle button on both cost-group and merchant headers. Both headers had rendered their labels, badges and amounts inside a full-width `CollapsibleTrigger`, so hovering the entire row suggested it was an action and clicking any text opened or closed the section. Each now uses the existing shadcn pattern of `CollapsibleTrigger` rendered as an icon `Button`, with a separate static header. Gabriel also asked for more horizontal inner padding on the card headers, so the category and merchant headers were inset without changing the answer area. A browser check at 390px and 1440px verified that title clicks leave disclosure state unchanged, each chevron toggles twice, and no horizontal overflow appears.
+
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
 Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
