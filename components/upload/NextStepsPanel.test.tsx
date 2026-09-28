@@ -45,17 +45,6 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("NextStepsPanel", () => {
-  it("quotes the half-price launch offer to a waitlist member without old bands", () => {
-    render(
-      <NextStepsPanel
-        token="tok_1"
-        offer={{ kind: "member", percent: 50 }}
-        launchPricePence={9_901}
-      />,
-    );
-    expect(screen.getByText(/£49\.51/)).toBeTruthy();
-    expect(screen.queryByText(/£99/)).toBeNull();
-  });
   it("names the fee from config and its trigger, and offers one-tap sign-in", () => {
     render(<NextStepsPanel token="tok_1" accountsEnabled />);
 

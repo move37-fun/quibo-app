@@ -30,10 +30,17 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Cookie Policy | Quibo",
   description:
-    "How Quibo uses necessary and advertising cookies, the Meta Pixel and consented waitlist conversion measurement, and how to change your choice.",
+    "How Quibo uses cookies and the Meta Pixel: strictly necessary vs analytics & advertising cookies, what the Meta Pixel does, and how to change your choice at any time.",
 };
 
-const LAST_UPDATED = "25 September 2026";
+// Stamped once, at build time, from the date the page is rendered into the
+// bundle — so it reflects when this policy was last published, not when a
+// visitor happens to view it. Formatted as a UK date, e.g. "30 June 2026".
+const LAST_UPDATED = new Date().toLocaleDateString("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 
 export default function CookiePolicy() {
   return (
@@ -121,17 +128,14 @@ export default function CookiePolicy() {
               you don&apos;t accept, it is never set: we still count the visit,
               but we can&apos;t link it to anything else you do.
             </li>
-            <li>
-              The Meta (Facebook) Pixel and, for waitlist sign-ups, a
-              server-side conversion event: see below.
-            </li>
+            <li>The Meta (Facebook) Pixel: see below.</li>
           </ul>
         </div>
       </section>
 
       {/* ── The Meta Pixel ──────────────────────────────────────── */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
-        <h2 className="text-2xl font-bold sm:text-3xl">Meta measurement</h2>
+        <h2 className="text-2xl font-bold sm:text-3xl">The Meta Pixel</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           If, and only if, you accept analytics &amp; advertising cookies, we
           load the Meta Pixel. It tells us when a visit or a sign-up came from
@@ -139,12 +143,10 @@ export default function CookiePolicy() {
           work and stop paying for the ones that don&apos;t.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          For a new waitlist signup, we may also send Meta a server-side Lead
-          event with the Meta browser ID from its advertising cookie. We do this
-          only if you accepted analytics &amp; advertising cookies. We do not
-          send Meta your name, phone number, email, income, CIS deductions,
-          refund estimate or private link in that event. If you do not accept,
-          the Pixel does not load and no waitlist Lead event is sent to Meta.
+          We do not send Meta any of your financial information through the
+          Pixel. It never receives your income, your CIS deductions, or any
+          refund estimate. If you don&apos;t accept analytics &amp; advertising
+          cookies, the Meta Pixel does not load at all.
         </p>
       </section>
 

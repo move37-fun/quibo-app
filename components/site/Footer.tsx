@@ -32,37 +32,8 @@ const linkClass =
   "text-muted-foreground hover:text-foreground underline-offset-4 hover:underline";
 const headingClass = "mb-4 text-sm font-semibold uppercase tracking-wide";
 
-export function Footer({ waitlist = false }: { waitlist?: boolean }) {
+export function Footer() {
   const year = new Date().getFullYear();
-
-  if (waitlist)
-    return (
-      <footer className="border-border border-t">
-        <div className="mx-auto w-full max-w-5xl px-5 py-10">
-          <Link href="/" className="flex items-center gap-2">
-            {/* biome-ignore lint/performance/noImgElement: fixed-size static brand SVG */}
-            <img src="/brandmark.svg" alt="" className="h-7 w-7" />
-            <span className="text-lg font-bold tracking-tight">Quibo</span>
-          </Link>
-          <p className="text-muted-foreground mt-3 text-sm">
-            CIS tax refunds for UK trades. You can claim a CIS refund yourself
-            for free at gov.uk.
-          </p>
-          <nav aria-label="Legal" className="mt-5 flex flex-wrap gap-5 text-sm">
-            <Link href="/privacy" className={linkClass}>
-              Privacy Policy
-            </Link>
-            <Link href="/cookie-policy" className={linkClass}>
-              Cookie Policy
-            </Link>
-            <CookieSettingsLink className={linkClass} />
-          </nav>
-          <div className="border-border mt-8 border-t pt-6 text-muted-foreground/70 text-sm">
-            <p>© {year} Quibo. A product of Allen Living Limited.</p>
-          </div>
-        </div>
-      </footer>
-    );
 
   return (
     <footer className="border-border border-t">

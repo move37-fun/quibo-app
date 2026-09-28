@@ -73,61 +73,6 @@ const duplicate: PgError = {
 };
 
 describe("SupabaseLeadStore.save", () => {
-  it("sends new waitlist fields in the lead insert", async () => {
-    let inserted: Record<string, unknown> | undefined;
-    const client = {
-      from: () => ({
-        insert: (row: Record<string, unknown>) => {
-          inserted = row;
-          return {
-            select: () => ({
-              single: async () => ({ data: { id: "new-id" }, error: null }),
-            }),
-          };
-        },
-      }),
-    } as unknown as SupabaseClient;
-    const store = new SupabaseLeadStore(client);
-    await store.save({
-      ...lead,
-      email: "new-waitlist@example.com",
-      waitlistJoinedAt: "2026-09-25T10:00:00.000Z",
-      waitlistNoticeVersion: "waitlist-2026-09-v1",
-      waitlistDiscountPercent: 50,
-      waitlistInviteStatus: "pending",
-      declaredMonthlyPay: 3000,
-    });
-    expect(inserted).toMatchObject({
-      waitlist_joined_at: "2026-09-25T10:00:00.000Z",
-      waitlist_notice_version: "waitlist-2026-09-v1",
-      waitlist_discount_percent: 50,
-      waitlist_invite_status: "pending",
-      declared_monthly_pay: 3000,
-    });
-  });
-
-  it("identifies a concurrent duplicate waitlist email without returning another lead's data", async () => {
-    const client = fakeClient(
-      {
-        code: "23505",
-        message:
-          'duplicate key value violates unique constraint "leads_waitlist_email_unique"',
-        details: null,
-      },
-      null,
-    );
-    const store = new SupabaseLeadStore(client);
-    expect(
-      await store.save({
-        ...lead,
-        waitlistJoinedAt: "2026-09-25T10:00:00.000Z",
-        waitlistNoticeVersion: "waitlist-2026-09-v1",
-        waitlistDiscountPercent: 50,
-        waitlistInviteStatus: "pending",
-      }),
-    ).toMatchObject({ ok: false, duplicateWaitlistEmail: true });
-  });
-
   it("reports a repeat consent evidence ref with the existing row's id", async () => {
     const store = new SupabaseLeadStore(fakeClient(duplicate, "existing-id"));
 

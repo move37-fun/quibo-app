@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
 
-export function Navbar({ waitlist = false }: { waitlist?: boolean }) {
+export function Navbar() {
   // Read at RENDER time, not module scope: a module-level read is captured once
   // and baked into any page Next prerenders (the trap that left the Sign in link
   // dead on six marketing pages — guarded by
@@ -53,8 +53,7 @@ export function Navbar({ waitlist = false }: { waitlist?: boolean }) {
          * this is a customer surface, and when the customer dashboard is dark
          * signing in only degrades to /admin, which is no use to a subbie.
          */}
-        {!waitlist &&
-          CUSTOMER_DASHBOARD_ENABLED &&
+        {CUSTOMER_DASHBOARD_ENABLED &&
           (supabase ? (
             <AccountNavLink url={supabase.url} anonKey={supabase.anonKey} />
           ) : (
@@ -73,9 +72,9 @@ export function Navbar({ waitlist = false }: { waitlist?: boolean }) {
           ))}
         <Button
           className="rounded-full px-4 font-bold sm:px-5"
-          render={<Link href={waitlist ? "/#estimate" : "/#trades"} />}
+          render={<Link href="/#trades" />}
         >
-          {waitlist ? "Get early access" : "Check your refund"}
+          Check your refund
         </Button>
       </div>
     </header>

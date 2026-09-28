@@ -130,9 +130,7 @@ export type AuditAction =
    * ambiguous for every reader. Both halves land in public.whatsapp_consent_events,
    * which is the consent history proper and carries `source` to tell them apart.
    */
-  | "whatsapp_opt_in_changed"
-  | "waitlist_launch_batch"
-  | "waitlist_invite_reviewed";
+  | "whatsapp_opt_in_changed";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

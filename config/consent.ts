@@ -98,7 +98,7 @@ export const CONSENT = {
 
   COPY: {
     TITLE: "Your privacy",
-    BODY: "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel and a waitlist signup event) to measure and improve our marketing. You can change your choice at any time.",
+    BODY: "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel) to measure and improve our marketing. You can change your choice at any time.",
     /**
      * One-line version for the slim bar, which has no room for BODY. BODY is
      * still shown in full inside the "Manage preferences" dialog, so the full
@@ -118,7 +118,7 @@ export const CONSENT = {
     NECESSARY_LOCKED: "Always on",
     ANALYTICS_ADS_LABEL: "Analytics & advertising",
     ANALYTICS_ADS_DESC:
-      "Lets us load the Meta Pixel and measure waitlist signups through Meta. Off unless you turn it on.",
+      "Lets us load the Meta Pixel to measure marketing performance. Off unless you turn it on.",
     REOPEN_TRIGGER: "Cookie settings",
   },
 } as const;

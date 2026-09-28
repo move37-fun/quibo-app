@@ -22,18 +22,13 @@
 
 import "server-only";
 import Stripe from "stripe";
-import { QUIBO_FEE_CURRENCY } from "@/config/billing";
+import { isBillingEligible, QUIBO_FEE_CURRENCY } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
 import {
   createOffSessionPaymentIntent,
   resolveSetupIntentPaymentMethod,
 } from "@/lib/billing/stripe-transport";
-import {
-  billingEligibleForLead,
-  configuredLaunchPricePence,
-} from "@/lib/billing/waitlist-price";
 import { getStripe } from "@/lib/stripe/server";
-import { getWaitlistStore, type WaitlistOffer } from "@/lib/waitlist/store";
 
 export interface ChargeInput {
   /** Our payment record id from createMandate(). */
@@ -72,22 +67,8 @@ export async function chargeFilingFee(
   // under, and no request can talk an unpriced cohort onto the charge path. The
   // AMOUNT likewise comes off the record below, so the price the customer
   // authorised is the price charged even if config has moved since.
-  const offer: WaitlistOffer = record.leadId
-    ? await getWaitlistStore()
-        .offerFor(record.leadId)
-        .catch(() => ({ kind: "error" }))
-    : { kind: "none" };
-  if (!billingEligibleForLead(record.cohort, offer)) {
+  if (!isBillingEligible(record.cohort)) {
     return { status: "skipped" };
-  }
-  if (offer.kind === "member") {
-    const launchPrice = configuredLaunchPricePence();
-    if (
-      launchPrice === null ||
-      record.amountPence !== Math.ceil(launchPrice / 2)
-    ) {
-      return { status: "skipped" };
-    }
   }
 
   // Already charged, or a charge already in flight. INDEPENDENT of the

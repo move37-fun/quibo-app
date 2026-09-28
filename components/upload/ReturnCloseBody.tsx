@@ -218,7 +218,6 @@ export function ReturnCloseBody({
   applied,
   flags,
   needsCard,
-  billingUnavailable,
   feePence,
   alreadyAuthorized,
   declarationRecorded,
@@ -234,7 +233,6 @@ export function ReturnCloseBody({
   flags: readonly SecondCheckFlag[];
   /** Billing eligible and no mandate yet. Decided server-side. */
   needsCard: boolean;
-  billingUnavailable: boolean;
   /**
    * The fee already resolved onto this person's saved mandate, in pence, or
    * null when there is none to name.
@@ -330,7 +328,6 @@ export function ReturnCloseBody({
             ledgerRows={ledgerRows}
             reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
             needsCard={needsCard}
-            billingUnavailable={billingUnavailable}
             alreadyAuthorized={alreadyAuthorized}
             // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
             //

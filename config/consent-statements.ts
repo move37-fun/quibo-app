@@ -71,14 +71,3 @@ export const WEB_CONSENT_STATEMENT: ConsentStatement = {
     "by phone, text, WhatsApp or email. I can withdraw consent at any time — reply " +
     "STOP to any WhatsApp message from us, or email hello@quibo.co.uk.",
 };
-
-/** The requested one-time launch invitation shown beside the waitlist button. */
-export const WAITLIST_WHATSAPP_NOTICE: ConsentStatement = {
-  version: "waitlist-2026-09-v1",
-  text: "Join the waitlist and we'll use your details to send your private access link by WhatsApp when Quibo is ready. You can reply STOP to any WhatsApp message or email hello@quibo.co.uk to opt out.",
-};
-
-/** Append a version here only when the recorded wording really named WhatsApp. */
-export const WAITLIST_WHATSAPP_NOTICE_VERSIONS = [
-  WAITLIST_WHATSAPP_NOTICE.version,
-] as const;
