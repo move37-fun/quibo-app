@@ -78,6 +78,9 @@ export const RATE_LIMITED_MESSAGE =
 export const GENERIC_SEND_FAILURE_MESSAGE =
   "Could not send the link. Check the address and try again.";
 
+export const SERVICE_SEND_FAILURE_MESSAGE =
+  "We couldn't send your email link right now. Please try again later.";
+
 export const NO_ACCOUNT_MESSAGE =
   "We couldn't find an account for that address. If you're new, create an account and we'll email you a link.";
 
@@ -107,6 +110,12 @@ export function otpSendErrorMessage(
   if (error.code === "otp_disabled") {
     if (context.surface === "signup") return SIGNUP_UNAVAILABLE_MESSAGE;
     return context.canSignUp ? NO_ACCOUNT_MESSAGE : NO_ACCESS_MESSAGE;
+  }
+  // A 5xx is a service-side failure, including a provider's rejected SMTP
+  // attempt. The address cannot fix it, and GoTrue's message can contain
+  // provider internals that should not be shown to the visitor.
+  if (error.status && error.status >= 500) {
+    return SERVICE_SEND_FAILURE_MESSAGE;
   }
   return GENERIC_SEND_FAILURE_MESSAGE;
 }
