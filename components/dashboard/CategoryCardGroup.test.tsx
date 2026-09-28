@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/expense-form/specimen-fixture";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { Answer } from "@/lib/live-questions/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 
 // A stub proof of case ownership — the group only threads this straight
@@ -213,6 +215,160 @@ describe("CategoryCardGroup", () => {
     await userEvent.click(payments);
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.queryByTestId("ledger-row")).toBeNull();
+  });
+
+  it("lets a merchant choose a category without opening payments, then saves it with the work decision", async () => {
+    const card = twoSameCategoryCards()[0];
+    const save = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={[card]}
+        reviewGroupId="materials"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    const category = screen.getByRole("combobox", {
+      name: "Category for TRAVIS PERKINS",
+    });
+    const payments = screen.getByRole("button", {
+      name: /Show payments to TRAVIS PERKINS/,
+    });
+    chooseSelectOption(category, "Professional fees");
+    expect(save).not.toHaveBeenCalled();
+    expect(payments.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+    expect(save).toHaveBeenCalledWith({
+      questionId: "confirm_batch:travis-perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "professional_fees",
+    });
+    expect(payments.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("saves a changed merchant category with its existing work decision", () => {
+    const card = mixedStatusCards()[0];
+    const save = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={[card]}
+        reviewGroupId="materials"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    chooseSelectOption(
+      screen.getByRole("combobox", {
+        name: "Category for TRAVIS PERKINS",
+      }),
+      "Professional fees",
+    );
+    expect(save).toHaveBeenCalledWith({
+      questionId: "confirm_batch:travis-perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "professional_fees",
+    });
+  });
+
+  it("keeps the work percentage visible and saves a partial amount with the chosen category", async () => {
+    const card = twoSameCategoryCards()[0];
+    const savePair = vi.fn();
+    function InteractiveGroup() {
+      const [values, setValues] = useState<
+        ReadonlyMap<string, CardAnswerValue>
+      >(new Map());
+      return (
+        <CategoryCardGroup
+          title="Materials"
+          cards={[card]}
+          reviewGroupId="materials"
+          valuesFor={() => values}
+          onChange={(_, fieldId, value) =>
+            setValues((previous) => {
+              const next = new Map(previous);
+              if (value === null) next.delete(fieldId);
+              else next.set(fieldId, value);
+              return next;
+            })
+          }
+          onSave={() => {}}
+          onSavePair={savePair}
+          ownership={OWNERSHIP}
+        />
+      );
+    }
+    render(<InteractiveGroup />);
+
+    const payments = screen.getByRole("button", {
+      name: /Show payments to TRAVIS PERKINS/,
+    });
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
+    chooseSelectOption(
+      screen.getByRole("combobox", {
+        name: "Category for TRAVIS PERKINS",
+      }),
+      "Professional fees",
+    );
+    const percent = screen.getByRole("spinbutton", {
+      name: "Percentage of these payments that was for work",
+    });
+    await userEvent.clear(percent);
+    await userEvent.type(percent, "40");
+    await userEvent.tab();
+
+    expect(payments.getAttribute("aria-expanded")).toBe("false");
+    expect(savePair).toHaveBeenCalledWith(
+      {
+        questionId: "confirm_batch:travis-perkins",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: "group_work_amount:travis-perkins",
+        kind: "group_work_amount",
+        merchantKey: "travis-perkins",
+        workPence: 20_000,
+      },
+    );
+  });
+
+  it("does not reuse a phone work share as an all-work category decision", () => {
+    const phone = specimenCards().find(
+      (card) => card.presentationCategory === "phone",
+    );
+    expect(phone).toBeDefined();
+    if (!phone) return;
+    render(
+      <CategoryCardGroup
+        title="Phone & internet"
+        cards={[phone]}
+        reviewGroupId="phone_and_internet"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    expect(
+      screen.getByRole("radio", { name: "Yes, I use this for work" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: /Category for/ })).toBeNull();
   });
 
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {

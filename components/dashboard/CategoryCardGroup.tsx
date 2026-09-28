@@ -377,12 +377,11 @@ export function CategoryCardGroup({
 }
 
 /**
- * One merchant's own collapsible, nested inside a category holding several.
+ * One merchant's payment disclosure, nested inside its category.
  *
- * ⛔ `flatten` SUPPRESSES THE TRIGGER; IT NEVER CHANGES THE ELEMENT TYPE. A
- * single-merchant category is still worth no second click, so the merchant
- * header goes away — but the `Collapsible` and its panel are rendered either
- * way, and the panel is forced open when there is no trigger to open it with.
+ * Review mode always shows the answer controls and uses this trigger only for
+ * payments. In non-review mode, `flatten` suppresses the merchant trigger
+ * when a category has one card; its `Collapsible` stays mounted and open.
  *
  * ⚠️ THAT IS THE WHOLE POINT, NOT A DETAIL. A category's card count moves in
  * BOTH directions while mounted. Answering "not a business cost" pushes a
@@ -424,6 +423,10 @@ function MerchantSection({
   // text AND in the accessible name. Its `title` ("Van costs") is the honest
   // label for the set.
   const name = card.merchants.length === 1 ? card.merchants[0] : card.title;
+  const paymentCount = card.groups.reduce(
+    (sum, group) => sum + group.lines.length,
+    0,
+  );
   // "Anything else?" never reaches a group (it has its own slot), so the
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
@@ -446,7 +449,11 @@ function MerchantSection({
           explicit label for the same concatenation reason. */}
       {flatten ? null : (
         <CollapsibleTrigger
-          className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className={
+            review
+              ? "group hover:bg-muted/50 flex w-full cursor-pointer flex-col items-stretch gap-2 rounded-md px-3 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between"
+              : "group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          }
           data-merchant-trigger={card.id}
           aria-label={
             review
@@ -454,12 +461,18 @@ function MerchantSection({
               : `${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`
           }
         >
-          <span className="flex min-w-0 items-center gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
             <ChevronDown
               aria-hidden
               className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
             />
-            <span className="truncate">{name}</span>
+            <span
+              className={
+                review ? "min-w-0 font-medium break-words" : "truncate"
+              }
+            >
+              {name}
+            </span>
             {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
                 shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
                 own and Base UI unmounts a closed panel: unconditional would
@@ -471,11 +484,7 @@ function MerchantSection({
             {review ? (
               <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                 <span>
-                  {card.groups.reduce(
-                    (sum, group) => sum + group.lines.length,
-                    0,
-                  )}{" "}
-                  payments
+                  {paymentCount} payment{paymentCount === 1 ? "" : "s"}
                 </span>
                 <Badge variant="outline">
                   {card.groups.length > 0 ? "Statement" : "Your answers"}
@@ -496,7 +505,7 @@ function MerchantSection({
               </span>
             )}
           </span>
-          <span className="text-muted-foreground shrink-0 text-right tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-left tabular-nums sm:text-right">
             {review ? (
               <>
                 <span className="block">

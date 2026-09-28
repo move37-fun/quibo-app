@@ -46,6 +46,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
+  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -72,7 +73,10 @@ import {
   type WorkUsePercent,
   workUseFromPence,
 } from "@/lib/expense-form/percent";
-import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
+import {
+  NOT_BUSINESS,
+  TRANSACTION_CATEGORIES,
+} from "@/lib/expense-form/transaction-categories";
 import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
@@ -87,6 +91,23 @@ import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
+
+/**
+ * A group confirmation can carry its category to another group only while its
+ * work decision keeps the same meaning. Phone apportionment and travel/food
+ * payment ticks are separate answer kinds; copying their confirmation into a
+ * generic category would silently turn a partial claim into an all-work one.
+ */
+const MERCHANT_CATEGORY_IDS = new Set<ExpenseCategoryId>([
+  "tools_and_equipment",
+  "materials",
+  "protective_clothing",
+  "professional_fees",
+  "other",
+]);
+const MERCHANT_CATEGORIES = TRANSACTION_CATEGORIES.filter((category) =>
+  MERCHANT_CATEGORY_IDS.has(category.id),
+);
 
 export interface ExpenseCardViewProps {
   card: ExpenseCard;
@@ -314,7 +335,7 @@ function confirmAnswerDraft(
   card: ExpenseCard,
   confirmQuestionId: string,
   rawValue: string,
-): AnswerDraft {
+): Extract<AnswerDraft, { kind: "confirm_batch" | "confirm_group" }> {
   return {
     questionId: confirmQuestionId,
     kind: confirmQuestionId.startsWith("confirm_batch:")
@@ -1886,6 +1907,50 @@ export function ExpenseCardView({
   // draft's confirmation to the server.
   const pendingConfirm = pendingConfirmDraft(card, values);
   const outstanding = needsAnswer(card);
+  const confirmField = card.fields.find(
+    (field) =>
+      field.control === "choice" &&
+      field.when === null &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:")),
+  );
+  const canChangeMerchantCategory =
+    compact &&
+    confirmField !== undefined &&
+    MERCHANT_CATEGORY_IDS.has(card.claimCategory) &&
+    card.groups.length === 1 &&
+    card.merchants.length === 1;
+  const [selectedCategory, setSelectedCategory] = useState(card.claimCategory);
+  const saveWithCategory = (draft: AnswerDraft) => {
+    onSave(
+      canChangeMerchantCategory &&
+        (draft.kind === "confirm_batch" || draft.kind === "confirm_group")
+        ? { ...draft, category: selectedCategory }
+        : draft,
+    );
+  };
+  const savePairWithCategory = (confirm: AnswerDraft, amount: AnswerDraft) => {
+    onSavePair(
+      canChangeMerchantCategory &&
+        (confirm.kind === "confirm_batch" || confirm.kind === "confirm_group")
+        ? { ...confirm, category: selectedCategory }
+        : confirm,
+      amount,
+    );
+  };
+  const answerFields = visible.map((field) => (
+    <FieldRow
+      key={field.id}
+      card={card}
+      field={field}
+      value={values.get(field.id) ?? null}
+      values={values}
+      pendingConfirm={pendingConfirm}
+      onChange={(value) => onChange(field.id, value)}
+      onSave={saveWithCategory}
+      onSavePair={savePairWithCategory}
+    />
+  ));
   const paymentDetails = card.groups.map((group) => (
     <GroupLedgerDisclosure
       key={group.merchantKey}
@@ -1967,19 +2032,72 @@ export function ExpenseCardView({
             {exclusionOnlyCopy(card)}
           </p>
         ) : null}
-        {visible.map((field) => (
-          <FieldRow
-            key={field.id}
-            card={card}
-            field={field}
-            value={values.get(field.id) ?? null}
-            values={values}
-            pendingConfirm={pendingConfirm}
-            onChange={(value) => onChange(field.id, value)}
-            onSave={onSave}
-            onSavePair={onSavePair}
-          />
-        ))}
+        {canChangeMerchantCategory && confirmField ? (
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]">
+            <div className="flex min-w-0 flex-col gap-4">{answerFields}</div>
+            <Field>
+              <FieldLabel htmlFor={`${card.id}-merchant-category`}>
+                Category
+              </FieldLabel>
+              <Select
+                value={selectedCategory}
+                items={MERCHANT_CATEGORIES.map((category) => ({
+                  value: category.id,
+                  label: category.label,
+                }))}
+                onValueChange={(raw) => {
+                  if (raw === null) return;
+                  const category = raw as ExpenseCategoryId;
+                  setSelectedCategory(category);
+                  if (category === card.claimCategory) return;
+                  const saved = confirmField.answer;
+                  const local = values.get(confirmField.id);
+                  if (
+                    confirmField.questionId === null ||
+                    saved?.kind !== "choice" ||
+                    (local?.kind === "choice" && local.value !== saved.value)
+                  ) {
+                    return;
+                  }
+                  onSave({
+                    ...confirmAnswerDraft(
+                      card,
+                      confirmField.questionId,
+                      saved.value,
+                    ),
+                    category,
+                  });
+                }}
+              >
+                <SelectTrigger
+                  id={`${card.id}-merchant-category`}
+                  aria-label={`Category for ${card.merchants[0]}`}
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MERCHANT_CATEGORIES.map((category) => (
+                    <SelectItem key={category.id} value={category.id}>
+                      {category.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldDescription>
+                Move these payments between standard cost groups.
+              </FieldDescription>
+              {selectedCategory !== card.claimCategory &&
+              confirmField.answer === null ? (
+                <p className="text-muted-foreground text-xs" role="status">
+                  Choose a work option to save this category.
+                </p>
+              ) : null}
+            </Field>
+          </div>
+        ) : (
+          answerFields
+        )}
         {compact && card.groups.length > 0 ? (
           <CollapsibleContent className="border-border border-t pt-4">
             <div className="flex flex-col gap-4">{paymentDetails}</div>
