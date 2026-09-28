@@ -70,6 +70,17 @@ describe("form copy", () => {
     expect(CHOICE_OPTIONS.paymentWorkUse).toHaveLength(2);
   });
 
+  it("does not offer a Not sure yet choice on the Questions cards", () => {
+    for (const options of Object.values(CHOICE_OPTIONS)) {
+      expect(options.map((option) => option.label)).not.toContain(
+        "Not sure yet",
+      );
+    }
+    expect(CHOICE_OPTIONS.accountancyService).toHaveLength(3);
+    expect(CHOICE_OPTIONS.overnightWork).toHaveLength(2);
+    expect(CHOICE_OPTIONS.phoneBusinessUse).toHaveLength(2);
+  });
+
   it("formats pence as pounds", () => {
     expect(formatPence(31_920)).toBe("£319.20");
     expect(formatPence(0)).toBe("£0.00");

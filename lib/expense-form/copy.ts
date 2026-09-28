@@ -269,7 +269,7 @@ export function vehicleCardTitle(kind: VehicleKind | null): string {
 /**
  * The generic all/some/none labels and count match Rich's approved HTML.
  * Stored values stay the same; distinct category questions keep their own
- * options, including `not_sure` where that is an answer.
+ * answer shapes. The vehicle-arrangement fallback still has its own wording.
  */
 export const CHOICE_OPTIONS = {
   toolsBusinessUse: [
@@ -286,7 +286,6 @@ export const CHOICE_OPTIONS = {
     { value: "business_accounts", label: "Business accounts / bookkeeping" },
     { value: "personal_tax_return", label: "Personal tax return" },
     { value: "both", label: "Both" },
-    { value: "not_sure", label: "Not sure yet" },
   ],
   /**
    * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
@@ -318,22 +317,20 @@ export const CHOICE_OPTIONS = {
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
-    { value: "not_sure", label: "Not sure yet" },
   ],
   paymentWorkUse: [
     { value: "yes", label: "Yes, some were for work" },
     { value: "no", label: "No, none were for work" },
   ],
   /**
-   * The phone card's confirmation. Two states only, plus "not sure": the work
-   * SHARE is asked by the percentage field beside it, so there is no "some"
+   * The phone card's confirmation. Two states only: the work SHARE is asked
+   * by the percentage field beside it, so there is no "some"
    * here to duplicate it — unlike tools or clothing, where "some" is what
    * reveals a work-amount box.
    */
   phoneBusinessUse: [
     { value: "yes", label: "Yes, I use this for work" },
     { value: "no", label: "No, this is personal" },
-    { value: "not_sure", label: "Not sure yet" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;
 

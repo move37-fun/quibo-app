@@ -78,3 +78,7 @@ Gabriel pointed out that the leading status badge in the Questions cost-group na
 ## 28 Sep 2026: Generic merchant decisions used the wrong labels and count
 
 Gabriel clarified that the approved HTML uses "All work", "Some work", and "All personal" for a generic merchant decision, with fewer options for some specialised categories by design. The app's generic materials, clothing, and other-cost controls still used "All for work", "Some for work", "None for work", and a fourth "Not sure" option. The generic lists now match the three HTML choices while preserving their stored `all`/`some`/`none` values and the existing amount calculation. Phone, travel, van, and accountant controls keep their separate category-specific questions. A mobile browser check confirmed the clothing choices fit on one row and have the three approved labels.
+
+## 28 Sep 2026: Specialised Questions cards still offered Not sure yet
+
+Gabriel then asked to remove the exact "Not sure yet" choice. It remained in the accountancy-service, overnight-work, and phone-use option lists, even after the generic merchant choices were aligned with the approved HTML. Those three choices were removed while keeping their distinct questions and answer values. The vehicle-arrangement fallback, "Another arrangement / not sure", has separate wording and remains available. A focused test now checks the option lists so the removed choice does not return.
