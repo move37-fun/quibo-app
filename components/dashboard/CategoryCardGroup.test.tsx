@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
@@ -166,6 +167,54 @@ function renderGroup(
 }
 
 describe("CategoryCardGroup", () => {
+  it("keeps merchant answers visible while only the payment list opens", async () => {
+    const proposals = twoSameCategoryProposals();
+    const card = twoSameCategoryCards()[0];
+    const rows = buildLedger(
+      proposals.map((proposal) => proposal.group),
+      new Map(
+        proposals.map((proposal) => [proposal.group.merchantKey, proposal]),
+      ),
+      new Map(),
+      {
+        lineEditableMerchantKeys: new Set([card.id]),
+        groupWorkShareByMerchantKey: new Map(),
+      },
+    );
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={[card]}
+        reviewGroupId="materials"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={rows}
+      />,
+    );
+
+    const payments = screen.getByRole("button", {
+      name: /Show payments to TRAVIS PERKINS/,
+    });
+    expect(payments.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    expect(screen.queryByTestId("ledger-row")).toBeNull();
+
+    await userEvent.click(payments);
+    expect(payments.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    expect(screen.getAllByTestId("ledger-row")).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: /See the 1 payment/ }),
+    ).toBeNull();
+
+    await userEvent.click(payments);
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    expect(screen.queryByTestId("ledger-row")).toBeNull();
+  });
+
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {
     const cards = mixedStatusCards();
     render(

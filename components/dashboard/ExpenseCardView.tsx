@@ -181,6 +181,7 @@ function GroupLedgerDisclosure({
   paymentCategory,
   excludableCategory,
   financeProvider,
+  inline = false,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
@@ -206,6 +207,8 @@ function GroupLedgerDisclosure({
    */
   excludableCategory?: ExpenseCategoryId;
   financeProvider?: string | null;
+  /** The merchant row itself owns the payment disclosure in review mode. */
+  inline?: boolean;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -233,6 +236,16 @@ function GroupLedgerDisclosure({
     );
   }
 
+  const ledger = (
+    <TransactionLedger
+      rows={rows}
+      initialFilter={{ merchantKey: group.merchantKey }}
+      ownership={ownership}
+      ownerCardId={ownerCardId}
+    />
+  );
+  if (inline) return ledger;
+
   return (
     <Collapsible data-slot="group-lines">
       <CollapsibleTrigger
@@ -244,14 +257,7 @@ function GroupLedgerDisclosure({
       >
         See the {count} payment{count === 1 ? "" : "s"}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <TransactionLedger
-          rows={rows}
-          initialFilter={{ merchantKey: group.merchantKey }}
-          ownership={ownership}
-          ownerCardId={ownerCardId}
-        />
-      </CollapsibleContent>
+      <CollapsibleContent>{ledger}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -1880,6 +1886,40 @@ export function ExpenseCardView({
   // draft's confirmation to the server.
   const pendingConfirm = pendingConfirmDraft(card, values);
   const outstanding = needsAnswer(card);
+  const paymentDetails = card.groups.map((group) => (
+    <GroupLedgerDisclosure
+      key={group.merchantKey}
+      group={group}
+      rows={ledgerRows}
+      ownership={ownership}
+      financeProvider={financeProvider}
+      inline={compact}
+      paymentCategory={
+        paymentSelection &&
+        requiresPaymentSelection(card.claimCategory) &&
+        ledgerRows.some(
+          (row) =>
+            row.merchantKey === group.merchantKey &&
+            row.notEditableReason === null,
+        )
+          ? card.claimCategory
+          : undefined
+      }
+      excludableCategory={
+        paymentSelection &&
+        excludablePaymentCategory(card.claimCategory) &&
+        ledgerRows.some(
+          (row) =>
+            row.merchantKey === group.merchantKey &&
+            row.notEditableReason === null,
+        )
+          ? card.claimCategory
+          : undefined
+      }
+      // A pointer is useful only where this card has a focusable question.
+      ownerCardId={visible.length === 0 ? undefined : card.id}
+    />
+  ));
 
   return (
     <Card
@@ -1919,56 +1959,7 @@ export function ExpenseCardView({
       )}
       <CardContent className={cn("flex flex-col gap-4", compact && "px-0")}>
         {manualCostsControl}
-        {/* Above the questions: Aaron's condition is that the subbie can
-            inspect the individual payments BEFORE answering (7 Aug 2026). */}
-        {card.groups.map((group) => (
-          <GroupLedgerDisclosure
-            key={group.merchantKey}
-            group={group}
-            rows={ledgerRows}
-            ownership={ownership}
-            financeProvider={financeProvider}
-            paymentCategory={
-              paymentSelection &&
-              requiresPaymentSelection(card.claimCategory) &&
-              ledgerRows.some(
-                (row) =>
-                  row.merchantKey === group.merchantKey &&
-                  row.notEditableReason === null,
-              )
-                ? card.claimCategory
-                : undefined
-            }
-            excludableCategory={
-              paymentSelection &&
-              excludablePaymentCategory(card.claimCategory) &&
-              ledgerRows.some(
-                (row) =>
-                  row.merchantKey === group.merchantKey &&
-                  row.notEditableReason === null,
-              )
-                ? card.claimCategory
-                : undefined
-            }
-            // ⛔ SUPPRESSED WHEN THE CARD HAS NO FOCUSABLE FIELD, NOT WHENEVER
-            // `askedBelow` IS TRUE. The two sets overlap but are not equal:
-            // `askedBelow` is `.some()` over the card's outstanding question
-            // ids (lib/expense-form/build.ts `askedBelowFrom`) and goes true
-            // the moment ANY one of them has no field here, even when the
-            // card also carries an answerable field for a DIFFERENT question:
-            // a rescued personal-spend card is the concrete counter-example
-            // (`askedBelow: true` with one visible `personal_category` field,
-            // confirmed by direct execution, not just reading). Gating on
-            // `askedBelow` there suppressed a working "go to that question"
-            // pointer for a field that was right there on the card. `visible`
-            // (computed above, from the same draft map `visibleCardFields`
-            // reads) is the faithful proxy for "no `[data-slot="field"]`
-            // element will render on this card", which is exactly what the
-            // focus walk below queries for, so zero visible fields, not the
-            // broader `askedBelow`, is the real "nothing to focus" condition.
-            ownerCardId={visible.length === 0 ? undefined : card.id}
-          />
-        ))}
+        {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
         {exclusionOnlyCopy(card) !== null ? (
@@ -1989,6 +1980,11 @@ export function ExpenseCardView({
             onSavePair={onSavePair}
           />
         ))}
+        {compact && card.groups.length > 0 ? (
+          <CollapsibleContent className="border-border border-t pt-4">
+            <div className="flex flex-col gap-4">{paymentDetails}</div>
+          </CollapsibleContent>
+        ) : null}
       </CardContent>
       {compact ? null : (
         <CardFooter>

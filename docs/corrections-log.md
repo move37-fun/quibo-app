@@ -82,3 +82,7 @@ Gabriel clarified that the approved HTML uses "All work", "Some work", and "All 
 ## 28 Sep 2026: Specialised Questions cards still offered Not sure yet
 
 Gabriel then asked to remove the exact "Not sure yet" choice. It remained in the accountancy-service, overnight-work, and phone-use option lists, even after the generic merchant choices were aligned with the approved HTML. Those three choices were removed while keeping their distinct questions and answer values. The vehicle-arrangement fallback, "Another arrangement / not sure", has separate wording and remains available. A focused test now checks the option lists so the removed choice does not return.
+
+## 28 Sep 2026: Merchant disclosure hid the answer controls
+
+Gabriel pointed out that the approved HTML lets a customer answer a merchant's work-use question, set its share and choose its category without opening the merchant. Opening reveals only the individual payments. The app's `MerchantSection` instead wrapped the entire `ExpenseCardView` in `CollapsibleContent`, so closing a merchant also hid every answer control. The review row now keeps the card controls mounted and uses the merchant's shadcn disclosure for payment details only. A component test and live browser check cover the closed and open states.

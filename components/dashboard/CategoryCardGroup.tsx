@@ -54,16 +54,14 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
  * so a subbie with three builders'-merchant cards sees three sibling cards
  * all headed "Tools & materials" with no way to tell them apart above the
  * fold. This groups every card sharing one `presentationCategory` under a
- * single trigger, nesting each merchant in its own collapsible — unless the
- * category holds exactly one card, in which case the merchant TRIGGER is
- * flattened away rather than forcing a pointless two-click path to it. (The
- * collapsible itself still renders; see `MerchantSection`.)
+ * single trigger. In review mode, each merchant keeps its answer controls
+ * visible while its collapsible shows only payments. The non-review layout
+ * flattens the merchant trigger for a single-card category.
  *
  * ⛔ GROUPING IS PRESENTATION ONLY. Each merchant keeps its own `ExpenseCard`,
  * its own `questionId`s and its own answer scope — nothing here merges two
- * groups' answers or invents a combined figure. `ExpenseCardView` is
- * rendered unmodified, once per card; this component only decides how many
- * collapsibles wrap it.
+ * groups' answers or invents a combined figure. `ExpenseCardView` still
+ * renders once per card; this component controls its disclosure boundary.
  *
  * OPEN STATE IS OWNED HERE, SEEDED ONCE per mount via `useState`'s lazy
  * initialiser — never re-derived from `cards` on every render, so a card a
@@ -415,7 +413,7 @@ function MerchantSection({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(
-    () => flatten || card.status === "needs_answer",
+    () => flatten || (!review && card.status === "needs_answer"),
   );
   useEffect(() => {
     if (forceOpen) setOpen(true);
@@ -439,6 +437,7 @@ function MerchantSection({
       open={flatten || forceOpen || open}
       onOpenChange={setOpen}
       data-slot="merchant-section"
+      className={review ? "border-border bg-card rounded-lg border" : undefined}
     >
       {/* ⚠️ NOTHING AT ALL WHEN FLATTENED — not a disabled or empty trigger,
           which would leave a control in the accessibility tree that does not
@@ -513,9 +512,13 @@ function MerchantSection({
           </span>
         </CollapsibleTrigger>
       )}
-      <CollapsibleContent className={flatten ? undefined : "pt-2"}>
-        {children}
-      </CollapsibleContent>
+      {review ? (
+        <div className="px-3 pb-3">{children}</div>
+      ) : (
+        <CollapsibleContent className={flatten ? undefined : "pt-2"}>
+          {children}
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 }
