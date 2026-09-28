@@ -248,6 +248,40 @@ describe("ExpenseFormPage", () => {
     });
   });
 
+  it("jumps from the cost-group rail to a filtered-out section", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />,
+    );
+
+    const navigation = screen.getByRole("navigation", {
+      name: "Jump to a category",
+    });
+    const destination = within(navigation).getByRole("link", {
+      name: /Professional fees/,
+    });
+    expect(destination.getAttribute("href")).toBe("#review-professional_fees");
+
+    await userEvent.type(screen.getByRole("searchbox"), "no matching merchant");
+    expect(document.getElementById("review-professional_fees")).toBeNull();
+    await userEvent.click(destination);
+
+    const group = document.getElementById("review-professional_fees");
+    expect(group).toBeTruthy();
+    expect(scrolled).toContain(group);
+    expect(document.activeElement).toBe(
+      group?.querySelector("[data-category-trigger]"),
+    );
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+  });
+
   it("includes an outright van purchase in the review total and names its source", () => {
     const reviewForm = form();
     render(

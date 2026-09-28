@@ -253,9 +253,12 @@ export function ReviewSummaryRail({
             ).length;
             return (
               <li key={group.id}>
-                <button
-                  type="button"
-                  onClick={() => onJumpToGroup(group.id)}
+                <a
+                  href={`#review-${group.id}`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onJumpToGroup(group.id);
+                  }}
                   className="hover:bg-muted flex w-full items-start gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
@@ -279,7 +282,7 @@ export function ReviewSummaryRail({
                       counted
                     </span>
                   </span>
-                </button>
+                </a>
               </li>
             );
           })}

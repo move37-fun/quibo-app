@@ -117,7 +117,9 @@ describe("ReviewSummaryRail", () => {
       "2 more questions are below the cost groups",
     );
     expect(screen.getByRole("status").textContent).not.toContain("0 merchants");
-    await userEvent.click(screen.getByRole("button", { name: /Materials/ }));
+    const link = screen.getByRole("link", { name: /Materials/ });
+    expect(link.getAttribute("href")).toBe("#review-materials");
+    await userEvent.click(link);
     expect(onJumpToGroup).toHaveBeenCalledWith("materials");
   });
 });

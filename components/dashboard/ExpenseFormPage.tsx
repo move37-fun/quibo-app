@@ -303,11 +303,13 @@ export function ExpenseFormPage({
     if (!focusTarget) return;
     const reduce =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    focusTarget.scrollIntoView?.({
+    const scrollTarget =
+      revealTarget.cardId || revealTarget.manualId ? focusTarget : group;
+    scrollTarget?.scrollIntoView?.({
       behavior: reduce ? "auto" : "smooth",
-      block: "center",
+      block: scrollTarget === group ? "start" : "center",
     });
-    focusTarget.focus();
+    focusTarget.focus({ preventScroll: true });
     const timer = window.setTimeout(() => setRevealTarget(null), 0);
     return () => window.clearTimeout(timer);
   }, [revealTarget]);
