@@ -311,6 +311,44 @@ describe("CategoryCardGroup", () => {
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
   });
 
+  it("opens Materials guidance on click without toggling the cost group", async () => {
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={[twoSameCategoryCards()[0]]}
+        reviewGroupId="materials"
+        valuesFor={() => new Map()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={[]}
+      />,
+    );
+
+    const category = screen.getByRole("button", { name: /^Materials,/ });
+    const help = screen.getByRole("button", {
+      name: "What counts as Materials?",
+    });
+    expect(category.getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.click(help);
+    expect(category.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      await screen.findByText(/Only materials you paid for yourself/),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('[data-slot="popover-content"]'),
+    ).toBeTruthy();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-slot="popover-content"]'),
+      ).toBeNull();
+    });
+  });
+
   // Subsistence is the grey area Aaron flagged: a Tesco line can be a work
   // meal or a household shop, and only the subbie knows which. The guidance
   // has to be readable BEFORE the group is opened, which is the moment the
@@ -330,16 +368,15 @@ describe("CategoryCardGroup", () => {
       false,
     );
 
-    // Focus rather than hover: it is the keyboard path, and it is the one
-    // jsdom drives faithfully. The native `title` this replaced opened on
-    // neither.
+    // Keyboard activation opens the same guidance as a pointer click.
     help.focus();
+    await userEvent.keyboard("{Enter}");
     // Scoped to the POPUP, not the text: the same sentence also renders inside
     // the open panel, from the same constant, so an unscoped text query
     // matches both and would pass whether or not the tooltip ever opened.
     await waitFor(() => {
       expect(
-        document.querySelector('[data-slot="tooltip-content"]')?.textContent,
+        document.querySelector('[data-slot="popover-content"]')?.textContent,
       ).toContain(FORM_COPY.foodQualifies);
     });
   });

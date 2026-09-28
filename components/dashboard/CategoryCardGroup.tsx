@@ -9,10 +9,12 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import {
@@ -310,14 +312,12 @@ export function CategoryCardGroup({
             </span>
           </span>
         </CollapsibleTrigger>
-        {/* ⚠️ A REAL TOOLTIP, NOT A `title` ATTRIBUTE. This journey arrives by
-            WhatsApp and is read on a phone, where a native `title` never
-            appears at all — and on the trigger it sat on, its own `aria-label`
-            overrode it for screen readers too, so the guidance reached nobody.
-            Base UI opens this popup on tap as well as hover and focus. */}
+        {/* This info button must open on tap as well as hover. Base UI tooltips
+            close on click and are unavailable on touch, so use its popover. */}
         {isFood || reviewGroupId ? (
-          <Tooltip>
-            <TooltipTrigger
+          <Popover>
+            <PopoverTrigger
+              openOnHover
               render={
                 <button
                   type="button"
@@ -328,12 +328,17 @@ export function CategoryCardGroup({
                 </button>
               }
             />
-            <TooltipContent>
-              {reviewGroupId
-                ? REVIEW_GROUP_HELP[reviewGroupId]
-                : FORM_COPY.foodQualifies}
-            </TooltipContent>
-          </Tooltip>
+            <PopoverContent side="top" align="end">
+              <PopoverTitle className="sr-only">
+                What counts as {title}?
+              </PopoverTitle>
+              <PopoverDescription className="text-popover-foreground">
+                {reviewGroupId
+                  ? REVIEW_GROUP_HELP[reviewGroupId]
+                  : FORM_COPY.foodQualifies}
+              </PopoverDescription>
+            </PopoverContent>
+          </Popover>
         ) : null}
       </div>
       <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">

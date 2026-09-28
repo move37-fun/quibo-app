@@ -58,3 +58,7 @@ Gabriel reported that no cost-group card or merchant row could collapse or expan
 ## 28 Sep 2026: Questions confirmation available before answers were complete
 
 Gabriel pointed out that the review rail's "Confirm answers" button was active even while the case needed more information. The component had counts for unanswered cost-group cards and separate runner questions, but only showed those counts after a click. That click refreshed the page and could move focus to a missing card; it did not confirm an incomplete claim, yet its enabled state promised that it could. The review button now disables while either count is above zero and displays the missing counts immediately. The separate non-review question flow keeps its own confirm-and-focus behavior.
+
+## 28 Sep 2026: Cost-group info button did not open on click
+
+Gabriel reported that the "What counts as Materials?" icon did not open its guidance. The page used the shadcn/Base UI Tooltip and had a comment claiming it opened on tap. A live browser showed the opposite: the popup opened on hover and keyboard focus, but not on click. Base UI documents tooltips as visual hover/focus labels and recommends a Popover for an info button that must work on touch. The group header now uses the existing shadcn Popover with hover support; a click and Enter open it, Escape closes it, and none of those interactions collapse the cost group.
