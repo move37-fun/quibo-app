@@ -143,7 +143,8 @@ async function main() {
   }
   const payload = {
     smtp_host: region === "eu" ? "smtp.eu.mailgun.org" : "smtp.mailgun.org",
-    smtp_port: 587,
+    // Supabase's Management API validates this field as a string.
+    smtp_port: "587",
     smtp_user: requireEnv("MAILGUN_SMTP_USER"),
     smtp_pass: requireEnv("MAILGUN_SMTP_PASSWORD"),
     smtp_admin_email: fromEmail,
@@ -155,7 +156,7 @@ async function main() {
   const changed = visibleStatus(after);
   if (
     changed.smtpHost !== payload.smtp_host ||
-    Number(changed.smtpPort) !== payload.smtp_port ||
+    String(changed.smtpPort) !== payload.smtp_port ||
     changed.fromEmail !== payload.smtp_admin_email ||
     after.smtp_user !== payload.smtp_user ||
     PRESERVED_AUTH_FIELDS.some((field) => after[field] !== before[field])
