@@ -336,7 +336,7 @@ export function ReviewSummaryRail({
                     event.preventDefault();
                     onJumpToGroup(group.id);
                   }}
-                  className="hover:bg-muted flex w-full items-start gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring"
+                  className="hover:bg-muted flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
                     className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${waiting ? "bg-primary/30 text-foreground" : "bg-success/20 text-foreground"}`}

@@ -70,3 +70,7 @@ Gabriel called out the 12px segmented strip in the Questions summary rail as unp
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
 Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
+
+## 28 Sep 2026: Cost-group badge sat too high beside its text
+
+Gabriel pointed out that the leading status badge in the Questions cost-group navigation was top-aligned beside a two-line label and amount. The rail's link used `items-start`, so the badge sat near the first line rather than the text block's center. Changing the link to `items-center` aligns each badge with both lines; the live desktop preview showed the corrected alignment.
