@@ -54,3 +54,7 @@ Gabriel reported that the Questions summary rail's cost-group items did not scro
 ## 28 Sep 2026: Questions preview controls inert on 127.0.0.1
 
 Gabriel reported that no cost-group card or merchant row could collapse or expand in the shared Questions preview. Browser checks showed the shadcn/Base UI Collapsible controls worked on `localhost:3027` but stayed unchanged on `127.0.0.1:3027`. The Next dev server log identified the cause: it blocked `/_next/hmr` from the latter hostname because that hostname was absent from `allowedDevOrigins`. The HTML and scripts still returned 200, which made a status-only check misleading. Adding the exact loopback hostname to `next.config.ts` restored hydration; browser checks then toggled category and merchant controls on both hosts without changing the component code.
+
+## 28 Sep 2026: Questions confirmation available before answers were complete
+
+Gabriel pointed out that the review rail's "Confirm answers" button was active even while the case needed more information. The component had counts for unanswered cost-group cards and separate runner questions, but only showed those counts after a click. That click refreshed the page and could move focus to a missing card; it did not confirm an incomplete claim, yet its enabled state promised that it could. The review button now disables while either count is above zero and displays the missing counts immediately. The separate non-review question flow keeps its own confirm-and-focus behavior.

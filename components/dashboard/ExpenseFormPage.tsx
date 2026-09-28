@@ -953,17 +953,8 @@ export function ExpenseFormPage({
           onConfirm={() => {
             router.refresh();
             setPressedWithOutstanding(true);
-            if (firstOutstandingCard)
-              revealGroup(
-                reviewGroupForCard(firstOutstandingCard),
-                firstOutstandingCard.id,
-              );
           }}
           onJumpToGroup={(id) => revealGroup(id)}
-          showOutstanding={
-            showOutstanding ||
-            (pressedWithOutstanding && runnerQuestionCount > 0)
-          }
           showConfirmed={
             pressedWithOutstanding &&
             outstandingCards.length === 0 &&

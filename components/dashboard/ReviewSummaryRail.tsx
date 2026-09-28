@@ -134,7 +134,6 @@ export interface ReviewSummaryRailProps {
   groups: readonly ReviewGroup[];
   onConfirm: () => void;
   onJumpToGroup: (id: ReviewCostGroupId) => void;
-  showOutstanding?: boolean;
   showConfirmed?: boolean;
   outstandingCount?: number;
   runnerQuestionCount?: number;
@@ -146,12 +145,12 @@ export function ReviewSummaryRail({
   groups,
   onConfirm,
   onJumpToGroup,
-  showOutstanding = false,
   showConfirmed = false,
   outstandingCount = 0,
   runnerQuestionCount = 0,
   vanPurchasePence = 0,
 }: ReviewSummaryRailProps) {
+  const hasMissingAnswers = outstandingCount > 0 || runnerQuestionCount > 0;
   return (
     <aside
       className="space-y-4 lg:sticky lg:top-6 lg:self-start"
@@ -222,10 +221,15 @@ export function ReviewSummaryRail({
             />
           </div>
         </div>
-        <Button className="mt-5 w-full" size="lg" onClick={onConfirm}>
+        <Button
+          className="mt-5 w-full"
+          size="lg"
+          disabled={hasMissingAnswers}
+          onClick={onConfirm}
+        >
           Confirm answers
         </Button>
-        {showOutstanding ? (
+        {hasMissingAnswers ? (
           <p role="status" className="mt-2 text-sm">
             {outstandingCount > 0
               ? `${outstandingCount} ${outstandingCount === 1 ? "merchant still needs" : "merchants still need"} an answer.`

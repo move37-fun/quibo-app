@@ -282,6 +282,26 @@ describe("ExpenseFormPage", () => {
     expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
   });
 
+  it("shows the missing-answer count beside a disabled review confirmation", () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />,
+    );
+
+    const summary = screen.getByRole("complementary", {
+      name: "Your work costs summary",
+    });
+    expect(
+      within(summary).getByRole("button", { name: "Confirm answers" }),
+    ).toHaveProperty("disabled", true);
+    expect(within(summary).getByRole("status").textContent).toMatch(
+      /merchants? still need(s)? an answer/,
+    );
+  });
+
   it("includes an outright van purchase in the review total and names its source", () => {
     const reviewForm = form();
     render(

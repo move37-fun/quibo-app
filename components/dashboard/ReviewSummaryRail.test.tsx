@@ -109,10 +109,12 @@ describe("ReviewSummaryRail", () => {
         ]}
         onConfirm={vi.fn()}
         onJumpToGroup={onJumpToGroup}
-        showOutstanding
         runnerQuestionCount={2}
       />,
     );
+    expect(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    ).toHaveProperty("disabled", true);
     expect(screen.getByRole("status").textContent).toContain(
       "2 more questions are below the cost groups",
     );
@@ -121,5 +123,46 @@ describe("ReviewSummaryRail", () => {
     expect(link.getAttribute("href")).toBe("#review-materials");
     await userEvent.click(link);
     expect(onJumpToGroup).toHaveBeenCalledWith("materials");
+  });
+
+  it("enables confirmation only after cost groups and other questions are complete", async () => {
+    const onConfirm = vi.fn();
+    const props = {
+      totals: {
+        foundPence: 0,
+        countedPence: 0,
+        waitingPence: 0,
+        leftOutPence: 0,
+        sortedCount: 0,
+        totalCount: 0,
+        unquantifiedHoldCount: 0,
+        bands: [],
+      } as ReviewTotals,
+      groups: [],
+      onConfirm,
+      onJumpToGroup: vi.fn(),
+    };
+    const { rerender } = render(
+      <ReviewSummaryRail {...props} outstandingCount={1} />,
+    );
+    const button = screen.getByRole("button", { name: "Confirm answers" });
+    expect(button).toHaveProperty("disabled", true);
+    expect(screen.getByRole("status").textContent).toContain(
+      "1 merchant still needs an answer",
+    );
+    await userEvent.click(button);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    rerender(<ReviewSummaryRail {...props} runnerQuestionCount={1} />);
+    expect(button).toHaveProperty("disabled", true);
+    expect(screen.getByRole("status").textContent).toContain(
+      "1 more question is below the cost groups",
+    );
+
+    rerender(<ReviewSummaryRail {...props} />);
+    expect(button).toHaveProperty("disabled", false);
+    expect(screen.queryByRole("status")).toBeNull();
+    await userEvent.click(button);
+    expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
