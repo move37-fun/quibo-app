@@ -110,7 +110,6 @@ function renderBody(
       applied={APPLIED}
       flags={[]}
       needsCard={false}
-      billingUnavailable={false}
       feePence={null}
       alreadyAuthorized={false}
       declarationRecorded={false}

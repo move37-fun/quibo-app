@@ -10,9 +10,9 @@
  * and any future judgement about a gate at the TOP of the funnel, which is
  * measured by exactly one number — how many arrivals it turns away.
  *
- * Mounted on trade/town pages and the waitlist landing page, deliberately not
- * in the root layout. This event is the denominator for cost-per-visit;
- * counting /about, /privacy, /login and the admin shell would
+ * MOUNTED ON THE TRADE/TOWN PAGES ONLY, deliberately, not in the root layout.
+ * This event is the denominator for cost-per-visit, and the ads point at trade
+ * and town pages; counting /about, /privacy, /login and the admin shell would
  * inflate it and silently deflate every conversion rate computed against it.
  *
  * ⚠️ COUNT THESE ROWS, JOIN THEM ONLY WHERE `sessionKnown` IS TRUE. `track()`

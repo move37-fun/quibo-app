@@ -104,18 +104,12 @@ export default function Terms() {
             of what you get back.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            Our standard prices depend on the size of the claim we prepare:
-            <strong> £49</strong> where the claim is under £999, and{" "}
-            <strong>£99</strong> where it is £999 or more. That is the whole of
-            the standard pricing:{" "}
-            <strong>£99 is the most we charge under these bands</strong>,
-            however large your refund turns out to be.
-          </p>
-          <p className="text-muted-foreground mt-4 max-w-xl">
-            If you joined the Quibo waitlist, your fee is 50% of the launch
-            price once that price is announced. If halving it leaves half a
-            penny, we round up to the next penny. The exact fee will be shown
-            before you save a card, with no hidden extras.
+            There are two prices, and the size of the claim we prepare decides
+            which one you pay: <strong>£49</strong> where the claim is under
+            £999, and <strong>£99</strong> where it is £999 or more. That is the
+            whole of it: <strong>£99 is the most we ever charge</strong>,
+            however large your refund turns out to be. The price you are shown
+            before you commit is the price you pay, with no hidden extras.
           </p>
         </div>
       </section>

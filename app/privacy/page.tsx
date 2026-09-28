@@ -40,7 +40,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "25 September 2026";
+const LAST_UPDATED = "28 August 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -156,11 +156,10 @@ export default function Privacy() {
             who arrived through it.
           */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            When you use the calculator, join our waitlist, or answer one of our
-            ads, and ask us to follow up, we collect the lead details you give
-            us: your name, email address, mobile number, your trade, the rough
-            monthly pay you tell us, the consent you give us, and any referral
-            code you arrived with.
+            When you use the calculator, or answer one of our ads, and ask us to
+            follow up, we collect the lead details you give us: your name, email
+            address, mobile number, your trade, the rough monthly pay you tell
+            us, the consent you give us, and any referral code you arrived with.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             If you go on to become a customer and ask us to prepare a refund
@@ -223,12 +222,9 @@ export default function Privacy() {
             Why we use your data
           </h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
-            If you join the waitlist, we use your details to hold your place and
-            send your private link by WhatsApp when Quibo launches. Waitlist
-            members receive 50% off the launch price once pricing is announced.
-            We do not send a link when you join. We rely on your{" "}
-            <strong>consent</strong> for this contact; you can withdraw it
-            whenever you like.
+            We rely on your <strong>consent</strong> to send you marketing: the
+            follow-up about your estimate and what you could be owed. You can
+            withdraw that consent whenever you like.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             When you ask us to prepare your refund claim, we use your data to

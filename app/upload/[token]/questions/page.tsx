@@ -60,7 +60,6 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
-import { configuredLaunchPricePence } from "@/lib/billing/waitlist-price";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
@@ -82,7 +81,6 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import type { Question } from "@/lib/live-questions/types";
-import { getWaitlistStore } from "@/lib/waitlist/store";
 
 // Per-token live state — must never be cached, and never prerendered.
 export const dynamic = "force-dynamic";
@@ -162,9 +160,6 @@ export default async function TokenQuestionsPage({
   // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
   // them indistinguishable here.
   if (!leadId) notFound();
-  const waitlistOffer = await getWaitlistStore()
-    .offerFor(leadId)
-    .catch(() => ({ kind: "error" }) as const);
 
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
@@ -669,8 +664,6 @@ export default async function TokenQuestionsPage({
                 <NextStepsPanel
                   token={token}
                   accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-                  offer={waitlistOffer}
-                  launchPricePence={configuredLaunchPricePence()}
                 />
               )
             ) : null}

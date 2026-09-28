@@ -9,7 +9,6 @@
  */
 import "server-only";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { SavedEstimateInputs } from "./declared-estimate";
 
 /**
  * The declared monthly pay for `leadId`, or null.
@@ -66,47 +65,4 @@ export async function loadDeclaredMonthlyPay(
   }
 
   return parseDeclaredMonthlyPay(data?.declared_monthly_pay);
-}
-
-const SAVED_KEYS = [
-  "cis",
-  "materials",
-  "expenses",
-  "assetPurchases",
-  "assetDisposals",
-] as const;
-
-/** Only the optional calculator figures are read from the waitlist snapshot. */
-export async function loadWaitlistEstimateInputs(
-  leadId: string,
-): Promise<SavedEstimateInputs | null> {
-  const client = getServiceSupabase();
-  if (!client) return null;
-  const { data, error } = await client
-    .from("leads")
-    .select("waitlist_estimate_inputs")
-    .eq("id", leadId)
-    .maybeSingle();
-  if (error) {
-    console.error("[estimate] waitlist inputs read failed", error.message);
-    return null;
-  }
-  const raw: unknown = data?.waitlist_estimate_inputs;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const values = raw as Record<string, unknown>;
-  if (
-    Object.keys(values).some(
-      (key) => !SAVED_KEYS.includes(key as (typeof SAVED_KEYS)[number]),
-    )
-  )
-    return null;
-  const saved: SavedEstimateInputs = {};
-  for (const key of SAVED_KEYS) {
-    const value = values[key];
-    if (value === undefined) continue;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
-      return null;
-    saved[key] = value;
-  }
-  return saved;
 }

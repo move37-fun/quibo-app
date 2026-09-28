@@ -14,8 +14,6 @@ const h = vi.hoisted(() => ({
     updateChargeStatus: vi.fn(),
   },
   state: { eligible: true },
-  waitlist: { offerFor: vi.fn() },
-  envPrice: { value: "9901" },
 }));
 
 vi.mock("@/config/billing", async () => {
@@ -36,8 +34,6 @@ vi.mock("@/config/billing", async () => {
 });
 vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
 vi.mock("@/lib/billing/store", () => ({ getPaymentStore: () => h.store }));
-vi.mock("@/lib/waitlist/store", () => ({ getWaitlistStore: () => h.waitlist }));
-vi.mock("@/lib/env", () => ({ readEnv: () => h.envPrice.value }));
 
 import { chargeFilingFee } from "./charge";
 
@@ -57,8 +53,6 @@ const RECORD = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.state.eligible = true;
-  h.envPrice.value = "9901";
-  h.waitlist.offerFor.mockResolvedValue({ kind: "none" });
   h.store.get.mockResolvedValue(RECORD);
   h.store.attachPaymentMethod.mockResolvedValue({ ok: true });
   h.store.recordChargeAttempt.mockResolvedValue({ ok: true });
@@ -104,33 +98,6 @@ describe("chargeFilingFee — never twice for the same mandate", () => {
 });
 
 describe("chargeFilingFee", () => {
-  it("charges the stored half-price mandate for a waitlist member with an old cohort", async () => {
-    h.waitlist.offerFor.mockResolvedValue({ kind: "member", percent: 50 });
-    h.store.get.mockResolvedValue({
-      ...RECORD,
-      cohort: "internal",
-      amountPence: 4_951,
-    });
-    h.stripeMock.paymentIntents.create.mockResolvedValue({
-      id: "pi_waitlist",
-      status: "succeeded",
-    });
-    expect(await chargeFilingFee({ paymentId: "pay_1" })).toMatchObject({
-      status: "succeeded",
-    });
-    expect(h.stripeMock.paymentIntents.create).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 4_951 }),
-      expect.anything(),
-    );
-  });
-
-  it("refuses an older full-price mandate after the lead joins the waitlist", async () => {
-    h.waitlist.offerFor.mockResolvedValue({ kind: "member", percent: 50 });
-    expect(await chargeFilingFee({ paymentId: "pay_1" })).toEqual({
-      status: "skipped",
-    });
-    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
-  });
   // The cohort comes off the payment record, so cohort behaviour is proved by the
   // RECORD rather than by stubbing the gate. No caller input can change the
   // outcome, which is the point.
