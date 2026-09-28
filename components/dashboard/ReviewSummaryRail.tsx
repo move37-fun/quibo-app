@@ -2,7 +2,14 @@
 
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
+import { Bar, BarChart, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
+import {
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
 import {
   Popover,
   PopoverContent,
@@ -22,20 +29,19 @@ import type {
 const BAND_STYLE: Record<ReviewBand["id"], string> = {
   counted: "bg-primary",
   waiting: "bg-chart-2",
-  left_out: "bg-muted-foreground/35",
+  left_out: "bg-chart-3",
 };
 
-function BandPopover({
-  band,
-  style,
-  className = "",
-}: {
-  band: ReviewBand;
-  style?: React.CSSProperties;
-  className?: string;
-}) {
+const chartConfig = {
+  counted: { label: "Counted for work", color: "var(--chart-1)" },
+  waiting: { label: "Waiting on you", color: "var(--chart-2)" },
+  left_out: { label: "Personal or left out", color: "var(--chart-3)" },
+} satisfies ChartConfig;
+
+function BandPopover({ band }: { band: ReviewBand }) {
   const [open, setOpen] = useState(false);
   const suppressReturnedFocus = useRef(false);
+  const pointerFocus = useRef(false);
   return (
     <Popover
       open={open}
@@ -46,32 +52,37 @@ function BandPopover({
     >
       <PopoverTrigger
         render={<button type="button" />}
-        className={`${className} focus-visible:ring-ring rounded-sm focus-visible:outline-none focus-visible:ring-2`}
-        style={style}
+        className="hover:bg-muted/60 focus-visible:ring-ring flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2"
         aria-label={`${band.label}, ${formatPence(band.pence)}. Show breakdown`}
         onFocus={() => {
-          if (!suppressReturnedFocus.current) setOpen(true);
+          // A pointer click focuses before Base UI handles the click. Let the
+          // trigger handle that click; keyboard focus still opens the detail.
+          if (!suppressReturnedFocus.current && !pointerFocus.current)
+            setOpen(true);
         }}
         onBlur={() => {
           suppressReturnedFocus.current = false;
         }}
-        onMouseEnter={() => {
-          suppressReturnedFocus.current = false;
-          setOpen(true);
+        onPointerDownCapture={() => {
+          pointerFocus.current = true;
         }}
-        onMouseDownCapture={() => setOpen(false)}
+        onPointerUpCapture={() => {
+          pointerFocus.current = false;
+        }}
+        onPointerCancelCapture={() => {
+          pointerFocus.current = false;
+        }}
       >
-        {className.includes("band-line") ? (
-          <>
-            <span className="flex items-center gap-2">
-              <span
-                className={`size-2.5 rounded-full ${BAND_STYLE[band.id]}`}
-              />
-              {band.label}
-            </span>
-            <strong className="tabular-nums">{formatPence(band.pence)}</strong>
-          </>
-        ) : null}
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden
+            className={`size-3 shrink-0 rounded-[3px] ${BAND_STYLE[band.id]}`}
+          />
+          <span>{band.label}</span>
+        </span>
+        <strong className="shrink-0 tabular-nums">
+          {formatPence(band.pence)}
+        </strong>
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
@@ -151,6 +162,21 @@ export function ReviewSummaryRail({
   vanPurchasePence = 0,
 }: ReviewSummaryRailProps) {
   const hasMissingAnswers = outstandingCount > 0 || runnerQuestionCount > 0;
+  const chartData = [
+    {
+      name: "Work costs",
+      counted: totals.countedPence,
+      waiting: totals.waitingPence,
+      left_out: totals.leftOutPence,
+    },
+  ];
+  // Only the exposed ends of the stack are rounded; a zero-value band cannot
+  // leave an apparently open edge between adjacent bands.
+  const visibleBandIds = totals.bands
+    .filter((band) => band.pence > 0)
+    .map((band) => band.id);
+  const firstBandId = visibleBandIds[0];
+  const lastBandId = visibleBandIds.at(-1);
   return (
     <aside
       className="space-y-4 lg:sticky lg:top-6 lg:self-start"
@@ -173,26 +199,72 @@ export function ReviewSummaryRail({
             outright, after its work-use share.
           </p>
         ) : null}
-        <fieldset className="bg-muted mt-5 flex h-3 overflow-hidden rounded-full">
-          <legend className="sr-only">Breakdown of work costs</legend>
-          {totals.bands.map((band) => (
-            <BandPopover
-              key={band.id}
-              band={band}
-              className={`h-3 min-w-0 ${BAND_STYLE[band.id]}`}
-              style={{
-                width: `${totals.foundPence ? (band.pence / totals.foundPence) * 100 : 0}%`,
-              }}
+        <div className="border-border mt-5 flex items-baseline justify-between gap-3 border-t pt-4">
+          <p className="text-sm font-semibold">Cost breakdown</p>
+          <p className="text-muted-foreground shrink-0 text-xs tabular-nums">
+            {formatPence(totals.foundPence)} found
+          </p>
+        </div>
+        <ChartContainer
+          config={chartConfig}
+          role="img"
+          aria-label={`Work cost breakdown. ${totals.bands.map((band) => `${band.label} ${formatPence(band.pence)}`).join("; ")}.`}
+          className="bg-muted/50 mt-3 aspect-auto h-14 w-full rounded-xl px-2"
+        >
+          <BarChart
+            accessibilityLayer={false}
+            data={chartData}
+            layout="vertical"
+            margin={{ top: 8, right: 0, bottom: 8, left: 0 }}
+            barSize={26}
+          >
+            <XAxis type="number" domain={[0, "dataMax"]} hide />
+            <YAxis type="category" dataKey="name" hide />
+            <ChartTooltip
+              cursor={false}
+              content={
+                <ChartTooltipContent
+                  hideLabel
+                  className="min-w-56 p-3"
+                  formatter={(value, _name, item) => (
+                    <>
+                      <span
+                        aria-hidden
+                        className="size-2.5 shrink-0 rounded-[2px]"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="text-muted-foreground flex-1">
+                        {chartConfig[item.dataKey as keyof typeof chartConfig]
+                          ?.label ?? item.name}
+                      </span>
+                      <strong className="tabular-nums">
+                        {formatPence(Number(value))}
+                      </strong>
+                    </>
+                  )}
+                />
+              }
             />
-          ))}
-        </fieldset>
-        <div className="mt-3 space-y-1">
+            {totals.bands.map((band) => (
+              <Bar
+                key={band.id}
+                dataKey={band.id}
+                stackId="work-costs"
+                fill={`var(--color-${band.id})`}
+                isAnimationActive={false}
+                radius={[
+                  band.id === lastBandId ? 7 : 0,
+                  band.id === lastBandId ? 7 : 0,
+                  band.id === firstBandId ? 7 : 0,
+                  band.id === firstBandId ? 7 : 0,
+                ]}
+              />
+            ))}
+          </BarChart>
+        </ChartContainer>
+        <div className="mt-3 space-y-0.5">
           {totals.bands.map((band) => (
-            <BandPopover
-              key={band.id}
-              band={band}
-              className="band-line flex w-full items-center justify-between gap-2 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted/60"
-            />
+            <BandPopover key={band.id} band={band} />
           ))}
         </div>
         {totals.unquantifiedHoldCount > 0 ? (

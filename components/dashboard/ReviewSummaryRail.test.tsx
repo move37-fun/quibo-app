@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReviewTotals } from "@/lib/expense-form/review-totals";
@@ -8,12 +8,12 @@ import { ReviewSummaryRail } from "./ReviewSummaryRail";
 afterEach(cleanup);
 
 describe("ReviewSummaryRail", () => {
-  it("shows matching segmented bands and an operable detailed breakdown", async () => {
+  it("presents the work-cost breakdown accessibly and keeps the detailed rows operable", async () => {
     const totals = {
-      foundPence: 10_000,
-      countedPence: 4_000,
-      waitingPence: 3_000,
-      leftOutPence: 3_000,
+      foundPence: 1_638_600,
+      countedPence: 1_063_920,
+      waitingPence: 561_000,
+      leftOutPence: 13_680,
       sortedCount: 1,
       totalCount: 2,
       unquantifiedHoldCount: 0,
@@ -21,39 +21,39 @@ describe("ReviewSummaryRail", () => {
         {
           id: "counted",
           label: "Counted for work",
-          pence: 4_000,
+          pence: 1_063_920,
           rows: [
             {
               groupId: "materials",
               merchantId: "merchant",
               label: "Builders merchant",
-              pence: 4_000,
+              pence: 1_063_920,
             },
           ],
         },
         {
           id: "waiting",
           label: "Waiting on you",
-          pence: 3_000,
+          pence: 561_000,
           rows: [
             {
               groupId: "materials",
               merchantId: "pending",
               label: "Pending merchant",
-              pence: 3_000,
+              pence: 561_000,
             },
           ],
         },
         {
           id: "left_out",
           label: "Personal or left out",
-          pence: 3_000,
+          pence: 13_680,
           rows: [
             {
               groupId: "materials",
               merchantId: "other",
               label: "Other merchant",
-              pence: 3_000,
+              pence: 13_680,
             },
           ],
         },
@@ -69,20 +69,30 @@ describe("ReviewSummaryRail", () => {
         onJumpToGroup={vi.fn()}
       />,
     );
-    expect(screen.getAllByText("£40.00")).toHaveLength(2);
+    expect(
+      screen.getByRole("img", {
+        name: /Counted for work £10,639\.20.*Waiting on you £5,610\.00.*Personal or left out £136\.80/,
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("£10,639.20")).toHaveLength(2);
+    expect(screen.getByText("£5,610.00")).toBeTruthy();
+    expect(screen.getByText("£136.80")).toBeTruthy();
     expect(
       screen.getAllByRole("button", { name: /Counted for work/ }),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     await userEvent.tab();
     expect(await screen.findByText("Builders merchant")).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByText("Builders merchant")).toBeNull();
-    await userEvent.click(
-      screen.getAllByRole("button", { name: /Counted for work/ })[1],
+    await waitFor(() =>
+      expect(document.querySelector("[data-base-ui-inert]")).toBeNull(),
     );
-    expect(await screen.findByText("Builders merchant")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Waiting on you/ }),
+    );
+    expect(await screen.findByText("Pending merchant")).toBeTruthy();
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByText("Builders merchant")).toBeNull();
+    expect(screen.queryByText("Pending merchant")).toBeNull();
   });
 
   it("points to remaining runner questions and lets the group index navigate", async () => {
