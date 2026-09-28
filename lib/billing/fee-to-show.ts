@@ -1,6 +1,4 @@
 import { isBillingEligible } from "@/config/billing";
-import type { WaitlistOffer } from "@/lib/waitlist/store";
-import { billingEligibleForLead } from "./waitlist-price";
 
 /**
  * The filing fee to SHOW a customer against the authorise action, in pence.
@@ -36,22 +34,7 @@ export function feeToShowPence(
    * is no mandate. Not the claim, and not a band — see the warning above.
    */
   mandateAmountPence: number | null | undefined,
-  offer: WaitlistOffer = { kind: "none" },
-  launchPricePence: number | null = null,
 ): number | null {
-  if (offer.kind === "error") return null;
-  if (offer.kind === "member") {
-    if (!billingEligibleForLead(cohort, offer)) return null;
-    if (
-      launchPricePence === null ||
-      !Number.isSafeInteger(launchPricePence) ||
-      launchPricePence <= 0
-    )
-      return null;
-    return mandateAmountPence === Math.ceil(launchPricePence / 2)
-      ? mandateAmountPence
-      : null;
-  }
   if (!isBillingEligible(cohort)) return null;
   return typeof mandateAmountPence === "number" ? mandateAmountPence : null;
 }

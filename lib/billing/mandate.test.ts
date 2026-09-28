@@ -8,8 +8,6 @@ const h = vi.hoisted(() => ({
   },
   paymentStore: { createMandate: vi.fn(), customerForProfile: vi.fn() },
   cohort: { resolveCohortForLead: vi.fn() },
-  waitlist: { offerFor: vi.fn() },
-  envPrice: { value: null as string | null },
   state: { billingEnabled: true },
 }));
 
@@ -37,19 +35,13 @@ vi.mock("@/lib/billing/store", () => ({
 vi.mock("@/lib/billing/cohort", () => ({
   resolveCohortForLead: h.cohort.resolveCohortForLead,
 }));
-vi.mock("@/lib/env", () => ({
-  readEnv: (key: string) =>
-    key === "WAITLIST_LAUNCH_PRICE_PENCE" ? h.envPrice.value : "pk_test_probe",
-}));
-vi.mock("@/lib/waitlist/store", () => ({ getWaitlistStore: () => h.waitlist }));
+vi.mock("@/lib/env", () => ({ readEnv: () => "pk_test_probe" }));
 
 import { createMandate } from "./mandate";
 
 beforeEach(() => {
   vi.clearAllMocks();
   h.state.billingEnabled = true;
-  h.envPrice.value = null;
-  h.waitlist.offerFor.mockResolvedValue({ kind: "none" });
   h.cohort.resolveCohortForLead.mockResolvedValue("test-2");
   h.stripeMock.customers.create.mockResolvedValue({ id: "cus_1" });
   h.stripeMock.setupIntents.create.mockResolvedValue({
@@ -64,44 +56,6 @@ beforeEach(() => {
 });
 
 describe("createMandate cohort resolution", () => {
-  it("saves half the announced launch price for a waitlist member", async () => {
-    h.waitlist.offerFor.mockResolvedValue({ kind: "member", percent: 50 });
-    h.envPrice.value = "9901";
-    const result = await createMandate({
-      leadId: "lead_1",
-      profileId: null,
-      claimPence: 500_000,
-    });
-    expect(result).toMatchObject({ ok: true, amountPence: 4_951 });
-    expect(h.paymentStore.createMandate).toHaveBeenCalledWith(
-      expect.objectContaining({ amountPence: 4_951 }),
-    );
-  });
-
-  it("refuses a waitlist member before the launch price is set or when offer lookup fails", async () => {
-    h.waitlist.offerFor.mockResolvedValue({ kind: "member", percent: 50 });
-    expect(
-      (
-        await createMandate({
-          leadId: "lead_1",
-          profileId: null,
-          claimPence: 500_000,
-        })
-      ).ok,
-    ).toBe(false);
-    h.waitlist.offerFor.mockResolvedValue({ kind: "error" });
-    h.envPrice.value = "9901";
-    expect(
-      (
-        await createMandate({
-          leadId: "lead_1",
-          profileId: null,
-          claimPence: 500_000,
-        })
-      ).ok,
-    ).toBe(false);
-    expect(h.stripeMock.customers.create).not.toHaveBeenCalled();
-  });
   it("resolves the cohort from the lead, not from the caller", async () => {
     await createMandate({
       leadId: "lead_1",

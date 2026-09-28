@@ -70,8 +70,7 @@ import {
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_LOWER_BAND_AMOUNT,
 } from "@/config/billing";
-import { formatFeePence, formatGBP } from "@/lib/format";
-import type { WaitlistOffer } from "@/lib/waitlist/store";
+import { formatGBP } from "@/lib/format";
 
 // Local send-state machine. "sent" carries the masked address the route returned
 // (nullable — an unknown token or a lead with no email on file gets the same
@@ -87,8 +86,6 @@ type SendState =
 export function NextStepsPanel({
   token,
   accountsEnabled = false,
-  offer = { kind: "none" },
-  launchPricePence = null,
 }: {
   token: string;
   /**
@@ -101,8 +98,6 @@ export function NextStepsPanel({
    * email pointing at a route that 404s, which is worse than not offering it.
    */
   accountsEnabled?: boolean;
-  offer?: WaitlistOffer;
-  launchPricePence?: number | null;
 }) {
   const [state, setState] = useState<SendState>({ kind: "idle" });
 
@@ -192,32 +187,11 @@ export function NextStepsPanel({
           inclusive — £99 applies AT £999, not above it — so the wording is
           "or more", matching bandedFeePence rather than approximating it. */}
       <p className="text-muted-foreground mt-5 text-sm">
-        {offer.kind === "member" ? (
-          launchPricePence && Number.isSafeInteger(launchPricePence) ? (
-            <>
-              Your waitlist fee is{" "}
-              {formatFeePence(Math.ceil(launchPricePence / 2))}, 50% off the
-              launch price. We only take it when we hand you your completed
-              return to file with HMRC. If we never produce one, you pay
-              nothing.
-            </>
-          ) : (
-            <>
-              Your waitlist place gives you 50% off the launch price once
-              pricing is announced. We will confirm the amount before you pay.
-            </>
-          )
-        ) : offer.kind === "error" ? (
-          <>We will confirm your fee before you pay.</>
-        ) : (
-          <>
-            It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
-            {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
-            {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take
-            it when your return is ready: the moment we hand you the completed
-            return to file with HMRC. If we never produce one, you pay nothing.
-          </>
-        )}
+        It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
+        {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
+        {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
+        when your return is ready: the moment we hand you the completed return
+        to file with HMRC. If we never produce one, you pay nothing.
       </p>
 
       {!accountsEnabled ? (
