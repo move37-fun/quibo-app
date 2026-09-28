@@ -24,6 +24,10 @@ live traps.
   one direction that matters: telling you a compliance gate Aaron **required** has no evidence
   behind it, and inviting "wiring it up" work that double-mounts it. **Do instead:** grep
   `import.*<Component>` before repeating any not-mounted claim.
+- **Sharing a Next dev preview on `127.0.0.1` while the server only allows `localhost`** —
+  the page renders, but Next blocks `/_next/hmr` and its shadcn/React controls never hydrate.
+  **Do instead:** keep `127.0.0.1` in `allowedDevOrigins` and verify a real click through the
+  shared URL, not just an HTTP 200.
 - **Running `next lint`** — removed in Next 16, silently runs nothing. **Do instead:**
   `npm run lint` (Biome — `biome check .`, which replaced ESLint in #105).
 - **Running `wrangler secret put` without an interactive terminal** — with no TTY it reads the
