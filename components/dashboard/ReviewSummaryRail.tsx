@@ -1,5 +1,6 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -262,9 +263,11 @@ export function ReviewSummaryRail({
                   className="hover:bg-muted flex w-full items-start gap-3 rounded-md px-2 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
-                    className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${waiting ? "bg-primary/30 text-foreground" : "bg-primary/20 text-foreground"}`}
+                    className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${waiting ? "bg-primary/30 text-foreground" : "bg-success/20 text-foreground"}`}
                   >
-                    {waiting || "✓"}
+                    {waiting || (
+                      <Check aria-hidden className="size-3.5" strokeWidth={3} />
+                    )}
                   </span>
                   <span className="min-w-0">
                     <span className="block font-medium">{group.title}</span>

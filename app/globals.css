@@ -7,9 +7,10 @@
  *
  * Structure (imports, @theme inline token map, extended radius scale, sidebar +
  * chart tokens, --font-heading) is taken from the base-nova preset; the COLOURS
- * are Quibo's own — single brand hue amber #F7B135 drives shadcn's `primary`,
- * with warm-stone neutrals. The amber→pink logo gradient is the one custom brand
- * element (.tb-mark / .tb-glow at the bottom). Typed mirror: config/theme.ts.
+ * are Quibo's own — amber #F7B135 drives shadcn's `primary`, with warm-stone
+ * neutrals. Tertiary green marks completed cost groups. The amber→pink logo
+ * gradient is the brand signature (.tb-mark / .tb-glow at the bottom).
+ * Typed mirror: config/theme.ts.
  * Change colours in both places.
  */
 
@@ -38,6 +39,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-success: var(--success);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -87,6 +89,10 @@
 
   --destructive: #c0322f;
   --destructive-foreground: #ffffff;
+
+  /* Tertiary brand green, used as a gentle completion cue. */
+  --brand-green: #1d9e75;
+  --success: var(--brand-green);
 
   --border: #e8dccb;
   --input: #e8dccb;
