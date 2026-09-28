@@ -342,14 +342,6 @@ export function CategoryCardGroup({
         ) : null}
       </div>
       <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
-        {isFood ? (
-          // A band, not another muted paragraph. Subsistence is the one grey
-          // area on this screen, and set in the same muted grey as every other
-          // hint it read as filler and was skipped.
-          <p className="bg-secondary text-secondary-foreground -mx-3 -mt-3 px-3 py-2.5 text-sm leading-relaxed">
-            {FORM_COPY.foodQualifies} {FORM_COPY.foodSelectHint}
-          </p>
-        ) : null}
         {cards.map((card) => (
           <MerchantSection
             key={card.id}

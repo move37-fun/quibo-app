@@ -349,11 +349,9 @@ describe("CategoryCardGroup", () => {
     });
   });
 
-  // Subsistence is the grey area Aaron flagged: a Tesco line can be a work
-  // meal or a household shop, and only the subbie knows which. The guidance
-  // has to be readable BEFORE the group is opened, which is the moment the
-  // decision to engage with it is made.
-  it("explains what qualifies as a food cost, without opening the group", async () => {
+  // Food guidance belongs in the info popover even when the group is open;
+  // repeating it above the payment list made the same copy appear twice.
+  it("keeps food guidance in the info popover without repeating it in the group", async () => {
     const cards = specimenCards().filter(
       (card) => card.presentationCategory === "subsistence",
     );
@@ -367,13 +365,17 @@ describe("CategoryCardGroup", () => {
     expect(screen.getByRole("button", { name: /^Food,/ }).contains(help)).toBe(
       false,
     );
+    const category = screen.getByRole("button", { name: /^Food,/ });
+    if (category.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(category);
+    }
+    expect(screen.queryByText(/Select each eligible payment/)).toBeNull();
 
     // Keyboard activation opens the same guidance as a pointer click.
     help.focus();
     await userEvent.keyboard("{Enter}");
-    // Scoped to the POPUP, not the text: the same sentence also renders inside
-    // the open panel, from the same constant, so an unscoped text query
-    // matches both and would pass whether or not the tooltip ever opened.
+    // Scoped to the popup so the assertion proves that the info control opens
+    // the guidance, rather than finding unrelated text elsewhere in the group.
     await waitFor(() => {
       expect(
         document.querySelector('[data-slot="popover-content"]')?.textContent,

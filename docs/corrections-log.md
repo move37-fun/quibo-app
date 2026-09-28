@@ -66,3 +66,7 @@ Gabriel reported that the "What counts as Materials?" icon did not open its guid
 ## 28 Sep 2026: Questions work-cost breakdown looked cramped and hid small slices
 
 Gabriel called out the 12px segmented strip in the Questions summary rail as unprofessional and requested a Recharts stacked bar that could also inform a near-term dashboard. The strip made each slice a popover button; the £136.80 personal or left-out amount occupied less than 1% of the width, leaving about a 2px target. The rail now uses the existing shadcn Recharts wrapper for a taller horizontal stack with theme colors and a sterling tooltip that shows all three amounts. The three labeled rows remain visible and open the detailed popovers by mouse, touch, or keyboard. The chart has a text alternative containing every category and amount, so the narrow slice does not carry information by color or hit area alone. Desktop and phone browser checks confirmed the proportions and no horizontal overflow.
+
+## 28 Sep 2026: Food guidance appeared twice in Questions
+
+Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
