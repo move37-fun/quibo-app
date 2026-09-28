@@ -33,7 +33,6 @@ import "server-only";
 import { estimateTemplateSid, intakeTemplateSid } from "@/config/lead-form";
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
-import { readEnv } from "@/lib/env";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { intakeTemplateFor } from "@/lib/lead-form/intake-template";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -52,20 +51,18 @@ import {
  * operator greps, and the audit row's `via`, which is the only record of whether a
  * message was sent by the Facebook automation or by web capture.
  */
-export type IntakeSendSource = "lead_form" | "web_capture" | "waitlist_launch";
+export type IntakeSendSource = "lead_form" | "web_capture";
 
 /** Log prefixes, preserved verbatim per source so existing log searches still match. */
 const LOG_PREFIX: Record<IntakeSendSource, string> = {
   lead_form: "[lead-form]",
   web_capture: "[leads]",
-  waitlist_launch: "[waitlist]",
 };
 
 /** `admin_audit_log.metadata.via`, naming the automation rather than a member of staff. */
 const AUDIT_VIA: Record<IntakeSendSource, string> = {
   lead_form: "lead_form_automation",
   web_capture: "web_capture_automation",
-  waitlist_launch: "staff_triggered_waitlist_launch",
 };
 
 export interface IntakeSendInput {
@@ -201,7 +198,7 @@ async function recordOutboundTemplate(input: {
  */
 export async function sendIntakeLink(
   input: IntakeSendInput,
-): Promise<{ messageSent: boolean; messageSid?: string }> {
+): Promise<{ messageSent: boolean }> {
   const {
     leadId,
     mobile,
@@ -228,20 +225,12 @@ export async function sendIntakeLink(
   //
   // Decided BEFORE the consent gates because it is pure and cheap, so an unconfigured
   // template is reported without two Supabase reads first.
-  const template =
-    source === "waitlist_launch"
-      ? (() => {
-          const contentSid = readEnv("WAITLIST_LAUNCH_TEMPLATE_SID");
-          return contentSid
-            ? { contentSid, variables: { "1": firstName, "2": link } }
-            : null;
-        })()
-      : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
-          firstName,
-          link,
-          estimateSid: estimateTemplateSid(),
-          fallbackSid: intakeTemplateSid(),
-        });
+  const template = intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+    firstName,
+    link,
+    estimateSid: estimateTemplateSid(),
+    fallbackSid: intakeTemplateSid(),
+  });
 
   if (!template) {
     console.error(`${prefix} no WhatsApp intake template is configured`, {
@@ -275,14 +264,6 @@ export async function sendIntakeLink(
   const optIn = svc
     ? await whatsAppOptInFor(svc, leadId, mobile)
     : { state: undefined, matchedLeadId: null, lookupFailed: true };
-  // A staff-triggered launch is a batch, not a single attended conversation.
-  // Never send it if suppression records could not be read.
-  if (source === "waitlist_launch" && optIn.lookupFailed) {
-    console.error(`${prefix} send withheld: WhatsApp suppression unavailable`, {
-      lead: leadId,
-    });
-    return { messageSent: false };
-  }
   if (!whatsAppSendAllowed(optIn.state).allowed) {
     // A WhatsApp decline is not a refusal of the service: it withdraws ONE channel,
     // and staff can still reach this subbie by SMS, phone or email.
@@ -305,12 +286,7 @@ export async function sendIntakeLink(
   if (!sent.ok) {
     console.error(`${prefix} template send failed`, {
       lead: leadId,
-      // A Twilio error may echo request variables. The waitlist variable is a
-      // private tokenised URL, so only record a generic outcome for that source.
-      error:
-        source === "waitlist_launch"
-          ? "transport_or_template_refusal"
-          : sent.error,
+      error: sent.error,
     });
   }
 
@@ -324,5 +300,5 @@ export async function sendIntakeLink(
     });
   }
 
-  return { messageSent: sent.ok, messageSid: sent.ok ? sent.sid : undefined };
+  return { messageSent: sent.ok };
 }

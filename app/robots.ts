@@ -1,5 +1,4 @@
 import type { MetadataRoute } from "next";
-import { waitlistOnlyMode } from "@/config/waitlist";
 import { readEnv } from "@/lib/env";
 
 /** The ONE origin that may be indexed. */
@@ -44,13 +43,6 @@ export default function robots(): MetadataRoute.Robots {
 
   if (base !== PRODUCTION_ORIGIN) {
     return { rules: [{ userAgent: "*", disallow: "/" }] };
-  }
-
-  if (waitlistOnlyMode()) {
-    return {
-      rules: [{ userAgent: "*", allow: "/$", disallow: "/" }],
-      sitemap: `${PRODUCTION_ORIGIN}/sitemap.xml`,
-    };
   }
 
   return {

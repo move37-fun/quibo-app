@@ -16,7 +16,6 @@ import {
   Mail,
   MessageCircle,
   ScrollText,
-  Send,
   ShieldCheck,
   UserRound,
   Users,
@@ -45,7 +44,6 @@ export const WHATSAPP_NAV_HREF = "/admin/whatsapp";
 export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
   { label: "Leads", href: "/admin/leads", icon: Users },
-  { label: "Waitlist", href: "/admin/waitlist", icon: Send },
   { label: "WhatsApp", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
 ];
 

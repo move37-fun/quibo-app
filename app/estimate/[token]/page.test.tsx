@@ -21,8 +21,6 @@ import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
-  savedInputs: null as { expenses: number } | null,
-  renderedInputs: null as { expenses: number } | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -44,7 +42,6 @@ vi.mock("@/lib/cis-documents/store", () => ({
 // stubbed below anyway, so this only has to resolve.
 vi.mock("@/lib/estimate/store", () => ({
   loadDeclaredMonthlyPay: async () => 3000,
-  loadWaitlistEstimateInputs: async () => state.savedInputs,
 }));
 
 vi.mock("@/lib/case-status/store", () => ({
@@ -60,14 +57,7 @@ vi.mock("@/lib/events/station-visit", () => ({
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
 vi.mock("@/components/estimate/EstimatePanel", () => ({
-  EstimatePanel: ({
-    initialInputs,
-  }: {
-    initialInputs: { expenses: number } | null;
-  }) => {
-    state.renderedInputs = initialInputs;
-    return <div data-testid="estimate-panel" />;
-  },
+  EstimatePanel: () => <div data-testid="estimate-panel" />,
 }));
 
 import EstimatePage from "./page";
@@ -82,19 +72,12 @@ async function renderPage() {
 beforeEach(() => {
   state.status = "valid";
   state.leadId = "lead-1";
-  state.savedInputs = null;
-  state.renderedInputs = null;
   notFound.mockClear();
 });
 
 afterEach(cleanup);
 
 describe("EstimatePage", () => {
-  it("passes the saved waitlist refinements into the first estimate render", async () => {
-    state.savedInputs = { expenses: 8_000 };
-    await renderPage();
-    expect(state.renderedInputs).toEqual({ expenses: 8_000 });
-  });
   it("404s an unknown token rather than revealing anything", async () => {
     // Non-enumeration: a guessed token must look exactly like a page that is not
     // there, so it cannot be used to discover which tokens exist.

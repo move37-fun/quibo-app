@@ -5,10 +5,7 @@ import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TAX_YEAR } from "@/config/tax-rates";
-import {
-  declaredEstimateFrom,
-  type SavedEstimateInputs,
-} from "@/lib/estimate/declared-estimate";
+import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { formatGBP, parseMoney } from "@/lib/format";
 
 /**
@@ -43,7 +40,6 @@ import { formatGBP, parseMoney } from "@/lib/format";
  */
 function EstimatePanel({
   initialMonthlyPay,
-  initialInputs,
   uploadHref,
 }: {
   /**
@@ -53,12 +49,11 @@ function EstimatePanel({
    * it should be parsing.
    */
   initialMonthlyPay: string;
-  initialInputs?: SavedEstimateInputs | null;
   /** Where the subbie goes next: the upload page on the same token. */
   uploadHref: string;
 }) {
   const [monthlyPay, setMonthlyPay] = useState(initialMonthlyPay);
-  const outcome = declaredEstimateFrom(monthlyPay, initialInputs ?? undefined);
+  const outcome = declaredEstimateFrom(monthlyPay);
 
   // The field starts hidden when we already have a figure, so the money is the first
   // thing on the page rather than a form. With no figure there is nothing to show and
