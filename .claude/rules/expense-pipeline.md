@@ -399,6 +399,7 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Treating generic merchant decisions as four-option category questions** — the approved HTML uses exactly `All work`, `Some work`, and `All personal` for the generic all/some/none decision; the extra `Not sure` radio and older "for work" labels made the app diverge. **Do instead:** keep those three labels and option values in `CHOICE_OPTIONS.toolsBusinessUse` and `qualifyingClothing`; leave phone, travel, van, and accountant questions on their distinct controls and answer rules.
 - **Letting a card and the runner each defer to the other** — the token questions page
   offers an outstanding question through exactly three doors (a sweep card, a batched
   `confirm_batch` screen, the runner remainder), and nothing checked that every question

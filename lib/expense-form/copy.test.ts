@@ -59,6 +59,17 @@ describe("form copy", () => {
     }
   });
 
+  it("uses the HTML decision wording and counts for generic merchant choices", () => {
+    const expected = [
+      { value: "all", label: "All work" },
+      { value: "some", label: "Some work" },
+      { value: "none", label: "All personal" },
+    ];
+    expect(CHOICE_OPTIONS.toolsBusinessUse).toEqual(expected);
+    expect(CHOICE_OPTIONS.qualifyingClothing).toEqual(expected);
+    expect(CHOICE_OPTIONS.paymentWorkUse).toHaveLength(2);
+  });
+
   it("formats pence as pounds", () => {
     expect(formatPence(31_920)).toBe("£319.20");
     expect(formatPence(0)).toBe("£0.00");

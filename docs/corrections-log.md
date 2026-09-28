@@ -74,3 +74,7 @@ Gabriel pointed out that the highlighted paragraph above Food's payments duplica
 ## 28 Sep 2026: Cost-group badge sat too high beside its text
 
 Gabriel pointed out that the leading status badge in the Questions cost-group navigation was top-aligned beside a two-line label and amount. The rail's link used `items-start`, so the badge sat near the first line rather than the text block's center. Changing the link to `items-center` aligns each badge with both lines; the live desktop preview showed the corrected alignment.
+
+## 28 Sep 2026: Generic merchant decisions used the wrong labels and count
+
+Gabriel clarified that the approved HTML uses "All work", "Some work", and "All personal" for a generic merchant decision, with fewer options for some specialised categories by design. The app's generic materials, clothing, and other-cost controls still used "All for work", "Some for work", "None for work", and a fourth "Not sure" option. The generic lists now match the three HTML choices while preserving their stored `all`/`some`/`none` values and the existing amount calculation. Phone, travel, van, and accountant controls keep their separate category-specific questions. A mobile browser check confirmed the clothing choices fit on one row and have the three approved labels.

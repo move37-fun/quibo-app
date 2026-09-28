@@ -421,7 +421,7 @@ describe("ExpenseFormPage", () => {
     await userEvent.click(
       within(screen.getByLabelText("Were these purchases for work?")).getByRole(
         "radio",
-        { name: "All for work" },
+        { name: "All work" },
       ),
     );
     expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
@@ -464,12 +464,12 @@ describe("ExpenseFormPage", () => {
     await openCategory(/Tools & materials/);
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
     // Scoped to this field's own radio group — CHOICE_OPTIONS.toolsBusinessUse
-    // (and its "Some for work" option) is shared with the "other" category's
+    // (and its "Some work" option) is shared with the "other" category's
     // business_use field, so a bare page-wide `getByRole` would be ambiguous.
     await userEvent.click(
       within(screen.getByLabelText("Were these purchases for work?")).getByRole(
         "radio",
-        { name: "Some for work" },
+        { name: "Some work" },
       ),
     );
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
@@ -1170,7 +1170,7 @@ describe("ExpenseFormPage — excluded cards", () => {
 
   /**
    * ⛔ THE CUSTOMER'S LITERAL FIRST SENTENCE: "If I accidentally set a group
-   * of expenses to 'None for work', they end up in 'Not counted as
+   * of expenses to 'All personal', they end up in 'Not counted as
    * expenses', and there is no way to revert them." Every other test in this
    * describe block builds a classifier-excluded card; this one is the
    * customer's OWN decline, and it rests on a different code path end to
@@ -1230,7 +1230,7 @@ describe("ExpenseFormPage — excluded cards", () => {
     // every other tools/materials or "other" card, so an unscoped query would
     // be ambiguous the moment this section sits alongside open cards.
     const noneForWork = within(section as HTMLElement).getByRole("radio", {
-      name: "None for work",
+      name: "All personal",
     });
     // `aria-checked`, never `.checked` — Base UI puts the role and the state
     // on a `<span>`, so `.checked` has no runtime backing there and would
@@ -1359,8 +1359,8 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
 });
 
 /**
- * ⛔ THE REPORTED BUG. "Selecting 'Some for work' opens an extra input, but
- * clicking away closes it and the choice resets to 'All for work', so the
+ * ⛔ THE REPORTED BUG. "Selecting 'Some work' opens an extra input, but
+ * clicking away closes it and the choice resets to 'All work', so the
  * amount can never be set."
  *
  * Clicking away was never the trigger — a radio group cannot even be
@@ -1368,17 +1368,17 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
  * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
  * SOME from ALL by whether a `group_work_amount` answer exists — which at that
  * moment it does not. So the `router.refresh()` that followed handed this
- * component a form reading "All for work", the `when` gate closed, and the box
+ * component a form reading "All work", the `when` gate closed, and the box
  * vanished a beat after the click.
  */
-describe('ExpenseFormPage — "Some for work" holds its amount box open', () => {
+describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
   /**
    * ONE tools card, carrying whatever answers the case has — `[]` is the state
    * a subbie meets a new group in.
    *
    * ⚠️ NOT the specimen, deliberately. Its materials group is already
    * confirmed in full, so `priorAnswersForGroup` reads `business_use` back as
-   * "All for work" and the server seed legitimately OWNS that key — the one
+   * "All work" and the server seed legitimately OWNS that key — the one
    * case the reseed merge must let the server win. The reported bug happens on
    * an unanswered group.
    */
@@ -1448,7 +1448,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
 
     // NOT A REFINEMENT — the whole fix. A bare "some" is not a storable state:
     // stored alone it reads back as ALL and claims the group's full total.
@@ -1465,7 +1465,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     await userEvent.type(screen.getByLabelText("How much was for work?"), "50");
     await userEvent.tab();
 
@@ -1496,7 +1496,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     // A fresh server prop, as `router.refresh()` produces — rebuilt from
     // whatever was POSTED, so this fails if the bare "some" starts saving
     // again as well as if the reseed goes back to replacing the draft map.
@@ -1510,9 +1510,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     // `aria-checked`, never `.checked`: Base UI puts the role and the state on
     // a `<span>`, not on the hidden native input, so `.checked` has no runtime
     // backing there and produces an assertion that cannot fail.
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
@@ -1521,7 +1519,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
    * why. "The server wins on every key it has an answer for" reads a draft made
    * ONE INTERACTION AGO as stale, so on a group already stored as ALL —
    * a confirmation with no amount — the reported reset came straight back:
-   * pick "Some for work" (saves nothing, by design), let ANY other card's save
+   * pick "Some work" (saves nothing, by design), let ANY other card's save
    * fire `router.refresh()`, and the seed still says "all" because that is what
    * is stored. On a page of eleven cards that is not a corner, it is the
    * ordinary way through.
@@ -1546,11 +1544,9 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     await openCategory(/Tools & materials/);
     // The premise: a confirmation with no amount reads back as ALL, so this is
     // a group whose key the server genuinely has an answer for.
-    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("All work").getAttribute("aria-checked")).toBe("true");
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
 
     // AN UNRELATED SAVE, on the "Anything else?" card — the refresh the
@@ -1570,9 +1566,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
@@ -1606,9 +1600,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     await openCategory(/Tools & materials/);
     // Confirmation PLUS an amount is what `priorAnswersForGroup` reads back as
     // SOME — the seeded draft this test then leaves alone.
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
 
     rerender(
       <ExpenseFormPage
@@ -1617,9 +1609,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("All work").getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 
@@ -1710,9 +1700,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     // `ready_for_draft` from the applied answers, so its category is collapsed
     // on mount; it stays open across the rerender below.
     await openCategory(/Tools & materials/);
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
 
     rerender(
       <ExpenseFormPage
@@ -1722,12 +1710,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     );
 
     // NOTHING preselected, and no money box carrying the old figure.
-    for (const option of [
-      "All for work",
-      "Some for work",
-      "None for work",
-      "Not sure",
-    ]) {
+    for (const option of ["All work", "Some work", "All personal"]) {
       expect(businessUse(option).getAttribute("aria-checked")).toBe("false");
     }
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
@@ -1944,8 +1927,8 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     // doc), `GroupLines` renders its "See the N payments" disclosure
     // `<button>` BEFORE the field controls — an unscoped "first focusable
     // element" query lands there, which is not a control the customer can
-    // answer. The materials card's `business_use` field (4 options) renders
-    // as a vertical `RadioGroup`, so the real target carries `role="radio"`.
+    // answer. The materials card's three-option `business_use` field renders
+    // as a `RadioGroup`, so the real target carries `role="radio"`.
     expect(document.activeElement?.getAttribute("role")).toBe("radio");
     // And explicitly NOT the disclosure button, named for the merchant.
     expect(document.activeElement?.textContent).not.toMatch(/See the/);

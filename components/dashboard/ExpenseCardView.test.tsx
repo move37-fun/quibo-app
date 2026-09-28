@@ -37,7 +37,7 @@ afterEach(cleanup);
 const noop = () => {};
 
 /**
- * The materials card (`toolsBusinessUse`: All/Some/None/Not sure — 4 options),
+ * The materials card (`toolsBusinessUse`: All work/Some work/All personal),
  * built through the real `buildExpenseForm` rather than a hand-written
  * `ExpenseCard` literal, with no stored answer so `business_use` starts
  * genuinely unanswered.
@@ -304,9 +304,9 @@ function screwfixMaterialsProposal() {
 
 /**
  * The materials card with a STORED PARTIAL answer already on record — Task
- * 20's starting point: £50 declared "Some for work" out of a £200 group.
+ * 20's starting point: £50 declared "Some work" out of a £200 group.
  * Built through the real `buildExpenseForm` rather than a hand-written
- * `ExpenseCard`, so the read-back ("Some for work", `hasAmount` true) comes
+ * `ExpenseCard`, so the read-back ("Some work", `hasAmount` true) comes
  * from the actual `priorAnswersForGroup` mechanism this test corrects.
  */
 function toolsCardWithPartialAmount(): ExpenseCard {
@@ -430,7 +430,7 @@ describe("ExpenseCardView — the optional title suppression", () => {
 describe("ExpenseCardView", () => {
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
-   * ⚠️ Not the "Some for work" reset fix (Task 12/spec §1.1) — this only
+   * ⚠️ Not the "Some work" reset fix (Task 12/spec §1.1) — this only
    * changes the control, never what a choice saves.
    */
   it("offers the work-use choices as radios, with nothing preselected", () => {
@@ -444,7 +444,7 @@ describe("ExpenseCardView", () => {
       />,
     );
     const options = screen.getAllByRole("radio");
-    expect(options).toHaveLength(4);
+    expect(options).toHaveLength(3);
   });
 
   it("reports the chosen option to its parent, and saves nothing for it", async () => {
@@ -459,7 +459,7 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     expect(onChange).toHaveBeenCalledWith("business_use", {
       kind: "choice",
       value: "some",
@@ -601,10 +601,10 @@ describe("ExpenseCardView", () => {
 
     // Offered, with its scope clear — never silently applied. Matched on the
     // suggestion banner's own text rather than a bare `getByText("Some for
-    // work")`, which also matches the (unselected) "Some for work" radio
+    // work")`, which also matches the (unselected) "Some work" radio
     // below it.
     const banner = screen.getByText(/you previously said/i);
-    expect(banner.textContent).toContain("Some for work");
+    expect(banner.textContent).toContain("Some work");
 
     // NEVER prefilled: the choice control still reads as unanswered — no
     // radio in the group carries `aria-checked="true"`.
@@ -696,13 +696,10 @@ describe("ExpenseCardView", () => {
   });
 
   /**
-   * The `SegmentedRadio` branch's own "nothing preselected" check. The
-   * vertical-list branch (business_use, above) already gets one from a
-   * from-scratch fixture; `works_from_home` (2 options, no placeholder) is
-   * the `SegmentedRadio` branch, and its answered-state case is already
-   * covered above ("saves a zero-hours answer..." asserts "Yes" checked).
-   * This is the missing unanswered case, so both branches are checked the
-   * same way rather than leaving the omission to wonder about.
+   * A two-option radio group's own "nothing preselected" check. The generic
+   * three-option business-use group already gets one from a from-scratch
+   * fixture; `works_from_home` has no placeholder, so it needs the same check.
+   * Its answered state is covered above ("saves a zero-hours answer...").
    */
   it("starts an unanswered SegmentedRadio field with nothing preselected either", () => {
     const card = anythingElseCardWithHours(null);
@@ -1150,9 +1147,9 @@ describe("ExpenseCardView", () => {
     /**
      * ⚠️ THE UNDER-CLAIM THIS TEST GUARDS — the reported reset's mirror
      * image. `group_work_amount` is append-only and latest-wins per question
-     * id, so once "Some for work" has posted a partial figure (£50 of this
+     * id, so once "Some work" has posted a partial figure (£50 of this
      * £200 group), `priorAnswersForGroup` (build.ts) reads the group back as
-     * SOME forever. A bare confirmation on selecting "All for work" would
+     * SOME forever. A bare confirmation on selecting "All work" would
      * leave the £50 on record and understate the claim by £150 — every
      * figure real, nothing erroring. `choiceAnswerDraft` now posts the PAIR
      * (the confirmation and a NEW `group_work_amount` equal to the whole
@@ -1162,13 +1159,13 @@ describe("ExpenseCardView", () => {
      * work" selected, and the money box stays visible holding the corrected
      * figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
      * money field's gate to accept ALL too, but only once this field's own
-     * id already carries an answer, so a FRESH "All for work" (nothing to
+     * id already carries an answer, so a FRESH "All work" (nothing to
      * correct) still shows no box. See `priorAnswersForGroup`'s own ⚠️
      * (build.ts) for why this had to ship together with that widening: read
      * back as ALL on its own, the money field would go invisible in the save
      * route's own rebuild and the correction would 400.
      */
-    it('selecting "All for work" over a stored partial amount posts the pair and claims the whole group', async () => {
+    it('selecting "All work" over a stored partial amount posts the pair and claims the whole group', async () => {
       const onSave = vi.fn();
       const onSavePair = vi.fn();
       const card = toolsCardWithPartialAmount();
@@ -1188,16 +1185,16 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       // The read-back BEFORE the correction: the stored £50 already reads as
-      // "Some for work", never "All" — confirming the starting state this
+      // "Some work", never "All" — confirming the starting state this
       // test's fixture claims to build.
       expect(
         within(businessUse)
-          .getByRole("radio", { name: "Some for work" })
+          .getByRole("radio", { name: "Some work" })
           .getAttribute("aria-checked"),
       ).toBe("true");
 
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       expect(onSave).not.toHaveBeenCalled();
@@ -1246,7 +1243,7 @@ describe("ExpenseCardView", () => {
       expect(correctedCard?.claimablePence).toBe(20_000);
 
       // THE READ-BACK ASSERTION (fix round 1): the choice control itself now
-      // reads "All for work", never "Some" — and the money box, seeded with
+      // reads "All work", never "Some" — and the money box, seeded with
       // the corrected £200.00, stays VISIBLE rather than hidden, because
       // `CardField.when`'s `equalsIfAnswered` (types.ts) admits ALL once this
       // field already carries an answer.
@@ -1268,7 +1265,7 @@ describe("ExpenseCardView", () => {
     });
 
     /**
-     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All for work" (never
+     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All work" (never
      * touched "Some") must still show no money box. `CardField.when`'s
      * `equalsIfAnswered` only reveals the money field once its OWN id
      * already carries an answer (`answers.has(f.id)`), and a fresh
@@ -1281,7 +1278,7 @@ describe("ExpenseCardView", () => {
      * "fixing" the gate by dropping the `answers.has` condition, which would
      * show every ALL selection a money box it has no figure for.
      */
-    it('a fresh "All for work" selection (nothing stored yet) posts no amount and shows no box', async () => {
+    it('a fresh "All work" selection (nothing stored yet) posts no amount and shows no box', async () => {
       const onSave = vi.fn();
       const onSavePair = vi.fn();
       render(
@@ -1292,7 +1289,7 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       expect(onSavePair).not.toHaveBeenCalled();
@@ -1309,10 +1306,10 @@ describe("ExpenseCardView", () => {
     /**
      * ⚠️ FIX ROUND 2 — THE RACE THE PERSISTED READ LOST. Drafts are re-seeded
      * only when a fresh `form` prop arrives after `router.refresh()`
-     * (`ExpenseFormPage`), so between a "Some for work → £50" blur-save and
+     * (`ExpenseFormPage`), so between a "Some work → £50" blur-save and
      * that refresh landing, `card.fields[work_amount_minor].answer` is STILL
      * NULL while the draft map already holds the £50. A customer who types £50
-     * and then clicks "All for work" in one gesture does exactly this: the
+     * and then clicks "All work" in one gesture does exactly this: the
      * click blurs the input (firing the £50 save) and then runs `handleSelect`
      * against the stale card.
      *
@@ -1359,7 +1356,7 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       // A BARE `onSave` here is the defect: it leaves the draft £50 as the
@@ -1533,7 +1530,7 @@ const AMOUNT_BOX = "Amount of these payments that was for work";
 describe("the linked amount and percentage boxes", () => {
   it("fills the share box from an amount typed on a money-backed card", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     // £2,550 of the specimen materials group's £10,200.
     await userEvent.type(
@@ -1550,7 +1547,7 @@ describe("the linked amount and percentage boxes", () => {
     render(
       <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     await userEvent.type(screen.getByLabelText(SHARE_BOX), "25");
     expect(
@@ -1659,7 +1656,7 @@ describe("the linked amount and percentage boxes", () => {
     render(
       <Harness card={zeroTotalToolsCard()} onSave={noop} onSavePair={noop} />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
     expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
@@ -1680,7 +1677,7 @@ describe("an entry the linked boxes cannot use", () => {
   const message = () => screen.queryByRole("alert")?.textContent ?? "";
 
   async function someForWork() {
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
   }
 
   it("keeps the share box when the amount exceeds the group total", async () => {
@@ -1988,7 +1985,7 @@ describe("two linked boxes flagged at once", () => {
 
   it("keeps both faults on screen on the money-backed card", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;
@@ -2047,7 +2044,7 @@ describe("two linked boxes flagged at once", () => {
    */
   it("clears both once a usable share re-derives the amount", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;
@@ -2071,7 +2068,7 @@ describe("two linked boxes flagged at once", () => {
   // the amount's fault rather than whichever one was written last.
   it("points each box at its own message", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;

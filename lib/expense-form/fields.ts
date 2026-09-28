@@ -141,7 +141,7 @@ function field(
 }
 
 /**
- * Rich's `split()` — an all/some/none/not_sure choice plus one work-amount box
+ * Rich's `split()` — an all/some/none choice plus one work-amount box
  * revealed on "some". `amountLabel` exists because clothing relabels it (he
  * mutates `card.fields[1].label`; we pass it in — mutating an array index is
  * how that relabel silently attaches to the wrong field when a field is
@@ -172,7 +172,7 @@ function split(
       control: "money",
       help: "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
       // `equalsIfAnswered: "all"` (Task 20) keeps this box visible through a
-      // correction FROM "Some" TO "All for work" — see `CardField.when`'s doc.
+      // correction FROM "Some" TO "All work" — see `CardField.when`'s doc.
       when: { field: choiceId, equals: "some", equalsIfAnswered: "all" },
       minMinor: 0,
       // Bounded by what was actually spent: a work part cannot exceed the total.
@@ -229,7 +229,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
 
   // ⚠️ EXCLUSION REASON WINS OVER PRESENTATION, and only for the reasons that
   // need their own control. `declined` deliberately falls through to the
-  // ordinary switch below: a customer's own "None for work" is reversed with the
+  // ordinary switch below: a customer's own "All personal" is reversed with the
   // very same all/some/none control they used, prefilled to NONE by
   // `priorAnswersForGroup` — there is nothing extra to build for it.
   switch (ctx.exclusionReason) {
@@ -501,11 +501,11 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
  *
  * ⚠️ The SERVER recomputes this on save and refuses an answer to a field that is
  * not visible. The client reveals live for responsiveness only; without the
- * server check a group answered "None for work" could still carry a work amount.
+ * server check a group answered "All personal" could still carry a work amount.
  *
  * ⚠️ `equalsIfAnswered` (Task 20) is the SECOND branch below, deliberately
  * gated on `answers.has(f.id)` rather than on the gate value alone — a FRESH
- * "All for work" (no prior answer for THIS field) must still hide the money
+ * "All work" (no prior answer for THIS field) must still hide the money
  * box, so the extra reveal only fires once this field already carries a
  * value. `priorAnswersForGroup` (build.ts) sets that prior value whenever a
  * `group_work_amount` answer exists, independent of which choice value it

@@ -581,7 +581,7 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
  * cannot be dismissed, so there is no dismiss path that can lose a half-made
  * choice.
  *
- * ⚠️ This is NOT what fixed "Some for work" resetting to "All for work". That
+ * ⚠️ This is NOT what fixed "Some work" resetting to "All work". That
  * was the server read-back (spec §1.1): the fix is `choiceAnswerDraft`
  * declining to save a bare "some", `pendingConfirmDraft` carrying it to the
  * money box instead, and `ExpenseFormPage`'s reseed MERGING rather than
@@ -618,13 +618,9 @@ function ChoiceControl({
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
-  // A list of 4+ reads as a vertical list rather than a segmented track: four
-  // segments of "All for work" / "Some for work" / "None for work" / "Not
-  // sure" don't fit a compact row, and the labels are Rich's regulated
-  // copy, not ours to shorten. This used to also force the vertical list for
-  // any list leading with a blank placeholder; no list carries one any more
-  // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
-  // track, which is what every other binary choice on this page reads as.
+  // Generic all/some/none choices now use Rich's three short labels and fit
+  // on a wrapping row. Longer category-specific lists of 4+ stay vertical;
+  // no list has a blank placeholder (see CHOICE_OPTIONS).
   const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {

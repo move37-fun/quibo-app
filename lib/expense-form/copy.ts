@@ -267,22 +267,20 @@ export function vehicleCardTitle(kind: VehicleKind | null): string {
 }
 
 /**
- * Option values are Rich's reference code's (`not_sure`); the labels are his
- * demo's. His demo used `unknown` where the code used `not_sure` — the code is
- * the machine contract, so `not_sure` wins.
+ * The generic all/some/none labels and count match Rich's approved HTML.
+ * Stored values stay the same; distinct category questions keep their own
+ * options, including `not_sure` where that is an answer.
  */
 export const CHOICE_OPTIONS = {
   toolsBusinessUse: [
-    { value: "all", label: "All for work" },
-    { value: "some", label: "Some for work" },
-    { value: "none", label: "None for work" },
-    { value: "not_sure", label: "Not sure" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   qualifyingClothing: [
-    { value: "all", label: "All of them" },
-    { value: "some", label: "Some of them" },
-    { value: "none", label: "None of them" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   accountancyService: [
     { value: "business_accounts", label: "Business accounts / bookkeeping" },
