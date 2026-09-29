@@ -186,11 +186,12 @@ describe("individual payment defaults", () => {
 });
 
 describe("excludablePaymentCategory", () => {
-  it("covers materials/tools/clothing/professional-fees/other, never motor or travel", () => {
+  it("covers phone and ordinary merchant costs, never motor or travel", () => {
     const excludable: readonly ExpenseCategoryId[] = [
       "materials",
       "tools_and_equipment",
       "protective_clothing",
+      "phone_and_internet",
       "professional_fees",
       "other",
     ];

@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Collapsible } from "@/components/ui/collapsible";
 import { buildLedger, type LedgerRow } from "@/lib/dispositions/ledger";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -29,6 +30,8 @@ import {
 } from "@/lib/live-questions/types";
 import { chooseSelectOption, openSelect } from "@/test/select-option";
 import { ExpenseCardView } from "./ExpenseCardView";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
 // own note) — plain `.toBeTruthy()` / `.toBeNull()` throughout.
@@ -352,11 +355,15 @@ function Harness({
   onSave,
   onSavePair,
   initialValues,
+  ledgerRows,
+  compact = false,
 }: {
   card: ExpenseCard;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   initialValues?: ReadonlyMap<string, CardAnswerValue>;
+  ledgerRows?: readonly LedgerRow[];
+  compact?: boolean;
 }) {
   const [values, setValues] = useState<ReadonlyMap<string, CardAnswerValue>>(
     initialValues ?? new Map(),
@@ -375,6 +382,8 @@ function Harness({
       }
       onSave={onSave}
       onSavePair={onSavePair}
+      ledgerRows={ledgerRows}
+      compact={compact}
     />
   );
 }
@@ -2174,6 +2183,315 @@ function toolsCardAtTotal(totalPence: number, workPence: number): ExpenseCard {
   return card;
 }
 
+function selectedPayment(
+  merchantKey: string,
+  category: LedgerRow["category"],
+  lineKey: string,
+): LedgerRow {
+  return {
+    lineKey,
+    merchantKey,
+    date: "2025-06-01",
+    description: `PAYMENT ${lineKey}`,
+    amountPence: 10_000,
+    category,
+    workUsePercent: category === null ? 0 : 50,
+    groupWorkUsePercent: 50,
+    source: "line",
+    sourceFileIndex: null,
+    notEditableReason: null,
+  };
+}
+
+describe("linked amount after excluding a merchant payment", () => {
+  it("asks only for a merchant percentage in the compact Questions review", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    const initialRows = [
+      selectedPayment("screwfix", "tools_and_equipment", "a"),
+      selectedPayment("screwfix", "tools_and_equipment", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+    expect(screen.getByText("How much of each bill is for work?")).toBeTruthy();
+    expect(screen.queryByText(/Enter only the work part/)).toBeNull();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "50",
+    );
+    expect(screen.getByText(/£100.00 of £200.00 found/)).toBeTruthy();
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("screwfix", null, "b")]}
+        compact
+      />,
+    );
+    expect(screen.getByText(/£50.00 of £200.00 found/)).toBeTruthy();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "50",
+    );
+
+    fireEvent.change(screen.getByLabelText(SHARE_BOX), {
+      target: { value: "75" },
+    });
+    fireEvent.blur(screen.getByLabelText(SHARE_BOX));
+    expect(screen.getByText(/£75.00 of £200.00 found/)).toBeTruthy();
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 15_000 }),
+    );
+  });
+
+  it("asks only for the phone percentage and updates its counted summary", () => {
+    const card = phoneCardAtTotal(20_000, 50);
+    const initialRows = [
+      selectedPayment("phone", "phone_and_internet", "a"),
+      selectedPayment("phone", "phone_and_internet", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText(AMOUNT_BOX)).toBeNull();
+    expect(screen.getByText(/£100.00 of £200.00 found/)).toBeTruthy();
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("phone", null, "b")]}
+        compact
+      />,
+    );
+    expect(screen.getByText(/£50.00 of £200.00 found/)).toBeTruthy();
+  });
+
+  it("keeps Some work at 50% while showing the amount counted from selected payments", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSave = vi.fn();
+    const onSavePair = vi.fn();
+    const initialRows = [
+      selectedPayment("screwfix", "tools_and_equipment", "a"),
+      selectedPayment("screwfix", "tools_and_equipment", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+    expect(amount.value).toBe("100");
+    expect(share.value).toBe("50");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("screwfix", null, "b")]}
+      />,
+    );
+    expect(amount.value).toBe("50.00");
+    expect(share.value).toBe("50");
+
+    fireEvent.change(amount, { target: { value: "30.00" } });
+    expect(share.value).toBe("30");
+    fireEvent.blur(amount);
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 6_000 }),
+    );
+  });
+
+  it("updates a phone merchant's linked amount when one bill is excluded", () => {
+    const card = phoneCardAtTotal(20_000, 50);
+    const initialRows = [
+      selectedPayment("phone", "phone_and_internet", "a"),
+      selectedPayment("phone", "phone_and_internet", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+      />,
+    );
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const share = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+    expect(amount.value).toBe("100.00");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("phone", null, "b")]}
+      />,
+    );
+    expect(amount.value).toBe("50.00");
+    expect(share.value).toBe("50");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("phone", null, "a"),
+          selectedPayment("phone", null, "b"),
+        ]}
+      />,
+    );
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "0.00",
+    );
+    expect(share.value).toBe("50");
+  });
+
+  it("keeps the work share when all selected payments are unticked", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("screwfix", "tools_and_equipment", "a"),
+          selectedPayment("screwfix", "tools_and_equipment", "b"),
+        ]}
+      />,
+    );
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("screwfix", null, "a"),
+          selectedPayment("screwfix", null, "b"),
+        ]}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+    expect(amount.value).toBe("0.00");
+    expect(share.value).toBe("50");
+    fireEvent.change(share, { target: { value: "40" } });
+    fireEvent.blur(share);
+    expect(amount.value).toBe("0.00");
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 8_000 }),
+    );
+  });
+
+  it("matches per-payment penny rounding in the counted amount", () => {
+    const card = toolsCardAtTotal(404, 202);
+    const rows = ["a", "b", "c", "d"].map((key) => ({
+      ...selectedPayment("screwfix", "tools_and_equipment", key),
+      amountPence: 101,
+    }));
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows}
+      />,
+    );
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[rows[0], rows[1], rows[2], { ...rows[3], category: null }]}
+      />,
+    );
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("1.53");
+  });
+
+  it("refreshes the amount when a different payment selection has the same total", () => {
+    const card = toolsCardAtTotal(404, 202);
+    const rows = [101, 101, 100, 102].map((amountPence, index) => ({
+      ...selectedPayment("screwfix", "tools_and_equipment", String(index)),
+      amountPence,
+    }));
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows.map((row, index) =>
+          index < 2 ? row : { ...row, category: null },
+        )}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    expect(amount.value).toBe("1.02");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows.map((row, index) =>
+          index < 2 ? { ...row, category: null } : row,
+        )}
+      />,
+    );
+    expect(amount.value).toBe("1.01");
+  });
+});
+
 /**
  * ⚠️ THE DERIVED BOX GOES STALE WHEN THE GROUP GROWS. Both texts are seeded
  * once with `useState` and `FieldRow` keys on the stable `field.id`, so a card
@@ -2476,6 +2794,93 @@ function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
 }
 
 describe("ExpenseCardView payment disclosure", () => {
+  it("lets a phone merchant exclude a payment without choosing a category per payment", () => {
+    const group = {
+      merchantKey: "vodafone",
+      exampleDescription: "Vodafone",
+      lines: [
+        {
+          date: "2025-04-21",
+          description: "VODAFONE APR",
+          moneyOutPence: 10_000,
+        },
+        {
+          date: "2025-05-21",
+          description: "VODAFONE MAY",
+          moneyOutPence: 10_000,
+        },
+      ],
+      totalPence: 20_000,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "phone_and_internet",
+        confidence: "high",
+        reason: "Phone bill.",
+      },
+    });
+    const answers: Answer[] = [
+      {
+        questionId: questionId("confirm_batch", "vodafone"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "phone_and_internet",
+      },
+      {
+        questionId: questionId("apportionment", "vodafone"),
+        kind: "apportionment",
+        privateUsePercent: 50,
+      },
+    ];
+    const card = buildExpenseForm({
+      proposals: [proposal],
+      answers,
+      taxYear: "2025/26",
+    }).cards.find((candidate) => candidate.id === "vodafone");
+    if (!card) throw new Error("fixture missing the phone card");
+    const rows = buildLedger(
+      [group],
+      new Map([[group.merchantKey, proposal]]),
+      new Map(),
+      {
+        lineEditableMerchantKeys: new Set([group.merchantKey]),
+        groupWorkShareByMerchantKey: new Map([[group.merchantKey, 50]]),
+      },
+    );
+    const onSaveDispositions = vi.fn(async () => true);
+    render(
+      <Collapsible>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={noop}
+          onSavePair={noop}
+          ledgerRows={rows}
+          onSaveDispositions={onSaveDispositions}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+        />
+      </Collapsible>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "View 2 payments from Vodafone" }),
+    );
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(table).queryByRole("combobox")).toBeNull();
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /VODAFONE APR/ }),
+    );
+    expect(onSaveDispositions).toHaveBeenCalledWith([
+      expect.objectContaining({ category: null, workUsePercent: 0 }),
+    ]);
+  });
+
   it("opens an EDITABLE ledger, not a read-only list", () => {
     const card = screwfixCardWithLines();
     render(

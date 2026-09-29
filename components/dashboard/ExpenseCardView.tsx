@@ -231,8 +231,8 @@ function GroupLedgerDisclosure({
   paymentCategory?: ExpenseCategoryId;
   /**
    * Set instead of `paymentCategory` for `excludablePaymentCategory`
-   * categories (materials, tools & equipment, clothing, professional fees,
-   * "other") — mounts `PaymentInclusion`, the default-CHECKED sibling of
+   * categories (materials, tools & equipment, clothing, phone, professional
+   * fees, "other") — mounts `PaymentInclusion`, the default-CHECKED sibling of
    * `PaymentSelection`. The two are mutually exclusive by construction (see
    * `excludablePaymentCategory`'s own doc): a category is never in both
    * lists, so never more than one of these two props is set at once.
@@ -826,6 +826,9 @@ function MoneyControl({
   id,
   field,
   value,
+  percentageOnly,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
   pendingConfirm,
   onChange,
   onSave,
@@ -834,6 +837,9 @@ function MoneyControl({
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  percentageOnly?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
   /**
    * The card's unsaved "Some for work" confirmation, or null when the share
    * needs no companion save (`pendingConfirmDraft`).
@@ -845,14 +851,29 @@ function MoneyControl({
 }) {
   // Local text, decoupled from the parsed value, so a mid-typing state like
   // "12." doesn't get clobbered by round-tripping through a number.
+  const total = field.linkedShareTotalPence;
+  const selectedTotal = selectedTotalPence ?? total;
+  const selectedDiffers = total !== undefined && selectedTotal !== total;
+  const selectedAmountsKey = selectedPaymentAmountsPence?.join(",") ?? "";
+  const displayPence = (storedPence: number): number => {
+    if (!selectedDiffers || total === undefined || selectedTotal === undefined)
+      return storedPence;
+    const share = workUseFromPence(storedPence, total);
+    return share === null
+      ? storedPence
+      : linkedAmountForShare(selectedTotal, share, selectedPaymentAmountsPence);
+  };
   const [text, setText] = useState(() =>
-    value?.kind === "money" ? String(value.pence / 100) : "",
+    value?.kind === "money"
+      ? selectedDiffers
+        ? amountTextFromPence(displayPence(value.pence))
+        : String(value.pence / 100)
+      : "",
   );
   // The linked share box (`linkedShareTotalPence`), which on THIS control is
   // the derived one: pence is what gets stored, so the share is only ever a
   // second way to reach it. Held as its own text so a half-typed "12." here
   // survives too, and seeded from whatever amount is already on record.
-  const total = field.linkedShareTotalPence;
   const [shareText, setShareText] = useState(() =>
     value?.kind === "money" && total !== undefined
       ? shareTextFromPence(value.pence, total)
@@ -871,12 +892,14 @@ function MoneyControl({
   // Narrowed once so the handlers below can close over a non-null total rather
   // than re-proving it inside every callback.
   const linkedTotal = total !== undefined && total > 0 ? total : null;
+  const selectedLinkedTotal =
+    selectedTotal !== undefined && selectedTotal > 0 ? selectedTotal : null;
   const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
   // The ceiling this box is judged against, whichever path it is on: the
   // linked group total, or `maxMinor` alone on the unlinked accountancy box.
   const overBound = (pence: number) =>
     linkedTotal !== null
-      ? pence > linkedTotal
+      ? pence > (selectedTotal ?? linkedTotal)
       : field.maxMinor !== undefined && pence > field.maxMinor;
 
   // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL. Both texts are seeded once, so a
@@ -884,19 +907,44 @@ function MoneyControl({
   // out against the OLD total. Adjusting state during render (React's
   // documented "props changed" idiom) rather than keying `FieldRow` on the
   // total, because a remount would destroy in-progress typing on every
-  // `router.refresh()`. Only the DERIVED box is rewritten: the amount is what
-  // gets stored here, so whatever the subbie is part-way through typing
-  // survives.
-  const [totalSeen, setTotalSeen] = useState(total);
-  if (total !== totalSeen) {
-    setTotalSeen(total);
-    if (linkedTotal !== null && parsedPence !== null) {
-      const share = shareTextFromPence(parsedPence, linkedTotal);
+  // `router.refresh()`. A changed payment selection also re-derives the
+  // displayed amount from the stored merchant share. Other refreshes leave
+  // an in-progress amount edit alone.
+  const [totalsSeen, setTotalsSeen] = useState({
+    total,
+    selectedTotal,
+    selectedAmountsKey,
+  });
+  if (
+    total !== totalsSeen.total ||
+    selectedTotal !== totalsSeen.selectedTotal ||
+    selectedAmountsKey !== totalsSeen.selectedAmountsKey
+  ) {
+    setTotalsSeen({ total, selectedTotal, selectedAmountsKey });
+    if (total !== totalsSeen.total && linkedTotal !== null) {
+      const storedPence =
+        selectedDiffers && value?.kind === "money" ? value.pence : parsedPence;
+      const share =
+        storedPence === null
+          ? ""
+          : shareTextFromPence(storedPence, linkedTotal);
       // An amount still above the NEW total has no share to express it as, and
       // `shareTextFromPence` says so with "". Blanking the box on that would
       // withdraw an entry over a refresh the subbie did not ask for, which is
       // the one thing an unusable figure must never do.
       if (share !== "") setShareText(share);
+    }
+    const previouslyExcluded =
+      totalsSeen.total !== undefined &&
+      totalsSeen.selectedTotal !== totalsSeen.total;
+    if (
+      value?.kind === "money" &&
+      (selectedAmountsKey !== totalsSeen.selectedAmountsKey ||
+        ((selectedDiffers || previouslyExcluded) &&
+          selectedTotal !== totalsSeen.selectedTotal))
+    ) {
+      setText(amountTextFromPence(displayPence(value.pence)));
+      setAmountProblem(null);
     }
     // A figure rejected against the old total can be perfectly good against
     // the new one, so the fault must not outlive the bound that produced it.
@@ -914,11 +962,11 @@ function MoneyControl({
   const valid =
     parsedPence !== null &&
     parsedPence >= 0 &&
-    (field.maxMinor === undefined || parsedPence <= field.maxMinor);
+    (field.maxMinor === undefined || parsedPence <= field.maxMinor) &&
+    (selectedTotal === undefined || parsedPence <= selectedTotal);
 
-  // Shared by both boxes: whichever one was last edited, the amount is what
-  // goes in. Extracted so the share box cannot drift into saving something of
-  // its own — there is one answer here, and this is the only writer.
+  // Both boxes save one merchant-level amount. When payments are excluded,
+  // convert the selected-payment amount back to the original merchant base.
   const commit = () => {
     // ⚠️ AN UNRESOLVED BOX BLOCKS THE SAVE, and the alternative is worse than
     // it looks. Leaving an out-of-range entry alone (rather than blanking its
@@ -929,11 +977,24 @@ function MoneyControl({
     // entry, blur again, and it saves.
     if (amountProblem !== null || shareProblem !== null) return;
     if (!valid || field.questionId === null || parsedPence === null) return;
+    const selectedShare =
+      selectedDiffers && selectedLinkedTotal !== null
+        ? workUseFromPence(parsedPence, selectedLinkedTotal)
+        : null;
+    // When bills are excluded, the displayed amount is derived. The draft
+    // still holds the original-group figure, including a share that rounds
+    // to £0.00 across a tiny or empty selection.
+    const storedPence =
+      selectedDiffers && value?.kind === "money"
+        ? value.pence
+        : selectedShare !== null && linkedTotal !== null
+          ? applyWorkUse(linkedTotal, selectedShare)
+          : parsedPence;
     const amount: AnswerDraft = {
       questionId: field.questionId,
       kind: "group_work_amount",
       merchantKey: keyFromQuestionId(field.questionId),
-      workPence: parsedPence,
+      workPence: storedPence,
     };
     // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
     // saved nothing on selection, because stored alone it reads back as
@@ -961,6 +1022,7 @@ function MoneyControl({
       inputMode="decimal"
       placeholder="0.00"
       value={text}
+      disabled={linkedTotal !== null && selectedLinkedTotal === null}
       aria-invalid={amountProblem !== null ? true : undefined}
       aria-describedby={amountProblem !== null ? amountErrorId : undefined}
       onChange={(e) => {
@@ -1010,7 +1072,10 @@ function MoneyControl({
           setAmountProblem("amount_unreadable");
           return;
         }
-        const share = workUseFromPence(pence, linkedTotal);
+        const share =
+          selectedLinkedTotal === null
+            ? null
+            : workUseFromPence(pence, selectedLinkedTotal);
         if (share === null) {
           setAmountProblem("amount_over_total");
           return;
@@ -1021,7 +1086,10 @@ function MoneyControl({
         setAmountProblem(null);
         setShareProblem(null);
         setShareText(String(share));
-        onChange({ kind: "money", pence });
+        onChange({
+          kind: "money",
+          pence: selectedDiffers ? applyWorkUse(linkedTotal, share) : pence,
+        });
       }}
       onBlur={commit}
     />
@@ -1044,63 +1112,102 @@ function MoneyControl({
     );
   }
 
+  const shareInput = (
+    <Input
+      id={percentageOnly ? id : `${id}-share`}
+      aria-label={LINKED_SHARE_LABEL}
+      type="number"
+      inputMode="decimal"
+      min={0}
+      max={100}
+      value={shareText}
+      aria-invalid={shareProblem !== null ? true : undefined}
+      aria-describedby={shareProblem !== null ? shareErrorId : undefined}
+      onChange={(e) => {
+        const next = e.target.value;
+        setShareText(next);
+        if (next.trim() === "") {
+          // Withdrawn, so the amount goes with it, and both faults go
+          // with the figures that caused them.
+          setText("");
+          setAmountProblem(null);
+          setShareProblem(null);
+          onChange(null);
+          return;
+        }
+        const share = asWorkUsePercent(Number(next));
+        if (share === null) {
+          // Out of range rewrites nothing, so the AMOUNT's fault stands:
+          // that box still holds whatever it was flagged for.
+          setShareProblem("share_out_of_range");
+          return;
+        }
+        // Usable, so the amount box is rewritten from it and its fault
+        // clears with the figure it was about.
+        setShareProblem(null);
+        setAmountProblem(null);
+        // The share is not stored; it is turned into the amount that IS.
+        const pence = applyWorkUse(linkedTotal, share);
+        setText(
+          amountTextFromPence(
+            linkedAmountForShare(
+              selectedTotal ?? linkedTotal,
+              share,
+              selectedPaymentAmountsPence,
+            ),
+          ),
+        );
+        onChange({ kind: "money", pence });
+      }}
+      onBlur={commit}
+    />
+  );
+  const shareProblemMessage = (
+    <LinkedShareError
+      id={shareErrorId}
+      problem={shareProblem}
+      total={selectedTotal ?? linkedTotal}
+    />
+  );
+  if (percentageOnly) {
+    const share =
+      shareText.trim() === "" ? null : asWorkUsePercent(Number(shareText));
+    const selectedPence = selectedTotal ?? linkedTotal;
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1">
+            <div className="w-20">{shareInput}</div>
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
+        </div>
+        {share !== null && (
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {share}% of every ticked payment counts:{" "}
+            {formatPence(
+              linkedAmountForShare(
+                selectedPence,
+                share,
+                selectedPaymentAmountsPence,
+              ),
+            )}{" "}
+            of {formatPence(linkedTotal)} found.
+          </p>
+        )}
+        {shareProblemMessage}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1">
-      <LinkedShareRow
-        primary={amountInput}
-        secondary={
-          <Input
-            id={`${id}-share`}
-            aria-label={LINKED_SHARE_LABEL}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={100}
-            value={shareText}
-            aria-invalid={shareProblem !== null ? true : undefined}
-            aria-describedby={shareProblem !== null ? shareErrorId : undefined}
-            onChange={(e) => {
-              const next = e.target.value;
-              setShareText(next);
-              if (next.trim() === "") {
-                // Withdrawn, so the amount goes with it, and both faults go
-                // with the figures that caused them.
-                setText("");
-                setAmountProblem(null);
-                setShareProblem(null);
-                onChange(null);
-                return;
-              }
-              const share = asWorkUsePercent(Number(next));
-              if (share === null) {
-                // Out of range rewrites nothing, so the AMOUNT's fault stands:
-                // that box still holds whatever it was flagged for.
-                setShareProblem("share_out_of_range");
-                return;
-              }
-              // Usable, so the amount box is rewritten from it and its fault
-              // clears with the figure it was about.
-              setShareProblem(null);
-              setAmountProblem(null);
-              // The share is not stored; it is turned into the amount that IS.
-              const pence = applyWorkUse(linkedTotal, share);
-              setText(amountTextFromPence(pence));
-              onChange({ kind: "money", pence });
-            }}
-            onBlur={commit}
-          />
-        }
-      />
+      <LinkedShareRow primary={amountInput} secondary={shareInput} />
       <LinkedShareError
         id={amountErrorId}
         problem={amountProblem}
-        total={linkedTotal}
+        total={selectedTotal ?? linkedTotal}
       />
-      <LinkedShareError
-        id={shareErrorId}
-        problem={shareProblem}
-        total={linkedTotal}
-      />
+      {shareProblemMessage}
     </div>
   );
 }
@@ -1193,6 +1300,20 @@ function amountTextFromPence(pence: number): string {
   return (pence / 100).toFixed(2);
 }
 
+/** Match the claim path's rounding once per included payment. */
+function linkedAmountForShare(
+  totalPence: number,
+  share: WorkUsePercent,
+  paymentAmountsPence?: readonly number[],
+): number {
+  return paymentAmountsPence
+    ? paymentAmountsPence.reduce(
+        (sum, amountPence) => sum + applyWorkUse(amountPence, share),
+        0,
+      )
+    : applyWorkUse(totalPence, share);
+}
+
 /** A derived share, as input text. Empty when no share is defined. */
 function shareTextFromPence(pence: number, total: number): string {
   const share = workUseFromPence(pence, total);
@@ -1204,12 +1325,20 @@ function WorkUsePercentControl({
   id,
   field,
   value,
+  percentageOnly,
+  showCountedSummary = true,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
   onChange,
   onSave,
 }: {
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  percentageOnly?: boolean;
+  showCountedSummary?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
 }) {
@@ -1219,10 +1348,16 @@ function WorkUsePercentControl({
   // The linked amount box. Here it is the DERIVED one: this card's claim is a
   // share of a total that grows as more statements land, so the share is what
   // gets stored and the amount is only a second way to reach it.
-  const total = field.linkedShareTotalPence;
+  const total = selectedTotalPence ?? field.linkedShareTotalPence;
   const [amountText, setAmountText] = useState(() =>
     value?.kind === "work_use_percent" && total !== undefined
-      ? amountTextFromPence(applyWorkUse(total, value.percent))
+      ? amountTextFromPence(
+          linkedAmountForShare(
+            total,
+            value.percent,
+            selectedPaymentAmountsPence,
+          ),
+        )
       : "",
   );
   // One slot per box, never one between them — see `MoneyControl`'s own note
@@ -1243,13 +1378,32 @@ function WorkUsePercentControl({
   // the two boxes always agree, and only the derived box is written: whatever
   // the subbie is part-way through typing in the percentage survives.
   // See `MoneyControl` for why this is not a remount key.
-  const [totalSeen, setTotalSeen] = useState(total);
-  if (total !== totalSeen) {
-    setTotalSeen(total);
+  const selectedAmountsKey = selectedPaymentAmountsPence?.join(",") ?? "";
+  const [basisSeen, setBasisSeen] = useState({ total, selectedAmountsKey });
+  if (
+    total !== basisSeen.total ||
+    selectedAmountsKey !== basisSeen.selectedAmountsKey
+  ) {
+    setBasisSeen({ total, selectedAmountsKey });
     if (linkedTotal !== null && percent !== null) {
-      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      setAmountText(
+        amountTextFromPence(
+          linkedAmountForShare(
+            linkedTotal,
+            percent,
+            selectedPaymentAmountsPence,
+          ),
+        ),
+      );
       // The amount box was just rewritten with a figure derived from a share
       // in range, so any fault it held is about a figure it no longer shows.
+      setAmountProblem(null);
+    } else if (
+      total === 0 &&
+      (field.linkedShareTotalPence ?? 0) > 0 &&
+      percent !== null
+    ) {
+      setAmountText("0.00");
       setAmountProblem(null);
     }
   }
@@ -1269,7 +1423,15 @@ function WorkUsePercentControl({
     if (amountProblem !== null || shareProblem !== null) return;
     if (disabled || percent === null || field.questionId === null) return;
     if (linkedTotal !== null) {
-      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      setAmountText(
+        amountTextFromPence(
+          linkedAmountForShare(
+            linkedTotal,
+            percent,
+            selectedPaymentAmountsPence,
+          ),
+        ),
+      );
     }
     onSave(workUsePercentAnswerDraft(field.questionId, percent));
   };
@@ -1309,7 +1471,15 @@ function WorkUsePercentControl({
         setShareProblem(null);
         setAmountProblem(null);
         if (linkedTotal !== null) {
-          setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, parsed)));
+          setAmountText(
+            amountTextFromPence(
+              linkedAmountForShare(
+                linkedTotal,
+                parsed,
+                selectedPaymentAmountsPence,
+              ),
+            ),
+          );
         }
         onChange({ kind: "work_use_percent", percent: parsed });
       }}
@@ -1327,11 +1497,55 @@ function WorkUsePercentControl({
       </span>
     ) : null;
 
+  if (percentageOnly) {
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1">
+            <div className="w-20">{percentInput}</div>
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
+        </div>
+        {showCountedSummary && percent !== null && total !== undefined && (
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {percent}% of every ticked payment counts:{" "}
+            {formatPence(
+              linkedAmountForShare(total, percent, selectedPaymentAmountsPence),
+            )}{" "}
+            of {formatPence(field.linkedShareTotalPence ?? total)} found.
+          </p>
+        )}
+        {!showCountedSummary && privateRemainder}
+        <LinkedShareError id={shareErrorId} problem={shareProblem} total={0} />
+      </div>
+    );
+  }
+
   // A group total of zero has no amount to express a share as, so the second
   // box is withheld rather than rendered as a permanently dead £0.00. The
   // percentage can still be out of range here, so the message comes too: the
   // two boxes share one handler, and suppressing it would be extra code to
   // make this path worse.
+  if (linkedTotal === null && (field.linkedShareTotalPence ?? 0) > 0) {
+    return (
+      <div className="space-y-1">
+        <LinkedShareRow
+          primary={
+            <CurrencyInput
+              id={`${id}-amount`}
+              aria-label={LINKED_AMOUNT_LABEL}
+              inputMode="decimal"
+              value={amountText}
+              disabled
+            />
+          }
+          secondary={percentInput}
+        />
+        {privateRemainder}
+      </div>
+    );
+  }
+
   if (linkedTotal === null) {
     return (
       <div className="space-y-1">
@@ -1603,6 +1817,9 @@ function FieldRow({
   field,
   value,
   values,
+  percentageOnly,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
   pendingConfirm,
   onChange,
   onSave,
@@ -1617,6 +1834,9 @@ function FieldRow({
    * key from `value` above.
    */
   values: ReadonlyMap<string, CardAnswerValue>;
+  percentageOnly?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
   /** The card's unsaved "some" confirmation — only the money control uses it. */
   pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
@@ -1647,6 +1867,9 @@ function FieldRow({
           id={id}
           field={field}
           value={value}
+          percentageOnly={percentageOnly}
+          selectedTotalPence={selectedTotalPence}
+          selectedPaymentAmountsPence={selectedPaymentAmountsPence}
           pendingConfirm={pendingConfirm}
           onChange={onChange}
           onSave={onSave}
@@ -1665,6 +1888,10 @@ function FieldRow({
             id={id}
             field={field}
             value={value}
+            percentageOnly={percentageOnly}
+            showCountedSummary={card.presentationCategory !== "vehicle"}
+            selectedTotalPence={selectedTotalPence}
+            selectedPaymentAmountsPence={selectedPaymentAmountsPence}
             onChange={onChange}
             onSave={onSave}
           />
@@ -1722,6 +1949,11 @@ function FieldRow({
   // to "payment on account" can tell us it was their builders' merchant.
   const isDenyListWarning =
     field.control === "category" && card.exclusionReason === "never_allowable";
+  const percentageQuestion =
+    percentageOnly &&
+    card.presentationCategory !== "vehicle" &&
+    ((field.control === "money" && field.linkedShareTotalPence !== undefined) ||
+      field.id === "work_use_percent");
 
   return (
     // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
@@ -1731,7 +1963,11 @@ function FieldRow({
     // a "you previously said…" prompt, not this field's help text — so it
     // stays a plain paragraph between the description and the control.
     <Field>
-      <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+      <FieldLabel htmlFor={id}>
+        {percentageQuestion
+          ? "How much of each bill is for work?"
+          : field.label}
+      </FieldLabel>
       {isDenyListWarning ? (
         <Item variant="outline">
           <ItemContent>
@@ -1745,7 +1981,9 @@ function FieldRow({
         </Item>
       ) : (
         <FieldDescription data-testid="field-help">
-          {field.help}
+          {percentageQuestion
+            ? "Use one percentage for this merchant. Untick any payment that should not count."
+            : field.help}
         </FieldDescription>
       )}
       {field.suggestion !== null ? (
@@ -1907,6 +2145,34 @@ function needsAnswer(card: ExpenseCard): boolean {
   return card.status === "needs_answer" && card.id !== ALWAYS_OPEN_CARD_ID;
 }
 
+/** An individually unticked bill is outside the base for the merchant's share. */
+function selectedPaymentBasis(
+  field: CardField,
+  rows: readonly LedgerRow[],
+): { totalPence: number; amountsPence?: readonly number[] } | undefined {
+  const total = field.linkedShareTotalPence;
+  if (total === undefined || field.questionId === null) return undefined;
+  const merchantKey = keyFromQuestionId(field.questionId);
+  const matching = rows.filter((row) => row.merchantKey === merchantKey);
+  const isLeftOut = (row: LedgerRow) =>
+    row.category === null &&
+    row.source === "line" &&
+    row.notEditableReason === null;
+  const leftOut = matching.filter(isLeftOut);
+  const leftOutPence = leftOut.reduce((sum, row) => sum + row.amountPence, 0);
+  const totalPence = Math.max(0, total - leftOutPence);
+  const includedAmounts = matching
+    .filter((row) => !isLeftOut(row))
+    .map((row) => row.amountPence);
+  return {
+    totalPence,
+    ...(leftOut.length > 0 &&
+    includedAmounts.reduce((sum, amount) => sum + amount, 0) === totalPence
+      ? { amountsPence: includedAmounts }
+      : {}),
+  };
+}
+
 export function ExpenseCardView({
   card,
   className,
@@ -1963,19 +2229,25 @@ export function ExpenseCardView({
       amount,
     );
   };
-  const answerFields = visible.map((field) => (
-    <FieldRow
-      key={field.id}
-      card={card}
-      field={field}
-      value={values.get(field.id) ?? null}
-      values={values}
-      pendingConfirm={pendingConfirm}
-      onChange={(value) => onChange(field.id, value)}
-      onSave={saveWithCategory}
-      onSavePair={savePairWithCategory}
-    />
-  ));
+  const answerFields = visible.map((field) => {
+    const selected = selectedPaymentBasis(field, ledgerRows);
+    return (
+      <FieldRow
+        key={field.id}
+        card={card}
+        field={field}
+        value={values.get(field.id) ?? null}
+        values={values}
+        percentageOnly={compact}
+        selectedTotalPence={selected?.totalPence}
+        selectedPaymentAmountsPence={selected?.amountsPence}
+        pendingConfirm={pendingConfirm}
+        onChange={(value) => onChange(field.id, value)}
+        onSave={saveWithCategory}
+        onSavePair={savePairWithCategory}
+      />
+    );
+  });
   const paymentDetails = card.groups.map((group) => (
     <GroupLedgerDisclosure
       key={group.merchantKey}

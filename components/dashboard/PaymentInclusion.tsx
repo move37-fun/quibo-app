@@ -31,7 +31,7 @@ function selected(row: LedgerRow): boolean {
 /**
  * One checkbox per bank payment, for pulling ONE wrong payment back out of an
  * otherwise-accepted merchant group (materials, tools & equipment, clothing,
- * professional fees, "other") — never the whole group's own answer, which
+ * phone, professional fees, "other") — never the whole group's own answer, which
  * stays exactly as answered on the card above.
  *
  * ⛔ WRITES THE SAME `POST /api/dashboard/dispositions` SHAPE
