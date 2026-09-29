@@ -127,3 +127,13 @@ describe("n8n sub-processor", () => {
     expect(n8n?.status).toBe("active");
   });
 });
+
+describe("Mailgun sub-processor", () => {
+  it("is active while Supabase Auth sends real sign-in mail through Mailgun", () => {
+    const mailgun = SUBPROCESSORS.find(
+      (entry) => entry.name === "Mailgun Technologies, Inc.",
+    );
+
+    expect(mailgun?.status).toBe("active");
+  });
+});

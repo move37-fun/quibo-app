@@ -100,11 +100,17 @@ the simplest way to enter the credential without exposing it to a terminal.
 
 ## 4. Switch production after staging passes
 
-Check the Mailgun account's contracting entity and data-processing terms, then
-update Quibo's recipient disclosure in `config/subprocessors.ts` and deploy it
-before production auth mail starts going to Mailgun. That entry must be based
-on the actual account/contract and selected region; do not infer the legal
-entity from the Mailgun brand.
+Update Quibo's recipient disclosure in `config/subprocessors.ts` and deploy it
+before production auth mail starts going to Mailgun. The disclosure names
+**Mailgun Technologies, Inc.**, which [Sinch's privacy notice](https://sinch.com/legal/privacy-notice/)
+identifies as its US-based Mailgun company processing EU and UK personal data.
+The [Sinch Email terms](https://www.mailgun.com/legal/terms/) incorporate the
+[Sinch DPA](https://sinch.com/legal/terms-and-conditions/other-sinch-terms-conditions/data-processing-agreement/),
+which names the SCCs and UK Addendum. The generic terms say the **contracting**
+entity is specified in the account's Service Order; that is separate evidence
+to record when available and must not be guessed from the Mailgun brand.
+The domain is in Mailgun's EU region, which is the basis for the message-data
+location stated in the disclosure.
 
 In the [quibo-live Supabase project](https://supabase.com/dashboard/project/symmsokstcriudmhjdna),
 apply the **same SMTP fields** in the dashboard, or run:
