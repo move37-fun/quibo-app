@@ -35,6 +35,7 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Rendering excluded Questions merchants as standalone cards** — they lose the category and merchant structure used by the main review, so customers cannot scan excluded costs or reveal one merchant's payments consistently. **Do instead:** group excluded cards with `excludedReviewGroups`, render each category through `CategoryCardGroup`, and keep the labeled merchant payment disclosure inside it.
 - **Making the Questions "Not counted as expenses" heading the only disclosure trigger** — plain heading text gives no visual cue that the section can open. **Do instead:** keep the heading static and put a labeled shadcn icon-button `CollapsibleTrigger` with a rotating chevron beside it.
 - **Using `£` only as a placeholder in Questions money inputs** — it disappears as soon as a customer enters a figure, so a populated amount loses its currency cue. **Do instead:** use the shared `CurrencyInput` built from shadcn's `InputGroup`, keeping the pound sign visible while the input value remains plain numeric text for parsing. Keep miles, hours, counts and percentages as ordinary numeric inputs.
 - **Top-aligning the cost-group status badge beside a two-line label and amount** — the badge sits above the text block's visual center, making the navigation look uneven. **Do instead:** center the badge against the whole label-and-amount block in the Questions summary rail.

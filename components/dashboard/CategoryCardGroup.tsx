@@ -88,6 +88,7 @@ export interface CategoryCardGroupProps {
   title: string;
   cards: readonly ExpenseCard[];
   reviewGroupId?: ReviewCostGroupId;
+  excluded?: boolean;
   manualCosts?: readonly ManualCostItem[];
   revealCardId?: string | null;
   forceOpen?: boolean;
@@ -110,6 +111,7 @@ export function CategoryCardGroup({
   title,
   cards,
   reviewGroupId,
+  excluded = false,
   manualCosts = [],
   revealCardId = null,
   forceOpen = false,
@@ -281,9 +283,11 @@ export function CategoryCardGroup({
           render={<Button variant="ghost" size="icon" />}
           className="group shrink-0"
           aria-label={
-            reviewGroupId
-              ? `${title}, ${merchantSummary}, ${formatPence(total)} found, ${formatPence(counted)} counted, ${formatPence(waiting)} waiting`
-              : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
+            excluded
+              ? `${title}, ${merchantSummary}, ${formatPence(total)} not counted`
+              : reviewGroupId
+                ? `${title}, ${merchantSummary}, ${formatPence(total)} found, ${formatPence(counted)} counted, ${formatPence(waiting)} waiting`
+                : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
           }
         >
           <ChevronDown
@@ -305,17 +309,21 @@ export function CategoryCardGroup({
               data-slot="category-total"
               className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
             >
-              {reviewGroupId
-                ? `${formatPence(counted)} counted`
-                : formatPence(total)}
+              {excluded
+                ? `${formatPence(total)} not counted`
+                : reviewGroupId
+                  ? `${formatPence(counted)} counted`
+                  : formatPence(total)}
             </span>
             <span
               data-slot="category-meta"
               className="text-muted-foreground text-xs"
             >
-              {reviewGroupId
-                ? `${merchantSummary} · ${formatPence(total)} found${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
-                : `${merchantSummary} · ${statusSummary}`}
+              {excluded
+                ? `${merchantSummary} · ${formatPence(total)} found`
+                : reviewGroupId
+                  ? `${merchantSummary} · ${formatPence(total)} found${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
+                  : `${merchantSummary} · ${statusSummary}`}
             </span>
           </span>
         </div>
@@ -355,6 +363,7 @@ export function CategoryCardGroup({
             card={card}
             flatten={flatten}
             review={Boolean(reviewGroupId)}
+            excluded={excluded}
             forceOpen={revealCardId === card.id}
           >
             {(paymentDisclosureOpen) => view(card, paymentDisclosureOpen)}
@@ -411,12 +420,14 @@ function MerchantSection({
   card,
   flatten,
   review = false,
+  excluded = false,
   forceOpen = false,
   children,
 }: {
   card: ExpenseCard;
   flatten: boolean;
   review?: boolean;
+  excluded?: boolean;
   forceOpen?: boolean;
   children: (paymentDisclosureOpen: boolean) => React.ReactNode;
 }) {
@@ -511,7 +522,11 @@ function MerchantSection({
                     {card.groups.length > 0 ? "Statement" : "Your answers"}
                   </Badge>
                   <Badge variant={outstanding ? "secondary" : "outline"}>
-                    {outstanding ? "Still to sort" : "Sorted"}
+                    {excluded
+                      ? "Not counted"
+                      : outstanding
+                        ? "Still to sort"
+                        : "Sorted"}
                   </Badge>
                 </span>
               ) : outstanding ? (
@@ -540,7 +555,9 @@ function MerchantSection({
                   {formatPence(card.statementTotalPence)} found
                 </span>
                 <span className="text-foreground block text-base font-semibold leading-snug">
-                  {formatPence(card.claimablePence ?? 0)} counted
+                  {excluded
+                    ? `${formatPence(card.statementTotalPence)} not counted`
+                    : `${formatPence(card.claimablePence ?? 0)} counted`}
                 </span>
               </>
             ) : (

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
@@ -1142,6 +1143,46 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(screen.getByText(/If we left out a work payment/)).toBeTruthy();
     await userEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("shows excluded merchants inside category cards with a separate payment disclosure", async () => {
+    const excludedForm = formWithExcluded();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={excludedForm}
+        ledgerRows={buildLedger(
+          excludedForm.cards[0].groups,
+          new Map(),
+          new Map(),
+        )}
+        presentation="review"
+      />,
+    );
+
+    const outerToggle = screen.getByRole("button", {
+      name: "Toggle not counted as expenses",
+    });
+    await userEvent.click(outerToggle);
+    const excluded = outerToggle.closest('[data-slot="collapsible"]');
+    if (!excluded) throw new Error("expected excluded-cost section");
+    const categories = excluded.querySelectorAll(
+      '[data-slot="category-group"]',
+    );
+    expect(categories).toHaveLength(1);
+    const category = categories[0] as HTMLElement;
+    expect(within(category).getByText("Other work costs")).toBeTruthy();
+    expect(within(category).getByText("Travis Perkins")).toBeTruthy();
+
+    const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
+      name: "View 1 payment from Travis Perkins",
+    });
+    expect(paymentToggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(paymentToggle);
+    expect(paymentToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      within(excluded as HTMLElement).getByText("2026-01-01"),
+    ).toBeTruthy();
   });
 
   it("renders excluded groups as cards with their payments, not as a bare list", async () => {

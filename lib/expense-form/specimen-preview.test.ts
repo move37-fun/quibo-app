@@ -57,4 +57,21 @@ describe("specimenPreviewProposals", () => {
       ["Subway", 1],
     ]);
   });
+
+  it("can add the specimen's two excluded payments for reviewing that section", () => {
+    const baseline = specimenPreviewProposals();
+    const withExcluded = specimenPreviewProposals({ includeExcluded: true });
+    expect(withExcluded).toHaveLength(baseline.length + 2);
+    expect(
+      withExcluded
+        .filter((proposal) => proposal.outcome.kind === "never_allowable")
+        .map((proposal) => [
+          proposal.group.exampleDescription,
+          proposal.group.lines.length,
+        ]),
+    ).toEqual([
+      ["Self Assessment tax payment", 1],
+      ["Parking fine", 1],
+    ]);
+  });
 });

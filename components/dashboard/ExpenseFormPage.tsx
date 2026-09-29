@@ -61,6 +61,7 @@ import type { DispositionEdit } from "@/lib/dispositions/store";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
 import {
+  excludedReviewGroups,
   reviewGroupForCard,
   reviewGroups,
 } from "@/lib/expense-form/review-groups";
@@ -730,6 +731,11 @@ export function ExpenseFormPage({
 
   if (presentation === "review") {
     const allReviewGroups = reviewGroups(form);
+    const excludedCategories = excludedReviewGroups(form);
+    const excludedCount = excludedCategories.reduce(
+      (sum, group) => sum + group.cards.length,
+      0,
+    );
     const totals = reviewTotals(form, ledgerRows, vanPurchasePence);
     const filterCounts = {
       all: allReviewGroups.reduce(
@@ -924,7 +930,7 @@ export function ExpenseFormPage({
               />
             </div>
           ) : null}
-          {excludedCards.length ? (
+          {excludedCount > 0 ? (
             <Collapsible className="border-border bg-card rounded-2xl border p-5">
               <div className="flex items-center gap-2">
                 <CollapsibleTrigger
@@ -938,21 +944,22 @@ export function ExpenseFormPage({
                   />
                 </CollapsibleTrigger>
                 <h3 className="text-base font-semibold">
-                  Not counted as expenses ({excludedCards.length})
+                  Not counted as expenses ({excludedCount})
                 </h3>
               </div>
               <CollapsibleContent className="space-y-4 pt-4">
                 <p className="text-muted-foreground text-sm">
                   If we left out a work payment, open it here and put it right.
                 </p>
-                {excludedCards.map((card) => (
-                  <ExpenseCardView
-                    key={card.id}
-                    card={card}
-                    values={valuesFor(card)}
-                    onChange={(fieldId, value) =>
-                      handleChange(card, fieldId, value)
-                    }
+                {excludedCategories.map((group) => (
+                  <CategoryCardGroup
+                    key={group.id}
+                    title={group.title}
+                    cards={group.cards}
+                    reviewGroupId={group.id}
+                    excluded
+                    valuesFor={valuesFor}
+                    onChange={handleChange}
                     onSave={(draft) => void handleSave(draft)}
                     onSavePair={(confirm, amount) =>
                       void handleSavePair(confirm, amount)
@@ -960,6 +967,8 @@ export function ExpenseFormPage({
                     ledgerRows={ledgerRows}
                     onSaveDispositions={onSaveDispositions}
                     ownership={ownership}
+                    paymentSelection
+                    financeProvider={financeProvider}
                   />
                 ))}
               </CollapsibleContent>

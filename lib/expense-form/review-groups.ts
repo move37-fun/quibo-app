@@ -52,3 +52,21 @@ export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {
     manualCosts: form.manualCosts.filter((item) => item.group === group.id),
   })).filter((group) => group.cards.length > 0 || group.manualCosts.length > 0);
 }
+
+/** Excluded merchants keep the same category order, without counted manual costs. */
+export function excludedReviewGroups(
+  form: ExpenseForm,
+): readonly ReviewGroup[] {
+  return REVIEW_COST_GROUPS.map((group) => ({
+    id: group.id,
+    title: group.label,
+    cards: form.cards.filter(
+      (card) =>
+        card.id !== ALWAYS_OPEN_CARD_ID &&
+        card.status === "excluded" &&
+        card.presentationCategory !== "subsistence" &&
+        reviewGroupForCard(card) === group.id,
+    ),
+    manualCosts: [],
+  })).filter((group) => group.cards.length > 0);
+}

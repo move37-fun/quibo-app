@@ -93,13 +93,35 @@ export function specimenProposals(): readonly Proposal[] {
  * merchant never contains another merchant's payments. The golden-master
  * proposals above stay untouched.
  */
-export function specimenPreviewProposals(): readonly Proposal[] {
+export function specimenPreviewProposals({
+  includeExcluded = false,
+}: {
+  includeExcluded?: boolean;
+} = {}): readonly Proposal[] {
   const raw = JSON.parse(
     readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
   ) as { groups: SpecimenGroup[] };
   const groups = new Map(raw.groups.map((group) => [group.id, group]));
   const sourceFiles = specimenPreviewStatementFiles();
-  return specimenProposals().flatMap((proposal) => {
+  const previewProposals = [
+    ...specimenProposals(),
+    ...(includeExcluded
+      ? raw.groups
+          .filter((group) => group.category === "excluded")
+          .map((group) =>
+            asProposal({
+              group: {
+                merchantKey: group.id,
+                exampleDescription: group.merchants[0] ?? group.title,
+                lines: [],
+                totalPence: group.totalMinor,
+              },
+              outcome: { kind: "never_allowable", matched: group.title },
+            }),
+          )
+      : []),
+  ];
+  return previewProposals.flatMap((proposal) => {
     const specimen = groups.get(proposal.group.merchantKey);
     if (!specimen) throw new Error("Specimen group is missing");
     const byMerchant = new Map(
@@ -109,9 +131,12 @@ export function specimenPreviewProposals(): readonly Proposal[] {
       ]),
     );
     for (const source of specimen.sources) {
-      const merchant = specimen.merchants.find((name) =>
-        source.description.toLowerCase().includes(name.toLowerCase()),
-      );
+      const merchant =
+        specimen.merchants.length === 1
+          ? specimen.merchants[0]
+          : specimen.merchants.find((name) =>
+              source.description.toLowerCase().includes(name.toLowerCase()),
+            );
       if (!merchant)
         throw new Error(`Unmatched specimen payment: ${source.description}`);
       byMerchant.get(merchant)?.push(source);

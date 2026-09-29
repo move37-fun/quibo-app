@@ -126,3 +126,7 @@ Gabriel pointed out that the phone work-amount input showed `£` only as placeho
 ## 29 Sep 2026: Excluded-cost disclosure looked like a static heading
 
 Gabriel could not tell that "Not counted as expenses" was expandable because the heading text itself was the only trigger and had no disclosure icon. The review page now shows a separate shadcn icon button with a rotating chevron beside a static heading. The button has an accessible name and `aria-expanded`; a component test confirms that the heading does not toggle the section and the button opens and closes it.
+
+## 29 Sep 2026: Excluded expenses did not share the merchant payment layout
+
+Gabriel asked for the "Not counted as expenses" section to show the same merchant and category structure as the rest of Questions, with a labeled control to reveal each merchant's payments. It previously rendered every excluded card directly inside one disclosure, leaving no category grouping or merchant-level payment view. The review page now groups excluded cards by review category, renders each merchant with the existing compact card, and uses its labeled payment disclosure. The optional `?excluded=1` development preview includes a tax payment and parking fine to inspect the section without changing the default specimen. Component and browser checks cover the nested structure, payment visibility, and mobile overflow.

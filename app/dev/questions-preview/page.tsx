@@ -10,9 +10,16 @@ import { QuestionsPreview } from "./preview";
 
 export const dynamic = "force-dynamic";
 
-export default function QuestionsPreviewPage() {
+export default async function QuestionsPreviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ excluded?: string }>;
+}) {
   if (process.env.NODE_ENV !== "development") notFound();
-  const proposals = specimenPreviewProposals();
+  const { excluded } = await searchParams;
+  const proposals = specimenPreviewProposals({
+    includeExcluded: excluded === "1",
+  });
   const initialAnswers: readonly Answer[] = [
     ...specimenAnswers(),
     // The specimen records one Materials answer; the preview separates

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { reviewGroupForCard, reviewGroups } from "./review-groups";
+import {
+  excludedReviewGroups,
+  reviewGroupForCard,
+  reviewGroups,
+} from "./review-groups";
 import type { ExpenseCard, ExpenseForm } from "./types";
 
 function card(
@@ -60,5 +64,33 @@ describe("review groups", () => {
       cards: [{ id: "fees" }],
       manualCosts: [insurance],
     });
+  });
+
+  it("groups excluded merchants by cost category in reference order", () => {
+    const excluded = (item: ExpenseCard): ExpenseCard => ({
+      ...item,
+      status: "excluded",
+      claimablePence: 0,
+    });
+    const form = {
+      cards: [
+        excluded(card("other", "other", "other")),
+        excluded(card("materials-a", "materials", "tools_materials")),
+        card("included", "materials", "tools_materials"),
+        excluded(card("materials-b", "materials", "tools_materials")),
+        excluded(card("food", "travel_and_subsistence", "subsistence")),
+      ],
+      manualCosts: [],
+    } as unknown as ExpenseForm;
+
+    expect(
+      excludedReviewGroups(form).map((group) => ({
+        id: group.id,
+        cards: group.cards.map((item) => item.id),
+      })),
+    ).toEqual([
+      { id: "materials", cards: ["materials-a", "materials-b"] },
+      { id: "other", cards: ["other"] },
+    ]);
   });
 });
