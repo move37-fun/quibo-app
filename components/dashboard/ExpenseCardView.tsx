@@ -1192,6 +1192,23 @@ function MoneyControl({
     const share =
       shareText.trim() === "" ? null : asWorkUsePercent(Number(shareText));
     const selectedPence = selectedTotal ?? linkedTotal;
+    const isAccountancyFee = field.id === "business_fee_minor";
+    // A stored fee such as £200 of £600 reads back as 33.33%. Reapplying that
+    // rounded display percentage gives £199.98, although the saved claim is
+    // still £200. Keep the saved pennies in the summary until the share edits.
+    const countedPence =
+      isAccountancyFee &&
+      value?.kind === "money" &&
+      selectedPence === linkedTotal &&
+      share === workUseFromPence(value.pence, linkedTotal)
+        ? value.pence
+        : share === null
+          ? null
+          : linkedAmountForShare(
+              selectedPence,
+              share,
+              selectedPaymentAmountsPence,
+            );
     return (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
@@ -1202,15 +1219,10 @@ function MoneyControl({
         </div>
         {share !== null && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
-            {share}% of every ticked payment counts:{" "}
-            {formatPence(
-              linkedAmountForShare(
-                selectedPence,
-                share,
-                selectedPaymentAmountsPence,
-              ),
-            )}{" "}
-            of {formatPence(linkedTotal)} found.
+            {share}%{" "}
+            {isAccountancyFee ? "of this fee" : "of every ticked payment"}{" "}
+            counts: {formatPence(countedPence ?? 0)} of{" "}
+            {formatPence(linkedTotal)} found.
           </p>
         )}
         {shareProblemMessage}
@@ -1995,7 +2007,9 @@ function FieldRow({
     <Field>
       <FieldLabel htmlFor={id}>
         {percentageQuestion
-          ? "How much of each bill is for work?"
+          ? card.presentationCategory === "accountancy"
+            ? "What percentage of this accountant's fee was for work?"
+            : "How much of each bill is for work?"
           : field.label}
       </FieldLabel>
       {isDenyListWarning ? (
@@ -2012,7 +2026,9 @@ function FieldRow({
       ) : (
         <FieldDescription data-testid="field-help">
           {percentageQuestion
-            ? "Use one percentage for this merchant. Untick any payment that should not count."
+            ? card.presentationCategory === "accountancy"
+              ? "Enter the share for business accounts or bookkeeping."
+              : "Use one percentage for this merchant. Untick any payment that should not count."
             : field.help}
         </FieldDescription>
       )}
@@ -2376,12 +2392,21 @@ export function ExpenseCardView({
     );
   };
   const answerFields = visible.map((field) => {
-    const selected = selectedPaymentBasis(field, ledgerRows);
+    // Accountancy saves a group_work_amount, but the one-page review asks for
+    // a merchant percentage like the other partial-work cards. Link its
+    // existing amount answer to the statement total for this view only.
+    const reviewField =
+      compact &&
+      card.presentationCategory === "accountancy" &&
+      field.id === "business_fee_minor"
+        ? { ...field, linkedShareTotalPence: card.statementTotalPence }
+        : field;
+    const selected = selectedPaymentBasis(reviewField, ledgerRows);
     return (
       <FieldRow
         key={field.id}
         card={card}
-        field={field}
+        field={reviewField}
         value={values.get(field.id) ?? null}
         values={values}
         percentageOnly={compact}

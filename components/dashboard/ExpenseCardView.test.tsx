@@ -1047,6 +1047,76 @@ describe("ExpenseCardView", () => {
   // ── Task 19: accountancy's "Both"/"Personal tax return" must not read as
   // the generic "some"/"none" ────────────────────────────────────────────────
   describe("the accountancy card's some/none choices", () => {
+    it("asks for one merchant percentage and saves the corresponding work amount", async () => {
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={noop}
+          onSavePair={onSavePair}
+          compact
+        />,
+      );
+
+      await userEvent.click(
+        within(screen.getByLabelText("What did the accountant do?")).getByRole(
+          "radio",
+          { name: "Some work" },
+        ),
+      );
+
+      expect(
+        screen.queryByLabelText("Business accounts part of the fee"),
+      ).toBeNull();
+      expect(
+        screen.getByText(
+          "What percentage of this accountant's fee was for work?",
+        ),
+      ).toBeTruthy();
+      const percentage = screen.getByRole("spinbutton", {
+        name: "Percentage of these payments that was for work",
+      });
+      await userEvent.type(percentage, "50");
+      fireEvent.blur(percentage);
+
+      expect(
+        screen.getByText(/50% of this fee counts: £300\.00 of £600\.00 found/),
+      ).toBeTruthy();
+      expect(onSavePair).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "group_work_amount",
+          workPence: 30_000,
+        }),
+      );
+    });
+
+    it("shows a saved partial fee without changing its counted pennies on read-back", () => {
+      const card = accountancyCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          initialValues={seededValues(card)}
+          onSave={noop}
+          onSavePair={noop}
+          compact
+        />,
+      );
+
+      expect(
+        screen
+          .getByRole("spinbutton", {
+            name: "Percentage of these payments that was for work",
+          })
+          .getAttribute("value"),
+      ).toBe("33.33");
+      expect(
+        screen.getByText(
+          /33\.33% of this fee counts: £200\.00 of £600\.00 found/,
+        ),
+      ).toBeTruthy();
+    });
+
     it("shows work-use radios from all work through some work to all personal", () => {
       render(
         <Harness card={accountancyCard()} onSave={noop} onSavePair={noop} />,

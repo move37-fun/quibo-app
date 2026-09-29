@@ -158,3 +158,8 @@ Gabriel asked to select every available category and keep Food separate from Tra
 ## 29 Sep 2026: Accountancy radio choices appeared out of sequence
 
 Gabriel asked for the work-use choices to read left to right as All work, Some work, All personal. The generic and phone cards already did; accountancy retained All work, All personal, Some work because its distinct stored values had been listed in that order. The accountancy options now follow the same visible sequence without changing their stored meanings. A rendered-card test checks the radio order.
+
+## 29 Sep 2026: Accountancy still asked for an exact fee amount
+
+Gabriel pointed out that choosing Some work for an accountant still revealed a pound input. The accountancy field had no linked merchant total, so the compact Questions review could not use the percentage-only control already used for other partial-work merchants. The compact card now links that field to the merchant total and asks for one percentage; it converts the result to the existing saved work amount. The card test checks that no currency input appears and that 50% of a £600 fee saves £300; a live browser check confirmed 50% of the preview's £540 fee displays £270 with no page errors.
+For a previously saved amount such as £200 of £600, the display percentage rounds to 33.33%. The read-only summary retains the saved £200 until the customer edits the percentage, avoiding a misleading £199.98 read-back.
