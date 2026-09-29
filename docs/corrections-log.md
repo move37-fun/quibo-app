@@ -163,3 +163,7 @@ Gabriel asked for the work-use choices to read left to right as All work, Some w
 
 Gabriel pointed out that choosing Some work for an accountant still revealed a pound input. The accountancy field had no linked merchant total, so the compact Questions review could not use the percentage-only control already used for other partial-work merchants. The compact card now links that field to the merchant total and asks for one percentage; it converts the result to the existing saved work amount. The card test checks that no currency input appears and that 50% of a £600 fee saves £300; a live browser check confirmed 50% of the preview's £540 fee displays £270 with no page errors.
 For a previously saved amount such as £200 of £600, the display percentage rounds to 33.33%. The read-only summary retains the saved £200 until the customer edits the percentage, avoiding a misleading £199.98 read-back.
+
+## 29 Sep 2026: Empty merchant answer column narrowed the category selector
+
+Gabriel noticed that Food merchants with payment-by-payment answers displayed an empty left column while the Category selector remained confined to a narrow right column. The compact merchant card now uses the two-column layout only when answer fields are present. With none, the empty container is omitted and Category fills the available width. A live desktop preview confirmed the dropdown matched its wrapper width, with no empty sibling; focused component tests, typecheck and lint passed.

@@ -35,6 +35,8 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Keeping a two-column merchant layout when there are no answer fields** — an empty first column leaves the Category selector squeezed into a narrow rail. **Do instead:** render the two-column grid only when answer fields exist; otherwise let the Category field fill the merchant card.
+
 - **Hand-picking generic categories for the Questions merchant dropdown** — the menu omits Phone, Van, Food and Travel even though the review page offers them, and a category switch can carry an old work amount into the wrong calculation. **Do instead:** derive merchant choices from `REVIEW_COST_GROUPS`, store Food/Travel's presentation choice on the confirmation, and keep percentage and per-payment decisions tied to the effective tax category. Never offer hours-based Use of home as a transaction category.
 
 - **Routing every `status: "excluded"` merchant into "Not counted as expenses"** — that status also includes a customer's own `All personal` answer, which should stay in its original category with an explicit zero-counted flag and its reversible choice control. **Do instead:** use `isAiExcludedCard` for the separate section, group those AI-origin exclusions by reason with `excludedReviewGroups`, and retain customer declines and double-claim refusals in their normal category. Each merchant keeps the labeled payment disclosure.

@@ -2528,8 +2528,15 @@ export function ExpenseCardView({
           </p>
         ) : null}
         {canChangeMerchantCategory && confirmField ? (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]">
-            <div className="flex min-w-0 flex-col gap-4">{answerFields}</div>
+          <div
+            className={cn(
+              answerFields.length > 0 &&
+                "grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]",
+            )}
+          >
+            {answerFields.length > 0 ? (
+              <div className="flex min-w-0 flex-col gap-4">{answerFields}</div>
+            ) : null}
             <Field>
               <FieldLabel htmlFor={`${card.id}-merchant-category`}>
                 Category
