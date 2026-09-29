@@ -417,9 +417,7 @@ describe("CategoryCardGroup", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("radio", { name: "Yes, I use this for work" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /Category for/ })).toBeNull();
   });
 

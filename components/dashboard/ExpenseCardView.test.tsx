@@ -2206,6 +2206,58 @@ function selectedPayment(
 }
 
 describe("linked amount after excluding a merchant payment", () => {
+  it("shows the phone percentage only for Some work and saves All work as a full share", async () => {
+    const card = phoneCard();
+    const onSave = vi.fn();
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={card} onSave={onSave} onSavePair={onSavePair} compact />,
+    );
+    const choice = screen.getByLabelText("Do you use this for work?");
+    const shareLabel = "How much of each bill is for work?";
+    expect(screen.queryByLabelText(shareLabel)).toBeNull();
+
+    await userEvent.click(
+      within(choice).getByRole("radio", { name: "Some work" }),
+    );
+    const share = screen.getByLabelText(shareLabel);
+    await userEvent.type(share, "50");
+    fireEvent.blur(share);
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({
+        kind: "apportionment_work_use",
+        workUsePercent: 50,
+      }),
+    );
+
+    await userEvent.click(
+      within(choice).getByRole("radio", { name: "All work" }),
+    );
+    expect(screen.queryByLabelText(shareLabel)).toBeNull();
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({
+        kind: "apportionment_work_use",
+        workUsePercent: 100,
+      }),
+    );
+
+    await userEvent.click(
+      within(choice).getByRole("radio", { name: "Some work" }),
+    );
+    expect((screen.getByLabelText(shareLabel) as HTMLInputElement).value).toBe(
+      "",
+    );
+    await userEvent.click(
+      within(choice).getByRole("radio", { name: "All personal" }),
+    );
+    expect(screen.queryByLabelText(shareLabel)).toBeNull();
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: false }),
+    );
+  });
+
   it("hides the compact percentage after changing a saved partial merchant to All work", async () => {
     const card = toolsCardAtTotal(20_000, 10_000);
     const onSavePair = vi.fn();

@@ -78,6 +78,14 @@ describe("form copy", () => {
     ]);
   });
 
+  it("offers all three work-use choices for phone bills", () => {
+    expect(CHOICE_OPTIONS.phoneBusinessUse).toEqual([
+      { value: "all", label: "All work" },
+      { value: "some", label: "Some work" },
+      { value: "none", label: "All personal" },
+    ]);
+  });
+
   it("does not offer a Not sure yet choice on the Questions cards", () => {
     for (const options of Object.values(CHOICE_OPTIONS)) {
       expect(options.map((option) => option.label)).not.toContain(
@@ -86,7 +94,7 @@ describe("form copy", () => {
     }
     expect(CHOICE_OPTIONS.accountancyService).toHaveLength(3);
     expect(CHOICE_OPTIONS.overnightWork).toHaveLength(2);
-    expect(CHOICE_OPTIONS.phoneBusinessUse).toHaveLength(2);
+    expect(CHOICE_OPTIONS.phoneBusinessUse).toHaveLength(3);
   });
 
   it("formats pence as pounds", () => {

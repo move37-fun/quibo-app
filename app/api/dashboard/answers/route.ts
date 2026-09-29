@@ -8,8 +8,8 @@
  * cannot become the place a batch collapses back into one row.
  *
  * ⚠️ THE ONE EXCEPTION, AND IT IS NOT A BATCH ENDPOINT: `body.answers` takes a
- * two-element confirm+amount pair for ONE merchant group, so "Some for work"
- * lands atomically — see `parseAnswerPair` for why splitting it into two
+ * two-element confirm+amount or phone-share pair for ONE merchant group, so
+ * "Some work" lands atomically — see `parseAnswerPair` for why splitting it into two
  * requests over-claims in one order and is refused in the other. Every other
  * control on the page keeps using the single `body.answer` shape, unchanged.
  *
@@ -400,8 +400,8 @@ function isValidAnswer(value: unknown): value is Answer {
 }
 
 /**
- * THE ONE BATCH THIS ROUTE ACCEPTS: a merchant group's confirmation and its
- * work amount, for the SAME merchant, in that order. Anything else in
+ * THE ONE BATCH SHAPE THIS ROUTE ACCEPTS: a merchant group's confirmation and
+ * its work amount or phone work share, for the SAME merchant, in that order. Anything else in
  * `body.answers` is null here, which the caller turns into a 400.
  *
  * ⚠️ NARROW ON PURPOSE — NOT a general batch endpoint, and it must not grow
@@ -428,10 +428,19 @@ function isValidAnswer(value: unknown): value is Answer {
 function parseAnswerPair(value: unknown): readonly [Answer, Answer] | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [confirm, amount] = value;
-  if (!isValidAnswer(confirm) || !isValidAnswer(amount)) return null;
+  if (!isValidAnswer(confirm)) return null;
   if (confirm.kind !== "confirm_batch" && confirm.kind !== "confirm_group") {
     return null;
   }
+  if (isValidWorkUseDraft(amount) && amount.kind === "apportionment_work_use") {
+    if (!confirm.accepted || confirm.category !== "phone_and_internet")
+      return null;
+    if (!confirm.questionId.endsWith(`:${amount.merchantKey}`)) return null;
+    if (amount.questionId !== `apportionment:${amount.merchantKey}`)
+      return null;
+    return [confirm, answerFromWorkUseDraft(amount)];
+  }
+  if (!isValidAnswer(amount)) return null;
   if (amount.kind !== "group_work_amount") return null;
   // Same merchant, or the pair is not a pair. `questionId` is
   // `${kind}:${merchantKey}` (lib/live-questions/types.ts), so the

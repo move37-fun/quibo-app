@@ -2625,6 +2625,70 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
     ]);
   });
 
+  it.each([50, 100])(
+    "atomically saves a phone confirmation with a %s%% work share",
+    async (workUsePercent) => {
+      state.proposals = [VODAFONE_PROPOSAL];
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answers: [
+            {
+              questionId: "confirm_batch:vodafone",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "phone_and_internet",
+            },
+            {
+              questionId: "apportionment:vodafone",
+              kind: "apportionment_work_use",
+              merchantKey: "vodafone",
+              workUsePercent,
+            },
+          ],
+        }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(saveAnswers).toHaveBeenCalledTimes(1);
+      expect(saveAnswer).not.toHaveBeenCalled();
+      expect(savedRows.map((row) => row.answer)).toEqual([
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "apportionment",
+          questionId: "apportionment:vodafone",
+          privateUsePercent: 100 - workUsePercent,
+        }),
+      ]);
+    },
+  );
+
+  it("refuses a phone-share pair whose two answers name different merchants", async () => {
+    state.proposals = [VODAFONE_PROPOSAL];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          {
+            questionId: "confirm_batch:vodafone",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "phone_and_internet",
+          },
+          {
+            questionId: "apportionment:someone-else",
+            kind: "apportionment_work_use",
+            merchantKey: "someone-else",
+            workUsePercent: 50,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request" });
+    expect(saveAnswers).not.toHaveBeenCalled();
+  });
+
   it("judges the pair's visibility with BOTH members folded in", async () => {
     // ⚠️ THE ASSERTION THAT SEPARATES A WORKING PAIR FROM A PLAUSIBLE ONE.
     // `work_amount_minor` is revealed by `business_use === "some"`, and

@@ -598,6 +598,40 @@ describe("buildExpenseForm", () => {
     expect(card?.status).toBe("ready_for_draft");
     // 60% of £456, the work share the subbie actually declared.
     expect(card?.claimablePence).toBe(27_360);
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "some",
+    });
+  });
+
+  it("reads a confirmed 100% phone share back as All work", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 0,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((candidate) => candidate.id === "vodafone");
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "all",
+    });
+    expect(card?.claimablePence).toBe(45_600);
   });
 
   it("marks a claimable card with no exclusion reason", () => {

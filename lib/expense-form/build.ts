@@ -160,19 +160,15 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
     some: "both",
     none: "personal_tax_return",
   },
-  // ⚠️ `some: null` LIKE ACCOMMODATION, and for a sharper reason: the phone
-  // card's partial state is the work-use PERCENTAGE, not a `group_work_amount`
-  // box, so there is no amount field for a "some" value to reveal and no
-  // amount ever recorded for this presentation. Giving it a `some` would make
-  // `priorAnswersForGroup` read an accepted-with-no-amount confirmation back
-  // as a partial one and `isChoiceSomeValue` start pairing saves that have no
-  // second half.
+  // Phone's partial state is an apportionment percentage, never a
+  // `group_work_amount`. `priorAnswersForGroup` reads its choice from that
+  // share separately; the null amount id prevents a double reduction.
   phone: {
     fieldId: "phone_business_use",
     amountFieldId: null,
-    all: "yes",
-    some: null,
-    none: "no",
+    all: "all",
+    some: "some",
+    none: "none",
   },
   accommodation: {
     fieldId: "overnight_work",
@@ -342,6 +338,11 @@ function priorAnswersForGroup(
   const confirm = byId.get(confirmQuestionId);
   const amount = byId.get(questionId("group_work_amount", merchantKey));
   const hasAmount = amount?.kind === "group_work_amount";
+  const share = byId.get(questionId("apportionment", merchantKey));
+  const privateShare =
+    share?.kind === "apportionment"
+      ? asPrivateUsePercent(share.privateUsePercent)
+      : null;
 
   // ONE `Answer` member covers both confirm kinds (`kind: "confirm_batch" |
   // "confirm_group"`, lib/live-questions/types.ts) and both carry `accepted`,
@@ -365,9 +366,13 @@ function priorAnswersForGroup(
     const isPartial = hasAmount && amount.workPence < statementTotalPence;
     const value = !confirm.accepted
       ? spec.none
-      : isPartial && spec.some !== null
-        ? spec.some
-        : spec.all;
+      : presentation === "phone"
+        ? privateShare === 0
+          ? spec.all
+          : (spec.some ?? spec.all)
+        : isPartial && spec.some !== null
+          ? spec.some
+          : spec.all;
     out.set(spec.fieldId, { kind: "choice", value });
   }
 
@@ -378,15 +383,11 @@ function priorAnswersForGroup(
   // ⚠️ Stored PRIVATE, rendered as the WORK share Rich asks for. The conversion
   // is the whole reason `percent.ts` exists; do not read `privateUsePercent`
   // straight into a field labelled "work use".
-  const share = byId.get(questionId("apportionment", merchantKey));
-  if (share?.kind === "apportionment") {
-    const priv = asPrivateUsePercent(share.privateUsePercent);
-    if (priv !== null) {
-      out.set("work_use_percent", {
-        kind: "work_use_percent",
-        percent: workUsePercentFromPrivate(priv),
-      });
-    }
+  if (privateShare !== null) {
+    out.set("work_use_percent", {
+      kind: "work_use_percent",
+      percent: workUsePercentFromPrivate(privateShare),
+    });
   }
 
   return out;

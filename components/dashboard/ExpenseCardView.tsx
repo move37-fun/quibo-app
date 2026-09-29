@@ -444,6 +444,18 @@ function choiceAnswerDraft(
   // because clearing must stay a no-op, not because a blank option exists.
   if (rawValue === "" || rawValue === "not_sure") return null;
 
+  if (card.presentationCategory === "phone" && rawValue === "all") {
+    const shareField = card.fields.find(
+      (candidate) => candidate.id === "work_use_percent",
+    );
+    const fullWork = asWorkUsePercent(100);
+    if (!shareField?.questionId || fullWork === null) return null;
+    return {
+      confirm: confirmAnswerDraft(card, field.questionId, rawValue),
+      amount: workUsePercentAnswerDraft(shareField.questionId, fullWork),
+    };
+  }
+
   if (field.id === "vehicle_kind") {
     // Simplified deliberately: this control only ever reaches a vehicle card
     // once vehicle evidence exists, and naming a NEW vehicle really needs a
@@ -648,6 +660,7 @@ function ChoiceControl({
   value,
   values,
   onChange,
+  onChangeWorkShare,
   onSave,
   onSavePair,
 }: {
@@ -662,6 +675,7 @@ function ChoiceControl({
    */
   values: ReadonlyMap<string, CardAnswerValue>;
   onChange: (value: CardAnswerValue | null) => void;
+  onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
@@ -675,6 +689,8 @@ function ChoiceControl({
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
+    if (card.presentationCategory === "phone" && next === "some")
+      onChangeWorkShare?.(null);
     const draft = choiceAnswerDraft(card, field, next, values);
     if (draft === null) return;
     // A correction to "All for work" (Task 20) returns the confirm+amount
@@ -1329,8 +1345,10 @@ function WorkUsePercentControl({
   showCountedSummary = true,
   selectedTotalPence,
   selectedPaymentAmountsPence,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   id: string;
   field: CardField;
@@ -1339,8 +1357,10 @@ function WorkUsePercentControl({
   showCountedSummary?: boolean;
   selectedTotalPence?: number;
   selectedPaymentAmountsPence?: readonly number[];
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, share: AnswerDraft) => void;
 }) {
   const [text, setText] = useState(() =>
     value?.kind === "work_use_percent" ? String(value.percent) : "",
@@ -1433,7 +1453,9 @@ function WorkUsePercentControl({
         ),
       );
     }
-    onSave(workUsePercentAnswerDraft(field.questionId, percent));
+    const share = workUsePercentAnswerDraft(field.questionId, percent);
+    if (pendingConfirm !== null) onSavePair(pendingConfirm, share);
+    else onSave(share);
   };
 
   const percentInput = (
@@ -1822,6 +1844,7 @@ function FieldRow({
   selectedPaymentAmountsPence,
   pendingConfirm,
   onChange,
+  onChangeWorkShare,
   onSave,
   onSavePair,
 }: {
@@ -1840,6 +1863,7 @@ function FieldRow({
   /** The card's unsaved "some" confirmation — only the money control uses it. */
   pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
+  onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
@@ -1856,6 +1880,7 @@ function FieldRow({
           value={value}
           values={values}
           onChange={onChange}
+          onChangeWorkShare={onChangeWorkShare}
           onSave={onSave}
           onSavePair={onSavePair}
         />
@@ -1892,8 +1917,10 @@ function FieldRow({
             showCountedSummary={card.presentationCategory !== "vehicle"}
             selectedTotalPence={selectedTotalPence}
             selectedPaymentAmountsPence={selectedPaymentAmountsPence}
+            pendingConfirm={pendingConfirm}
             onChange={onChange}
             onSave={onSave}
+            onSavePair={onSavePair}
           />
         ) : (
           <BoundedNumberControl
@@ -2193,6 +2220,14 @@ export function ExpenseCardView({
   const visible = visibleCardFields(card.fields, values).filter((field) => {
     if (manualCostsControl && field.control === "item_amount_rows")
       return false;
+    if (
+      compact &&
+      card.presentationCategory === "phone" &&
+      field.id === "work_use_percent"
+    ) {
+      const choice = values.get("phone_business_use");
+      return choice?.kind === "choice" && choice.value === "some";
+    }
     // A corrected full-work answer retains its amount for save validation,
     // but the compact review has no percentage left to ask the customer for.
     const gate = field.when && values.get(field.when.field);
@@ -2256,6 +2291,12 @@ export function ExpenseCardView({
         selectedPaymentAmountsPence={selected?.amountsPence}
         pendingConfirm={pendingConfirm}
         onChange={(value) => onChange(field.id, value)}
+        onChangeWorkShare={
+          card.presentationCategory === "phone" &&
+          field.id === "phone_business_use"
+            ? (value) => onChange("work_use_percent", value)
+            : undefined
+        }
         onSave={saveWithCategory}
         onSavePair={savePairWithCategory}
       />

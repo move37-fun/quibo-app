@@ -322,15 +322,10 @@ export const CHOICE_OPTIONS = {
     { value: "yes", label: "Yes, some were for work" },
     { value: "no", label: "No, none were for work" },
   ],
-  /**
-   * The phone card's confirmation. Two states only: the work SHARE is asked
-   * by the percentage field beside it, so there is no "some"
-   * here to duplicate it — unlike tools or clothing, where "some" is what
-   * reveals a work-amount box.
-   */
   phoneBusinessUse: [
-    { value: "yes", label: "Yes, I use this for work" },
-    { value: "no", label: "No, this is personal" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;
 
