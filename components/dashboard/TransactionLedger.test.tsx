@@ -81,6 +81,54 @@ describe("TransactionLedger", () => {
     expect(screen.getByTestId("ledger-row").tagName).toBe("LI");
   });
 
+  it("keeps a whole-merchant decision's payment description as concise as other merchant tables", () => {
+    render(
+      <TransactionLedger
+        rows={[
+          row({
+            merchantKey: "greggs",
+            description: "GREGGS PLC",
+            category: "travel_and_subsistence",
+            workUsePercent: 0,
+            notEditableReason: "decided_as_a_whole",
+          }),
+        ]}
+        initialFilter={{ merchantKey: "greggs" }}
+        merchantTable={{ name: "Greggs", counted: false }}
+        ownerCardId="food-greggs"
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "Payments from Greggs" });
+    const description = within(table).getByText("GREGGS PLC").closest("td");
+    expect(description?.textContent).toBe("GREGGS PLC");
+    expect(within(table).queryByTestId("ledger-row-category")).toBeNull();
+    expect(within(table).queryByTestId("ledger-row-not-editable")).toBeNull();
+    const checkbox = within(table).getByRole("checkbox", {
+      name: "GREGGS PLC, not counted as a work payment",
+    });
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(checkbox.hasAttribute("data-disabled")).toBe(true);
+    expect(within(table).getByText("£0.00 counted")).toBeTruthy();
+  });
+
+  it("shows a checked but disabled payment when a whole-merchant answer counts it", () => {
+    render(
+      <TransactionLedger
+        rows={[row({ notEditableReason: "decided_as_a_whole" })]}
+        initialFilter={{ merchantKey: "screwfix" }}
+        merchantTable={{ name: "Screwfix", counted: true }}
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+    const checkbox = screen.getByRole("checkbox", {
+      name: "SCREWFIX 402, counted as a work payment",
+    });
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(checkbox.hasAttribute("data-disabled")).toBe(true);
+  });
+
   it("renders one row per payment with its date, narrative, amount and category", () => {
     render(
       <TransactionLedger

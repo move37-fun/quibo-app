@@ -690,7 +690,17 @@ export function TransactionLedger({
                   : 0
               }
               selection={
-                editable && row.notEditableReason === null ? (
+                merchantTable && row.notEditableReason !== null ? (
+                  <Checkbox
+                    aria-label={`${row.description}, ${merchantTable.counted && row.category !== null && row.workUsePercent > 0 ? "counted" : "not counted"} as a work payment`}
+                    checked={
+                      merchantTable.counted &&
+                      row.category !== null &&
+                      row.workUsePercent > 0
+                    }
+                    disabled
+                  />
+                ) : editable && row.notEditableReason === null ? (
                   <Checkbox
                     data-testid={`ledger-select-${row.lineKey}`}
                     aria-label={`Select ${row.description}`}
@@ -708,35 +718,41 @@ export function TransactionLedger({
                 </span>
               }
               descriptionDetail={
-                <div className="space-y-1 text-muted-foreground text-xs">
-                  <span data-testid="ledger-row-category" className="block">
-                    {row.category === null
-                      ? "Not yet classified"
-                      : (expenseCategoryById(row.category)?.label ??
-                        "Not yet classified")}
-                  </span>
-                  <span className="block">{provenanceLabel(row.source)}</span>
-                  {row.workUsePercent !== 100 ? (
-                    <span className="block">
-                      {row.workUsePercent}% for work
+                // The merchant's category and answer are already above this
+                // table. A group-level refusal on every payment makes this
+                // read-only path look unlike the selectable payment tables.
+                merchantTable &&
+                row.notEditableReason === "decided_as_a_whole" ? null : (
+                  <div className="space-y-1 text-muted-foreground text-xs">
+                    <span data-testid="ledger-row-category" className="block">
+                      {row.category === null
+                        ? "Not yet classified"
+                        : (expenseCategoryById(row.category)?.label ??
+                          "Not yet classified")}
                     </span>
-                  ) : null}
-                  <EditCell
-                    key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
-                    row={row}
-                    editable={editable}
-                    onSave={save}
-                    onApplyToMerchant={
-                      (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
-                        ? applyToMerchant
-                        : undefined
-                    }
-                    merchantPaymentCount={
-                      correctableByMerchant.get(row.merchantKey) ?? 0
-                    }
-                    ownerCardId={ownerCardId}
-                  />
-                </div>
+                    <span className="block">{provenanceLabel(row.source)}</span>
+                    {row.workUsePercent !== 100 ? (
+                      <span className="block">
+                        {row.workUsePercent}% for work
+                      </span>
+                    ) : null}
+                    <EditCell
+                      key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                      row={row}
+                      editable={editable}
+                      onSave={save}
+                      onApplyToMerchant={
+                        (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                          ? applyToMerchant
+                          : undefined
+                      }
+                      merchantPaymentCount={
+                        correctableByMerchant.get(row.merchantKey) ?? 0
+                      }
+                      ownerCardId={ownerCardId}
+                    />
+                  </div>
+                )
               }
               source={<StatementCell fileIndex={row.sourceFileIndex} />}
             />
