@@ -32,6 +32,7 @@ import {
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
 import type { AnswerDraft } from "@/lib/live-questions/types";
+import { CurrencyInput } from "./CurrencyInput";
 
 const MONTH_NAMES = [
   "January",
@@ -311,7 +312,7 @@ export function ManualCostsControl({
             <label htmlFor="manual-cost-amount" className="text-sm font-medium">
               How much?
             </label>
-            <Input
+            <CurrencyInput
               id="manual-cost-amount"
               type="number"
               min="0.01"

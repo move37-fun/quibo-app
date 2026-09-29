@@ -118,3 +118,7 @@ Gabriel pointed out that the approved HTML lets a customer answer a merchant's w
 ## 29 Sep 2026: Questions cards should be flat
 
 Gabriel asked to remove card elevation after reviewing the previously unified `shadow-sm` treatment. The review page now uses borders without shadows on the search panel, cost groups, summary, category navigation, "Anything else?", empty state and excluded section. The shadcn "Anything else?" Card keeps its explicit border and `ring-0` so it remains visually consistent. This supersedes the earlier equal-shadow decision above.
+
+## 29 Sep 2026: Currency disappeared from filled Questions inputs
+
+Gabriel pointed out that the phone work-amount input showed `£` only as placeholder text. Entering `319.20` removed the currency cue. The Questions money fields now use a shared `CurrencyInput` built from shadcn's `InputGroup`: a visible pound sign stays beside the editable numeric value in merchant cards, added costs, and follow-up questions. Mileage, hours, counts, and percentages remain unit-specific inputs. A live browser check confirmed the pound sign persists after typing in the phone and added-cost fields at desktop and mobile widths without horizontal overflow.

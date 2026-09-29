@@ -35,6 +35,7 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Using `£` only as a placeholder in Questions money inputs** — it disappears as soon as a customer enters a figure, so a populated amount loses its currency cue. **Do instead:** use the shared `CurrencyInput` built from shadcn's `InputGroup`, keeping the pound sign visible while the input value remains plain numeric text for parsing. Keep miles, hours, counts and percentages as ordinary numeric inputs.
 - **Top-aligning the cost-group status badge beside a two-line label and amount** — the badge sits above the text block's visual center, making the navigation look uneven. **Do instead:** center the badge against the whole label-and-amount block in the Questions summary rail.
 - **Giving Questions cards elevation after the flat-card decision** — the summary, filters, cost groups, "Anything else?", excluded section and category navigation must all sit on the same plane. **Do instead:** use `border border-border` without a box shadow on each review surface, with `ring-0` on the "Anything else?" shadcn Card. Keep nested merchant rows flat inside their cost group.
 - **Adding top padding to a merchant's payment disclosure panel** — payment controls already set their own top spacing, so the panel's `pt-4` left an oversized gap after its divider. **Do instead:** keep the panel's `border-t` and let the payment controls supply the spacing below it.

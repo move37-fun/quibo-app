@@ -89,6 +89,7 @@ import { parseAmountToPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
+import { CurrencyInput } from "./CurrencyInput";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
@@ -946,10 +947,10 @@ function MoneyControl({
   const shareErrorId = `${id}-share-error`;
 
   const amountInput = (
-    <Input
+    <CurrencyInput
       id={id}
       inputMode="decimal"
-      placeholder="£"
+      placeholder="0.00"
       value={text}
       aria-invalid={amountProblem !== null ? true : undefined}
       aria-describedby={amountProblem !== null ? amountErrorId : undefined}
@@ -1338,11 +1339,11 @@ function WorkUsePercentControl({
     <div className="space-y-1">
       <LinkedShareRow
         primary={
-          <Input
+          <CurrencyInput
             id={`${id}-amount`}
             aria-label={LINKED_AMOUNT_LABEL}
             inputMode="decimal"
-            placeholder="£"
+            placeholder="0.00"
             disabled={disabled}
             value={amountText}
             aria-invalid={amountProblem !== null ? true : undefined}
@@ -1549,10 +1550,10 @@ function ItemAmountRowsControl({
             }
             onBlur={() => commit(rows)}
           />
-          <Input
+          <CurrencyInput
             aria-label="Work cost"
             inputMode="decimal"
-            placeholder="£"
+            placeholder="0.00"
             value={row.amount}
             onChange={(e) =>
               setRows((prev) =>

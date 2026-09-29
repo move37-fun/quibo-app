@@ -79,6 +79,7 @@ import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
+import { CurrencyInput } from "./CurrencyInput";
 import { GroupLines } from "./GroupLines";
 
 export interface QuestionRunnerProps {
@@ -1249,7 +1250,8 @@ function TurnoverDeclaredQuestion({
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-sm">Total paid before deductions</span>
-          <Input
+          <CurrencyInput
+            aria-label="Total paid before deductions"
             inputMode="decimal"
             value={turnover}
             onChange={(e) => setTurnover(e.target.value)}
@@ -1258,7 +1260,8 @@ function TurnoverDeclaredQuestion({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-sm">CIS tax deducted</span>
-          <Input
+          <CurrencyInput
+            aria-label="CIS tax deducted"
             inputMode="decimal"
             value={cis}
             onChange={(e) => setCis(e.target.value)}
@@ -1335,7 +1338,8 @@ function CisMaterialsDeclaredQuestion({
           <span className="text-sm">
             Materials shown on your CIS statements
           </span>
-          <Input
+          <CurrencyInput
+            aria-label="Materials shown on your CIS statements"
             inputMode="decimal"
             value={materials}
             onChange={(e) => setMaterials(e.target.value)}
@@ -1432,7 +1436,8 @@ function DisposalProceedsQuestion({
         {sold === true && (
           <div className="flex flex-col gap-1">
             <span className="text-sm">What did you sell it for, in total?</span>
-            <Input
+            <CurrencyInput
+              aria-label="Total sale price"
               inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -1535,11 +1540,12 @@ function MissingVehicleCostsQuestion({
         <CardTitle>How much, in total?</CardTitle>
       </CardHeader>
       <CardContent>
-        <Input
+        <CurrencyInput
+          aria-label="Total missing vehicle costs"
           inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          placeholder="£"
+          placeholder="0.00"
         />
       </CardContent>
       <CardFooter className="justify-between">
@@ -1861,11 +1867,12 @@ function CashWithdrawalQuestion({
           </SelectContent>
         </Select>
         {isBusiness && (
-          <Input
+          <CurrencyInput
+            aria-label="Business amount of this cash withdrawal"
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="How much of it, in £?"
+            placeholder="0.00"
           />
         )}
       </CardContent>
@@ -2082,7 +2089,7 @@ function VehicleAcquisitionQuestion({
               monthly, don&apos;t include interest or fees, just the price of
               the car.
             </p>
-            <Input
+            <CurrencyInput
               id="vehicle-acquisition-cost"
               inputMode="decimal"
               value={cost}
