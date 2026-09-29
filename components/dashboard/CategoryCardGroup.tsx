@@ -528,10 +528,20 @@ function MerchantSection({
                   <span>
                     {paymentCount} payment{paymentCount === 1 ? "" : "s"}
                   </span>
-                  <Badge variant="outline">
+                  <Badge variant="secondary">
                     {card.groups.length > 0 ? "Statement" : "Your answers"}
                   </Badge>
-                  <Badge variant={outstanding ? "secondary" : "outline"}>
+                  <Badge
+                    variant={
+                      excluded || card.exclusionReason === "declined"
+                        ? "destructive"
+                        : card.exclusionReason === "claimed_elsewhere"
+                          ? "secondary"
+                          : outstanding
+                            ? "warning"
+                            : "success"
+                    }
+                  >
                     {excluded
                       ? "Not counted"
                       : card.exclusionReason === "declined"

@@ -169,6 +169,33 @@ function renderGroup(
 }
 
 describe("CategoryCardGroup", () => {
+  it("uses distinct tinted badges for source, counted, and waiting merchants", () => {
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={mixedStatusCards()}
+        reviewGroupId="materials"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    const badge = (label: string) =>
+      screen
+        .getAllByText(label)
+        .find((element) => element.matches('[data-slot="badge"]'));
+    expect(badge("Sorted")?.getAttribute("data-variant")).toBe("success");
+    expect(badge("Still to sort")?.getAttribute("data-variant")).toBe(
+      "warning",
+    );
+    expect(
+      screen.getAllByText("Statement")[0].getAttribute("data-variant"),
+    ).toBe("secondary");
+  });
+
   it("keeps merchant answers visible while only the payment list opens", async () => {
     const proposals = twoSameCategoryProposals();
     const card = twoSameCategoryCards()[0];

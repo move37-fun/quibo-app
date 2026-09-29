@@ -1295,6 +1295,11 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(
       within(category).getByText("All personal · not counted"),
     ).toBeTruthy();
+    expect(
+      within(category)
+        .getByText("All personal · not counted")
+        .getAttribute("data-variant"),
+    ).toBe("destructive");
     const noneForWork = within(category).getByRole("radio", {
       name: "All personal",
     });
