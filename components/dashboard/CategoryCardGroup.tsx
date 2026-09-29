@@ -246,14 +246,13 @@ export function CategoryCardGroup({
   return (
     // ⚠️ A REAL SURFACE, NOT BARE ROWS ON THE PAGE GROUND. This used to render
     // as an unstyled trigger directly on the canvas, so a category read as a
-    // line of text rather than an object a subbie acts on. Border, radius and
-    // a low shadow are spent HERE, at the level that groups the work, and
-    // deliberately not repeated on every row inside it.
+    // line of text rather than an object a subbie acts on. Border and radius
+    // group the work without raising this surface above the nested rows.
     <Collapsible
       open={forceOpen || open}
       onOpenChange={setOpen}
       data-slot="category-group"
-      className="bg-card border-border overflow-hidden rounded-xl border shadow-sm"
+      className="bg-card border-border overflow-hidden rounded-xl border"
     >
       {/* ⛔ `group` IS LOAD-BEARING. Base UI stamps `data-panel-open` on the
           TRIGGER, never on the icon inside it, so a bare

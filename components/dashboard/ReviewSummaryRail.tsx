@@ -154,7 +154,7 @@ export function ReviewSummaryRail({
       className="space-y-4 lg:sticky lg:top-6 lg:self-start"
       aria-label="Your work costs summary"
     >
-      <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+      <div className="border-border bg-card rounded-2xl border p-5">
         <p className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
           Counted for work
         </p>
@@ -232,7 +232,7 @@ export function ReviewSummaryRail({
         ) : null}
       </div>
       <nav
-        className="border-border bg-card rounded-2xl border p-5 shadow-sm"
+        className="border-border bg-card rounded-2xl border p-5"
         aria-label="Jump to a category"
       >
         <p className="text-xs font-semibold uppercase tracking-widest">

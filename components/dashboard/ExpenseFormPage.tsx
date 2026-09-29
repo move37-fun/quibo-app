@@ -789,7 +789,7 @@ export function ExpenseFormPage({
               {error}
             </p>
           ) : null}
-          <div className="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4 shadow-sm">
+          <div className="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4">
             <label className="sr-only" htmlFor="review-search">
               Search merchants
             </label>
@@ -870,7 +870,7 @@ export function ExpenseFormPage({
                 </div>
               ))
             ) : (
-              <div className="border-border bg-card rounded-2xl border p-6 text-sm shadow-sm">
+              <div className="border-border bg-card rounded-2xl border p-6 text-sm">
                 <p>Nothing matches. Clear the search or choose All.</p>
                 <Button
                   type="button"
@@ -889,11 +889,11 @@ export function ExpenseFormPage({
           </div>
           {anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
-              {/* This shadcn Card defaults to a ring; review surfaces use a
-                  border and the same small shadow, including the sidebar. */}
+              {/* This shadcn Card defaults to a ring; review surfaces use
+                  the same flat border as the sidebar. */}
               <ExpenseCardView
                 card={anythingElseCard}
-                className="border border-border ring-0 shadow-sm"
+                className="border border-border ring-0"
                 values={valuesFor(anythingElseCard)}
                 onChange={(fieldId, value) =>
                   handleChange(anythingElseCard, fieldId, value)
@@ -924,7 +924,7 @@ export function ExpenseFormPage({
             </div>
           ) : null}
           {excludedCards.length ? (
-            <Collapsible className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+            <Collapsible className="border-border bg-card rounded-2xl border p-5">
               <CollapsibleTrigger className="font-semibold">
                 Not counted as expenses ({excludedCards.length})
               </CollapsibleTrigger>
