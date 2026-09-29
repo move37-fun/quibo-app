@@ -150,6 +150,22 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "Global edge execution is a documented Workers product property, not an inference.",
   },
   {
+    name: "Mailgun Technologies, Inc.",
+    purpose: "Sending account sign-in and verification emails",
+    location: "European Union message region (US-incorporated provider)",
+    jurisdiction: "third-country",
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    // Staging already sends real auth email through Mailgun. Publish the same
+    // disclosure before switching the production Supabase project from SendGrid.
+    status: "active",
+    registrationNumber: null,
+    confirmed: true,
+    verifiedAgainst:
+      "Sinch Email privacy notice (2026) names Mailgun Technologies, Inc. as its US-based Mailgun company; " +
+      "Sinch DPA v8 (29 Oct 2025) incorporates EU SCCs and the UK Addendum for restricted transfers. " +
+      "auth.quibo.co.uk was created through Mailgun's EU API endpoint and is active there; Mailgun's API overview says message data stays in its chosen region.",
+  },
+  {
     name: "Twilio Inc.",
     purpose: "Sending you SMS and WhatsApp messages",
     location: "United States",
