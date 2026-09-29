@@ -242,93 +242,95 @@ export function ManualCostsControl({
         used another account. Pick the group it belongs to and it will move into
         that list above.
       </p>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="space-y-1.5">
-          <label htmlFor="manual-cost-name" className="text-sm font-medium">
-            What was it?
-          </label>
-          <Input
-            id="manual-cost-name"
-            placeholder="Public liability insurance"
-            value={label}
-            maxLength={MAX_MANUAL_LABEL_LENGTH}
-            onChange={(event) => setLabel(event.target.value)}
-            disabled={saving || hasStaleVanCosts}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <span id="manual-cost-group-label" className="text-sm font-medium">
-            Which group?
-          </span>
-          <Select
-            items={groupItems}
-            value={group}
-            onValueChange={(value) => setGroup(value as ReviewCostGroupId)}
-            disabled={saving || hasStaleVanCosts}
-          >
-            <SelectTrigger
-              aria-labelledby="manual-cost-group-label"
-              className="w-full"
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="space-y-1.5">
+            <label htmlFor="manual-cost-name" className="text-sm font-medium">
+              What was it?
+            </label>
+            <Input
+              id="manual-cost-name"
+              placeholder="Public liability insurance"
+              value={label}
+              maxLength={MAX_MANUAL_LABEL_LENGTH}
+              onChange={(event) => setLabel(event.target.value)}
+              disabled={saving || hasStaleVanCosts}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <span id="manual-cost-group-label" className="text-sm font-medium">
+              Which group?
+            </span>
+            <Select
+              items={groupItems}
+              value={group}
+              onValueChange={(value) => setGroup(value as ReviewCostGroupId)}
+              disabled={saving || hasStaleVanCosts}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {groupItems.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <span id="manual-cost-month-label" className="text-sm font-medium">
-            When?
-          </span>
-          <Select
-            items={months}
-            value={month}
-            onValueChange={(value) => setMonth(value ?? "")}
-            disabled={saving || hasStaleVanCosts}
-          >
-            <SelectTrigger
-              aria-labelledby="manual-cost-month-label"
-              className="w-full"
+              <SelectTrigger
+                aria-labelledby="manual-cost-group-label"
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {groupItems.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <span id="manual-cost-month-label" className="text-sm font-medium">
+              When?
+            </span>
+            <Select
+              items={months}
+              value={month}
+              onValueChange={(value) => setMonth(value ?? "")}
+              disabled={saving || hasStaleVanCosts}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {months.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                aria-labelledby="manual-cost-month-label"
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {months.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="manual-cost-amount" className="text-sm font-medium">
+              How much?
+            </label>
+            <Input
+              id="manual-cost-amount"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="0.00"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              disabled={saving || hasStaleVanCosts}
+            />
+          </div>
         </div>
-        <div className="space-y-1.5">
-          <label htmlFor="manual-cost-amount" className="text-sm font-medium">
-            How much?
-          </label>
-          <Input
-            id="manual-cost-amount"
-            type="number"
-            min="0.01"
-            step="0.01"
-            placeholder="0.00"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            disabled={saving || hasStaleVanCosts}
-          />
-        </div>
+        <Button
+          type="button"
+          onClick={() => void add()}
+          disabled={saving || hasStaleVanCosts || addError !== null}
+        >
+          Add cost
+        </Button>
       </div>
-      <Button
-        type="button"
-        onClick={() => void add()}
-        disabled={saving || hasStaleVanCosts || addError !== null}
-      >
-        Add cost
-      </Button>
       {hasStaleVanCosts ? (
         <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
           <p>
