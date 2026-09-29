@@ -77,7 +77,11 @@ Gabriel reported that the outer focus ring on the phone work-amount input was pa
 
 ## 28 Sep 2026: Questions headers toggled from any point on the row
 
-Gabriel asked for a dedicated toggle button on both cost-group and merchant headers. Both headers had rendered their labels, badges and amounts inside a full-width `CollapsibleTrigger`, so hovering the entire row suggested it was an action and clicking any text opened or closed the section. Each now uses the existing shadcn pattern of `CollapsibleTrigger` rendered as an icon `Button`, with a separate static header. Gabriel also asked for more horizontal inner padding on the card headers, so the category and merchant headers were inset without changing the answer area. A browser check at 390px and 1440px verified that title clicks leave disclosure state unchanged, each chevron toggles twice, and no horizontal overflow appears.
+Gabriel asked for a dedicated toggle button on both cost-group and merchant headers. Both headers had rendered their labels, badges and amounts inside a full-width `CollapsibleTrigger`, so hovering the entire row suggested it was an action and clicking any text opened or closed the section. Each now uses the existing shadcn pattern of `CollapsibleTrigger` rendered as an icon `Button`, with a separate static header. Gabriel also asked for more horizontal inner padding on the card headers, so the category and merchant headers were inset. A browser check at 390px and 1440px verified that title clicks leave disclosure state unchanged, each chevron toggles twice, and no horizontal overflow appears.
+
+## 29 Sep 2026: Merchant header and answer area had different insets
+
+Gabriel noticed that the merchant header looked misaligned with the content immediately below it. The preceding change had increased the review-mode header to `px-4` while leaving its answer wrapper at `px-3`, a 4px offset on each side. The answer wrapper now uses `px-4` too. The surrounding cost-group card keeps its matching `px-3` header and content insets.
 
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 

@@ -532,7 +532,7 @@ function MerchantSection({
         </div>
       )}
       {review ? (
-        <div className="px-3 pb-3">{children}</div>
+        <div className="px-4 pb-3">{children}</div>
       ) : (
         <CollapsibleContent className={flatten ? undefined : "pt-2"}>
           {children}
