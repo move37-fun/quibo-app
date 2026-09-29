@@ -3,6 +3,7 @@ import {
   SPECIMEN_VAN,
   specimenAnswers,
   specimenPreviewProposals,
+  specimenPreviewStatementFiles,
 } from "@/lib/expense-form/specimen-fixture";
 import type { Answer } from "@/lib/live-questions/types";
 import { QuestionsPreview } from "./preview";
@@ -41,6 +42,9 @@ export default function QuestionsPreviewPage() {
     <QuestionsPreview
       proposals={proposals}
       initialAnswers={initialAnswers}
+      fileNames={specimenPreviewStatementFiles().map(
+        (file) => file.split("/").at(-1) ?? file,
+      )}
       van={SPECIMEN_VAN}
     />
   );

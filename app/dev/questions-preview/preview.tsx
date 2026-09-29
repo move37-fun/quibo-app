@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import {
+  type StatementOpener,
+  StatementSourceProvider,
+} from "@/components/dashboard/StatementOpener";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import type { Disposition, DispositionEdit } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
@@ -41,10 +45,12 @@ function savedAnswer(draft: AnswerDraft): Answer {
 export function QuestionsPreview({
   proposals,
   initialAnswers,
+  fileNames,
   van,
 }: {
   proposals: readonly Proposal[];
   initialAnswers: readonly Answer[];
+  fileNames: readonly string[];
   van: Vehicle;
 }) {
   const [answers, setAnswers] = useState(initialAnswers);
@@ -102,28 +108,50 @@ export function QuestionsPreview({
     });
     return true;
   }
+  const openSourceFile: StatementOpener = async (fileIndex) => {
+    if (
+      !Number.isInteger(fileIndex) ||
+      fileIndex < 0 ||
+      fileIndex >= fileNames.length
+    )
+      throw new Error(
+        "We couldn't find the source statement for this payment.",
+      );
+    const tab = window.open(
+      `/dev/questions-preview/source/${fileIndex}`,
+      "_blank",
+    );
+    if (!tab)
+      throw new Error(
+        "Your browser blocked the new tab. Allow pop-ups and try again.",
+      );
+    tab.opener = null;
+  };
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-6">
       <div className="rounded-xl border border-border bg-secondary p-4 text-sm">
         <strong>Questions design preview</strong>
         <p className="mt-1 text-muted-foreground">
           Fictional sample costs and statement payments. Open a merchant’s
-          payments, untick an item, and watch the totals update. Changes stay in
-          this browser tab; reload to reset them.
+          payments, open a source statement in a new tab, or untick an item to
+          see the totals update. Changes stay in this browser tab; reload to
+          reset them.
         </p>
       </div>
-      <ExpenseFormPage
-        ownership={{ kind: "token", token: "preview-only" }}
-        form={form}
-        ledgerRows={ledgerRows}
-        presentation="review"
-        manualVanEligible={manualVanEligible(
-          [van],
-          methodsFromAnswers(answers),
-        )}
-        onSaveRequest={save}
-        onSaveDispositions={saveDispositions}
-      />
+      <StatementSourceProvider opener={openSourceFile} fileNames={fileNames}>
+        <ExpenseFormPage
+          ownership={{ kind: "token", token: "preview-only" }}
+          form={form}
+          ledgerRows={ledgerRows}
+          presentation="review"
+          manualVanEligible={manualVanEligible(
+            [van],
+            methodsFromAnswers(answers),
+          )}
+          onSaveRequest={save}
+          onSaveDispositions={saveDispositions}
+        />
+      </StatementSourceProvider>
     </main>
   );
 }

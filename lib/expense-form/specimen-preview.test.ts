@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   specimenPreviewProposals,
+  specimenPreviewStatementFiles,
   specimenProposals,
 } from "./specimen-fixture";
 
 describe("specimenPreviewProposals", () => {
+  it("ties each payment to the statement PDF that contains it", () => {
+    const files = specimenPreviewStatementFiles();
+    expect(files).toHaveLength(12);
+    expect(files[0]).toBe("bank/statement-01-2025-04-06-to-2025-05-05.pdf");
+    const travis = specimenPreviewProposals().find(
+      (proposal) => proposal.group.exampleDescription === "Travis Perkins",
+    );
+    expect(travis?.group.lines[0]?.sourceFileIndex).toBe(0);
+    expect(travis?.group.lines[5]?.sourceFileIndex).toBe(5);
+  });
+
   it("uses individual statement payments without changing specimen totals", () => {
     const preview = specimenPreviewProposals();
     const golden = specimenProposals();

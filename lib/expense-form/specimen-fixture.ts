@@ -26,10 +26,23 @@ interface SpecimenGroup {
   merchants: string[];
   transactionIds: string[];
   sources: {
+    file: string;
     date: string;
     description: string;
     amountMinor: number;
   }[];
+}
+
+/** The specimen bank PDFs, in the same order as each payment's source index. */
+export function specimenPreviewStatementFiles(): readonly string[] {
+  const raw = JSON.parse(
+    readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
+  ) as { groups: SpecimenGroup[] };
+  return [
+    ...new Set(
+      raw.groups.flatMap((group) => group.sources.map((source) => source.file)),
+    ),
+  ].sort();
 }
 
 /** Rich's category codes → our nine. `null` means the group produces no proposal. */
@@ -85,6 +98,7 @@ export function specimenPreviewProposals(): readonly Proposal[] {
     readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
   ) as { groups: SpecimenGroup[] };
   const groups = new Map(raw.groups.map((group) => [group.id, group]));
+  const sourceFiles = specimenPreviewStatementFiles();
   return specimenProposals().flatMap((proposal) => {
     const specimen = groups.get(proposal.group.merchantKey);
     if (!specimen) throw new Error("Specimen group is missing");
@@ -106,11 +120,17 @@ export function specimenPreviewProposals(): readonly Proposal[] {
       const sources = byMerchant.get(merchant) ?? [];
       if (sources.length === 0)
         throw new Error(`No specimen payments for ${merchant}`);
-      const lines = sources.map((source) => ({
-        date: source.date,
-        description: source.description,
-        moneyOutPence: source.amountMinor,
-      }));
+      const lines = sources.map((source) => {
+        const sourceFileIndex = sourceFiles.indexOf(source.file);
+        if (sourceFileIndex < 0)
+          throw new Error(`Missing specimen source file: ${source.file}`);
+        return {
+          date: source.date,
+          description: source.description,
+          moneyOutPence: source.amountMinor,
+          sourceFileIndex,
+        };
+      });
       return asProposal({
         group: {
           merchantKey:

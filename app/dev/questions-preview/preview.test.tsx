@@ -12,11 +12,15 @@ import {
   SPECIMEN_VAN,
   specimenAnswers,
   specimenPreviewProposals,
+  specimenPreviewStatementFiles,
 } from "@/lib/expense-form/specimen-fixture";
 import { QuestionsPreview } from "./preview";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const fileNames = specimenPreviewStatementFiles().map(
+  (file) => file.split("/").at(-1) ?? file,
+);
 
 afterEach(() => {
   cleanup();
@@ -30,6 +34,7 @@ it("recalculates the preview when a specimen payment is unticked and ticked agai
   render(
     <QuestionsPreview
       proposals={specimenPreviewProposals()}
+      fileNames={fileNames}
       initialAnswers={[
         ...specimenAnswers(),
         {
@@ -82,6 +87,7 @@ it("saves an unanswered merchant choice locally and adds its costs to the previe
   render(
     <QuestionsPreview
       proposals={specimenPreviewProposals()}
+      fileNames={fileNames}
       initialAnswers={[
         ...specimenAnswers(),
         {
@@ -108,4 +114,45 @@ it("saves an unanswered merchant choice locally and adds its costs to the previe
     ),
   );
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("opens a payment's own specimen statement in a new tab", async () => {
+  const tab = {
+    opener: {} as unknown,
+    location: { replace: vi.fn() },
+  };
+  const openTab = vi.fn(() => tab);
+  vi.stubGlobal("open", openTab);
+  render(
+    <QuestionsPreview
+      proposals={specimenPreviewProposals()}
+      fileNames={fileNames}
+      initialAnswers={[
+        ...specimenAnswers(),
+        {
+          questionId: "confirm_batch:materials-screwfix",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ]}
+      van={SPECIMEN_VAN}
+    />,
+  );
+
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: /View 12 payments from Travis Perkins/,
+    }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: "Open statement-01-2025-04-06-to-2025-05-05.pdf",
+    }),
+  );
+  expect(openTab).toHaveBeenCalledWith(
+    "/dev/questions-preview/source/0",
+    "_blank",
+  );
+  expect(tab.opener).toBeNull();
 });
