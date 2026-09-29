@@ -143,6 +143,30 @@ describe("ManualCostsControl", () => {
     });
   });
 
+  it("enables Add cost only for a complete cost within the amount limits", async () => {
+    const onSave = vi.fn(async () => true);
+    render(<ManualCostsControl {...props} onSave={onSave} />);
+    const button = screen.getByRole("button", { name: "Add cost" });
+    const name = screen.getByRole("textbox", { name: "What was it?" });
+    const amount = screen.getByRole("spinbutton", { name: "How much?" });
+
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await userEvent.type(name, "Site radio");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await userEvent.type(amount, "0");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "1000000.01");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "45.00");
+    expect(button.hasAttribute("disabled")).toBe(false);
+
+    await userEvent.click(button);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(button.hasAttribute("disabled")).toBe(true);
+  });
+
   it("changes group, sorts the register and deletes only the selected saved row", async () => {
     const onSave = vi.fn(async () => true);
     const ladder: ManualCostItem = {
@@ -198,9 +222,10 @@ describe("ManualCostsControl", () => {
       screen.getByRole("spinbutton", { name: "How much?" }),
       "0",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Add cost" }));
+    expect(
+      screen.getByRole("button", { name: "Add cost" }).hasAttribute("disabled"),
+    ).toBe(true);
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toMatch(/more than zero/i);
     await userEvent.clear(
       screen.getByRole("spinbutton", { name: "How much?" }),
     );

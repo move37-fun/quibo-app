@@ -105,6 +105,33 @@ export function ManualCostsControl({
   const hasStaleVanCosts =
     !manualVanEligible && savedItems.some((item) => item.group === "van");
 
+  function newCostError(): string | null {
+    const trimmed = label.trim();
+    const pounds = Number(amount);
+    if (!trimmed || trimmed.length > MAX_MANUAL_LABEL_LENGTH)
+      return `Enter a description of up to ${MAX_MANUAL_LABEL_LENGTH} characters.`;
+    if (!months.some((entry) => entry.value === month))
+      return "Choose a month in this tax year.";
+    if (group === "van" && !manualVanEligible)
+      return "Answer the van questions before adding a van cost here.";
+    if (
+      !/^\d+(?:\.\d{1,2})?$/.test(amount) ||
+      !Number.isFinite(pounds) ||
+      pounds <= 0
+    )
+      return "Enter a work amount of more than zero, to the nearest penny.";
+    const workPence = Math.round(pounds * 100);
+    if (
+      workPence > MAX_MANUAL_ITEM_PENCE ||
+      savedItems.length >= MAX_MANUAL_ITEMS ||
+      manualCostTotal(savedItems) + workPence > MAX_MANUAL_TOTAL_PENCE
+    )
+      return "This cost is above the amount or number we can save here.";
+    return null;
+  }
+
+  const addError = newCostError();
+
   async function save(next: readonly ManualCostItem[]): Promise<boolean> {
     if (savingRef.current) return false;
     savingRef.current = true;
@@ -134,46 +161,17 @@ export function ManualCostsControl({
   }
 
   async function add() {
-    const trimmed = label.trim();
-    const pounds = Number(amount);
-    if (!trimmed || trimmed.length > MAX_MANUAL_LABEL_LENGTH) {
-      setError(
-        `Enter a description of up to ${MAX_MANUAL_LABEL_LENGTH} characters.`,
-      );
-      return;
-    }
-    if (!months.some((entry) => entry.value === month)) {
-      setError("Choose a month in this tax year.");
-      return;
-    }
-    if (group === "van" && !manualVanEligible) {
-      setError("Answer the van questions before adding a van cost here.");
-      return;
-    }
-    if (
-      !/^\d+(?:\.\d{1,2})?$/.test(amount) ||
-      !Number.isFinite(pounds) ||
-      pounds <= 0
-    ) {
-      setError("Enter a work amount of more than zero, to the nearest penny.");
-      return;
-    }
-    const workPence = Math.round(pounds * 100);
-    if (
-      workPence > MAX_MANUAL_ITEM_PENCE ||
-      savedItems.length >= MAX_MANUAL_ITEMS ||
-      manualCostTotal(savedItems) + workPence > MAX_MANUAL_TOTAL_PENCE
-    ) {
-      setError("This cost is above the amount or number we can save here.");
+    if (addError) {
+      setError(addError);
       return;
     }
     const next: ManualCostItem = {
       id: crypto.randomUUID(),
-      label: trimmed,
+      label: label.trim(),
       group,
       category: categoryForReviewGroup(group),
       month,
-      workPence,
+      workPence: Math.round(Number(amount) * 100),
     };
     if (await save([...savedItems, next])) {
       setLabel("");
@@ -327,7 +325,7 @@ export function ManualCostsControl({
       <Button
         type="button"
         onClick={() => void add()}
-        disabled={saving || hasStaleVanCosts}
+        disabled={saving || hasStaleVanCosts || addError !== null}
       >
         Add cost
       </Button>
