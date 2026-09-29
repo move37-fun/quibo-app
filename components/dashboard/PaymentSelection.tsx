@@ -43,6 +43,8 @@ export function PaymentSelection({
   financeProvider = null,
   merchantName,
   claimConfirmed = true,
+  confirmationAnswered = false,
+  onConfirm,
   onSave,
 }: {
   rows: readonly LedgerRow[];
@@ -51,6 +53,8 @@ export function PaymentSelection({
   financeProvider?: string | null;
   merchantName?: string;
   claimConfirmed?: boolean;
+  confirmationAnswered?: boolean;
+  onConfirm?: () => Promise<boolean>;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }) {
   const router = useRouter();
@@ -59,6 +63,21 @@ export function PaymentSelection({
   );
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [confirmedLocally, setConfirmedLocally] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  async function confirmSelection() {
+    if (!onConfirm || confirmationAnswered || confirmedLocally) return;
+    setConfirming(true);
+    try {
+      if (!(await onConfirm())) throw new Error("confirm_failed");
+      setConfirmedLocally(true);
+    } catch {
+      setError("We couldn't confirm those payments. Please try again.");
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   async function saveEdits(edits: readonly DispositionEdit[]) {
     if (onSave) return onSave(edits);
@@ -92,6 +111,7 @@ export function PaymentSelection({
         ]))
       )
         throw new Error("save_failed");
+      await confirmSelection();
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -162,6 +182,7 @@ export function PaymentSelection({
         ))
       )
         throw new Error("save_failed");
+      await confirmSelection();
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -179,6 +200,12 @@ export function PaymentSelection({
   }
 
   const correctable = rows.filter((r) => r.notEditableReason === null);
+  const selectedCount = rows.filter(
+    (row) =>
+      overrides.get(row.lineKey) ?? selected(row, category, financeProvider),
+  ).length;
+  const needsConfirmation =
+    onConfirm !== undefined && !confirmationAnswered && !confirmedLocally;
 
   return (
     <div className="mt-3 space-y-2">
@@ -211,6 +238,32 @@ export function PaymentSelection({
         <p role="alert" className="text-destructive text-sm">
           {error}
         </p>
+      ) : null}
+      {needsConfirmation ? (
+        <div className="bg-muted/50 flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-3">
+          <div className="text-sm">
+            <p className="font-semibold">
+              {selectedCount === 0
+                ? "Nothing here is ticked yet."
+                : `${selectedCount} payment${selectedCount === 1 ? "" : "s"} ticked.`}
+            </p>
+            <p className="text-muted-foreground">
+              Tick anything that really was for work, then confirm.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={confirming || saving.size > 0}
+            onClick={() =>
+              void (selectedCount === 0 ? setAll(false) : confirmSelection())
+            }
+          >
+            {selectedCount === 0
+              ? "Yes, that is right"
+              : "Confirm these payments"}
+          </Button>
+        </div>
       ) : null}
       <ExpenseTable
         caption={`Payments from ${merchantName ?? "this merchant"}`}

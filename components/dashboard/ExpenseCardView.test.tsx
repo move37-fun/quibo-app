@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -653,7 +654,9 @@ describe("ExpenseCardView", () => {
         card={card}
         values={seededValues(card)}
         onChange={noop}
-        onSave={(draft) => saved.push(draft)}
+        onSave={(draft) => {
+          saved.push(draft);
+        }}
         onSavePair={noop}
       />,
     );
@@ -740,7 +743,9 @@ describe("ExpenseCardView", () => {
         card={card}
         values={seededValues(card)}
         onChange={noop}
-        onSave={(draft) => saved.push(draft)}
+        onSave={(draft) => {
+          saved.push(draft);
+        }}
         onSavePair={noop}
       />,
     );
@@ -2580,6 +2585,69 @@ describe("linked amount after excluding a merchant payment", () => {
       />,
     );
     expect(amount.value).toBe("1.01");
+  });
+});
+
+describe("payment-by-payment merchant decisions", () => {
+  it("uses travel payment ticks instead of a merchant Yes/No choice", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "premier inn",
+            exampleDescription: "Premier Inn",
+            totalPence: 8_200,
+            lines: [
+              {
+                date: "2025-05-24",
+                description: "PREMIER INN BIRMINGHAM",
+                moneyOutPence: 8_200,
+              },
+            ],
+          },
+          outcome: {
+            kind: "proposed",
+            category: "travel_and_subsistence",
+            confidence: "high",
+            reason: "Hotel stay.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "premier inn");
+    expect(card?.presentationCategory).toBe("accommodation");
+    if (!card) return;
+    const onSave = vi.fn(async () => true);
+    render(
+      <Collapsible>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          compact
+          paymentSelection
+          ownership={{ kind: "token", token: "tok" }}
+          ledgerRows={[selectedPayment("premier inn", null, "stay-1")]}
+          onSaveDispositions={async () => true}
+        />
+      </Collapsible>,
+    );
+
+    expect(screen.queryByRole("radio", { name: /Yes|No/ })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /View 1 payment/ }),
+    );
+    expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      ),
+    );
   });
 });
 

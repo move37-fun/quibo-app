@@ -124,7 +124,7 @@ export interface ExpenseCardViewProps {
   /** Record a field's value locally (or clear it, on `null`). Never saves. */
   onChange: (fieldId: string, value: CardAnswerValue | null) => void;
   /** Persist one field's answer. The caller owns the POST and the refresh. */
-  onSave: (draft: AnswerDraft) => void;
+  onSave: (draft: AnswerDraft) => void | Promise<boolean>;
   /**
    * Persist a group's confirmation AND its work amount as ONE request — the
    * only pair `POST /api/dashboard/answers` accepts.
@@ -212,6 +212,8 @@ function GroupLedgerDisclosure({
   excludableCategory,
   financeProvider,
   counted,
+  confirmationAnswered,
+  onConfirm,
   inline = false,
 }: {
   group: MerchantGroup;
@@ -240,6 +242,8 @@ function GroupLedgerDisclosure({
   excludableCategory?: ExpenseCategoryId;
   financeProvider?: string | null;
   counted: boolean;
+  confirmationAnswered?: boolean;
+  onConfirm?: () => Promise<boolean>;
   /** The merchant row itself owns the payment disclosure in review mode. */
   inline?: boolean;
 }) {
@@ -256,6 +260,8 @@ function GroupLedgerDisclosure({
         category={paymentCategory}
         merchantName={group.exampleDescription}
         claimConfirmed={counted}
+        confirmationAnswered={confirmationAnswered}
+        onConfirm={onConfirm}
         financeProvider={financeProvider}
         ownership={ownership}
         onSave={onSaveDispositions}
@@ -2217,8 +2223,29 @@ export function ExpenseCardView({
   compact = false,
   paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
+  const usePaymentDecision =
+    compact &&
+    paymentSelection &&
+    ownership !== undefined &&
+    (card.presentationCategory === "travel" ||
+      card.presentationCategory === "subsistence" ||
+      card.presentationCategory === "accommodation") &&
+    card.groups.length === 1 &&
+    card.groups[0].lines.length > 0 &&
+    ledgerRows.some(
+      (row) =>
+        row.merchantKey === card.groups[0].merchantKey &&
+        row.notEditableReason === null,
+    );
   const visible = visibleCardFields(card.fields, values).filter((field) => {
     if (manualCostsControl && field.control === "item_amount_rows")
+      return false;
+    if (
+      usePaymentDecision &&
+      field.control === "choice" &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"))
+    )
       return false;
     if (
       compact &&
@@ -2253,6 +2280,10 @@ export function ExpenseCardView({
       (field.questionId?.startsWith("confirm_batch:") ||
         field.questionId?.startsWith("confirm_group:")),
   );
+  const paymentConfirmQuestionId = confirmField?.questionId;
+  const paymentConfirmValue = confirmField
+    ? values.get(confirmField.id)
+    : null;
   const canChangeMerchantCategory =
     compact &&
     confirmField !== undefined &&
@@ -2261,7 +2292,7 @@ export function ExpenseCardView({
     card.merchants.length === 1;
   const [selectedCategory, setSelectedCategory] = useState(card.claimCategory);
   const saveWithCategory = (draft: AnswerDraft) => {
-    onSave(
+    return onSave(
       canChangeMerchantCategory &&
         (draft.kind === "confirm_batch" || draft.kind === "confirm_group")
         ? { ...draft, category: selectedCategory }
@@ -2311,6 +2342,20 @@ export function ExpenseCardView({
       onSaveDispositions={onSaveDispositions}
       financeProvider={financeProvider}
       counted={card.status === "ready_for_draft"}
+      confirmationAnswered={
+        paymentConfirmValue?.kind === "choice" &&
+        paymentConfirmValue.value === "yes"
+      }
+      onConfirm={
+        usePaymentDecision && paymentConfirmQuestionId
+          ? async () =>
+              (await Promise.resolve(
+                saveWithCategory(
+                  confirmAnswerDraft(card, paymentConfirmQuestionId, "yes"),
+                ),
+              )) !== false
+          : undefined
+      }
       inline={compact}
       paymentCategory={
         paymentSelection &&

@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,45 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("confirms an unanswered travel merchant when a payment is ticked", async () => {
+    const onConfirm = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered={false}
+        onConfirm={onConfirm}
+        onSave={async () => true}
+      />,
+    );
+
+    expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Nothing here is ticked yet.")).toBeNull();
+  });
+
+  it("can confirm that an unanswered travel merchant has no work payments", async () => {
+    const onConfirm = vi.fn(async () => true);
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered={false}
+        onConfirm={onConfirm}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Yes, that is right" }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({ category: null }),
+    ]);
+  });
+
   it("shows counted money within the amount column as the payment tick changes", () => {
     render(
       <PaymentSelection
