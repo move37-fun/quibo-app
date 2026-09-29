@@ -292,17 +292,19 @@ export function CategoryCardGroup({
             className="size-4 transition-transform group-data-[panel-open]:rotate-180"
           />
         </CollapsibleTrigger>
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 font-medium">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1 py-3 pr-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <span className="min-w-0">
-            <span className="block break-words">{title}</span>
+            <span className="block text-lg font-semibold leading-snug break-words">
+              {title}
+            </span>
           </span>
           {/* The money carries its own weight rather than sitting third in a
               muted run-on line: on a phone that line wrapped, and the figure a
               subbie is looking for read as the least important thing in it. */}
-          <span className="flex shrink-0 flex-col items-end leading-tight">
+          <span className="flex min-w-0 flex-col items-start leading-tight sm:items-end">
             <span
               data-slot="category-total"
-              className="text-foreground text-sm font-semibold tabular-nums"
+              className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
             >
               {reviewGroupId
                 ? `${formatPence(counted)} counted`
@@ -477,10 +479,18 @@ function MerchantSection({
                 />
               </CollapsibleTrigger>
             )}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div
+              className={
+                review
+                  ? "flex min-w-0 flex-col items-start gap-1"
+                  : "flex min-w-0 flex-wrap items-center gap-2"
+              }
+            >
               <span
                 className={
-                  review ? "min-w-0 font-medium break-words" : "truncate"
+                  review
+                    ? "min-w-0 text-base font-semibold leading-snug break-words"
+                    : "truncate font-medium"
                 }
               >
                 {name}
@@ -518,13 +528,19 @@ function MerchantSection({
               )}
             </div>
           </div>
-          <span className="text-muted-foreground shrink-0 text-left tabular-nums sm:text-right">
+          <span
+            className={
+              review
+                ? "min-w-0 text-left tabular-nums sm:shrink-0 sm:text-right"
+                : "text-muted-foreground shrink-0 text-left tabular-nums sm:text-right"
+            }
+          >
             {review ? (
               <>
-                <span className="block">
+                <span className="text-muted-foreground block text-sm font-medium">
                   {formatPence(card.statementTotalPence)} found
                 </span>
-                <span className="block font-medium text-foreground">
+                <span className="text-foreground block text-base font-semibold leading-snug">
                   {formatPence(card.claimablePence ?? 0)} counted
                 </span>
               </>
