@@ -23,7 +23,7 @@ export function ExpenseTable({
 }) {
   return (
     <div className="border-border max-w-full overflow-hidden rounded-xl border bg-card">
-      <Table className="min-w-[42rem] table-fixed text-[13.5px]">
+      <Table className="min-w-[36rem] table-fixed text-[13.5px]">
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader className="bg-muted/60">
           <TableRow className="hover:bg-transparent">
@@ -41,9 +41,6 @@ export function ExpenseTable({
             </TableHead>
             <TableHead className="w-24 px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
               Amount
-            </TableHead>
-            <TableHead className="w-24 px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
-              Counted
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -118,17 +115,21 @@ export function ExpenseTableRow({
         </div>
       </TableCell>
       <TableCell className="px-2 py-2 text-right align-top tabular-nums">
-        {formatPence(amountPence)}
-      </TableCell>
-      <TableCell
-        className={cn(
-          "px-2 py-2 text-right align-top font-medium tabular-nums",
-          leftOut
-            ? "text-muted-foreground"
-            : "text-[color:color-mix(in_srgb,var(--success)_65%,var(--foreground))]",
-        )}
-      >
-        {formatPence(countedPence)}
+        <div className="flex flex-col items-end gap-0.5 leading-tight">
+          <span className="font-medium text-foreground">
+            {formatPence(amountPence)}
+          </span>
+          <span
+            className={cn(
+              "text-xs",
+              leftOut
+                ? "text-muted-foreground"
+                : "font-medium text-[color:color-mix(in_srgb,var(--success)_65%,var(--foreground))]",
+            )}
+          >
+            {formatPence(countedPence)} counted
+          </span>
+        </div>
       </TableCell>
     </TableRow>
   );

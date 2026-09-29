@@ -67,12 +67,11 @@ describe("TransactionLedger", () => {
       />,
     );
     const table = screen.getByRole("table", { name: "Payments from Screwfix" });
-    expect(
-      within(table).getByRole("columnheader", { name: "Counted" }),
-    ).toBeTruthy();
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(5);
     const cells = within(table).getAllByRole("cell");
-    expect(cells[4].textContent).toBe("£48.20");
-    expect(cells[5].textContent).toBe("£28.92");
+    expect(cells).toHaveLength(5);
+    expect(within(cells[4]).getByText("£48.20")).toBeTruthy();
+    expect(within(cells[4]).getByText("£28.92 counted")).toBeTruthy();
     expect(
       screen.getByRole("combobox", { name: /^Select category for / }),
     ).toBeTruthy();

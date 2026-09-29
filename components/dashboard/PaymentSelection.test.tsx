@@ -31,7 +31,7 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
-  it("shows an expense table whose counted column follows the payment tick", () => {
+  it("shows counted money within the amount column as the payment tick changes", () => {
     render(
       <PaymentSelection
         rows={[row({ category: null, source: "suggested" })]}
@@ -52,15 +52,15 @@ describe("PaymentSelection private-use guidance", () => {
       "As printed on your statement",
       "Source",
       "Amount",
-      "Counted",
     ]);
     const cells = within(table).getAllByRole("cell");
+    expect(cells).toHaveLength(5);
     expect(cells[1].textContent).toBe("12 Aug 25");
-    expect(cells[4].textContent).toBe("£42.00");
-    expect(cells[5].textContent).toBe("£0.00");
+    expect(within(cells[4]).getByText("£42.00")).toBeTruthy();
+    expect(within(cells[4]).getByText("£0.00 counted")).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText(/Count Work payment/));
-    expect(cells[5].textContent).toBe("£42.00");
+    expect(within(cells[4]).getByText("£42.00 counted")).toBeTruthy();
   });
 
   it("does not label a ticked payment as counted before its merchant is confirmed", () => {
@@ -72,7 +72,9 @@ describe("PaymentSelection private-use guidance", () => {
         ownership={{ kind: "token", token: "tok" }}
       />,
     );
-    expect(screen.getAllByRole("cell")[5].textContent).toBe("£0.00");
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£0.00 counted"),
+    ).toBeTruthy();
   });
 
   it("restores the merchant work share when a previously excluded van payment is ticked", async () => {
@@ -89,7 +91,9 @@ describe("PaymentSelection private-use guidance", () => {
     );
 
     fireEvent.click(screen.getByLabelText(/Count Work payment/));
-    expect(screen.getAllByRole("cell")[5].textContent).toBe("£33.60");
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£33.60 counted"),
+    ).toBeTruthy();
     expect(onSave).toHaveBeenCalledWith([
       expect.objectContaining({
         category: "motor_and_fuel",

@@ -49,7 +49,7 @@ const stubFetch = (ok: boolean) => {
 };
 
 describe("PaymentInclusion", () => {
-  it("shows the reference expense columns and updates the counted amount when unticked", () => {
+  it("shows counted money within the amount column and updates it when unticked", () => {
     render(
       <PaymentInclusion
         rows={[row({ workUsePercent: 60, groupWorkUsePercent: 60 })]}
@@ -61,14 +61,13 @@ describe("PaymentInclusion", () => {
 
     const table = screen.getByRole("table");
     const cells = within(table).getAllByRole("cell");
-    expect(
-      within(table).getByRole("columnheader", { name: "Counted" }),
-    ).toBeTruthy();
-    expect(cells[4].textContent).toBe("£48.20");
-    expect(cells[5].textContent).toBe("£28.92");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(5);
+    expect(cells).toHaveLength(5);
+    expect(within(cells[4]).getByText("£48.20")).toBeTruthy();
+    expect(within(cells[4]).getByText("£28.92 counted")).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText(/Count SCREWFIX 402/));
-    expect(cells[5].textContent).toBe("£0.00");
+    expect(within(cells[4]).getByText("£0.00 counted")).toBeTruthy();
   });
 
   it("shows zero counted while the merchant's work answer is still missing", () => {
@@ -80,7 +79,9 @@ describe("PaymentInclusion", () => {
         ownership={TOKEN_OWNERSHIP}
       />,
     );
-    expect(screen.getAllByRole("cell")[5].textContent).toBe("£0.00");
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£0.00 counted"),
+    ).toBeTruthy();
   });
 
   it("starts CHECKED from the row's own category — mounting must never itself shrink an accepted claim", () => {
