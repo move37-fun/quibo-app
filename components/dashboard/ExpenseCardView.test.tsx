@@ -1047,6 +1047,19 @@ describe("ExpenseCardView", () => {
   // ── Task 19: accountancy's "Both"/"Personal tax return" must not read as
   // the generic "some"/"none" ────────────────────────────────────────────────
   describe("the accountancy card's some/none choices", () => {
+    it("shows work-use radios from all work through some work to all personal", () => {
+      render(
+        <Harness card={accountancyCard()} onSave={noop} onSavePair={noop} />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      expect(within(service).getAllByRole("radio")).toEqual(
+        ["All work", "Some work", "All personal"].map((name) =>
+          within(service).getByRole("radio", { name }),
+        ),
+      );
+    });
+
     /**
      * ⚠️ THE OVER-CLAIM THIS TEST GUARDS. Before the fix, `choiceAnswerDraft`
      * tested the raw literal `"some"` — never true for accountancy's "Both"

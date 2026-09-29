@@ -154,3 +154,7 @@ Gabriel pointed out that selecting All work should remove the percentage input. 
 ## 29 Sep 2026: Merchant category dropdown omitted review groups
 
 Gabriel asked to select every available category and keep Food separate from Travel as in the approved HTML. The merchant dropdown listed only five generic tax categories, while the review page had nine cost groups. It now draws from the review groups. Food and Travel retain separate on-screen identities in the saved confirmation while sharing the signed-off tax category; Use of home remains outside transaction routing because it uses declared hours. Category changes now preserve or re-ask the relevant work percentage and payment ticks. Moving into Food or Travel clears old bulk selections and keeps the card outstanding until the customer confirms its individual payments, including when switching between those two groups. Focused component, domain and route tests and a live browser check cover the menu, Food movement and payment selection.
+
+## 29 Sep 2026: Accountancy radio choices appeared out of sequence
+
+Gabriel asked for the work-use choices to read left to right as All work, Some work, All personal. The generic and phone cards already did; accountancy retained All work, All personal, Some work because its distinct stored values had been listed in that order. The accountancy options now follow the same visible sequence without changing their stored meanings. A rendered-card test checks the radio order.

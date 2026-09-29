@@ -70,11 +70,11 @@ describe("form copy", () => {
     expect(CHOICE_OPTIONS.paymentWorkUse).toHaveLength(2);
   });
 
-  it("uses the same work-use labels for accountancy decisions", () => {
+  it("orders accountancy work-use choices from all work to all personal", () => {
     expect(CHOICE_OPTIONS.accountancyService).toEqual([
       { value: "business_accounts", label: "All work" },
-      { value: "personal_tax_return", label: "All personal" },
       { value: "both", label: "Some work" },
+      { value: "personal_tax_return", label: "All personal" },
     ]);
   });
 
