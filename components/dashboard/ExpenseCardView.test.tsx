@@ -1075,7 +1075,7 @@ describe("ExpenseCardView", () => {
 
       const service = screen.getByLabelText("What did the accountant do?");
       await userEvent.click(
-        within(service).getByRole("radio", { name: "Both" }),
+        within(service).getByRole("radio", { name: "Some work" }),
       );
 
       expect(onSave).not.toHaveBeenCalled();
@@ -1131,7 +1131,7 @@ describe("ExpenseCardView", () => {
 
       const service = screen.getByLabelText("What did the accountant do?");
       await userEvent.click(
-        within(service).getByRole("radio", { name: "Personal tax return" }),
+        within(service).getByRole("radio", { name: "All personal" }),
       );
 
       expect(onSavePair).not.toHaveBeenCalled();
@@ -1415,13 +1415,13 @@ describe("ExpenseCardView", () => {
       const service = screen.getByLabelText("What did the accountant do?");
       expect(
         within(service)
-          .getByRole("radio", { name: "Both" })
+          .getByRole("radio", { name: "Some work" })
           .getAttribute("aria-checked"),
       ).toBe("true");
 
       await userEvent.click(
         within(service).getByRole("radio", {
-          name: "Business accounts / bookkeeping",
+          name: "All work",
         }),
       );
 
@@ -1906,7 +1906,9 @@ describe("an accountancy fee the box cannot use", () => {
       />,
     );
     const service = screen.getByLabelText("What did the accountant do?");
-    await userEvent.click(within(service).getByRole("radio", { name: "Both" }));
+    await userEvent.click(
+      within(service).getByRole("radio", { name: "Some work" }),
+    );
     return (await screen.findByLabelText(
       ACCOUNTANCY_FEE_BOX,
     )) as HTMLInputElement;

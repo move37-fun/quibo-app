@@ -1226,8 +1226,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           help: "Select each work payment below. Any payment you leave unticked stays out of your claim.",
           when: null,
           options: [
-            { value: "yes", label: "Yes" },
-            { value: "no", label: "No" },
+            { value: "yes", label: "Van" },
+            { value: "no", label: "Other" },
           ],
           answer:
             answer?.kind === "confirm_batch" || answer?.kind === "confirm_group"

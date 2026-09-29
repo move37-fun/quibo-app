@@ -70,6 +70,14 @@ describe("form copy", () => {
     expect(CHOICE_OPTIONS.paymentWorkUse).toHaveLength(2);
   });
 
+  it("uses the same work-use labels for accountancy decisions", () => {
+    expect(CHOICE_OPTIONS.accountancyService).toEqual([
+      { value: "business_accounts", label: "All work" },
+      { value: "personal_tax_return", label: "All personal" },
+      { value: "both", label: "Some work" },
+    ]);
+  });
+
   it("does not offer a Not sure yet choice on the Questions cards", () => {
     for (const options of Object.values(CHOICE_OPTIONS)) {
       expect(options.map((option) => option.label)).not.toContain(

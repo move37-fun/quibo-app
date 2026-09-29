@@ -535,6 +535,26 @@ describe("buildExpenseForm", () => {
     expect(card?.askedBelow).toBe(true);
   });
 
+  it("labels a van merchant's decision Van or Other", () => {
+    const vehicleId = "11111111-2222-3333-4444-555555555555";
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 8_000)],
+      answers: [],
+      knownVehicles: [{ id: vehicleId, kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const vanCard = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    const merchantChoice = vanCard?.fields.find((field) =>
+      field.id.startsWith("motor_confirm:"),
+    );
+    expect(merchantChoice?.options).toEqual([
+      { value: "yes", label: "Van" },
+      { value: "no", label: "Other" },
+    ]);
+  });
+
   // ⚠️ THE STRUCTURAL HALF OF THE SAME STUCK CASE. A phone card used to carry
   // ONE field, the work-use percentage, writing `apportionment:<key>` — while
   // the question actually holding it open is the group's CONFIRMATION, which

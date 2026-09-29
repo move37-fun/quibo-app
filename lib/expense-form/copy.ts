@@ -283,9 +283,9 @@ export const CHOICE_OPTIONS = {
     { value: "none", label: "All personal" },
   ],
   accountancyService: [
-    { value: "business_accounts", label: "Business accounts / bookkeeping" },
-    { value: "personal_tax_return", label: "Personal tax return" },
-    { value: "both", label: "Both" },
+    { value: "business_accounts", label: "All work" },
+    { value: "personal_tax_return", label: "All personal" },
+    { value: "both", label: "Some work" },
   ],
   /**
    * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
