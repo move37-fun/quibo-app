@@ -66,6 +66,7 @@ export default async function QuestionsPreviewPage({
       fileNames={specimenPreviewStatementFiles().map(
         (file) => file.split("/").at(-1) ?? file,
       )}
+      fileFamilies={specimenPreviewStatementFiles().map(() => "bank" as const)}
       van={SPECIMEN_VAN}
     />
   );

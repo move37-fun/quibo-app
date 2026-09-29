@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -55,6 +56,13 @@ const StatementOpenerContext = createContext<StatementOpener | null>(null);
  * states unrepresentable and the other a lie.
  */
 const StatementNamesContext = createContext<readonly string[]>([]);
+const StatementFamiliesContext = createContext<
+  readonly (StatementSourceType | null)[]
+>([]);
+
+export function useStatementFileFamilies(): readonly (StatementSourceType | null)[] {
+  return useContext(StatementFamiliesContext);
+}
 
 /** The page's opener, or null when there is no document to open. */
 export function useStatementOpener(): StatementOpener | null {
@@ -81,16 +89,20 @@ export function useStatementName(fileIndex: number | null): string | null {
 export function StatementSourceProvider({
   opener,
   fileNames,
+  fileFamilies = [],
   children,
 }: {
   opener: StatementOpener | null;
   fileNames: readonly string[];
+  fileFamilies?: readonly (StatementSourceType | null)[];
   children: ReactNode;
 }) {
   return (
     <StatementOpenerContext.Provider value={opener}>
       <StatementNamesContext.Provider value={fileNames}>
-        {children}
+        <StatementFamiliesContext.Provider value={fileFamilies}>
+          {children}
+        </StatementFamiliesContext.Provider>
       </StatementNamesContext.Provider>
     </StatementOpenerContext.Provider>
   );
@@ -100,6 +112,7 @@ export function StatementOpenerProvider({
   ownership,
   batchId,
   fileNames = [],
+  fileFamilies = [],
   children,
 }: {
   /**
@@ -126,6 +139,7 @@ export function StatementOpenerProvider({
    * fall back to the word "Statement".
    */
   fileNames?: readonly string[];
+  fileFamilies?: readonly (StatementSourceType | null)[];
   children: ReactNode;
 }) {
   const opener = useMemo<StatementOpener | null>(() => {
@@ -178,7 +192,11 @@ export function StatementOpenerProvider({
   }, [ownership, batchId]);
 
   return (
-    <StatementSourceProvider opener={opener} fileNames={fileNames}>
+    <StatementSourceProvider
+      opener={opener}
+      fileNames={fileNames}
+      fileFamilies={fileFamilies}
+    >
       {children}
     </StatementSourceProvider>
   );

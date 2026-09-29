@@ -353,6 +353,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      fileFamilies: ["bank"],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -393,6 +394,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      fileFamilies: ["bank"],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -715,6 +717,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      fileFamilies: ["bank"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -746,6 +749,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      fileFamilies: ["bank"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -787,6 +791,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      fileFamilies: ["bank"],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });

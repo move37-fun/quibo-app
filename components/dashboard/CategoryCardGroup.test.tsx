@@ -22,6 +22,7 @@ import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { CategoryCardGroup } from "./CategoryCardGroup";
+import { StatementSourceProvider } from "./StatementOpener";
 
 // A stub proof of case ownership — the group only threads this straight
 // through to the unmodified ExpenseCardView, never reads it itself.
@@ -169,6 +170,58 @@ function renderGroup(
 }
 
 describe("CategoryCardGroup", () => {
+  it("shows Bank and Card from source metadata and neutral Statement for unknown sources", () => {
+    const cards = twoSameCategoryCards().map((card, index) => ({
+      ...card,
+      groups: card.groups.map((group) => ({
+        ...group,
+        lines: group.lines.map((line) => ({ ...line, sourceFileIndex: index })),
+      })),
+    }));
+    render(
+      <StatementSourceProvider
+        opener={null}
+        fileNames={["card-named.pdf", "plain.pdf"]}
+        fileFamilies={["bank", "credit_card"]}
+      >
+        <CategoryCardGroup
+          title="Materials"
+          cards={cards}
+          reviewGroupId="materials"
+          valuesFor={() => new Map<string, CardAnswerValue>()}
+          onChange={() => {}}
+          onSave={() => {}}
+          onSavePair={() => {}}
+          ownership={OWNERSHIP}
+        />
+      </StatementSourceProvider>,
+    );
+    expect(screen.getByText("Bank").getAttribute("data-slot")).toBe("badge");
+    expect(screen.getByText("Card").getAttribute("data-slot")).toBe("badge");
+    expect(screen.queryByText("Statement")).toBeNull();
+    cleanup();
+    render(
+      <StatementSourceProvider
+        opener={null}
+        fileNames={["card-named.pdf"]}
+        fileFamilies={[null]}
+      >
+        <CategoryCardGroup
+          title="Materials"
+          cards={[cards[0]]}
+          reviewGroupId="materials"
+          valuesFor={() => new Map<string, CardAnswerValue>()}
+          onChange={() => {}}
+          onSave={() => {}}
+          onSavePair={() => {}}
+          ownership={OWNERSHIP}
+        />
+      </StatementSourceProvider>,
+    );
+    expect(screen.getByText("Statement")).toBeTruthy();
+    expect(screen.queryByText("Card")).toBeNull();
+  });
+
   it("uses distinct tinted badges for source, counted, and waiting merchants", () => {
     render(
       <CategoryCardGroup

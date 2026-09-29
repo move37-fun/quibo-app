@@ -46,11 +46,13 @@ export function QuestionsPreview({
   proposals,
   initialAnswers,
   fileNames,
+  fileFamilies,
   van,
 }: {
   proposals: readonly Proposal[];
   initialAnswers: readonly Answer[];
   fileNames: readonly string[];
+  fileFamilies: readonly ("bank" | "credit_card" | null)[];
   van: Vehicle;
 }) {
   const [answers, setAnswers] = useState(initialAnswers);
@@ -138,7 +140,11 @@ export function QuestionsPreview({
           reset them.
         </p>
       </div>
-      <StatementSourceProvider opener={openSourceFile} fileNames={fileNames}>
+      <StatementSourceProvider
+        opener={openSourceFile}
+        fileNames={fileNames}
+        fileFamilies={fileFamilies}
+      >
         <ExpenseFormPage
           ownership={{ kind: "token", token: "preview-only" }}
           form={form}

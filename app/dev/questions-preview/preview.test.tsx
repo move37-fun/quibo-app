@@ -35,6 +35,7 @@ it("recalculates the preview when a specimen payment is unticked and ticked agai
     <QuestionsPreview
       proposals={specimenPreviewProposals()}
       fileNames={fileNames}
+      fileFamilies={fileNames.map(() => "bank")}
       initialAnswers={[
         ...specimenAnswers(),
         {
@@ -88,6 +89,7 @@ it("saves an unanswered merchant choice locally and adds its costs to the previe
     <QuestionsPreview
       proposals={specimenPreviewProposals()}
       fileNames={fileNames}
+      fileFamilies={fileNames.map(() => "bank")}
       initialAnswers={[
         ...specimenAnswers(),
         {
@@ -127,6 +129,7 @@ it("opens a payment's own specimen statement in a new tab", async () => {
     <QuestionsPreview
       proposals={specimenPreviewProposals()}
       fileNames={fileNames}
+      fileFamilies={fileNames.map(() => "bank")}
       initialAnswers={[
         ...specimenAnswers(),
         {

@@ -25,10 +25,12 @@ import {
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
 import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
+import { sourceFamiliesForCard } from "@/lib/expense-form/source-families";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { useStatementFileFamilies } from "./StatementOpener";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -474,6 +476,8 @@ function MerchantSection({
     merchantHeading?: React.ReactNode,
   ) => React.ReactNode;
 }) {
+  const fileFamilies = useStatementFileFamilies();
+  const sourceFamilies = sourceFamiliesForCard(card, fileFamilies);
   const [open, setOpen] = useState(
     () => flatten || (!review && card.status === "needs_answer"),
   );
@@ -508,9 +512,17 @@ function MerchantSection({
           <span>
             {paymentCount} payment{paymentCount === 1 ? "" : "s"}
           </span>
-          <Badge variant="secondary">
-            {card.groups.length > 0 ? "Statement" : "Your answers"}
-          </Badge>
+          {sourceFamilies.length > 0 ? (
+            sourceFamilies.map((family) => (
+              <Badge key={family} variant="secondary">
+                {family === "bank" ? "Bank" : "Card"}
+              </Badge>
+            ))
+          ) : (
+            <Badge variant="secondary">
+              {card.groups.length > 0 ? "Statement" : "Your answers"}
+            </Badge>
+          )}
           <Badge
             variant={
               excluded || card.exclusionReason === "declined"

@@ -140,6 +140,8 @@ export type CaseProposals =
        * with a document it did not come from.
        */
       fileNames: readonly string[];
+      /** Index-aligned typed source metadata; absent legacy values remain unknown. */
+      fileFamilies: readonly (StatementSourceType | null)[];
 
       /**
        * How many documents these questions were built from, and when they
@@ -245,6 +247,7 @@ export async function loadCaseProposals(
     lines: readonly CandidateLine[];
     fileCount: number;
     fileNames: readonly string[];
+    fileFamilies: readonly (StatementSourceType | null)[];
     uploadedAt: string;
     blockedFamilies: readonly BlockedFamily[];
   }[] = [];
@@ -383,6 +386,7 @@ export async function loadCaseProposals(
       // Index-aligned with `files` by construction, which is what
       // `sourceFileIndex` indexes into.
       fileNames: batch.files.map((f) => f.name),
+      fileFamilies: batch.files.map((f) => f.sourceType ?? null),
       uploadedAt: batch.uploadedAt,
       // Straight off the verdict already in hand for THIS batch — never a
       // second derivation, so this can never disagree with which family
@@ -422,6 +426,7 @@ export async function loadCaseProposals(
     // The batch every surviving `sourceFileIndex` is an index into.
     batchId: newest.batchId,
     fileNames: newest.fileNames,
+    fileFamilies: newest.fileFamilies,
     fileCount: contributing.reduce((total, b) => total + b.fileCount, 0),
     // ⚠️ THE NEWEST CONTRIBUTING BATCH'S. In the common case every batch was
     // posted seconds apart by one submit, so this is simply when they

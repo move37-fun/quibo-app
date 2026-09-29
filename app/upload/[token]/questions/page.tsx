@@ -513,6 +513,7 @@ export default async function TokenQuestionsPage({
               ownership={{ kind: "token", token }}
               batchId={loaded.kind === "ready" ? loaded.batchId : null}
               fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+              fileFamilies={loaded.kind === "ready" ? loaded.fileFamilies : []}
             >
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
