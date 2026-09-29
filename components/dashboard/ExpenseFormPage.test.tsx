@@ -1183,9 +1183,8 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(paymentToggle.getAttribute("aria-expanded")).toBe("false");
     await userEvent.click(paymentToggle);
     expect(paymentToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      within(excluded as HTMLElement).getByText("2026-01-01"),
-    ).toBeTruthy();
+    const table = within(excluded as HTMLElement).getByRole("table");
+    expect(within(table).getByText("1 Jan 26")).toBeTruthy();
   });
 
   it("renders excluded groups as cards with their payments, not as a bare list", async () => {

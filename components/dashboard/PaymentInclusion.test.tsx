@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
@@ -43,6 +49,40 @@ const stubFetch = (ok: boolean) => {
 };
 
 describe("PaymentInclusion", () => {
+  it("shows the reference expense columns and updates the counted amount when unticked", () => {
+    render(
+      <PaymentInclusion
+        rows={[row({ workUsePercent: 60, groupWorkUsePercent: 60 })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={async () => true}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    const cells = within(table).getAllByRole("cell");
+    expect(
+      within(table).getByRole("columnheader", { name: "Counted" }),
+    ).toBeTruthy();
+    expect(cells[4].textContent).toBe("£48.20");
+    expect(cells[5].textContent).toBe("£28.92");
+
+    fireEvent.click(screen.getByLabelText(/Count SCREWFIX 402/));
+    expect(cells[5].textContent).toBe("£0.00");
+  });
+
+  it("shows zero counted while the merchant's work answer is still missing", () => {
+    render(
+      <PaymentInclusion
+        rows={[row()]}
+        category="materials"
+        claimConfirmed={false}
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+    expect(screen.getAllByRole("cell")[5].textContent).toBe("£0.00");
+  });
+
   it("starts CHECKED from the row's own category — mounting must never itself shrink an accepted claim", () => {
     render(
       <PaymentInclusion

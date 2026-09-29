@@ -211,6 +211,7 @@ function GroupLedgerDisclosure({
   paymentCategory,
   excludableCategory,
   financeProvider,
+  counted,
   inline = false,
 }: {
   group: MerchantGroup;
@@ -238,6 +239,7 @@ function GroupLedgerDisclosure({
    */
   excludableCategory?: ExpenseCategoryId;
   financeProvider?: string | null;
+  counted: boolean;
   /** The merchant row itself owns the payment disclosure in review mode. */
   inline?: boolean;
 }) {
@@ -252,6 +254,8 @@ function GroupLedgerDisclosure({
       <PaymentSelection
         rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
         category={paymentCategory}
+        merchantName={group.exampleDescription}
+        claimConfirmed={counted}
         financeProvider={financeProvider}
         ownership={ownership}
         onSave={onSaveDispositions}
@@ -263,6 +267,8 @@ function GroupLedgerDisclosure({
       <PaymentInclusion
         rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
         category={excludableCategory}
+        merchantName={group.exampleDescription}
+        claimConfirmed={counted}
         ownership={ownership}
         onSave={onSaveDispositions}
       />
@@ -276,6 +282,9 @@ function GroupLedgerDisclosure({
       ownership={ownership}
       onSave={onSaveDispositions}
       ownerCardId={ownerCardId}
+      merchantTable={
+        inline ? { name: group.exampleDescription, counted } : undefined
+      }
     />
   );
   if (inline) return ledger;
@@ -1975,6 +1984,7 @@ export function ExpenseCardView({
       ownership={ownership}
       onSaveDispositions={onSaveDispositions}
       financeProvider={financeProvider}
+      counted={card.status === "ready_for_draft"}
       inline={compact}
       paymentCategory={
         paymentSelection &&

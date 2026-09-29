@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { PaymentSelection } from "./PaymentSelection";
@@ -25,6 +31,73 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("shows an expense table whose counted column follows the payment tick", () => {
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        onSave={async () => true}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent?.trim()),
+    ).toEqual([
+      "Select payment",
+      "Date",
+      "As printed on your statement",
+      "Source",
+      "Amount",
+      "Counted",
+    ]);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells[1].textContent).toBe("12 Aug 25");
+    expect(cells[4].textContent).toBe("£42.00");
+    expect(cells[5].textContent).toBe("£0.00");
+
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    expect(cells[5].textContent).toBe("£42.00");
+  });
+
+  it("does not label a ticked payment as counted before its merchant is confirmed", () => {
+    render(
+      <PaymentSelection
+        rows={[row()]}
+        category="motor_and_fuel"
+        claimConfirmed={false}
+        ownership={{ kind: "token", token: "tok" }}
+      />,
+    );
+    expect(screen.getAllByRole("cell")[5].textContent).toBe("£0.00");
+  });
+
+  it("restores the merchant work share when a previously excluded van payment is ticked", async () => {
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, workUsePercent: 0, groupWorkUsePercent: 80 }),
+        ]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    expect(screen.getAllByRole("cell")[5].textContent).toBe("£33.60");
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        category: "motor_and_fuel",
+        workUsePercent: 80,
+      }),
+    ]);
+  });
+
   it("does not call an excluded payment's zero work share 100% private use for the whole list", () => {
     render(
       <PaymentSelection

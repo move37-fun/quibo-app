@@ -2,13 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
-import { formatPence } from "@/lib/expense-form/copy";
 import {
   isDefaultSelectedPayment,
   isVanFinancePayment,
@@ -25,18 +28,29 @@ function selected(
   return isDefaultSelectedPayment(category, row.description, financeProvider);
 }
 
+function workShare(row: LedgerRow, category: ExpenseCategoryId): number {
+  if (category === "travel_and_subsistence") return 100;
+  return row.category === null
+    ? (row.groupWorkUsePercent ?? row.workUsePercent)
+    : row.workUsePercent;
+}
+
 /** One checkbox per bank payment; the selection is saved by stable line key. */
 export function PaymentSelection({
   rows,
   category,
   ownership,
   financeProvider = null,
+  merchantName,
+  claimConfirmed = true,
   onSave,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
   ownership: CaseOwnership;
   financeProvider?: string | null;
+  merchantName?: string;
+  claimConfirmed?: boolean;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }) {
   const router = useRouter();
@@ -69,7 +83,11 @@ export function PaymentSelection({
             merchantKey: row.merchantKey,
             category: checked ? (row.category ?? category) : null,
             workUsePercent:
-              category === "travel_and_subsistence" ? 100 : row.workUsePercent,
+              category === "travel_and_subsistence"
+                ? 100
+                : checked
+                  ? workShare(row, category)
+                  : row.workUsePercent,
           },
         ]))
       )
@@ -135,7 +153,11 @@ export function PaymentSelection({
             merchantKey: row.merchantKey,
             category: checked ? (row.category ?? category) : null,
             workUsePercent:
-              category === "travel_and_subsistence" ? 100 : row.workUsePercent,
+              category === "travel_and_subsistence"
+                ? 100
+                : checked
+                  ? workShare(row, category)
+                  : row.workUsePercent,
           })),
         ))
       )
@@ -190,11 +212,15 @@ export function PaymentSelection({
           {error}
         </p>
       ) : null}
-      <ul className="divide-border border-border divide-y overflow-hidden rounded-xl border">
+      <ExpenseTable
+        caption={`Payments from ${merchantName ?? "this merchant"}`}
+      >
         {rows.map((row) => (
           <PaymentRow
             key={row.lineKey}
             row={row}
+            category={category}
+            claimConfirmed={claimConfirmed}
             financeBadged={financeBadged(row)}
             checked={
               overrides.get(row.lineKey) ??
@@ -204,7 +230,7 @@ export function PaymentSelection({
             onToggle={(checked) => void toggle(row, checked)}
           />
         ))}
-      </ul>
+      </ExpenseTable>
       {!hasPrivateUse ? null : (
         <p className="text-muted-foreground text-xs">
           Private use is taken off work payments where a reduced work-use share
@@ -224,12 +250,16 @@ export function PaymentSelection({
  */
 function PaymentRow({
   row,
+  category,
+  claimConfirmed,
   financeBadged,
   checked,
   disabled,
   onToggle,
 }: {
   row: LedgerRow;
+  category: ExpenseCategoryId;
+  claimConfirmed: boolean;
   financeBadged: boolean;
   checked: boolean;
   disabled: boolean;
@@ -239,68 +269,74 @@ function PaymentRow({
   const statementName = useStatementName(row.sourceFileIndex);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const share = workShare(row, category);
+  const countedPence =
+    checked && claimConfirmed ? Math.round((row.amountPence * share) / 100) : 0;
 
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-3.5">
-      <Checkbox
-        id={`payment-${row.lineKey}`}
-        checked={checked}
-        disabled={disabled}
-        aria-label={`Count ${row.description} on ${row.date} as a work payment`}
-        onCheckedChange={(value) => onToggle(value === true)}
-      />
-      <label
-        htmlFor={`payment-${row.lineKey}`}
-        className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
-      >
-        <span className="min-w-0">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="block truncate font-medium">
-              {row.description}
-            </span>
-            {financeBadged ? (
-              <Badge className="shrink-0 px-1.5 py-0 text-[10px] uppercase tracking-wide">
-                Finance
-              </Badge>
+    <ExpenseTableRow
+      date={row.date}
+      amountPence={row.amountPence}
+      countedPence={countedPence}
+      selection={
+        <Checkbox
+          id={`payment-${row.lineKey}`}
+          checked={checked}
+          disabled={disabled}
+          aria-label={`Count ${row.description} on ${row.date} as a work payment`}
+          onCheckedChange={(value) => onToggle(value === true)}
+        />
+      }
+      description={
+        <label
+          htmlFor={`payment-${row.lineKey}`}
+          className="flex cursor-pointer flex-wrap items-center gap-1.5"
+        >
+          {row.description}
+          {financeBadged ? (
+            <Badge className="px-1.5 py-0 text-[10px] uppercase tracking-wide">
+              Finance
+            </Badge>
+          ) : null}
+        </label>
+      }
+      source={
+        row.sourceFileIndex !== null && openStatement ? (
+          <span>
+            <Button
+              type="button"
+              variant="subtle-link"
+              size="xs"
+              disabled={opening}
+              aria-label={statementName ? `Open ${statementName}` : undefined}
+              title={statementName ?? undefined}
+              className="w-full justify-start overflow-hidden"
+              onClick={() => {
+                setOpenError(null);
+                setOpening(true);
+                openStatement(row.sourceFileIndex ?? 0)
+                  .catch((cause: unknown) => {
+                    setOpenError(
+                      cause instanceof Error && cause.message
+                        ? cause.message
+                        : "We couldn't open that statement. Please try again.",
+                    );
+                  })
+                  .finally(() => setOpening(false));
+              }}
+            >
+              <span className="block min-w-0 truncate font-mono underline decoration-solid underline-offset-2">
+                {opening ? "Opening…" : (statementName ?? "Statement")}
+              </span>
+            </Button>
+            {openError ? (
+              <span className="mt-0.5 block text-destructive text-xs">
+                {openError}
+              </span>
             ) : null}
           </span>
-          <span className="text-muted-foreground">{row.date}</span>
-        </span>
-        <span className="shrink-0 font-medium tabular-nums">
-          {formatPence(row.amountPence)}
-        </span>
-      </label>
-      {row.sourceFileIndex !== null && openStatement ? (
-        <span className="shrink-0">
-          <Button
-            type="button"
-            variant="subtle-link"
-            size="xs"
-            disabled={opening}
-            aria-label={statementName ? `Open ${statementName}` : undefined}
-            onClick={() => {
-              setOpenError(null);
-              setOpening(true);
-              openStatement(row.sourceFileIndex ?? 0)
-                .catch((cause: unknown) => {
-                  setOpenError(
-                    cause instanceof Error && cause.message
-                      ? cause.message
-                      : "We couldn't open that statement. Please try again.",
-                  );
-                })
-                .finally(() => setOpening(false));
-            }}
-          >
-            {opening ? "Opening…" : (statementName ?? "Statement")}
-          </Button>
-          {openError ? (
-            <span className="mt-0.5 block text-destructive text-xs">
-              {openError}
-            </span>
-          ) : null}
-        </span>
-      ) : null}
-    </li>
+        ) : null
+      }
+    />
   );
 }

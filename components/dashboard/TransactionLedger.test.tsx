@@ -56,6 +56,32 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("TransactionLedger", () => {
+  it("renders the merchant disclosure as the reference expense table without changing the default ledger", () => {
+    const expense = row({ workUsePercent: 60, sourceFileIndex: null });
+    const { rerender } = render(
+      <TransactionLedger
+        rows={[expense]}
+        initialFilter={{ merchantKey: "screwfix" }}
+        merchantTable={{ name: "Screwfix", counted: true }}
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Payments from Screwfix" });
+    expect(
+      within(table).getByRole("columnheader", { name: "Counted" }),
+    ).toBeTruthy();
+    const cells = within(table).getAllByRole("cell");
+    expect(cells[4].textContent).toBe("£48.20");
+    expect(cells[5].textContent).toBe("£28.92");
+    expect(
+      screen.getByRole("combobox", { name: /^Select category for / }),
+    ).toBeTruthy();
+
+    rerender(<TransactionLedger rows={[expense]} />);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByTestId("ledger-row").tagName).toBe("LI");
+  });
+
   it("renders one row per payment with its date, narrative, amount and category", () => {
     render(
       <TransactionLedger
