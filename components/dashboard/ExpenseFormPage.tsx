@@ -45,6 +45,7 @@
  *  - "Anything else?" — always open, always last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -925,9 +926,21 @@ export function ExpenseFormPage({
           ) : null}
           {excludedCards.length ? (
             <Collapsible className="border-border bg-card rounded-2xl border p-5">
-              <CollapsibleTrigger className="font-semibold">
-                Not counted as expenses ({excludedCards.length})
-              </CollapsibleTrigger>
+              <div className="flex items-center gap-2">
+                <CollapsibleTrigger
+                  render={<Button variant="ghost" size="icon" />}
+                  className="group shrink-0"
+                  aria-label="Toggle not counted as expenses"
+                >
+                  <ChevronDown
+                    aria-hidden
+                    className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+                  />
+                </CollapsibleTrigger>
+                <h3 className="text-base font-semibold">
+                  Not counted as expenses ({excludedCards.length})
+                </h3>
+              </div>
               <CollapsibleContent className="space-y-4 pt-4">
                 <p className="text-muted-foreground text-sm">
                   If we left out a work payment, open it here and put it right.

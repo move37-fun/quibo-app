@@ -1117,6 +1117,33 @@ describe("ExpenseFormPage — excluded cards", () => {
     });
   }
 
+  it("uses a labeled chevron button to expand and collapse excluded costs in review mode", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+        presentation="review"
+      />,
+    );
+
+    const heading = screen.getByRole("heading", {
+      name: "Not counted as expenses (1)",
+    });
+    const toggle = screen.getByRole("button", {
+      name: "Toggle not counted as expenses",
+    });
+    expect(toggle.querySelector("svg.lucide-chevron-down")).not.toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(heading);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/If we left out a work payment/)).toBeTruthy();
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("renders excluded groups as cards with their payments, not as a bare list", async () => {
     const { container } = render(
       <ExpenseFormPage

@@ -122,3 +122,7 @@ Gabriel asked to remove card elevation after reviewing the previously unified `s
 ## 29 Sep 2026: Currency disappeared from filled Questions inputs
 
 Gabriel pointed out that the phone work-amount input showed `£` only as placeholder text. Entering `319.20` removed the currency cue. The Questions money fields now use a shared `CurrencyInput` built from shadcn's `InputGroup`: a visible pound sign stays beside the editable numeric value in merchant cards, added costs, and follow-up questions. Mileage, hours, counts, and percentages remain unit-specific inputs. A live browser check confirmed the pound sign persists after typing in the phone and added-cost fields at desktop and mobile widths without horizontal overflow.
+
+## 29 Sep 2026: Excluded-cost disclosure looked like a static heading
+
+Gabriel could not tell that "Not counted as expenses" was expandable because the heading text itself was the only trigger and had no disclosure icon. The review page now shows a separate shadcn icon button with a rotating chevron beside a static heading. The button has an accessible name and `aria-expanded`; a component test confirms that the heading does not toggle the section and the button opens and closes it.
