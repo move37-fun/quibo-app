@@ -167,7 +167,7 @@ describe("ManualCostsControl", () => {
     expect(button.hasAttribute("disabled")).toBe(true);
   });
 
-  it("changes group, sorts the register and deletes only the selected saved row", async () => {
+  it("keeps saved order under plain headings while moving and deleting costs", async () => {
     const onSave = vi.fn(async () => true);
     const ladder: ManualCostItem = {
       ...RADIO,
@@ -179,9 +179,23 @@ describe("ManualCostsControl", () => {
     render(
       <ManualCostsControl {...props} items={[RADIO, ladder]} onSave={onSave} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "How much" }));
-    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    const table = screen.getByRole("table");
+    const rows = within(table).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("Site radio")).toBeTruthy();
+    expect(within(rows[1]).getByText("Ladder")).toBeTruthy();
+    expect(table.querySelector("[aria-sort]")).toBeNull();
+    for (const heading of [
+      "What you added",
+      "Which group",
+      "When",
+      "How much",
+    ]) {
+      expect(
+        within(table).getByRole("columnheader", { name: heading }),
+      ).toBeTruthy();
+      expect(within(table).queryByRole("button", { name: heading })).toBeNull();
+    }
+    expect(screen.getByText("2 costs · £165.00")).toBeTruthy();
     await select("Which group Site radio belongs to", "Other work costs");
     expect(onSave).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -195,6 +209,9 @@ describe("ManualCostsControl", () => {
         ],
       }),
     );
+    expect(within(table).getAllByRole("row").slice(1)[0].textContent).toContain(
+      "Site radio",
+    );
     await userEvent.click(
       screen.getByRole("button", { name: "Delete Ladder" }),
     );
@@ -203,6 +220,7 @@ describe("ManualCostsControl", () => {
         items: [expect.objectContaining({ id: RADIO.id })],
       }),
     );
+    expect(screen.getByText("1 cost · £45.00")).toBeTruthy();
   });
 
   it("keeps attempted values and blocks another write while a save is pending", async () => {

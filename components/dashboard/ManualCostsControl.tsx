@@ -63,8 +63,6 @@ function monthsForTaxYear(
   });
 }
 
-type SortColumn = "name" | "group" | "month" | "amount";
-
 export interface ManualCostsControlProps {
   items: readonly ManualCostItem[];
   taxYear: string;
@@ -99,10 +97,6 @@ export function ManualCostsControl({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [sort, setSort] = useState<{
-    column: SortColumn;
-    direction: "asc" | "desc";
-  }>({ column: "name", direction: "asc" });
   const hasStaleVanCosts =
     !manualVanEligible && savedItems.some((item) => item.group === "van");
 
@@ -201,41 +195,6 @@ export function ManualCostsControl({
   const groupItems = REVIEW_COST_GROUPS.filter(
     (entry) => entry.id !== "van" || manualVanEligible,
   ).map((entry) => ({ value: entry.id, label: entry.label }));
-  const sorted = savedItems
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => {
-      const value = (item: ManualCostItem) =>
-        sort.column === "name"
-          ? item.label.toLowerCase()
-          : sort.column === "group"
-            ? (REVIEW_COST_GROUPS.find(
-                (entry) => entry.id === item.group,
-              )?.label.toLowerCase() ?? "")
-            : sort.column === "month"
-              ? item.month
-              : item.workPence;
-      const av = value(a.item);
-      const bv = value(b.item);
-      const order =
-        typeof av === "number" && typeof bv === "number"
-          ? av - bv
-          : String(av).localeCompare(String(bv));
-      return order === 0
-        ? a.index - b.index
-        : order * (sort.direction === "asc" ? 1 : -1);
-    })
-    .map(({ item }) => item);
-
-  function sortBy(column: SortColumn) {
-    setSort((current) => ({
-      column,
-      direction:
-        current.column === column && current.direction === "asc"
-          ? "desc"
-          : "asc",
-    }));
-  }
-
   return (
     <div className="space-y-5">
       <p className="max-w-[66ch] text-sm text-muted-foreground">
@@ -370,41 +329,17 @@ export function ManualCostsControl({
           <Table>
             <TableHeader>
               <TableRow>
-                {(
-                  [
-                    ["name", "What you added"],
-                    ["group", "Which group"],
-                    ["month", "When"],
-                    ["amount", "How much"],
-                  ] as const
-                ).map(([column, title]) => (
-                  <TableHead
-                    key={column}
-                    aria-sort={
-                      sort.column === column
-                        ? sort.direction === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => sortBy(column)}
-                    >
-                      {title}
-                    </Button>
-                  </TableHead>
-                ))}
+                <TableHead>What you added</TableHead>
+                <TableHead>Which group</TableHead>
+                <TableHead>When</TableHead>
+                <TableHead className="text-right">How much</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((item) => (
+              {savedItems.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell>
                     <Button
