@@ -73,5 +73,17 @@ describe("specimenPreviewProposals", () => {
       ["Self Assessment tax payment", 1],
       ["Parking fine", 1],
     ]);
+    expect(
+      withExcluded
+        .filter((proposal) => proposal.outcome.kind === "personal")
+        .map((proposal) => [
+          proposal.group.exampleDescription,
+          proposal.group.lines.length,
+        ]),
+    ).toEqual([
+      ["Tesco", 12],
+      ["Greggs", 4],
+      ["Subway", 1],
+    ]);
   });
 });

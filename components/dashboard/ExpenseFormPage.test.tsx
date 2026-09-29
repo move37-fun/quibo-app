@@ -1171,7 +1171,10 @@ describe("ExpenseFormPage — excluded cards", () => {
     );
     expect(categories).toHaveLength(1);
     const category = categories[0] as HTMLElement;
-    expect(within(category).getByText("Other work costs")).toBeTruthy();
+    expect(within(category).getByText("Never allowable")).toBeTruthy();
+    expect(
+      category.querySelector('[data-slot="category-description"]')?.textContent,
+    ).toMatch(/fine, a tax payment or money you drew out/);
     expect(within(category).getByText("Travis Perkins")).toBeTruthy();
 
     const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
@@ -1237,17 +1240,8 @@ describe("ExpenseFormPage — excluded cards", () => {
     });
   });
 
-  /**
-   * ⛔ THE CUSTOMER'S LITERAL FIRST SENTENCE: "If I accidentally set a group
-   * of expenses to 'All personal', they end up in 'Not counted as
-   * expenses', and there is no way to revert them." Every other test in this
-   * describe block builds a classifier-excluded card; this one is the
-   * customer's OWN decline, and it rests on a different code path end to
-   * end — `applyAnswers`' `!answer.accepted` branch, not
-   * `exclusionReasonFor`'s never_allowable/personal/unplaceable branches —
-   * so it needs its own proof rather than being inferred from the others.
-   */
-  it("puts a customer's own decline inside the excluded section, reversible with its own control", async () => {
+  /** A customer's own All personal answer must remain reversible in context. */
+  it("keeps an All personal merchant in its category with a clear zero-claim flag", () => {
     const declinedForm = buildExpenseForm({
       proposals: [
         asProposal({
@@ -1286,24 +1280,24 @@ describe("ExpenseFormPage — excluded cards", () => {
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
         form={declinedForm}
+        presentation="review"
       />,
     );
 
-    await userEvent.click(screen.getByText(/Not counted as expenses/));
-
-    const section = screen
-      .getByText(/Not counted as expenses/)
-      .closest('[data-slot="excluded-expenses"]');
-    if (!section) throw new Error("expected the excluded-expenses section");
-    // Scoped to the section: `CHOICE_OPTIONS.toolsBusinessUse` is shared with
-    // every other tools/materials or "other" card, so an unscoped query would
-    // be ambiguous the moment this section sits alongside open cards.
-    const noneForWork = within(section as HTMLElement).getByRole("radio", {
+    expect(screen.queryByText(/Not counted as expenses/)).toBeNull();
+    const category = document.querySelector('[data-slot="category-group"]');
+    if (!(category instanceof HTMLElement))
+      throw new Error("expected Materials category");
+    expect(
+      within(category).getByRole("button", { name: /Materials, 1 merchant/ }),
+    ).toBeTruthy();
+    expect(within(category).getByText("Screwfix")).toBeTruthy();
+    expect(
+      within(category).getByText("All personal · not counted"),
+    ).toBeTruthy();
+    const noneForWork = within(category).getByRole("radio", {
       name: "All personal",
     });
-    // `aria-checked`, never `.checked` — Base UI puts the role and the state
-    // on a `<span>`, so `.checked` has no runtime backing there and would
-    // pass whether or not the fix holds.
     expect(noneForWork.getAttribute("aria-checked")).toBe("true");
   });
 });
@@ -2386,17 +2380,8 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     );
   });
 
-  /**
-   * ⛔ THE TWO HALVES OF THE FLATTEN OPEN-STATE GUARD, each on a fixture that
-   * can actually tell them apart. Every other flattening fixture in this file
-   * uses a `needs_answer` card, so `flatten || card.status === "needs_answer"`
-   * is true through its second disjunct and BOTH mutations stay green. These
-   * two use a `ready_for_draft` card, where the status disjunct is false and
-   * only the `flatten` half can hold the panel open.
-   */
-  it("keeps a flattened survivor on screen when its category drops to one card", () => {
-    // Travis Perkins is `needs_answer`; Screwfix is confirmed, so ITS merchant
-    // section seeds CLOSED and its card is not mounted at first.
+  /** A decline changes the amount, not the merchant's category or row. */
+  it("keeps both merchant rows in their category when one becomes All personal", async () => {
     const confirmed = {
       questionId: "confirm_batch:screwfix",
       kind: "confirm_batch",
@@ -2422,8 +2407,11 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
         form={before}
       />,
     );
-    // The premise: it starts UNMOUNTED, behind its own closed merchant row.
+    // The answered Screwfix panel starts closed, while both merchant rows exist.
     expect(document.querySelector('[data-card-id="screwfix"]')).toBeNull();
+    expect(
+      document.querySelectorAll('[data-slot="merchant-section"]'),
+    ).toHaveLength(2);
 
     rerender(
       <ExpenseFormPage
@@ -2432,17 +2420,17 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       />,
     );
 
-    // ⛔ PRESENCE, not identity. Flattening removes the merchant trigger, so
-    // with `open={open}` instead of `open={flatten || open}` this card sits
-    // behind a closed panel with nothing left able to open it: permanently
-    // unreachable, and invisible to any `toBe` check because there is no node
-    // to compare.
+    expect(
+      document.querySelectorAll('[data-slot="merchant-section"]'),
+    ).toHaveLength(2);
+    expect(document.querySelector('[data-card-id="screwfix"]')).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Screwfix, answered/i }),
+    );
     expect(document.querySelector('[data-card-id="screwfix"]')).not.toBeNull();
   });
 
-  it("keeps a flattened card on screen when its category gains a second merchant", async () => {
-    // ONE card in tools_materials, already confirmed, so `needs_answer` is
-    // false and only `flatten` can be seeding its panel open.
+  it("keeps an answered merchant mounted when a neighbor's All personal answer is reversed", async () => {
     const declined = {
       questionId: "confirm_batch:screwfix",
       kind: "confirm_batch",
@@ -2470,13 +2458,12 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
         form={before}
       />,
     );
-    // Nothing in the category needs answering, so the CATEGORY seeds closed
-    // too. Open it the way a subbie reviewing their own work would; the
-    // merchant level below it is what this test is about.
+    // The category and merchant panels start closed because both answers are
+    // settled. Opening Travis proves the same row survives Screwfix's change.
     await openCategory(/Tools & materials/);
-    // Mounted DESPITE being answered, which is the flatten seed doing its job:
-    // its own status disjunct is false, so only `flatten` can be holding the
-    // merchant panel open.
+    await userEvent.click(
+      screen.getByRole("button", { name: /TRAVIS PERKINS, answered/i }),
+    );
     const existing = document.querySelector('[data-card-id="travis-perkins"]');
     expect(existing).not.toBeNull();
 
@@ -2487,9 +2474,7 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       />,
     );
 
-    // With the seed as `card.status === "needs_answer"` alone, this answered
-    // card's `open` would be false, so the moment a trigger appears the panel
-    // slams shut and the card the subbie was reading disappears.
+    // The category retains both rows, and the card the subbie opened stays put.
     expect(document.querySelector('[data-card-id="travis-perkins"]')).toBe(
       existing,
     );

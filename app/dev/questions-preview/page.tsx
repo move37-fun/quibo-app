@@ -5,7 +5,7 @@ import {
   specimenPreviewProposals,
   specimenPreviewStatementFiles,
 } from "@/lib/expense-form/specimen-fixture";
-import type { Answer } from "@/lib/live-questions/types";
+import { type Answer, questionId } from "@/lib/live-questions/types";
 import { QuestionsPreview } from "./preview";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,20 @@ export default async function QuestionsPreviewPage({
   });
   const initialAnswers: readonly Answer[] = [
     ...specimenAnswers(),
+    // The reference shows these AI-left-out merchants in the separate card.
+    // A saved null answer keeps the real app's customer-confirmation rule.
+    ...(excluded === "1"
+      ? proposals
+          .filter((proposal) => proposal.outcome.kind === "personal")
+          .map((proposal) => ({
+            questionId: questionId(
+              "personal_spend",
+              proposal.group.merchantKey,
+            ),
+            kind: "personal_spend" as const,
+            category: null,
+          }))
+      : []),
     // The specimen records one Materials answer; the preview separates
     // Screwfix from Travis Perkins so each merchant has its own payment list.
     {

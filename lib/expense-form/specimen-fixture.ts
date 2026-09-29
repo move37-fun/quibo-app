@@ -104,7 +104,21 @@ export function specimenPreviewProposals({
   const groups = new Map(raw.groups.map((group) => [group.id, group]));
   const sourceFiles = specimenPreviewStatementFiles();
   const previewProposals = [
-    ...specimenProposals(),
+    ...specimenProposals().map((proposal) => {
+      const specimen = groups.get(proposal.group.merchantKey);
+      // The reference's shopping and food merchants are AI-left-out examples.
+      // Only the opt-in preview changes their classifier outcome.
+      if (!includeExcluded || specimen?.category !== "food_shopping")
+        return proposal;
+      return asProposal({
+        group: proposal.group,
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Food and shopping looked personal.",
+        },
+      });
+    }),
     ...(includeExcluded
       ? raw.groups
           .filter((group) => group.category === "excluded")

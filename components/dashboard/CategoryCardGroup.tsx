@@ -86,6 +86,7 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
  */
 export interface CategoryCardGroupProps {
   title: string;
+  description?: string;
   cards: readonly ExpenseCard[];
   reviewGroupId?: ReviewCostGroupId;
   excluded?: boolean;
@@ -109,6 +110,7 @@ export interface CategoryCardGroupProps {
 
 export function CategoryCardGroup({
   title,
+  description,
   cards,
   reviewGroupId,
   excluded = false,
@@ -329,7 +331,7 @@ export function CategoryCardGroup({
         </div>
         {/* This info button must open on tap as well as hover. Base UI tooltips
             close on click and are unavailable on touch, so use its popover. */}
-        {isFood || reviewGroupId ? (
+        {!excluded && (isFood || reviewGroupId) ? (
           <Popover>
             <PopoverTrigger
               openOnHover
@@ -357,6 +359,14 @@ export function CategoryCardGroup({
         ) : null}
       </div>
       <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
+        {description ? (
+          <p
+            data-slot="category-description"
+            className="text-muted-foreground text-sm leading-relaxed"
+          >
+            {description}
+          </p>
+        ) : null}
         {cards.map((card) => (
           <MerchantSection
             key={card.id}
@@ -524,9 +534,13 @@ function MerchantSection({
                   <Badge variant={outstanding ? "secondary" : "outline"}>
                     {excluded
                       ? "Not counted"
-                      : outstanding
-                        ? "Still to sort"
-                        : "Sorted"}
+                      : card.exclusionReason === "declined"
+                        ? "All personal · not counted"
+                        : card.exclusionReason === "claimed_elsewhere"
+                          ? "Counted another way"
+                          : outstanding
+                            ? "Still to sort"
+                            : "Sorted"}
                   </Badge>
                 </span>
               ) : outstanding ? (

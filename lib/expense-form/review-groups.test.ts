@@ -66,7 +66,7 @@ describe("review groups", () => {
     });
   });
 
-  it("groups excluded merchants by cost category in reference order", () => {
+  it("keeps customer-declined merchants in their category and reserves the excluded list for AI calls", () => {
     const excluded = (item: ExpenseCard): ExpenseCard => ({
       ...item,
       status: "excluded",
@@ -74,23 +74,48 @@ describe("review groups", () => {
     });
     const form = {
       cards: [
-        excluded(card("other", "other", "other")),
-        excluded(card("materials-a", "materials", "tools_materials")),
+        {
+          ...excluded(
+            card("customer-personal", "materials", "tools_materials"),
+          ),
+          exclusionReason: "declined",
+        },
+        {
+          ...excluded(card("already-claimed", "motor_and_fuel", "vehicle")),
+          exclusionReason: "claimed_elsewhere",
+        },
+        {
+          ...excluded(card("tax", "other", "other")),
+          exclusionReason: "never_allowable",
+        },
+        {
+          ...excluded(
+            card("shopping", "travel_and_subsistence", "subsistence"),
+          ),
+          exclusionReason: "personal",
+        },
         card("included", "materials", "tools_materials"),
-        excluded(card("materials-b", "materials", "tools_materials")),
-        excluded(card("food", "travel_and_subsistence", "subsistence")),
       ],
       manualCosts: [],
     } as unknown as ExpenseForm;
 
+    expect(
+      reviewGroups(form).map((group) => ({
+        id: group.id,
+        cards: group.cards.map((item) => item.id),
+      })),
+    ).toEqual([
+      { id: "materials", cards: ["customer-personal", "included"] },
+      { id: "van", cards: ["already-claimed"] },
+    ]);
     expect(
       excludedReviewGroups(form).map((group) => ({
         id: group.id,
         cards: group.cards.map((item) => item.id),
       })),
     ).toEqual([
-      { id: "materials", cards: ["materials-a", "materials-b"] },
-      { id: "other", cards: ["other"] },
+      { id: "never_allowable", cards: ["tax"] },
+      { id: "food", cards: ["shopping"] },
     ]);
   });
 });

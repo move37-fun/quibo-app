@@ -30,6 +30,39 @@ export interface ReviewGroup {
   manualCosts: readonly ManualCostItem[];
 }
 
+export interface ExcludedReviewGroup {
+  id:
+    | "never_allowable"
+    | "food"
+    | "personal"
+    | "place_unknown"
+    | "cash_withdrawal";
+  title: string;
+  description: string;
+  cards: readonly ExpenseCard[];
+}
+
+function excludedGroupIdForCard(
+  card: ExpenseCard,
+): ExcludedReviewGroup["id"] | null {
+  if (card.status !== "excluded") return null;
+  switch (card.exclusionReason) {
+    case "personal":
+      return card.presentationCategory === "subsistence" ? "food" : "personal";
+    case "never_allowable":
+    case "place_unknown":
+    case "cash_withdrawal":
+      return card.exclusionReason;
+    default:
+      return null;
+  }
+}
+
+/** An AI-origin exclusion is distinct from a customer's own zero-work answer. */
+export function isAiExcludedCard(card: ExpenseCard): boolean {
+  return excludedGroupIdForCard(card) !== null;
+}
+
 export function reviewGroupForCard(card: ExpenseCard): ReviewCostGroupId {
   if (card.claimCategory === "travel_and_subsistence") {
     return card.presentationCategory === "subsistence"
@@ -47,26 +80,54 @@ export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {
       (card) =>
         card.id !== ALWAYS_OPEN_CARD_ID &&
         reviewGroupForCard(card) === group.id &&
-        (card.status !== "excluded" || group.id === "food"),
+        !isAiExcludedCard(card),
     ),
     manualCosts: form.manualCosts.filter((item) => item.group === group.id),
   })).filter((group) => group.cards.length > 0 || group.manualCosts.length > 0);
 }
 
-/** Excluded merchants keep the same category order, without counted manual costs. */
+/** AI-left-out merchants follow the reference's reason groups, not tax categories. */
 export function excludedReviewGroups(
   form: ExpenseForm,
-): readonly ReviewGroup[] {
-  return REVIEW_COST_GROUPS.map((group) => ({
-    id: group.id,
-    title: group.label,
-    cards: form.cards.filter(
-      (card) =>
-        card.id !== ALWAYS_OPEN_CARD_ID &&
-        card.status === "excluded" &&
-        card.presentationCategory !== "subsistence" &&
-        reviewGroupForCard(card) === group.id,
-    ),
-    manualCosts: [],
-  })).filter((group) => group.cards.length > 0);
+): readonly ExcludedReviewGroup[] {
+  const groups: readonly Omit<ExcludedReviewGroup, "cards">[] = [
+    {
+      id: "never_allowable",
+      title: "Never allowable",
+      description:
+        "We left these out because the payment mentions a fine, a tax payment or money you drew out, none of which can go on a tax return.",
+    },
+    {
+      id: "food",
+      title: "Food and shopping",
+      description:
+        "Food and supermarket shopping is usually personal spending. Check individual payments if you had a qualifying meal while working away.",
+    },
+    {
+      id: "personal",
+      title: "Other personal spending",
+      description:
+        "These looked personal, so they are not included in your work costs.",
+    },
+    {
+      id: "place_unknown",
+      title: "Could not place",
+      description:
+        "We could not tell what these payments were for from the statement alone.",
+    },
+    {
+      id: "cash_withdrawal",
+      title: "Cash withdrawals",
+      description:
+        "Taking out cash is not an expense by itself. Only the work purchases made with it can count.",
+    },
+  ];
+  return groups
+    .map((group) => ({
+      ...group,
+      cards: form.cards.filter(
+        (card) => excludedGroupIdForCard(card) === group.id,
+      ),
+    }))
+    .filter((group) => group.cards.length > 0);
 }
