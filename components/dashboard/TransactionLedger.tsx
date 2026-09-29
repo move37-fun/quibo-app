@@ -549,7 +549,7 @@ export function TransactionLedger({
   };
 
   return (
-    <div>
+    <div className={merchantTable ? "mt-3" : undefined}>
       {/* ⚠️ AN UNDO BAR, NEVER A CONFIRM DIALOG. A dialog asks a subbie to
           commit before they can see what the change did; the bar lets the row
           change at once and offers a way back. It sits ABOVE the list so it is
