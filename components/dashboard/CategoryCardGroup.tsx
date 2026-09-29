@@ -24,6 +24,7 @@ import {
   manualCostMonthLabel,
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
+import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
@@ -89,6 +90,8 @@ export interface CategoryCardGroupProps {
   description?: string;
   cards: readonly ExpenseCard[];
   reviewGroupId?: ReviewCostGroupId;
+  summary?: ReviewGroupSummary;
+  vanPurchasePence?: number;
   excluded?: boolean;
   manualCosts?: readonly ManualCostItem[];
   revealCardId?: string | null;
@@ -113,6 +116,8 @@ export function CategoryCardGroup({
   description,
   cards,
   reviewGroupId,
+  summary,
+  vanPurchasePence = 0,
   excluded = false,
   manualCosts = [],
   revealCardId = null,
@@ -141,13 +146,13 @@ export function CategoryCardGroup({
     (sum, item) => sum + item.workPence,
     0,
   );
-  const total =
+  const cardTotal =
     cards.reduce((sum, card) => sum + card.statementTotalPence, 0) +
     manualTotal;
-  const counted =
+  const cardCounted =
     cards.reduce((sum, card) => sum + (card.claimablePence ?? 0), 0) +
     manualTotal;
-  const waiting = cards.reduce(
+  const cardWaiting = cards.reduce(
     (sum, card) =>
       sum +
       (card.status === "needs_answer" || card.status === "needs_review"
@@ -155,6 +160,9 @@ export function CategoryCardGroup({
         : 0),
     0,
   );
+  const total = summary?.foundPence ?? cardTotal;
+  const counted = summary?.countedPence ?? cardCounted;
+  const waiting = summary?.waitingPence ?? cardWaiting;
   const outstanding = cards.filter(
     (card) => card.status === "needs_answer",
   ).length;
@@ -220,7 +228,11 @@ export function CategoryCardGroup({
     manualCosts.length +
     cards.reduce((n, card) => n + Math.max(1, card.merchants.length), 0);
   const merchantSummary =
-    merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
+    merchantCount === 0 && vanPurchasePence > 0
+      ? "Van bought outright"
+      : merchantCount === 1
+        ? "1 merchant"
+        : `${merchantCount} merchants`;
 
   const view = (
     card: ExpenseCard,
@@ -295,7 +307,7 @@ export function CategoryCardGroup({
             excluded
               ? `${title}, ${merchantSummary}, ${formatPence(total)} not counted`
               : reviewGroupId
-                ? `${title}, ${merchantSummary}, ${formatPence(total)} found, ${formatPence(counted)} counted, ${formatPence(waiting)} waiting`
+                ? `${title}, ${merchantSummary}, ${formatPence(counted)} counted of ${formatPence(total)} found${summary?.countedPercentLabel ? `, ${summary.countedPercentLabel}` : ""}, ${formatPence(waiting)} waiting`
                 : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
           }
         >
@@ -321,7 +333,7 @@ export function CategoryCardGroup({
               {excluded
                 ? `${formatPence(total)} not counted`
                 : reviewGroupId
-                  ? `${formatPence(counted)} counted`
+                  ? `${formatPence(counted)} counted of ${formatPence(total)} found`
                   : formatPence(total)}
             </span>
             <span
@@ -331,7 +343,7 @@ export function CategoryCardGroup({
               {excluded
                 ? `${merchantSummary} · ${formatPence(total)} found`
                 : reviewGroupId
-                  ? `${merchantSummary} · ${formatPence(total)} found${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
+                  ? `${merchantSummary}${summary?.countedPercentLabel ? ` · ${summary.countedPercentLabel}` : ""}${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
                   : `${merchantSummary} · ${statusSummary}`}
             </span>
           </span>
@@ -408,6 +420,14 @@ export function CategoryCardGroup({
             </span>
           </div>
         ))}
+        {vanPurchasePence > 0 ? (
+          <div className="border-border bg-muted/30 flex items-center justify-between gap-3 rounded-lg border px-3 py-3 text-sm">
+            <span>Van bought outright, after its work-use share</span>
+            <strong className="shrink-0 tabular-nums">
+              {formatPence(vanPurchasePence)}
+            </strong>
+          </div>
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -511,7 +511,7 @@ describe("CategoryCardGroup", () => {
     );
     expect(
       screen.getByRole("button", {
-        name: /Tools & equipment.*found.*counted.*waiting/i,
+        name: /Tools & equipment.*counted of.*found.*waiting/i,
       }),
     ).toBeTruthy();
     expect(

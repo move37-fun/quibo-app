@@ -208,6 +208,45 @@ describe("ExpenseFormPage", () => {
     expect(categoryTrigger(/Materials/)).toBeTruthy();
   });
 
+  it("keeps a changed merchant amount aligned in its heading and sidebar link", () => {
+    const initial = form();
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={initial}
+        presentation="review"
+      />,
+    );
+    const heading = () =>
+      document
+        .getElementById("review-phone_and_internet")
+        ?.querySelector('[data-slot="category-total"]')?.textContent;
+    const link = () =>
+      screen
+        .getByRole("navigation", { name: "Jump to a category" })
+        .querySelector('a[href="#review-phone_and_internet"]')?.textContent;
+    expect(heading()).toContain("£319.20 counted of £456.00 found");
+    expect(link()).toContain("£319.20 counted of £456.00 found");
+
+    const changed = {
+      ...initial,
+      cards: initial.cards.map((card) =>
+        card.presentationCategory === "phone"
+          ? { ...card, claimablePence: 15_960 }
+          : card,
+      ),
+    };
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={changed}
+        presentation="review"
+      />,
+    );
+    expect(heading()).toContain("£159.60 counted of £456.00 found");
+    expect(link()).toContain("£159.60 counted of £456.00 found");
+  });
+
   it("reveals and focuses the next unsorted merchant even when a filter hides it", async () => {
     const reviewForm = buildExpenseForm({
       proposals: twoMaterialsProposals(),
@@ -325,6 +364,11 @@ describe("ExpenseFormPage", () => {
         /Includes £2,000.00 for your van bought outright/,
       ),
     ).toBeTruthy();
+    expect(
+      document
+        .getElementById("review-van")
+        ?.querySelector('[data-slot="category-total"]')?.textContent,
+    ).toBe("£2,000.00 counted of £3,860.00 found");
   });
   it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
     const built = buildExpenseForm({

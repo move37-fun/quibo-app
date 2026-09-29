@@ -50,7 +50,11 @@ import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
-import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
+import {
+  REVIEW_COST_GROUPS,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
+import { reviewGroupSummaries } from "@/lib/expense-form/review-group-summary";
 import {
   excludedReviewGroups,
   isAiExcludedCard,
@@ -711,7 +715,19 @@ export function ExpenseFormPage({
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
 
   if (presentation === "review") {
-    const allReviewGroups = reviewGroups(form);
+    const groupSummaries = reviewGroupSummaries(form, vanPurchasePence);
+    const existingGroups = reviewGroups(form);
+    const allReviewGroups = groupSummaries.map(
+      (summary) =>
+        existingGroups.find((group) => group.id === summary.id) ?? {
+          id: summary.id,
+          title:
+            REVIEW_COST_GROUPS.find((group) => group.id === summary.id)
+              ?.label ?? summary.id,
+          cards: [],
+          manualCosts: [],
+        },
+    );
     const excludedCategories = excludedReviewGroups(form);
     const excludedCount = excludedCategories.reduce(
       (sum, group) => sum + group.cards.length,
@@ -840,6 +856,10 @@ export function ExpenseFormPage({
                     title={group.title}
                     cards={group.cards}
                     reviewGroupId={group.id}
+                    summary={groupSummaries.find(
+                      (item) => item.id === group.id,
+                    )}
+                    vanPurchasePence={group.id === "van" ? vanPurchasePence : 0}
                     manualCosts={group.manualCosts}
                     forceOpen={revealTarget?.groupId === group.id}
                     revealCardId={revealTarget?.cardId}
@@ -964,6 +984,7 @@ export function ExpenseFormPage({
         <ReviewSummaryRail
           totals={totals}
           groups={allReviewGroups}
+          groupSummaries={groupSummaries}
           onConfirm={() => {
             router.refresh();
             setPressedWithOutstanding(true);

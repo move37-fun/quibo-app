@@ -13,6 +13,7 @@ import {
   REVIEW_COST_GROUPS,
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
+import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
 import type { ReviewGroup } from "@/lib/expense-form/review-groups";
 import type {
   ReviewBand,
@@ -130,6 +131,7 @@ function BandPopover({ band }: { band: ReviewBand }) {
 export interface ReviewSummaryRailProps {
   totals: ReviewTotals;
   groups: readonly ReviewGroup[];
+  groupSummaries: readonly ReviewGroupSummary[];
   onConfirm: () => void;
   onJumpToGroup: (id: ReviewCostGroupId) => void;
   showConfirmed?: boolean;
@@ -141,6 +143,7 @@ export interface ReviewSummaryRailProps {
 export function ReviewSummaryRail({
   totals,
   groups,
+  groupSummaries,
   onConfirm,
   onJumpToGroup,
   showConfirmed = false,
@@ -240,6 +243,7 @@ export function ReviewSummaryRail({
         </p>
         <ul className="mt-4 space-y-1">
           {groups.map((group) => {
+            const summary = groupSummaries.find((item) => item.id === group.id);
             const waiting = group.cards.filter(
               (card) => card.status === "needs_answer",
             ).length;
@@ -263,17 +267,9 @@ export function ReviewSummaryRail({
                   <span className="min-w-0">
                     <span className="block font-medium">{group.title}</span>
                     <span className="text-muted-foreground block text-xs">
-                      {formatPence(
-                        group.cards.reduce(
-                          (sum, card) => sum + (card.claimablePence ?? 0),
-                          0,
-                        ) +
-                          group.manualCosts.reduce(
-                            (sum, item) => sum + item.workPence,
-                            0,
-                          ),
-                      )}{" "}
-                      counted
+                      {summary
+                        ? `${formatPence(summary.countedPence)} counted of ${formatPence(summary.foundPence)} found${summary.countedPercentLabel ? ` · ${summary.countedPercentLabel}` : ""}`
+                        : "Cost total unavailable"}
                     </span>
                   </span>
                 </a>

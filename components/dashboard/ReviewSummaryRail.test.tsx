@@ -65,6 +65,15 @@ describe("ReviewSummaryRail", () => {
         groups={[
           { id: "materials", title: "Materials", cards: [], manualCosts: [] },
         ]}
+        groupSummaries={[
+          {
+            id: "materials",
+            foundPence: 1_638_600,
+            countedPence: 1_063_920,
+            waitingPence: 561_000,
+            countedPercentLabel: "65%",
+          },
+        ]}
         onConfirm={vi.fn()}
         onJumpToGroup={vi.fn()}
       />,
@@ -115,6 +124,15 @@ describe("ReviewSummaryRail", () => {
         groups={[
           { id: "materials", title: "Materials", cards: [], manualCosts: [] },
         ]}
+        groupSummaries={[
+          {
+            id: "materials",
+            foundPence: 0,
+            countedPence: 0,
+            waitingPence: 0,
+            countedPercentLabel: null,
+          },
+        ]}
         onConfirm={vi.fn()}
         onJumpToGroup={onJumpToGroup}
         runnerQuestionCount={2}
@@ -147,6 +165,7 @@ describe("ReviewSummaryRail", () => {
         bands: [],
       } as ReviewTotals,
       groups: [],
+      groupSummaries: [],
       onConfirm,
       onJumpToGroup: vi.fn(),
     };
