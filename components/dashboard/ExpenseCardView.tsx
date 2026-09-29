@@ -13,9 +13,9 @@
  * one place that POSTs and calls `router.refresh()`.
  *
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
- * rule); nothing here needs it directly since every control below is a plain
- * shadcn primitive.
+ * rule); the payment disclosure uses it to render a shadcn Button.
  */
+import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -176,6 +176,8 @@ export interface ExpenseCardViewProps {
   manualCostsControl?: ReactNode;
   /** Use the merchant row above as the header in the reference review. */
   compact?: boolean;
+  /** Controlled by the merchant section's shadcn Collapsible. */
+  paymentDisclosureOpen?: boolean;
 }
 
 /**
@@ -1898,6 +1900,7 @@ export function ExpenseCardView({
   financeProvider = null,
   manualCostsControl,
   compact = false,
+  paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values).filter(
     (field) => !(manualCostsControl && field.control === "item_amount_rows"),
@@ -1985,6 +1988,12 @@ export function ExpenseCardView({
       ownerCardId={visible.length === 0 ? undefined : card.id}
     />
   ));
+  const paymentCount = card.groups.reduce(
+    (sum, group) => sum + group.lines.length,
+    0,
+  );
+  const merchantName =
+    card.merchants.length === 1 ? card.merchants[0] : card.title;
 
   return (
     <Card
@@ -2098,10 +2107,28 @@ export function ExpenseCardView({
         ) : (
           answerFields
         )}
-        {compact && card.groups.length > 0 ? (
-          <CollapsibleContent className="border-border border-t pt-4">
-            <div className="flex flex-col gap-4">{paymentDetails}</div>
-          </CollapsibleContent>
+        {compact && paymentCount > 0 ? (
+          <>
+            {/* Keep answers visible; this shadcn trigger controls only the
+                payment list immediately below it. */}
+            <CollapsibleTrigger
+              render={<Button variant="outline" size="lg" />}
+              className="group h-auto min-h-9 w-full justify-between py-2 text-left whitespace-normal"
+              data-merchant-trigger={card.id}
+            >
+              <span>
+                {paymentDisclosureOpen ? "Hide" : "View"} {paymentCount} payment
+                {paymentCount === 1 ? "" : "s"} from {merchantName}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+              />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="border-border border-t pt-4">
+              <div className="flex flex-col gap-4">{paymentDetails}</div>
+            </CollapsibleContent>
+          </>
         ) : null}
       </CardContent>
       {compact ? null : (

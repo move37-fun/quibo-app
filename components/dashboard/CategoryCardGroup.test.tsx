@@ -198,8 +198,18 @@ describe("CategoryCardGroup", () => {
     );
 
     const payments = screen.getByRole("button", {
-      name: /Show payments to TRAVIS PERKINS/,
+      name: "View 1 payment from TRAVIS PERKINS",
     });
+    const merchantHeader = document.querySelector(
+      '[data-merchant-focus="travis-perkins"]',
+    );
+    expect(merchantHeader?.contains(payments)).toBe(false);
+    expect(payments.closest('[data-slot="expense-card"]')).toBeTruthy();
+    expect(
+      payments.compareDocumentPosition(
+        screen.getByRole("radio", { name: "All work" }),
+      ) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
     const category = screen.getByRole("button", { name: /^Materials,/ });
     expect(category.getAttribute("aria-expanded")).toBe("true");
     await userEvent.click(
@@ -215,6 +225,9 @@ describe("CategoryCardGroup", () => {
 
     await userEvent.click(payments);
     expect(payments.getAttribute("aria-expanded")).toBe("true");
+    expect(payments.textContent).toContain(
+      "Hide 1 payment from TRAVIS PERKINS",
+    );
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.getAllByTestId("ledger-row")).toHaveLength(1);
     expect(
@@ -222,6 +235,9 @@ describe("CategoryCardGroup", () => {
     ).toBeNull();
 
     await userEvent.click(payments);
+    expect(payments.textContent).toContain(
+      "View 1 payment from TRAVIS PERKINS",
+    );
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.queryByTestId("ledger-row")).toBeNull();
   });
@@ -246,7 +262,7 @@ describe("CategoryCardGroup", () => {
       name: "Category for TRAVIS PERKINS",
     });
     const payments = screen.getByRole("button", {
-      name: /Show payments to TRAVIS PERKINS/,
+      name: "View 1 payment from TRAVIS PERKINS",
     });
     chooseSelectOption(category, "Professional fees");
     expect(save).not.toHaveBeenCalled();
@@ -322,7 +338,7 @@ describe("CategoryCardGroup", () => {
     render(<InteractiveGroup />);
 
     const payments = screen.getByRole("button", {
-      name: /Show payments to TRAVIS PERKINS/,
+      name: "View 1 payment from TRAVIS PERKINS",
     });
     await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     chooseSelectOption(
@@ -402,7 +418,7 @@ describe("CategoryCardGroup", () => {
       }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /payments to Screwfix/i }),
+      screen.getByRole("button", { name: "View 1 payment from SCREWFIX" }),
     ).toBeTruthy();
   });
   it("shows a saved manual cost in its chosen group even with no statement merchant", () => {

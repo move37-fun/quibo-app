@@ -56,7 +56,7 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
  * all headed "Tools & materials" with no way to tell them apart above the
  * fold. This groups every card sharing one `presentationCategory` under a
  * single trigger. In review mode, each merchant keeps its answer controls
- * visible while its collapsible shows only payments. The non-review layout
+ * visible while a labeled button below the answers shows only payments. The non-review layout
  * flattens the merchant trigger for a single-card category.
  *
  * ⛔ GROUPING IS PRESENTATION ONLY. Each merchant keeps its own `ExpenseCard`,
@@ -215,7 +215,7 @@ export function CategoryCardGroup({
   const merchantSummary =
     merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
 
-  const view = (card: ExpenseCard) => (
+  const view = (card: ExpenseCard, paymentDisclosureOpen: boolean) => (
     <ExpenseCardView
       key={card.id}
       card={card}
@@ -235,6 +235,7 @@ export function CategoryCardGroup({
       // word telling a subbie which vehicle they are looking at.
       hideTitle={card.title === title}
       compact={Boolean(reviewGroupId)}
+      paymentDisclosureOpen={paymentDisclosureOpen}
     />
   );
 
@@ -351,7 +352,7 @@ export function CategoryCardGroup({
             review={Boolean(reviewGroupId)}
             forceOpen={revealCardId === card.id}
           >
-            {view(card)}
+            {(paymentDisclosureOpen) => view(card, paymentDisclosureOpen)}
           </MerchantSection>
         ))}
         {manualCosts.map((item) => (
@@ -382,8 +383,8 @@ export function CategoryCardGroup({
 /**
  * One merchant's payment disclosure, nested inside its category.
  *
- * Review mode always shows the answer controls and uses this trigger only for
- * payments. In non-review mode, `flatten` suppresses the merchant trigger
+ * Review mode always shows the answer controls and places the payment trigger
+ * after them. In non-review mode, `flatten` suppresses the merchant trigger
  * when a category has one card; its `Collapsible` stays mounted and open.
  *
  * ⚠️ THAT IS THE WHOLE POINT, NOT A DETAIL. A category's card count moves in
@@ -412,7 +413,7 @@ function MerchantSection({
   flatten: boolean;
   review?: boolean;
   forceOpen?: boolean;
-  children: React.ReactNode;
+  children: (paymentDisclosureOpen: boolean) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(
     () => flatten || (!review && card.status === "needs_answer"),
@@ -447,11 +448,12 @@ function MerchantSection({
     >
       {/* ⚠️ NOTHING AT ALL WHEN FLATTENED — not a disabled or empty trigger,
           which would leave a control in the accessibility tree that does not
-          do anything. The panel above is forced open instead.
-          Same `group`/`group-data-` coupling as the category trigger, and an
-          explicit label so the icon-only button names the merchant. */}
+          do anything. The panel above is forced open instead. Review mode
+          keeps the header static and puts its labeled trigger after the answers. */}
       {flatten ? null : (
         <div
+          data-merchant-focus={review ? card.id : undefined}
+          tabIndex={review ? -1 : undefined}
           className={
             review
               ? "flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
@@ -459,21 +461,18 @@ function MerchantSection({
           }
         >
           <div className="flex min-w-0 items-center gap-1">
-            <CollapsibleTrigger
-              render={<Button variant="ghost" size="icon" />}
-              className="group shrink-0"
-              data-merchant-trigger={card.id}
-              aria-label={
-                review
-                  ? `${open ? "Hide" : "Show"} payments to ${name}, ${formatPence(card.statementTotalPence)} found, ${formatPence(card.claimablePence ?? 0)} counted`
-                  : `${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`
-              }
-            >
-              <ChevronDown
-                aria-hidden
-                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
-              />
-            </CollapsibleTrigger>
+            {review ? null : (
+              <CollapsibleTrigger
+                render={<Button variant="ghost" size="icon" />}
+                className="group shrink-0"
+                aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
+              >
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+                />
+              </CollapsibleTrigger>
+            )}
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span
                 className={
@@ -532,10 +531,12 @@ function MerchantSection({
         </div>
       )}
       {review ? (
-        <div className="px-4 pb-3">{children}</div>
+        <div className="px-4 pb-3">
+          {children(flatten || forceOpen || open)}
+        </div>
       ) : (
         <CollapsibleContent className={flatten ? undefined : "pt-2"}>
-          {children}
+          {children(flatten || forceOpen || open)}
         </CollapsibleContent>
       )}
     </Collapsible>

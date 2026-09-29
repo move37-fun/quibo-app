@@ -295,7 +295,7 @@ export function ExpenseFormPage({
     const group = document.getElementById(`review-${revealTarget.groupId}`);
     const focusTarget = revealTarget.cardId
       ? group?.querySelector<HTMLElement>(
-          `[data-merchant-trigger="${CSS.escape(revealTarget.cardId)}"]`,
+          `[data-merchant-focus="${CSS.escape(revealTarget.cardId)}"]`,
         )
       : revealTarget.manualId
         ? document.getElementById(`manual-cost-${revealTarget.manualId}`)

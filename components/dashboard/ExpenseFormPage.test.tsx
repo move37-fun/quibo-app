@@ -237,9 +237,10 @@ describe("ExpenseFormPage", () => {
     expect(
       screen.getByRole("button", { name: /^All/ }).getAttribute("aria-pressed"),
     ).toBe("true");
-    const merchant = screen.getByRole("button", {
-      name: /payments to TRAVIS PERKINS/i,
-    });
+    const merchant = document.querySelector(
+      '[data-merchant-focus="travis-perkins"]',
+    );
+    expect(merchant).toBeTruthy();
     expect(document.activeElement).toBe(merchant);
     expect(scrollIntoView).toHaveBeenCalled();
     expect(scrollIntoView).toHaveBeenCalledWith({
