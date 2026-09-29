@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import { formatPence } from "@/lib/expense-form/copy";
 import {
   isDefaultSelectedPayment,
@@ -30,11 +31,13 @@ export function PaymentSelection({
   category,
   ownership,
   financeProvider = null,
+  onSave,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
   ownership: CaseOwnership;
   financeProvider?: string | null;
+  onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -43,31 +46,34 @@ export function PaymentSelection({
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
+  async function saveEdits(edits: readonly DispositionEdit[]) {
+    if (onSave) return onSave(edits);
+    const response = await fetch("/api/dashboard/dispositions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ownership, edits }),
+    });
+    if (response.ok) router.refresh();
+    return response.ok;
+  }
+
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: [
-            {
-              lineKey: row.lineKey,
-              merchantKey: row.merchantKey,
-              category: checked ? (row.category ?? category) : null,
-              workUsePercent:
-                category === "travel_and_subsistence"
-                  ? 100
-                  : row.workUsePercent,
-            },
-          ],
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+      if (
+        !(await saveEdits([
+          {
+            lineKey: row.lineKey,
+            merchantKey: row.merchantKey,
+            category: checked ? (row.category ?? category) : null,
+            workUsePercent:
+              category === "travel_and_subsistence" ? 100 : row.workUsePercent,
+          },
+        ]))
+      )
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -122,22 +128,18 @@ export function PaymentSelection({
       return next;
     });
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: targets.map((row) => ({
+      if (
+        !(await saveEdits(
+          targets.map((row) => ({
             lineKey: row.lineKey,
             merchantKey: row.merchantKey,
             category: checked ? (row.category ?? category) : null,
             workUsePercent:
               category === "travel_and_subsistence" ? 100 : row.workUsePercent,
           })),
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+        ))
+      )
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);

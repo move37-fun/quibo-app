@@ -56,6 +56,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
 import {
@@ -113,6 +114,8 @@ export interface ExpenseFormPageProps {
   runnerQuestionCount?: number;
   /** Development preview only: stores sample answers in the preview tab. */
   onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
+  /** Development preview only: saves sample payment corrections in browser state. */
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -247,6 +250,7 @@ export function ExpenseFormPage({
   manualVanEligible = false,
   runnerQuestionCount = 0,
   onSaveRequest,
+  onSaveDispositions,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -858,6 +862,7 @@ export function ExpenseFormPage({
                       void handleSavePair(confirm, amount)
                     }
                     ledgerRows={ledgerRows}
+                    onSaveDispositions={onSaveDispositions}
                     ownership={ownership}
                     paymentSelection
                     financeProvider={financeProvider}
@@ -898,6 +903,7 @@ export function ExpenseFormPage({
                   void handleSavePair(confirm, amount)
                 }
                 ledgerRows={ledgerRows}
+                onSaveDispositions={onSaveDispositions}
                 ownership={ownership}
                 manualCostsControl={
                   <ManualCostsControl
@@ -939,6 +945,7 @@ export function ExpenseFormPage({
                       void handleSavePair(confirm, amount)
                     }
                     ledgerRows={ledgerRows}
+                    onSaveDispositions={onSaveDispositions}
                     ownership={ownership}
                   />
                 ))}

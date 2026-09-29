@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import {
   type ManualCostItem,
@@ -99,6 +100,7 @@ export interface CategoryCardGroupProps {
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   ledgerRows?: readonly LedgerRow[];
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   ownership: AnswerOwnership;
   paymentSelection?: boolean;
   financeProvider?: string | null;
@@ -116,6 +118,7 @@ export function CategoryCardGroup({
   onSave,
   onSavePair,
   ledgerRows,
+  onSaveDispositions,
   ownership,
   paymentSelection = false,
   financeProvider = null,
@@ -224,6 +227,7 @@ export function CategoryCardGroup({
       onSave={onSave}
       onSavePair={onSavePair}
       ledgerRows={ledgerRows}
+      onSaveDispositions={onSaveDispositions}
       ownership={ownership}
       paymentSelection={paymentSelection}
       financeProvider={financeProvider}

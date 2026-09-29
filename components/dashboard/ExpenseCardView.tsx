@@ -53,6 +53,7 @@ import {
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import {
   isChoiceAllValue,
@@ -151,6 +152,8 @@ export interface ExpenseCardViewProps {
    * matching rows here simply discloses nothing behind its trigger.
    */
   ledgerRows?: readonly LedgerRow[];
+  /** Development preview can save payment corrections without a case token. */
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   /**
    * How this caller may act on the case, passed straight through to
    * `TransactionLedger`. Absent means READ-ONLY — that component's own
@@ -202,6 +205,7 @@ function GroupLedgerDisclosure({
   group,
   rows,
   ownership,
+  onSaveDispositions,
   ownerCardId,
   paymentCategory,
   excludableCategory,
@@ -211,6 +215,7 @@ function GroupLedgerDisclosure({
   group: MerchantGroup;
   rows: readonly LedgerRow[];
   ownership: CaseOwnership | undefined;
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   // The enclosing `ExpenseCard`'s own id — see `TransactionLedger`'s
   // `ownerCardId` doc comment. Always the card this group lives on, even for
   // a vehicle-aggregated card whose id is the vehicle's, not this group's
@@ -248,6 +253,7 @@ function GroupLedgerDisclosure({
         category={paymentCategory}
         financeProvider={financeProvider}
         ownership={ownership}
+        onSave={onSaveDispositions}
       />
     );
   }
@@ -257,6 +263,7 @@ function GroupLedgerDisclosure({
         rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
         category={excludableCategory}
         ownership={ownership}
+        onSave={onSaveDispositions}
       />
     );
   }
@@ -266,6 +273,7 @@ function GroupLedgerDisclosure({
       rows={rows}
       initialFilter={{ merchantKey: group.merchantKey }}
       ownership={ownership}
+      onSave={onSaveDispositions}
       ownerCardId={ownerCardId}
     />
   );
@@ -1897,6 +1905,7 @@ export function ExpenseCardView({
   onSave,
   onSavePair,
   ledgerRows = [],
+  onSaveDispositions,
   ownership,
   hideTitle = false,
   paymentSelection = false,
@@ -1963,6 +1972,7 @@ export function ExpenseCardView({
       group={group}
       rows={ledgerRows}
       ownership={ownership}
+      onSaveDispositions={onSaveDispositions}
       financeProvider={financeProvider}
       inline={compact}
       paymentCategory={

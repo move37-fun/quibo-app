@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import { formatPence } from "@/lib/expense-form/copy";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
@@ -53,10 +54,12 @@ export function PaymentInclusion({
   rows,
   category,
   ownership,
+  onSave,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
   ownership: CaseOwnership;
+  onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -74,21 +77,24 @@ export function PaymentInclusion({
     };
   }
 
+  async function saveEdits(edits: readonly DispositionEdit[]) {
+    if (onSave) return onSave(edits);
+    const response = await fetch("/api/dashboard/dispositions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ownership, edits }),
+    });
+    if (response.ok) router.refresh();
+    return response.ok;
+  }
+
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: [editFor(row, checked)],
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+      if (!(await saveEdits([editFor(row, checked)])))
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -125,16 +131,8 @@ export function PaymentInclusion({
       return next;
     });
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: targets.map((row) => editFor(row, checked)),
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+      if (!(await saveEdits(targets.map((row) => editFor(row, checked)))))
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);

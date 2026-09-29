@@ -168,7 +168,7 @@ export function TransactionLedger({
    * resolves to nothing is worse than none (see `StatementCell` below).
    */
   ownerCardId?: string;
-  /** Test seam. Production callers leave this alone — see the module doc. */
+  /** Test and development-preview seam. Production callers use the API. */
   onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
   /** Called after a deferred write lands, so figure summaries can recompute. */
   onSaved?: () => void;
