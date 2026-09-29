@@ -2335,7 +2335,7 @@ describe("linked amount after excluding a merchant payment", () => {
       within(choice).getByRole("radio", { name: "Some work" }),
     );
     expect((screen.getByLabelText(shareLabel) as HTMLInputElement).value).toBe(
-      "",
+      "50",
     );
     await userEvent.click(
       within(choice).getByRole("radio", { name: "All personal" }),
@@ -2381,6 +2381,33 @@ describe("linked amount after excluding a merchant payment", () => {
       />,
     );
     expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+
+  it("restores a saved non-shortcut share after returning to Some work", async () => {
+    const card = toolsCardAtTotal(20_000, 17_544);
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        compact
+      />,
+    );
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "87.72",
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All personal" }));
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "87.72",
+    );
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 17_544 }),
+    );
   });
 
   it("asks only for a merchant percentage in the compact Questions review", () => {

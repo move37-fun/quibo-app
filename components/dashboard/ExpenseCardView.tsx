@@ -133,6 +133,10 @@ export interface ExpenseCardViewProps {
    * of it — the route's `parseAnswerPair` doc spells out both orders.
    */
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  /** Open this merchant's payment disclosure after choosing Some work. */
+  onRequestOpenPayments?: () => void;
+  /** Merchant identity, provenance, and totals for the compact review header. */
+  merchantHeading?: ReactNode;
   /**
    * Every payment in this CASE, across every merchant group — Task 13's mount
    * of the editable ledger behind a card's payment disclosure.
@@ -666,6 +670,7 @@ function ChoiceControl({
   onChangeWorkShare,
   onSave,
   onSavePair,
+  onSelectSomeWork,
 }: {
   id: string;
   card: ExpenseCard;
@@ -681,6 +686,7 @@ function ChoiceControl({
   onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  onSelectSomeWork?: (rawValue: string) => void;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
@@ -692,6 +698,13 @@ function ChoiceControl({
   function handleSelect(raw: string | null) {
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
+    if (
+      onSelectSomeWork &&
+      isChoiceSomeValue(card.presentationCategory, next)
+    ) {
+      onSelectSomeWork(next);
+      return;
+    }
     if (card.presentationCategory === "phone" && next === "some")
       onChangeWorkShare?.(null);
     const draft = choiceAnswerDraft(card, field, next, values);
@@ -1189,6 +1202,31 @@ function MoneyControl({
     />
   );
   if (percentageOnly) {
+    const chooseShortcut = (share: WorkUsePercent) => {
+      if (field.questionId === null) return;
+      const workPence = applyWorkUse(linkedTotal, share);
+      setShareText(String(share));
+      setText(
+        amountTextFromPence(
+          linkedAmountForShare(
+            selectedTotal ?? linkedTotal,
+            share,
+            selectedPaymentAmountsPence,
+          ),
+        ),
+      );
+      setAmountProblem(null);
+      setShareProblem(null);
+      onChange({ kind: "money", pence: workPence });
+      const draft: AnswerDraft = {
+        questionId: field.questionId,
+        kind: "group_work_amount",
+        merchantKey: keyFromQuestionId(field.questionId),
+        workPence,
+      };
+      if (pendingConfirm) onSavePair(pendingConfirm, draft);
+      else onSave(draft);
+    };
     const share =
       shareText.trim() === "" ? null : asWorkUsePercent(Number(shareText));
     const selectedPence = selectedTotal ?? linkedTotal;
@@ -1217,6 +1255,10 @@ function MoneyControl({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </div>
+        <ShareShortcuts
+          onSelect={chooseShortcut}
+          disabled={field.questionId === null}
+        />
         {share !== null && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {share}%{" "}
@@ -1260,6 +1302,37 @@ function LinkedShareRow({
         <span className="text-sm text-muted-foreground">%</span>
       </div>
     </div>
+  );
+}
+
+const SHARE_SHORTCUTS = [25, 50, 75, 90] as const;
+
+function ShareShortcuts({
+  onSelect,
+  disabled = false,
+}: {
+  onSelect: (share: WorkUsePercent) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset className="flex flex-wrap items-center gap-1.5">
+      <legend className="sr-only">Work percentage shortcuts</legend>
+      {SHARE_SHORTCUTS.map((share) => (
+        <Button
+          key={share}
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => {
+            const validShare = asWorkUsePercent(share);
+            if (validShare !== null) onSelect(validShare);
+          }}
+        >
+          {share}%
+        </Button>
+      ))}
+    </fieldset>
   );
 }
 
@@ -1535,6 +1608,27 @@ function WorkUsePercentControl({
     ) : null;
 
   if (percentageOnly) {
+    const chooseShortcut = (share: WorkUsePercent) => {
+      if (field.questionId === null) return;
+      setText(String(share));
+      setAmountProblem(null);
+      setShareProblem(null);
+      if (linkedTotal !== null) {
+        setAmountText(
+          amountTextFromPence(
+            linkedAmountForShare(
+              linkedTotal,
+              share,
+              selectedPaymentAmountsPence,
+            ),
+          ),
+        );
+      }
+      onChange({ kind: "work_use_percent", percent: share });
+      const draft = workUsePercentAnswerDraft(field.questionId, share);
+      if (pendingConfirm) onSavePair(pendingConfirm, draft);
+      else onSave(draft);
+    };
     return (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
@@ -1543,6 +1637,7 @@ function WorkUsePercentControl({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </div>
+        <ShareShortcuts onSelect={chooseShortcut} disabled={disabled} />
         {showCountedSummary && percent !== null && total !== undefined && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {percent}% of every ticked payment counts:{" "}
@@ -1862,6 +1957,7 @@ function FieldRow({
   onChangeWorkShare,
   onSave,
   onSavePair,
+  onSelectSomeWork,
 }: {
   card: ExpenseCard;
   field: CardField;
@@ -1881,6 +1977,7 @@ function FieldRow({
   onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  onSelectSomeWork?: (rawValue: string) => void;
 }) {
   const id = `${card.id}-${field.id}`;
 
@@ -1898,6 +1995,7 @@ function FieldRow({
           onChangeWorkShare={onChangeWorkShare}
           onSave={onSave}
           onSavePair={onSavePair}
+          onSelectSomeWork={onSelectSomeWork}
         />
       );
       break;
@@ -2226,6 +2324,8 @@ export function ExpenseCardView({
   onChange,
   onSave,
   onSavePair,
+  onRequestOpenPayments,
+  merchantHeading,
   ledgerRows = [],
   onSaveDispositions,
   ownership,
@@ -2422,6 +2522,65 @@ export function ExpenseCardView({
         }
         onSave={saveWithCategory}
         onSavePair={savePairWithCategory}
+        onSelectSomeWork={
+          compact && canChangeMerchantCategory && field.control === "choice"
+            ? (rawValue) => {
+                onRequestOpenPayments?.();
+                if (!field.questionId) return;
+                const amountField = card.fields.find(
+                  (candidate) =>
+                    candidate.control === "money" &&
+                    candidate.linkedShareTotalPence !== undefined,
+                );
+                const shareField = card.fields.find(
+                  (candidate) => candidate.id === "work_use_percent",
+                );
+                const priorAmount = amountField
+                  ? values.get(amountField.id)
+                  : null;
+                const priorShare = shareField
+                  ? values.get(shareField.id)
+                  : null;
+                const total = amountField?.linkedShareTotalPence ?? 0;
+                const savedShare =
+                  priorShare?.kind === "work_use_percent"
+                    ? priorShare.percent
+                    : priorAmount?.kind === "money" && total > 0
+                      ? workUseFromPence(priorAmount.pence, total)
+                      : null;
+                const share = asWorkUsePercent(
+                  savedShare !== null && savedShare > 0 && savedShare < 100
+                    ? savedShare
+                    : 50,
+                );
+                if (share === null) return;
+                const confirm = confirmAnswerDraft(
+                  card,
+                  field.questionId,
+                  rawValue,
+                );
+                if (shareField?.questionId) {
+                  onChange(shareField.id, {
+                    kind: "work_use_percent",
+                    percent: share,
+                  });
+                  savePairWithCategory(
+                    confirm,
+                    workUsePercentAnswerDraft(shareField.questionId, share),
+                  );
+                } else if (amountField?.questionId && total > 0) {
+                  const workPence = applyWorkUse(total, share);
+                  onChange(amountField.id, { kind: "money", pence: workPence });
+                  savePairWithCategory(confirm, {
+                    questionId: amountField.questionId,
+                    kind: "group_work_amount",
+                    merchantKey: keyFromQuestionId(amountField.questionId),
+                    workPence,
+                  });
+                }
+              }
+            : undefined
+        }
       />
     );
   });
@@ -2527,148 +2686,165 @@ export function ExpenseCardView({
             {exclusionOnlyCopy(card)}
           </p>
         ) : null}
-        {canChangeMerchantCategory && confirmField ? (
-          <div
-            className={cn(
-              answerFields.length > 0 &&
-                "grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]",
-            )}
-          >
-            {answerFields.length > 0 ? (
-              <div className="flex min-w-0 flex-col gap-4">{answerFields}</div>
-            ) : null}
-            <Field>
-              <FieldLabel htmlFor={`${card.id}-merchant-category`}>
-                Category
-              </FieldLabel>
-              <Select
-                value={selectedCategory}
-                items={REVIEW_COST_GROUPS.map((category) => ({
-                  value: category.id,
-                  label: category.label,
-                }))}
-                onValueChange={(raw) => {
-                  if (raw === null) return;
-                  const category = raw as ReviewCostGroupId;
-                  setSelectedCategory(category);
-                  if (category === cardReviewGroup) return;
-                  const saved = confirmField.answer;
-                  const local = values.get(confirmField.id);
-                  if (
-                    confirmField.questionId === null ||
-                    saved?.kind !== "choice" ||
-                    (local?.kind === "choice" && local.value !== saved.value)
-                  ) {
-                    return;
-                  }
-                  const targetCategory = categoryForReviewGroup(category);
-                  const answer = {
-                    ...confirmAnswerDraft(
-                      card,
-                      confirmField.questionId,
-                      saved.value,
-                    ),
-                    category: targetCategory,
-                    reviewGroup: reviewGroupOnAnswer(category),
-                    paymentsConfirmed:
-                      targetCategory === "travel_and_subsistence" &&
-                      (card.claimCategory !== "travel_and_subsistence" ||
-                        card.paymentSelectionConfirmed === false)
-                        ? false
-                        : undefined,
-                  };
-                  if (
-                    targetCategory === "phone_and_internet" &&
-                    card.presentationCategory !== "phone" &&
-                    saved.value !== "none"
-                  ) {
-                    const currentAmount = card.fields.find(
-                      (field) => field.control === "money",
-                    );
-                    const storedAmount = currentAmount
-                      ? values.get(currentAmount.id)
-                      : null;
-                    const share = isChoiceAllValue(
-                      card.presentationCategory,
-                      saved.value,
-                    )
-                      ? 100
-                      : storedAmount?.kind === "money"
-                        ? workUseFromPence(
-                            storedAmount.pence,
-                            card.statementTotalPence,
-                          )
-                        : null;
-                    if (share === null) return;
-                    onSavePair(answer, {
-                      questionId: questionId(
-                        "apportionment",
-                        card.groups[0].merchantKey,
-                      ),
-                      kind: "apportionment_work_use",
-                      merchantKey: card.groups[0].merchantKey,
-                      workUsePercent: share,
-                    });
-                    return;
-                  }
-                  if (
-                    card.presentationCategory === "phone" &&
-                    fixedWorkCategory(targetCategory) &&
-                    saved.value !== "none"
-                  ) {
-                    const share = values.get("work_use_percent");
-                    if (share?.kind !== "work_use_percent") return;
-                    onSavePair(answer, {
-                      questionId: questionId(
-                        "group_work_amount",
-                        card.groups[0].merchantKey,
-                      ),
-                      kind: "group_work_amount",
-                      merchantKey: card.groups[0].merchantKey,
-                      workPence: Math.round(
-                        (card.statementTotalPence * share.percent) / 100,
-                      ),
-                    });
-                    return;
-                  }
-                  onSave({
-                    ...answer,
-                  });
-                }}
+        <div
+          data-slot={merchantHeading ? "merchant-review-header" : undefined}
+          className={cn(
+            "min-w-0",
+            merchantHeading &&
+              "grid gap-4 lg:grid-cols-[minmax(11rem,1fr)_minmax(0,2fr)]",
+          )}
+        >
+          {merchantHeading}
+          <div className="flex min-w-0 flex-col gap-4">
+            {canChangeMerchantCategory && confirmField ? (
+              <div
+                className={cn(
+                  answerFields.length > 0 &&
+                    "grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]",
+                )}
               >
-                <SelectTrigger
-                  id={`${card.id}-merchant-category`}
-                  aria-label={`Category for ${card.merchants[0]}`}
-                  className="w-full"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {REVIEW_COST_GROUPS.map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      {category.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldDescription>
-                Move these payments between standard cost groups.
-              </FieldDescription>
-              {selectedCategory !== cardReviewGroup &&
-              (confirmField.answer === null ||
-                (card.presentationCategory === "phone" &&
-                  fixedWorkCategory(categoryForReviewGroup(selectedCategory)) &&
-                  values.get("work_use_percent")?.kind !==
-                    "work_use_percent")) ? (
-                <p className="text-muted-foreground text-xs" role="status">
-                  Choose a work option to save this category.
-                </p>
-              ) : null}
-            </Field>
+                {answerFields.length > 0 ? (
+                  <div className="flex min-w-0 flex-col gap-4">
+                    {answerFields}
+                  </div>
+                ) : null}
+                <Field>
+                  <FieldLabel htmlFor={`${card.id}-merchant-category`}>
+                    Category
+                  </FieldLabel>
+                  <Select
+                    value={selectedCategory}
+                    items={REVIEW_COST_GROUPS.map((category) => ({
+                      value: category.id,
+                      label: category.label,
+                    }))}
+                    onValueChange={(raw) => {
+                      if (raw === null) return;
+                      const category = raw as ReviewCostGroupId;
+                      setSelectedCategory(category);
+                      if (category === cardReviewGroup) return;
+                      const saved = confirmField.answer;
+                      const local = values.get(confirmField.id);
+                      if (
+                        confirmField.questionId === null ||
+                        saved?.kind !== "choice" ||
+                        (local?.kind === "choice" &&
+                          local.value !== saved.value)
+                      ) {
+                        return;
+                      }
+                      const targetCategory = categoryForReviewGroup(category);
+                      const answer = {
+                        ...confirmAnswerDraft(
+                          card,
+                          confirmField.questionId,
+                          saved.value,
+                        ),
+                        category: targetCategory,
+                        reviewGroup: reviewGroupOnAnswer(category),
+                        paymentsConfirmed:
+                          targetCategory === "travel_and_subsistence" &&
+                          (card.claimCategory !== "travel_and_subsistence" ||
+                            card.paymentSelectionConfirmed === false)
+                            ? false
+                            : undefined,
+                      };
+                      if (
+                        targetCategory === "phone_and_internet" &&
+                        card.presentationCategory !== "phone" &&
+                        saved.value !== "none"
+                      ) {
+                        const currentAmount = card.fields.find(
+                          (field) => field.control === "money",
+                        );
+                        const storedAmount = currentAmount
+                          ? values.get(currentAmount.id)
+                          : null;
+                        const share = isChoiceAllValue(
+                          card.presentationCategory,
+                          saved.value,
+                        )
+                          ? 100
+                          : storedAmount?.kind === "money"
+                            ? workUseFromPence(
+                                storedAmount.pence,
+                                card.statementTotalPence,
+                              )
+                            : null;
+                        if (share === null) return;
+                        onSavePair(answer, {
+                          questionId: questionId(
+                            "apportionment",
+                            card.groups[0].merchantKey,
+                          ),
+                          kind: "apportionment_work_use",
+                          merchantKey: card.groups[0].merchantKey,
+                          workUsePercent: share,
+                        });
+                        return;
+                      }
+                      if (
+                        card.presentationCategory === "phone" &&
+                        fixedWorkCategory(targetCategory) &&
+                        saved.value !== "none"
+                      ) {
+                        const share = values.get("work_use_percent");
+                        if (share?.kind !== "work_use_percent") return;
+                        onSavePair(answer, {
+                          questionId: questionId(
+                            "group_work_amount",
+                            card.groups[0].merchantKey,
+                          ),
+                          kind: "group_work_amount",
+                          merchantKey: card.groups[0].merchantKey,
+                          workPence: Math.round(
+                            (card.statementTotalPence * share.percent) / 100,
+                          ),
+                        });
+                        return;
+                      }
+                      onSave({
+                        ...answer,
+                      });
+                    }}
+                  >
+                    <SelectTrigger
+                      id={`${card.id}-merchant-category`}
+                      aria-label={`Category for ${card.merchants[0]}`}
+                      className="w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {REVIEW_COST_GROUPS.map((category) => (
+                        <SelectItem key={category.id} value={category.id}>
+                          {category.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>
+                    Move these payments between standard cost groups.
+                  </FieldDescription>
+                  {selectedCategory !== cardReviewGroup &&
+                  (confirmField.answer === null ||
+                    (card.presentationCategory === "phone" &&
+                      fixedWorkCategory(
+                        categoryForReviewGroup(selectedCategory),
+                      ) &&
+                      values.get("work_use_percent")?.kind !==
+                        "work_use_percent")) ? (
+                    <p className="text-muted-foreground text-xs" role="status">
+                      Choose a work option to save this category.
+                    </p>
+                  ) : null}
+                </Field>
+              </div>
+            ) : (
+              answerFields
+            )}
           </div>
-        ) : (
-          answerFields
-        )}
+        </div>
         {compact && paymentCount > 0 ? (
           <>
             {/* Keep answers visible; this shadcn trigger controls only the

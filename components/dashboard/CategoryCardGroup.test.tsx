@@ -230,7 +230,23 @@ describe("CategoryCardGroup", () => {
     const merchantHeader = document.querySelector(
       '[data-merchant-focus="travis-perkins"]',
     );
+    const reviewHeader = document.querySelector(
+      '[data-slot="merchant-review-header"]',
+    );
+    expect(reviewHeader).toBeTruthy();
+    expect(reviewHeader?.contains(merchantHeader)).toBe(true);
+    expect(
+      within(reviewHeader as HTMLElement).getByRole("radio", {
+        name: "All work",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(reviewHeader as HTMLElement).getByRole("combobox", {
+        name: "Category for TRAVIS PERKINS",
+      }),
+    ).toBeTruthy();
     expect(merchantHeader?.contains(payments)).toBe(false);
+    expect(reviewHeader?.contains(payments)).toBe(false);
     expect(payments.closest('[data-slot="expense-card"]')).toBeTruthy();
     expect(
       payments.compareDocumentPosition(
@@ -381,7 +397,11 @@ describe("CategoryCardGroup", () => {
     await userEvent.type(percent, "40");
     await userEvent.tab();
 
-    expect(payments.getAttribute("aria-expanded")).toBe("false");
+    expect(payments.getAttribute("aria-expanded")).toBe("true");
+    expect(savePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 25_000 }),
+    );
     expect(savePair).toHaveBeenCalledWith(
       {
         questionId: "confirm_batch:travis-perkins",
@@ -395,6 +415,58 @@ describe("CategoryCardGroup", () => {
         merchantKey: "travis-perkins",
         workPence: 20_000,
       },
+    );
+  });
+
+  it("starts Some work at 50%, offers shortcuts, and opens the payment list", async () => {
+    const card = twoSameCategoryCards()[0];
+    const savePair = vi.fn();
+    function InteractiveGroup() {
+      const [values, setValues] = useState<
+        ReadonlyMap<string, CardAnswerValue>
+      >(new Map());
+      return (
+        <CategoryCardGroup
+          title="Materials"
+          cards={[card]}
+          reviewGroupId="materials"
+          valuesFor={() => values}
+          onChange={(_, fieldId, value) =>
+            setValues((previous) => {
+              const next = new Map(previous);
+              if (value === null) next.delete(fieldId);
+              else next.set(fieldId, value);
+              return next;
+            })
+          }
+          onSave={() => {}}
+          onSavePair={savePair}
+          ownership={OWNERSHIP}
+        />
+      );
+    }
+    render(<InteractiveGroup />);
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
+
+    expect(
+      (
+        screen.getByRole("spinbutton", {
+          name: "Percentage of these payments that was for work",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("50");
+    expect(
+      screen.getByRole("button", {
+        name: "Hide 1 payment from TRAVIS PERKINS",
+      }),
+    ).toBeTruthy();
+    for (const share of [25, 50, 75, 90]) {
+      expect(screen.getByRole("button", { name: `${share}%` })).toBeTruthy();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "75%" }));
+    expect(savePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 37_500 }),
     );
   });
 

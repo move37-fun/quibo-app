@@ -222,7 +222,12 @@ export function CategoryCardGroup({
   const merchantSummary =
     merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
 
-  const view = (card: ExpenseCard, paymentDisclosureOpen: boolean) => (
+  const view = (
+    card: ExpenseCard,
+    paymentDisclosureOpen: boolean,
+    openPayments: () => void,
+    merchantHeading?: React.ReactNode,
+  ) => (
     <ExpenseCardView
       key={card.id}
       card={card}
@@ -244,6 +249,8 @@ export function CategoryCardGroup({
       hideTitle={card.title === title}
       compact={Boolean(reviewGroupId)}
       paymentDisclosureOpen={paymentDisclosureOpen}
+      onRequestOpenPayments={openPayments}
+      merchantHeading={merchantHeading}
     />
   );
 
@@ -376,7 +383,9 @@ export function CategoryCardGroup({
             excluded={excluded}
             forceOpen={revealCardId === card.id}
           >
-            {(paymentDisclosureOpen) => view(card, paymentDisclosureOpen)}
+            {(paymentDisclosureOpen, openPayments, merchantHeading) =>
+              view(card, paymentDisclosureOpen, openPayments, merchantHeading)
+            }
           </MerchantSection>
         ))}
         {manualCosts.map((item) => (
@@ -439,7 +448,11 @@ function MerchantSection({
   review?: boolean;
   excluded?: boolean;
   forceOpen?: boolean;
-  children: (paymentDisclosureOpen: boolean) => React.ReactNode;
+  children: (
+    paymentDisclosureOpen: boolean,
+    openPayments: () => void,
+    merchantHeading?: React.ReactNode,
+  ) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(
     () => flatten || (!review && card.status === "needs_answer"),
@@ -461,6 +474,73 @@ function MerchantSection({
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
 
+  if (review) {
+    const merchantHeading = (
+      <div
+        data-merchant-focus={card.id}
+        tabIndex={-1}
+        className="flex min-w-0 flex-col gap-2 text-sm"
+      >
+        <span className="min-w-0 text-base font-semibold leading-snug break-words">
+          {name}
+        </span>
+        <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+          <span>
+            {paymentCount} payment{paymentCount === 1 ? "" : "s"}
+          </span>
+          <Badge variant="secondary">
+            {card.groups.length > 0 ? "Statement" : "Your answers"}
+          </Badge>
+          <Badge
+            variant={
+              excluded || card.exclusionReason === "declined"
+                ? "destructive"
+                : card.exclusionReason === "claimed_elsewhere"
+                  ? "secondary"
+                  : outstanding
+                    ? "warning"
+                    : "success"
+            }
+          >
+            {excluded
+              ? "Not counted"
+              : card.exclusionReason === "declined"
+                ? "All personal · not counted"
+                : card.exclusionReason === "claimed_elsewhere"
+                  ? "Counted another way"
+                  : outstanding
+                    ? "Still to sort"
+                    : "Sorted"}
+          </Badge>
+        </span>
+        <span className="min-w-0 tabular-nums">
+          <span className="text-muted-foreground block text-sm font-medium">
+            {formatPence(card.statementTotalPence)} found
+          </span>
+          <span className="text-foreground block text-base font-semibold leading-snug">
+            {excluded
+              ? `${formatPence(card.statementTotalPence)} not counted`
+              : `${formatPence(card.claimablePence ?? 0)} counted`}
+          </span>
+        </span>
+      </div>
+    );
+    return (
+      <Collapsible
+        open={flatten || forceOpen || open}
+        onOpenChange={setOpen}
+        data-slot="merchant-section"
+        className="border-border bg-card rounded-lg border p-4"
+      >
+        {children(
+          flatten || forceOpen || open,
+          () => setOpen(true),
+          merchantHeading,
+        )}
+      </Collapsible>
+    );
+  }
+
   return (
     <Collapsible
       // `flatten ||`, not just the seed: a category DROPPING to one card
@@ -470,90 +550,24 @@ function MerchantSection({
       open={flatten || forceOpen || open}
       onOpenChange={setOpen}
       data-slot="merchant-section"
-      className={review ? "border-border bg-card rounded-lg border" : undefined}
     >
-      {/* ⚠️ NOTHING AT ALL WHEN FLATTENED — not a disabled or empty trigger,
-          which would leave a control in the accessibility tree that does not
-          do anything. The panel above is forced open instead. Review mode
-          keeps the header static and puts its labeled trigger after the answers. */}
+      {/* A flattened merchant has no trigger and stays open. */}
       {flatten ? null : (
-        <div
-          data-merchant-focus={review ? card.id : undefined}
-          tabIndex={review ? -1 : undefined}
-          className={
-            review
-              ? "flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-              : "flex items-center justify-between gap-4 px-4 py-1.5 text-sm"
-          }
-        >
+        <div className="flex items-center justify-between gap-4 px-4 py-1.5 text-sm">
           <div className="flex min-w-0 items-center gap-1">
-            {review ? null : (
-              <CollapsibleTrigger
-                render={<Button variant="ghost" size="icon" />}
-                className="group shrink-0"
-                aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
-              >
-                <ChevronDown
-                  aria-hidden
-                  className="size-4 transition-transform group-data-[panel-open]:rotate-180"
-                />
-              </CollapsibleTrigger>
-            )}
-            <div
-              className={
-                review
-                  ? "flex min-w-0 flex-col items-start gap-1"
-                  : "flex min-w-0 flex-wrap items-center gap-2"
-              }
+            <CollapsibleTrigger
+              render={<Button variant="ghost" size="icon" />}
+              className="group shrink-0"
+              aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
             >
-              <span
-                className={
-                  review
-                    ? "min-w-0 text-base font-semibold leading-snug break-words"
-                    : "truncate font-medium"
-                }
-              >
-                {name}
-              </span>
-              {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
-                  shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
-                  own and Base UI unmounts a closed panel: unconditional would
-                  show it twice on an open row, and omitting it left a collapsed
-                  row saying nothing. "Answered" has no counterpart on the card,
-                  so there is nothing to double and it shows in both states —
-                  which is also what stops a fully answered category reading as a
-                  column of bare amounts. */}
-              {review ? (
-                <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-                  <span>
-                    {paymentCount} payment{paymentCount === 1 ? "" : "s"}
-                  </span>
-                  <Badge variant="secondary">
-                    {card.groups.length > 0 ? "Statement" : "Your answers"}
-                  </Badge>
-                  <Badge
-                    variant={
-                      excluded || card.exclusionReason === "declined"
-                        ? "destructive"
-                        : card.exclusionReason === "claimed_elsewhere"
-                          ? "secondary"
-                          : outstanding
-                            ? "warning"
-                            : "success"
-                    }
-                  >
-                    {excluded
-                      ? "Not counted"
-                      : card.exclusionReason === "declined"
-                        ? "All personal · not counted"
-                        : card.exclusionReason === "claimed_elsewhere"
-                          ? "Counted another way"
-                          : outstanding
-                            ? "Still to sort"
-                            : "Sorted"}
-                  </Badge>
-                </span>
-              ) : outstanding ? (
+              <ChevronDown
+                aria-hidden
+                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+              />
+            </CollapsibleTrigger>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="truncate font-medium">{name}</span>
+              {outstanding ? (
                 !open ? (
                   <Badge className="shrink-0" variant="secondary">
                     {FORM_COPY.needsAnswerBadge}
@@ -566,39 +580,14 @@ function MerchantSection({
               )}
             </div>
           </div>
-          <span
-            className={
-              review
-                ? "min-w-0 text-left tabular-nums sm:shrink-0 sm:text-right"
-                : "text-muted-foreground shrink-0 text-left tabular-nums sm:text-right"
-            }
-          >
-            {review ? (
-              <>
-                <span className="text-muted-foreground block text-sm font-medium">
-                  {formatPence(card.statementTotalPence)} found
-                </span>
-                <span className="text-foreground block text-base font-semibold leading-snug">
-                  {excluded
-                    ? `${formatPence(card.statementTotalPence)} not counted`
-                    : `${formatPence(card.claimablePence ?? 0)} counted`}
-                </span>
-              </>
-            ) : (
-              formatPence(card.statementTotalPence)
-            )}
+          <span className="text-muted-foreground shrink-0 text-left tabular-nums sm:text-right">
+            {formatPence(card.statementTotalPence)}
           </span>
         </div>
       )}
-      {review ? (
-        <div className="px-4 pb-3">
-          {children(flatten || forceOpen || open)}
-        </div>
-      ) : (
-        <CollapsibleContent className={flatten ? undefined : "pt-2"}>
-          {children(flatten || forceOpen || open)}
-        </CollapsibleContent>
-      )}
+      <CollapsibleContent className={flatten ? undefined : "pt-2"}>
+        {children(flatten || forceOpen || open, () => setOpen(true))}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
