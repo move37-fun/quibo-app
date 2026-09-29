@@ -232,7 +232,7 @@ export function ReviewSummaryRail({
         ) : null}
       </div>
       <nav
-        className="border-border bg-card rounded-2xl border p-5"
+        className="border-border bg-card rounded-2xl border p-5 shadow-sm"
         aria-label="Jump to a category"
       >
         <p className="text-xs font-semibold uppercase tracking-widest">

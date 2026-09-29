@@ -111,6 +111,8 @@ const MERCHANT_CATEGORIES = TRANSACTION_CATEGORIES.filter((category) =>
 
 export interface ExpenseCardViewProps {
   card: ExpenseCard;
+  /** Extra classes on the outer shadcn Card surface. */
+  className?: string;
   /**
    * This card's LOCAL draft, by field id — seeded from each field's saved
    * `answer` and updated as the subbie interacts, so `visibleCardFields` can
@@ -1889,6 +1891,7 @@ function needsAnswer(card: ExpenseCard): boolean {
 
 export function ExpenseCardView({
   card,
+  className,
   values,
   onChange,
   onSave,
@@ -2009,6 +2012,7 @@ export function ExpenseCardView({
         outstanding && "border-primary/60 bg-primary/[0.03]",
         compact &&
           "overflow-visible rounded-none bg-transparent py-0 ring-0 shadow-none [--card-spacing:0]",
+        className,
       )}
     >
       {compact ? null : (

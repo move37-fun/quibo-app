@@ -87,6 +87,10 @@ Gabriel noticed that the merchant header looked misaligned with the content imme
 
 Gabriel pointed out that the icon-only chevron next to a merchant's name did not explain its purpose. In the review layout, work-use and category answers stay visible; the chevron opened only the payment list. The trigger now sits below the answer controls as a labeled shadcn button, such as "View 1 payment from TRAVIS PERKINS", and changes to "Hide" when open. The merchant header stays static. The "Go to next unsorted" action focuses that header rather than the payment button, so it still lands at the start of the merchant card. The older category-at-a-time layout retains its header disclosure because it opens the whole merchant card there.
 
+## 29 Sep 2026: Questions cards had inconsistent elevations
+
+Gabriel noticed that the Questions cards did not have matching shadows, including the right sidebar and "Anything else?". The cost groups and summary used `shadow-sm`, but the sidebar navigation, search/filter surface, and "Anything else?" did not. The review page now applies the same small shadow to every top-level card surface, including optional empty and excluded states. "Anything else?" also replaces shadcn Card's default ring with the same border used by the other surfaces. A browser check at phone and desktop widths confirmed the same computed Tailwind shadow token and 1px border across the visible top-level cards, with no horizontal overflow. Nested merchant rows remain flat within their parent group.
+
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
 Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
