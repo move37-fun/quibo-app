@@ -95,20 +95,35 @@ export function PaymentSelection({
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
+      // The first tick also records every untouched sibling as unticked.
+      // Otherwise the following group confirmation would fan out an all-work
+      // answer and silently count those siblings.
+      const firstDecision =
+        onConfirm !== undefined && !confirmationAnswered && !confirmedLocally;
+      const targets = firstDecision
+        ? rows.filter((candidate) => candidate.notEditableReason === null)
+        : [row];
       if (
-        !(await saveEdits([
-          {
-            lineKey: row.lineKey,
-            merchantKey: row.merchantKey,
-            category: checked ? (row.category ?? category) : null,
-            workUsePercent:
-              category === "travel_and_subsistence"
-                ? 100
-                : checked
-                  ? workShare(row, category)
-                  : row.workUsePercent,
-          },
-        ]))
+        !(await saveEdits(
+          targets.map((candidate) => {
+            const include =
+              candidate.lineKey === row.lineKey
+                ? checked
+                : (overrides.get(candidate.lineKey) ??
+                  selected(candidate, category, financeProvider));
+            return {
+              lineKey: candidate.lineKey,
+              merchantKey: candidate.merchantKey,
+              category: include ? (candidate.category ?? category) : null,
+              workUsePercent:
+                category === "travel_and_subsistence"
+                  ? 100
+                  : include
+                    ? workShare(candidate, category)
+                    : candidate.workUsePercent,
+            };
+          }),
+        ))
       )
         throw new Error("save_failed");
       await confirmSelection();

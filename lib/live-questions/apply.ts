@@ -211,6 +211,7 @@ function claimFrom(
   declaredSpentPence: number | null,
   category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): { claimablePence: number; basis: ClaimBasis | null } {
   const basePence = declaredSpentPence ?? group.totalPence;
 
@@ -226,8 +227,9 @@ function claimFrom(
   // that is a presentation fact, not a guarantee this function could otherwise
   // rely on.
   const hasDeclaredWorkAmount =
+    !categoryChanged &&
     byId.get(questionId("group_work_amount", group.merchantKey))?.kind ===
-    "group_work_amount";
+      "group_work_amount";
   const apportion =
     !hasDeclaredWorkAmount &&
     expenseCategoryById(category)?.needsCustomerApportionment
@@ -266,8 +268,18 @@ function claimFrom(
  */
 function declaredWorkPence(
   group: MerchantGroup,
+  category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): number | null {
+  // A previous category's fixed work amount cannot replace the percentage or
+  // payment ticks required after a merchant is moved to Phone, Van, or Travel.
+  if (
+    categoryChanged &&
+    (requiresPaymentSelection(category) ||
+      expenseCategoryById(category)?.needsCustomerApportionment)
+  )
+    return null;
   const answer = byId.get(questionId("group_work_amount", group.merchantKey));
   return answer?.kind === "group_work_amount" ? answer.workPence : null;
 }
@@ -364,6 +376,7 @@ function groupWorkSharePercent(
   group: MerchantGroup,
   category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): number | null {
   if (category === "motor_and_fuel") {
     const roster = byId.get(questionId("vehicle_roster"));
@@ -380,7 +393,12 @@ function groupWorkSharePercent(
   const workAmount = byId.get(
     questionId("group_work_amount", group.merchantKey),
   );
-  if (workAmount?.kind === "group_work_amount") {
+  if (
+    workAmount?.kind === "group_work_amount" &&
+    (!categoryChanged ||
+      (!requiresPaymentSelection(category) &&
+        !expenseCategoryById(category)?.needsCustomerApportionment))
+  ) {
     return workUsePercentFromAnswer(workAmount, group.totalPence);
   }
   if (!expenseCategoryById(category)?.needsCustomerApportionment) return null;
@@ -586,10 +604,13 @@ export function applyAnswers(
   const noteLineEditable = (
     group: MerchantGroup,
     category: ExpenseCategoryId | null,
+    categoryChanged = false,
   ) => {
     lineEditableMerchantKeys.add(group.merchantKey);
     const share =
-      category === null ? null : groupWorkSharePercent(group, category, byId);
+      category === null
+        ? null
+        : groupWorkSharePercent(group, category, byId, categoryChanged);
     if (share !== null)
       groupWorkShareByMerchantKey.set(group.merchantKey, share);
   };
@@ -860,6 +881,8 @@ export function applyAnswers(
     // check below and the claim itself must read THIS value — never
     // `outcome.category`.
     const category = effectiveCategory(outcome, answer);
+    const categoryChanged =
+      outcome.kind === "proposed" && category !== outcome.category;
 
     // Runs whether or not the question was answered: an unanswered motor group
     // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
@@ -900,7 +923,7 @@ export function applyAnswers(
       // lands in (`excluded` rather than neither), which is claim behaviour and
       // is not what this is for. Only the `add()` is conditional.
       if (!declinedByCustomer(answer)) {
-        noteLineEditable(group, category);
+        noteLineEditable(group, category, categoryChanged);
       }
       continue;
     }
@@ -924,7 +947,7 @@ export function applyAnswers(
       !answer ||
       (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
     ) {
-      noteLineEditable(group, category);
+      noteLineEditable(group, category, categoryChanged);
       continue;
     }
     // ⚠️ THE SAME PREDICATE THE UNATTRIBUTED HOLD ABOVE CONSULTS. Identical
@@ -958,7 +981,7 @@ export function applyAnswers(
     // "a per-line decision here would be read". Recorded HERE, immediately
     // above the disposition path, so the two can never come apart: this is the
     // same statement as the control flow, not a description of it.
-    noteLineEditable(group, category);
+    noteLineEditable(group, category, categoryChanged);
 
     // ── The per-line disposition path ────────────────────────────────────────
     // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
@@ -994,7 +1017,7 @@ export function applyAnswers(
         ? reconcileGroupLines(
             resolveGroupLines(group, proposal, dispositions),
             category,
-            groupWorkSharePercent(group, category, byId),
+            groupWorkSharePercent(group, category, byId, categoryChanged),
             financeProvider,
           )
         : null;
@@ -1105,9 +1128,10 @@ export function applyAnswers(
     // `claimFrom`'s own precedence stops the two ever stacking.
     const { claimablePence, basis } = claimFrom(
       group,
-      declaredWorkPence(group, byId),
+      declaredWorkPence(group, category, byId, categoryChanged),
       category,
       byId,
+      categoryChanged,
     );
 
     confirmed.push({

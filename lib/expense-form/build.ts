@@ -977,7 +977,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       continue; // aggregated below
     }
 
-    const presentation = presentationCategoryFor(claimCategory, p.group);
+    const presentation = presentationCategoryFor(
+      claimCategory,
+      p.group,
+      deciding?.kind === "confirm_batch" || deciding?.kind === "confirm_group"
+        ? deciding.reviewGroup
+        : undefined,
+    );
     // Resolved ONCE and used by all three consumers below — the prefill, the
     // stale-answer suggestion, and the field the card writes to — so the id
     // read back can never drift from the id written. That drift is exactly
@@ -1116,6 +1122,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      paymentSelectionConfirmed:
+        deciding?.kind === "confirm_batch" || deciding?.kind === "confirm_group"
+          ? deciding.accepted && deciding.paymentsConfirmed !== false
+          : false,
       // True for a RESCUED group, whose `apportionment` question
       // `pushCategoryFollowUps` asks through the runner while this card
       // carries no field able to answer it.

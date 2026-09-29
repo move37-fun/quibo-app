@@ -845,7 +845,7 @@ export function ExpenseFormPage({
                     revealCardId={revealTarget?.cardId}
                     valuesFor={valuesFor}
                     onChange={handleChange}
-                    onSave={(draft) => void handleSave(draft)}
+                    onSave={handleSave}
                     onSavePair={(confirm, amount) =>
                       void handleSavePair(confirm, amount)
                     }
@@ -886,7 +886,7 @@ export function ExpenseFormPage({
                 onChange={(fieldId, value) =>
                   handleChange(anythingElseCard, fieldId, value)
                 }
-                onSave={(draft) => void handleSave(draft)}
+                onSave={handleSave}
                 onSavePair={(confirm, amount) =>
                   void handleSavePair(confirm, amount)
                 }

@@ -17,7 +17,7 @@
  */
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,7 +63,10 @@ import {
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
-import { categoryForReviewGroup } from "@/lib/expense-form/manual-costs";
+import {
+  categoryForReviewGroup,
+  REVIEW_COST_GROUPS,
+} from "@/lib/expense-form/manual-costs";
 import {
   excludablePaymentCategory,
   requiresPaymentSelection,
@@ -74,10 +77,8 @@ import {
   type WorkUsePercent,
   workUseFromPence,
 } from "@/lib/expense-form/percent";
-import {
-  NOT_BUSINESS,
-  TRANSACTION_CATEGORIES,
-} from "@/lib/expense-form/transaction-categories";
+import { reviewGroupForCard } from "@/lib/expense-form/review-groups";
+import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
@@ -94,22 +95,18 @@ import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
 
-/**
- * A group confirmation can carry its category to another group only while its
- * work decision keeps the same meaning. Phone apportionment and travel/food
- * payment ticks are separate answer kinds; copying their confirmation into a
- * generic category would silently turn a partial claim into an all-work one.
- */
-const MERCHANT_CATEGORY_IDS = new Set<ExpenseCategoryId>([
-  "tools_and_equipment",
-  "materials",
-  "protective_clothing",
-  "professional_fees",
-  "other",
-]);
-const MERCHANT_CATEGORIES = TRANSACTION_CATEGORIES.filter((category) =>
-  MERCHANT_CATEGORY_IDS.has(category.id),
-);
+/** Food and travel remain separate on screen while sharing one tax category. */
+function reviewGroupOnAnswer(group: ReviewCostGroupId) {
+  return group === "food" || group === "travel_and_accommodation"
+    ? group
+    : undefined;
+}
+
+function fixedWorkCategory(category: ExpenseCategoryId): boolean {
+  return (
+    !requiresPaymentSelection(category) && category !== "phone_and_internet"
+  );
+}
 
 export interface ExpenseCardViewProps {
   card: ExpenseCard;
@@ -2281,31 +2278,101 @@ export function ExpenseCardView({
         field.questionId?.startsWith("confirm_group:")),
   );
   const paymentConfirmQuestionId = confirmField?.questionId;
-  const paymentConfirmValue = confirmField
-    ? values.get(confirmField.id)
-    : null;
   const canChangeMerchantCategory =
     compact &&
     confirmField !== undefined &&
-    MERCHANT_CATEGORY_IDS.has(card.claimCategory) &&
     card.groups.length === 1 &&
     card.merchants.length === 1;
-  const [selectedCategory, setSelectedCategory] = useState(card.claimCategory);
+  const cardReviewGroup = reviewGroupForCard(card);
+  const [selectedCategory, setSelectedCategory] =
+    useState<ReviewCostGroupId>(cardReviewGroup);
+  useEffect(() => setSelectedCategory(cardReviewGroup), [cardReviewGroup]);
   const saveWithCategory = (draft: AnswerDraft) => {
-    return onSave(
-      canChangeMerchantCategory &&
-        (draft.kind === "confirm_batch" || draft.kind === "confirm_group")
-        ? { ...draft, category: selectedCategory }
-        : draft,
-    );
+    if (
+      !canChangeMerchantCategory ||
+      (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
+    )
+      return onSave(draft);
+    const targetCategory = categoryForReviewGroup(selectedCategory);
+    const answer = {
+      ...draft,
+      category: targetCategory,
+      reviewGroup: reviewGroupOnAnswer(selectedCategory),
+      paymentsConfirmed:
+        draft.paymentsConfirmed ??
+        (targetCategory === "travel_and_subsistence" &&
+        (card.claimCategory !== "travel_and_subsistence" ||
+          card.paymentSelectionConfirmed === false)
+          ? false
+          : undefined),
+    };
+    if (
+      targetCategory === "phone_and_internet" &&
+      card.presentationCategory !== "phone" &&
+      draft.accepted
+    ) {
+      onSavePair(answer, {
+        questionId: questionId("apportionment", card.groups[0].merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey: card.groups[0].merchantKey,
+        workUsePercent: 100,
+      });
+      return;
+    }
+    return onSave(answer);
   };
   const savePairWithCategory = (confirm: AnswerDraft, amount: AnswerDraft) => {
+    const targetCategory = categoryForReviewGroup(selectedCategory);
+    let storedAmount: AnswerDraft =
+      canChangeMerchantCategory &&
+      card.presentationCategory === "phone" &&
+      fixedWorkCategory(targetCategory) &&
+      amount.kind === "apportionment_work_use"
+        ? {
+            questionId: questionId(
+              "group_work_amount",
+              card.groups[0].merchantKey,
+            ),
+            kind: "group_work_amount" as const,
+            merchantKey: card.groups[0].merchantKey,
+            workPence: Math.round(
+              (card.statementTotalPence * amount.workUsePercent) / 100,
+            ),
+          }
+        : amount;
+    if (
+      canChangeMerchantCategory &&
+      targetCategory === "phone_and_internet" &&
+      card.presentationCategory !== "phone" &&
+      amount.kind === "group_work_amount"
+    ) {
+      const share = workUseFromPence(
+        amount.workPence,
+        card.statementTotalPence,
+      );
+      storedAmount = {
+        questionId: questionId("apportionment", card.groups[0].merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey: card.groups[0].merchantKey,
+        workUsePercent: share ?? 0,
+      };
+    }
     onSavePair(
       canChangeMerchantCategory &&
         (confirm.kind === "confirm_batch" || confirm.kind === "confirm_group")
-        ? { ...confirm, category: selectedCategory }
+        ? {
+            ...confirm,
+            category: targetCategory,
+            reviewGroup: reviewGroupOnAnswer(selectedCategory),
+            paymentsConfirmed:
+              targetCategory === "travel_and_subsistence" &&
+              (card.claimCategory !== "travel_and_subsistence" ||
+                card.paymentSelectionConfirmed === false)
+                ? false
+                : undefined,
+          }
         : confirm,
-      amount,
+      storedAmount,
     );
   };
   const answerFields = visible.map((field) => {
@@ -2342,17 +2409,15 @@ export function ExpenseCardView({
       onSaveDispositions={onSaveDispositions}
       financeProvider={financeProvider}
       counted={card.status === "ready_for_draft"}
-      confirmationAnswered={
-        paymentConfirmValue?.kind === "choice" &&
-        paymentConfirmValue.value === "yes"
-      }
+      confirmationAnswered={card.paymentSelectionConfirmed === true}
       onConfirm={
         usePaymentDecision && paymentConfirmQuestionId
           ? async () =>
               (await Promise.resolve(
-                saveWithCategory(
-                  confirmAnswerDraft(card, paymentConfirmQuestionId, "yes"),
-                ),
+                saveWithCategory({
+                  ...confirmAnswerDraft(card, paymentConfirmQuestionId, "yes"),
+                  paymentsConfirmed: true,
+                }),
               )) !== false
           : undefined
       }
@@ -2446,15 +2511,15 @@ export function ExpenseCardView({
               </FieldLabel>
               <Select
                 value={selectedCategory}
-                items={MERCHANT_CATEGORIES.map((category) => ({
+                items={REVIEW_COST_GROUPS.map((category) => ({
                   value: category.id,
                   label: category.label,
                 }))}
                 onValueChange={(raw) => {
                   if (raw === null) return;
-                  const category = raw as ExpenseCategoryId;
+                  const category = raw as ReviewCostGroupId;
                   setSelectedCategory(category);
-                  if (category === card.claimCategory) return;
+                  if (category === cardReviewGroup) return;
                   const saved = confirmField.answer;
                   const local = values.get(confirmField.id);
                   if (
@@ -2464,13 +2529,78 @@ export function ExpenseCardView({
                   ) {
                     return;
                   }
-                  onSave({
+                  const targetCategory = categoryForReviewGroup(category);
+                  const answer = {
                     ...confirmAnswerDraft(
                       card,
                       confirmField.questionId,
                       saved.value,
                     ),
-                    category,
+                    category: targetCategory,
+                    reviewGroup: reviewGroupOnAnswer(category),
+                    paymentsConfirmed:
+                      targetCategory === "travel_and_subsistence" &&
+                      (card.claimCategory !== "travel_and_subsistence" ||
+                        card.paymentSelectionConfirmed === false)
+                        ? false
+                        : undefined,
+                  };
+                  if (
+                    targetCategory === "phone_and_internet" &&
+                    card.presentationCategory !== "phone" &&
+                    saved.value !== "none"
+                  ) {
+                    const currentAmount = card.fields.find(
+                      (field) => field.control === "money",
+                    );
+                    const storedAmount = currentAmount
+                      ? values.get(currentAmount.id)
+                      : null;
+                    const share = isChoiceAllValue(
+                      card.presentationCategory,
+                      saved.value,
+                    )
+                      ? 100
+                      : storedAmount?.kind === "money"
+                        ? workUseFromPence(
+                            storedAmount.pence,
+                            card.statementTotalPence,
+                          )
+                        : null;
+                    if (share === null) return;
+                    onSavePair(answer, {
+                      questionId: questionId(
+                        "apportionment",
+                        card.groups[0].merchantKey,
+                      ),
+                      kind: "apportionment_work_use",
+                      merchantKey: card.groups[0].merchantKey,
+                      workUsePercent: share,
+                    });
+                    return;
+                  }
+                  if (
+                    card.presentationCategory === "phone" &&
+                    fixedWorkCategory(targetCategory) &&
+                    saved.value !== "none"
+                  ) {
+                    const share = values.get("work_use_percent");
+                    if (share?.kind !== "work_use_percent") return;
+                    onSavePair(answer, {
+                      questionId: questionId(
+                        "group_work_amount",
+                        card.groups[0].merchantKey,
+                      ),
+                      kind: "group_work_amount",
+                      merchantKey: card.groups[0].merchantKey,
+                      workPence: Math.round(
+                        (card.statementTotalPence * share.percent) / 100,
+                      ),
+                    });
+                    return;
+                  }
+                  onSave({
+                    ...answer,
                   });
                 }}
               >
@@ -2482,7 +2612,7 @@ export function ExpenseCardView({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {MERCHANT_CATEGORIES.map((category) => (
+                  {REVIEW_COST_GROUPS.map((category) => (
                     <SelectItem key={category.id} value={category.id}>
                       {category.label}
                     </SelectItem>
@@ -2492,8 +2622,12 @@ export function ExpenseCardView({
               <FieldDescription>
                 Move these payments between standard cost groups.
               </FieldDescription>
-              {selectedCategory !== card.claimCategory &&
-              confirmField.answer === null ? (
+              {selectedCategory !== cardReviewGroup &&
+              (confirmField.answer === null ||
+                (card.presentationCategory === "phone" &&
+                  fixedWorkCategory(categoryForReviewGroup(selectedCategory)) &&
+                  values.get("work_use_percent")?.kind !==
+                    "work_use_percent")) ? (
                 <p className="text-muted-foreground text-xs" role="status">
                   Choose a work option to save this category.
                 </p>

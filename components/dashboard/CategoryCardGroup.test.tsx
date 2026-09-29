@@ -398,7 +398,7 @@ describe("CategoryCardGroup", () => {
     );
   });
 
-  it("does not reuse a phone work share as an all-work category decision", () => {
+  it("offers the merchant category picker on phone cards", () => {
     const phone = specimenCards().find(
       (card) => card.presentationCategory === "phone",
     );
@@ -418,7 +418,7 @@ describe("CategoryCardGroup", () => {
     );
 
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: /Category for/ })).toBeNull();
+    expect(screen.getByRole("combobox", { name: /Category for/ })).toBeTruthy();
   });
 
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {

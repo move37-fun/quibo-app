@@ -311,6 +311,28 @@ describe("applyAnswers", () => {
     });
   });
 
+  it("uses the phone percentage after a materials merchant is reclassified as phone", () => {
+    const applied = applyWith(
+      [materials],
+      [
+        confirmGroup("travis perkins", true, "phone_and_internet"),
+        {
+          questionId: questionId("group_work_amount", "travis perkins"),
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 200_000,
+        },
+        {
+          questionId: questionId("apportionment", "travis perkins"),
+          kind: "apportionment",
+          privateUsePercent: 50,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed[0]?.claimablePence).toBe(510_000);
+  });
+
   it("marks cash as an assertion, never as a document", () => {
     const cash = proposal(
       "cash withdrawal barclays",

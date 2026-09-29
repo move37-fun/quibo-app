@@ -197,6 +197,8 @@ export interface ExpenseCard {
   /** Rich's constant. See `FORM_COPY.amountMeaning`. */
   amountMeaning: string;
   status: CardStatus;
+  /** False after a category move into Food/Travel until payment ticks are confirmed. */
+  paymentSelectionConfirmed?: boolean;
   /**
    * WHY this card is not claimed, or null when it is claimable.
    *

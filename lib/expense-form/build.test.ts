@@ -140,6 +140,42 @@ function formWithScopes(input: {
 }
 
 describe("buildExpenseForm", () => {
+  it("restores a customer's Food choice after reclassifying a merchant", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "corner shop",
+            exampleDescription: "CORNER SHOP",
+            lines: [],
+            totalPence: 2_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Merchant payment.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:corner shop",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "corner shop");
+    expect(card?.claimCategory).toBe("travel_and_subsistence");
+    expect(card?.presentationCategory).toBe("subsistence");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.paymentSelectionConfirmed).toBe(false);
+  });
   it("always appends the optional Anything else? card, even with no spend", () => {
     const form = buildExpenseForm({
       proposals: [],

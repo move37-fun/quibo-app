@@ -2645,7 +2645,152 @@ describe("payment-by-payment merchant decisions", () => {
     await userEvent.click(screen.getByRole("checkbox"));
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "confirm_batch",
+          accepted: true,
+          paymentsConfirmed: true,
+        }),
+      ),
+    );
+  });
+});
+
+describe("merchant category choices", () => {
+  it("offers every review cost group and stores Food separately from Travel", async () => {
+    const form = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: [
+        {
+          questionId: questionId("confirm_batch", "materials"),
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "materials");
+    if (!card) throw new Error("missing materials card");
+    const onSave = vi.fn(async () => true);
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+        compact
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", {
+      name: "Category for Travis Perkins",
+    });
+    openSelect(trigger);
+    expect(screen.getAllByRole("option")).toHaveLength(9);
+    expect(screen.getByRole("option", { name: "Van costs" })).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: "Phone & internet" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: "Travel & accommodation" }),
+    ).toBeTruthy();
+    const food = screen.getByRole("option", { name: "Food" });
+    fireEvent.pointerDown(food);
+    fireEvent.pointerUp(food);
+    fireEvent.click(food);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "confirm_batch",
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        }),
+      ),
+    );
+  });
+
+  it("carries a phone merchant's work percentage into a fixed-work category", async () => {
+    const card = phoneCardAtTotal(10_000, 50);
+    const onSavePair = vi.fn();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={onSavePair}
+        compact
+      />,
+    );
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for Vodafone" }),
+      "Materials",
+    );
+    await waitFor(() => expect(onSavePair).toHaveBeenCalledTimes(1));
+    expect(onSavePair.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ category: "materials", accepted: true }),
+    );
+    expect(onSavePair.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ kind: "group_work_amount", workPence: 5_000 }),
+    );
+  });
+
+  it("keeps payment confirmation pending when switching Food to Travel", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "corner shop",
+            exampleDescription: "Corner Shop",
+            lines: [],
+            totalPence: 2_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Merchant payment.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:corner shop",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "corner shop");
+    if (!card) throw new Error("missing Food card");
+    const onSave = vi.fn(async () => true);
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+        compact
+      />,
+    );
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for Corner Shop" }),
+      "Travel & accommodation",
+    );
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reviewGroup: "travel_and_accommodation",
+          paymentsConfirmed: false,
+        }),
       ),
     );
   });

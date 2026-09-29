@@ -34,20 +34,36 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 describe("PaymentSelection private-use guidance", () => {
   it("confirms an unanswered travel merchant when a payment is ticked", async () => {
     const onConfirm = vi.fn(async () => true);
+    const onSave = vi.fn(async () => true);
     render(
       <PaymentSelection
-        rows={[row({ category: null, source: "suggested" })]}
+        rows={[
+          row({ category: null, source: "suggested" }),
+          row({
+            lineKey: "b",
+            description: "Other stay",
+            category: null,
+            source: "suggested",
+          }),
+        ]}
         category="travel_and_subsistence"
         ownership={{ kind: "token", token: "tok" }}
         confirmationAnswered={false}
         onConfirm={onConfirm}
-        onSave={async () => true}
+        onSave={onSave}
       />,
     );
 
     expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Count Work payment/));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        lineKey: "a",
+        category: "travel_and_subsistence",
+      }),
+      expect.objectContaining({ lineKey: "b", category: null }),
+    ]);
     expect(screen.queryByText("Nothing here is ticked yet.")).toBeNull();
   });
 

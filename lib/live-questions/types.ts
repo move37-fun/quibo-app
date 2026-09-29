@@ -428,6 +428,10 @@ export type Answer =
       kind: "confirm_batch" | "confirm_group";
       accepted: boolean;
       category: ExpenseCategoryId | null;
+      /** Food and travel share one tax category but have separate review groups. */
+      reviewGroup?: "food" | "travel_and_accommodation";
+      /** A category move into payment-by-payment review still owes the ticks. */
+      paymentsConfirmed?: boolean;
     }
   | {
       questionId: string;

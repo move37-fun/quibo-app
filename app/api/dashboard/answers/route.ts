@@ -240,7 +240,17 @@ function isValidAnswer(value: unknown): value is Answer {
       return false;
     case "confirm_batch":
     case "confirm_group":
-      return typeof v.accepted === "boolean" && isValidCategory(v.category);
+      return (
+        typeof v.accepted === "boolean" &&
+        isValidCategory(v.category) &&
+        (v.reviewGroup === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            (v.reviewGroup === "food" ||
+              v.reviewGroup === "travel_and_accommodation"))) &&
+        (v.paymentsConfirmed === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            typeof v.paymentsConfirmed === "boolean"))
+      );
     case "place_unknown":
       return isValidCategory(v.category);
     // `null` means "not a business cost" here, not "no override" — see the
@@ -1538,6 +1548,9 @@ export async function POST(request: Request) {
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
   );
+  const previousAnswersById = new Map<string, Answer>(
+    storedAnswers.map((answer) => [answer.questionId, answer]),
+  );
 
   // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
   //
@@ -1583,6 +1596,28 @@ export async function POST(request: Request) {
     // disagree before that module existed.
     const decided = decidingAnswer(proposal, answersById);
     const effective = effectiveCategory(proposal.outcome, decided);
+    const previousCategory = effectiveCategory(
+      proposal.outcome,
+      decidingAnswer(proposal, previousAnswersById),
+    );
+    // A confirm+amount pair is one request. Both fan-out passes must use the
+    // new merchant category; the second must not restore a line's old one.
+    const merchantCategoryChanged =
+      effective !== previousCategory &&
+      answers.some(
+        (candidate) =>
+          (candidate.kind === "confirm_batch" ||
+            candidate.kind === "confirm_group") &&
+          groupScopedMerchantKey(candidate.questionId) === merchantKey,
+      );
+    // Reclassifying into Food or Travel starts with no payments ticked. The
+    // old category's bulk rows cannot silently become work trips or meals.
+    // Individual inclusion decisions stay editable, but old categories cannot
+    // survive a merchant-wide category change.
+    const movedToPaymentSelection =
+      merchantCategoryChanged &&
+      effective === "travel_and_subsistence" &&
+      previousCategory !== "travel_and_subsistence";
     // Named directly off THIS answer's own kind and value — never
     // re-derived from `apply.ts`'s downstream double-claim refusals (the
     // mileage lock, the use-of-home flat rate), which need vehicle/lock
@@ -1597,7 +1632,8 @@ export async function POST(request: Request) {
         : answer.kind === "deny_list_correction" && answer.category === null
           ? "never_allowable"
           : null;
-    const category = exclusionReason ? null : effective;
+    const category =
+      exclusionReason || movedToPaymentSelection ? null : effective;
     // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
     // why `apportionment` must be inverted (private use stored, work use
     // wanted) and `group_work_amount` must NOT be (already a work figure).
@@ -1650,16 +1686,27 @@ export async function POST(request: Request) {
       // said one payment was 40% work keeps 40 when the group answer says 60.
       // Only a row ABOVE it moves, which is the stale direction.
       if (existing?.decidedBy === "line") {
-        const capped = Math.min(existing.workUsePercent, workUsePercent);
+        const capped = movedToPaymentSelection
+          ? 100
+          : Math.min(existing.workUsePercent, workUsePercent);
+        const lineCategory = movedToPaymentSelection
+          ? null
+          : merchantCategoryChanged && existing.category !== null
+            ? effective
+            : existing.category;
         // Nothing to say: the group answer does not reduce this line. Skipping
         // keeps a re-answer over an untouched group a genuine no-op rather than
         // appending a row per line per answer to an append-only table.
-        if (capped === existing.workUsePercent) continue;
+        if (
+          capped === existing.workUsePercent &&
+          lineCategory === existing.category
+        )
+          continue;
         dispositionInputs.push({
           ...base,
-          // ⛔ THEIRS, BOTH OF THEM. Only the share moves.
-          category: existing.category,
-          exclusionReason: existing.exclusionReason,
+          category: lineCategory,
+          exclusionReason:
+            lineCategory === null ? existing.exclusionReason : null,
           workUsePercent: capped,
           // ⚠️ `"line"`, NOT `"bulk"`, AND THE CHOICE IS THE CATEGORY'S. This
           // row still carries a category the customer picked payment by
