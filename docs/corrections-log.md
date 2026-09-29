@@ -91,6 +91,10 @@ Gabriel pointed out that the icon-only chevron next to a merchant's name did not
 
 Gabriel noticed that the Questions cards did not have matching shadows, including the right sidebar and "Anything else?". The cost groups and summary used `shadow-sm`, but the sidebar navigation, search/filter surface, and "Anything else?" did not. The review page now applies the same small shadow to every top-level card surface, including optional empty and excluded states. "Anything else?" also replaces shadcn Card's default ring with the same border used by the other surfaces. A browser check at phone and desktop widths confirmed the same computed Tailwind shadow token and 1px border across the visible top-level cards, with no horizontal overflow. Nested merchant rows remain flat within their parent group.
 
+## 29 Sep 2026: Merchant payment divider had excess spacing
+
+Gabriel pointed out that the expanded merchant payment list sat too far below its toggle button and divider. The shadcn `CollapsibleContent` added `pt-4` even though the payment controls inside it already supplied their own top spacing. Removing that panel padding keeps the divider and the list closer without changing the disclosure behavior.
+
 ## 28 Sep 2026: Food guidance appeared twice in Questions
 
 Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.

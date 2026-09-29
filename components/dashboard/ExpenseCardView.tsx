@@ -2129,7 +2129,8 @@ export function ExpenseCardView({
                 className="size-4 transition-transform group-data-[panel-open]:rotate-180"
               />
             </CollapsibleTrigger>
-            <CollapsibleContent className="border-border border-t pt-4">
+            {/* Payment controls already set their own top spacing. */}
+            <CollapsibleContent className="border-border border-t">
               <div className="flex flex-col gap-4">{paymentDetails}</div>
             </CollapsibleContent>
           </>
