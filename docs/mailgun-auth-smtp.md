@@ -84,11 +84,14 @@ the simplest way to enter the credential without exposing it to a terminal.
 
 ## 3. Test the real sign-in path
 
-1. Request a link at `https://staging.quibo.co.uk/login` for an existing admin
-   account, allowing for Supabase's resend cooldown.
+1. In your own browser, request a link at `https://staging.quibo.co.uk/login`
+   for an existing admin account, allowing for Supabase's resend cooldown.
 2. Check Mailgun logs for an accepted/delivered message and check the inbox,
    including junk. Open the **original Supabase link** and verify that it lands
-   in the staging admin area. The email must not contain a Mailgun tracking URL.
+   in the staging admin area. Open it in the **same browser and device** that
+   requested it: the PKCE verifier is stored there, so a link requested from
+   another browser (including an automated test) cannot complete sign-in.
+   The email must not contain a Mailgun tracking URL.
 3. Check Supabase **Authentication → Logs** if the request fails. A 500 with an
    SMTP error means the transport or account setup is still wrong; a 429 means
    the project's Auth send limit was reached. A Mailgun daily quota failure is
