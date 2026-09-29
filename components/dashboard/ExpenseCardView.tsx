@@ -2190,9 +2190,22 @@ export function ExpenseCardView({
   compact = false,
   paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
-  const visible = visibleCardFields(card.fields, values).filter(
-    (field) => !(manualCostsControl && field.control === "item_amount_rows"),
-  );
+  const visible = visibleCardFields(card.fields, values).filter((field) => {
+    if (manualCostsControl && field.control === "item_amount_rows")
+      return false;
+    // A corrected full-work answer retains its amount for save validation,
+    // but the compact review has no percentage left to ask the customer for.
+    const gate = field.when && values.get(field.when.field);
+    if (
+      compact &&
+      field.control === "money" &&
+      gate?.kind === "choice" &&
+      gate.value === field.when?.equalsIfAnswered
+    ) {
+      return false;
+    }
+    return true;
+  });
   // Computed once for the card, from the SAME draft map `visibleCardFields`
   // reads — so the box the "some" draft reveals is the box that carries that
   // draft's confirmation to the server.

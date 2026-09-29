@@ -146,3 +146,7 @@ Gabriel reproduced a merchant set to Some work at 50%, then unticked some of its
 ## 29 Sep 2026: All personal payment rows had different cell content
 
 Gabriel noticed that choosing All personal made each payment's description cell grow a category label, provenance line and repeated instruction to return to the merchant question. The merchant review uses the detailed `TransactionLedger` as its fallback when the claim path refuses individual edits, while the selectable path uses the simpler payment table. The compact merchant table now shows only the statement narrative in that cell for a whole-merchant decision. Every payment still has a checkbox, unchecked and disabled for All personal; a counted whole-merchant decision shows a checked disabled box. The detailed ledger outside the Questions merchant table retains its explanatory metadata. A component regression test and live preview check cover the read-only merchant table.
+
+## 29 Sep 2026: All work still showed the partial-work percentage
+
+Gabriel pointed out that selecting All work should remove the percentage input. A merchant previously saved as Some work still displayed it because `visibleCardFields` retains a stored money field under `equalsIfAnswered`: the corrected full amount must remain answerable when the server validates the save. The compact Questions card now hides that field's row once All work is selected, while still posting the full amount and retaining it for server read-back. A regression test covers both the immediate change and the saved full-work state.

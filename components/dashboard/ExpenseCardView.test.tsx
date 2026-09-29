@@ -1165,8 +1165,8 @@ describe("ExpenseCardView", () => {
      * statement total), so a re-derived claim uses the corrected figure.
      *
      * ⚠️ FIX ROUND 1: the choice control now DOES re-render reading "All for
-     * work" selected, and the money box stays visible holding the corrected
-     * figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
+     * work" selected, and the money field stays answerable holding the
+     * corrected figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
      * money field's gate to accept ALL too, but only once this field's own
      * id already carries an answer, so a FRESH "All work" (nothing to
      * correct) still shows no box. See `priorAnswersForGroup`'s own ⚠️
@@ -1252,10 +1252,10 @@ describe("ExpenseCardView", () => {
       expect(correctedCard?.claimablePence).toBe(20_000);
 
       // THE READ-BACK ASSERTION (fix round 1): the choice control itself now
-      // reads "All work", never "Some" — and the money box, seeded with
-      // the corrected £200.00, stays VISIBLE rather than hidden, because
-      // `CardField.when`'s `equalsIfAnswered` (types.ts) admits ALL once this
-      // field already carries an answer.
+      // reads "All work", never "Some" — and the money field, seeded with
+      // the corrected £200.00, stays ANSWERABLE because `equalsIfAnswered`
+      // admits ALL once this field already carries an answer. The compact
+      // customer review hides its percentage row separately.
       const correctedFields = correctedCard?.fields ?? [];
       expect(
         correctedFields.find((f) => f.id === "business_use")?.answer,
@@ -2204,6 +2204,43 @@ function selectedPayment(
 }
 
 describe("linked amount after excluding a merchant payment", () => {
+  it("hides the compact percentage after changing a saved partial merchant to All work", async () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        compact
+      />,
+    );
+    expect(screen.getByLabelText(SHARE_BOX)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 20_000 }),
+    );
+
+    // The server's saved read-back still carries a full work amount.
+    const correctedCard = toolsCardAtTotal(20_000, 20_000);
+    cleanup();
+    render(
+      <Harness
+        card={correctedCard}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(correctedCard)}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+
   it("asks only for a merchant percentage in the compact Questions review", () => {
     const card = toolsCardAtTotal(20_000, 10_000);
     const onSavePair = vi.fn();
