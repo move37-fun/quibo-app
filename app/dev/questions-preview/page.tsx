@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
-import { asProposal } from "@/lib/expense-categorize/types";
 import {
   SPECIMEN_VAN,
   specimenAnswers,
-  specimenProposals,
+  specimenPreviewProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import type { Answer } from "@/lib/live-questions/types";
 import { QuestionsPreview } from "./preview";
@@ -12,23 +11,17 @@ export const dynamic = "force-dynamic";
 
 export default function QuestionsPreviewPage() {
   if (process.env.NODE_ENV !== "development") notFound();
-  const proposals = specimenProposals().map((proposal) =>
-    asProposal({
-      group: {
-        ...proposal.group,
-        lines: [
-          {
-            date: "2025-09-15",
-            description: proposal.group.exampleDescription,
-            moneyOutPence: proposal.group.totalPence,
-          },
-        ],
-      },
-      outcome: proposal.outcome,
-    }),
-  );
+  const proposals = specimenPreviewProposals();
   const initialAnswers: readonly Answer[] = [
     ...specimenAnswers(),
+    // The specimen records one Materials answer; the preview separates
+    // Screwfix from Travis Perkins so each merchant has its own payment list.
+    {
+      questionId: "confirm_batch:materials-screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    },
     {
       questionId: "additional_expenses",
       kind: "additional_expenses",

@@ -25,6 +25,11 @@ interface SpecimenGroup {
   totalMinor: number;
   merchants: string[];
   transactionIds: string[];
+  sources: {
+    date: string;
+    description: string;
+    amountMinor: number;
+  }[];
 }
 
 /** Rich's category codes → our nine. `null` means the group produces no proposal. */
@@ -66,6 +71,59 @@ export function specimenProposals(): readonly Proposal[] {
         },
       }),
     ];
+  });
+}
+
+/**
+ * The development Questions page uses every fictional statement payment.
+ * Split the specimen's two mixed-merchant groups so a card named for one
+ * merchant never contains another merchant's payments. The golden-master
+ * proposals above stay untouched.
+ */
+export function specimenPreviewProposals(): readonly Proposal[] {
+  const raw = JSON.parse(
+    readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
+  ) as { groups: SpecimenGroup[] };
+  const groups = new Map(raw.groups.map((group) => [group.id, group]));
+  return specimenProposals().flatMap((proposal) => {
+    const specimen = groups.get(proposal.group.merchantKey);
+    if (!specimen) throw new Error("Specimen group is missing");
+    const byMerchant = new Map(
+      specimen.merchants.map((merchant) => [
+        merchant,
+        [] as typeof specimen.sources,
+      ]),
+    );
+    for (const source of specimen.sources) {
+      const merchant = specimen.merchants.find((name) =>
+        source.description.toLowerCase().includes(name.toLowerCase()),
+      );
+      if (!merchant)
+        throw new Error(`Unmatched specimen payment: ${source.description}`);
+      byMerchant.get(merchant)?.push(source);
+    }
+    return specimen.merchants.map((merchant, index) => {
+      const sources = byMerchant.get(merchant) ?? [];
+      if (sources.length === 0)
+        throw new Error(`No specimen payments for ${merchant}`);
+      const lines = sources.map((source) => ({
+        date: source.date,
+        description: source.description,
+        moneyOutPence: source.amountMinor,
+      }));
+      return asProposal({
+        group: {
+          merchantKey:
+            index === 0
+              ? specimen.id
+              : `${specimen.id}-${merchant.toLowerCase().replaceAll(" ", "-")}`,
+          exampleDescription: merchant,
+          lines,
+          totalPence: lines.reduce((sum, line) => sum + line.moneyOutPence, 0),
+        },
+        outcome: proposal.outcome,
+      });
+    });
   });
 }
 
