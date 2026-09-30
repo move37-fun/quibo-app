@@ -111,6 +111,26 @@ it("recalculates the preview when a specimen payment is unticked and ticked agai
   await waitFor(() =>
     expect(within(summary).getAllByText("£2,659.20").length).toBeGreaterThan(0),
   );
+  const materialsCard = document.querySelector('[data-card-id="materials"]');
+  expect(materialsCard).not.toBeNull();
+  const merchant = within(materialsCard as HTMLElement);
+  expect(merchant.getByRole("radio", { name: "All work" })).toBeTruthy();
+  expect(merchant.getByRole("radio", { name: "Some work" })).toBeTruthy();
+  expect(
+    merchant
+      .getByRole("radio", { name: "All personal" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(
+    merchant.getByRole("combobox", { name: /Category for Travis Perkins/ }),
+  ).toBeTruthy();
+  expect(merchant.queryByText(/already included a different way/)).toBeNull();
+  await userEvent.click(merchant.getByRole("radio", { name: "All work" }));
+  await waitFor(() =>
+    expect(within(summary).getAllByText("£10,519.20").length).toBeGreaterThan(
+      0,
+    ),
+  );
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

@@ -225,6 +225,43 @@ describe("PaymentInclusion", () => {
     ).toBe(true);
   });
 
+  it("uses the merchant's All personal answer when Untick all clears the group", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const onDeclineMerchant = vi.fn().mockResolvedValue(true);
+    render(
+      <PaymentInclusion
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+        onDeclineMerchant={onDeclineMerchant}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    await vi.waitFor(() => expect(onDeclineMerchant).toHaveBeenCalledOnce());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("declines the merchant when the last individual payment is unticked", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const onDeclineMerchant = vi.fn().mockResolvedValue(true);
+    render(
+      <PaymentInclusion
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+        onDeclineMerchant={onDeclineMerchant}
+      />,
+    );
+    const payments = screen.getAllByRole("checkbox");
+    fireEvent.click(payments[0]);
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    fireEvent.click(payments[1]);
+    await vi.waitFor(() => expect(onDeclineMerchant).toHaveBeenCalledOnce());
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no bulk buttons with only one correctable payment", () => {
     render(
       <PaymentInclusion

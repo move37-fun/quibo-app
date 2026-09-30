@@ -208,6 +208,7 @@ function GroupLedgerDisclosure({
   rows,
   ownership,
   onSaveDispositions,
+  onDeclineMerchant,
   ownerCardId,
   paymentCategory,
   excludableCategory,
@@ -221,6 +222,7 @@ function GroupLedgerDisclosure({
   rows: readonly LedgerRow[];
   ownership: CaseOwnership | undefined;
   onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
+  onDeclineMerchant?: () => Promise<boolean>;
   // The enclosing `ExpenseCard`'s own id — see `TransactionLedger`'s
   // `ownerCardId` doc comment. Always the card this group lives on, even for
   // a vehicle-aggregated card whose id is the vehicle's, not this group's
@@ -278,6 +280,7 @@ function GroupLedgerDisclosure({
         claimConfirmed={counted}
         ownership={ownership}
         onSave={onSaveDispositions}
+        onDeclineMerchant={onDeclineMerchant}
       />
     );
   }
@@ -2516,6 +2519,30 @@ export function ExpenseCardView({
       rows={ledgerRows}
       ownership={ownership}
       onSaveDispositions={onSaveDispositions}
+      onDeclineMerchant={
+        group.merchantKey === card.groups[0]?.merchantKey &&
+        canChangeMerchantCategory &&
+        confirmField?.questionId
+          ? async () => {
+              const personal = confirmField.options?.find(
+                (option) => option.label === "All personal",
+              );
+              if (!personal) return false;
+              onChange(confirmField.id, {
+                kind: "choice",
+                value: personal.value,
+              });
+              const answer = choiceAnswerDraft(
+                card,
+                confirmField,
+                personal.value,
+                values,
+              );
+              if (!answer || "confirm" in answer) return false;
+              return (await saveWithCategory(answer)) !== false;
+            }
+          : undefined
+      }
       financeProvider={financeProvider}
       counted={card.status === "ready_for_draft"}
       confirmationAnswered={card.paymentSelectionConfirmed === true}

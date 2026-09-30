@@ -31,16 +31,15 @@ function selected(row: LedgerRow): boolean {
 /**
  * One checkbox per bank payment, for pulling ONE wrong payment back out of an
  * otherwise-accepted merchant group (materials, tools & equipment, clothing,
- * phone, professional fees, "other") — never the whole group's own answer, which
- * stays exactly as answered on the card above.
+ * phone, professional fees, "other"). Unticking the final payment, or using
+ * bulk "Untick all", declines the merchant when that choice is available,
+ * just like selecting "All personal" on the card above.
  *
- * ⛔ WRITES THE SAME `POST /api/dashboard/dispositions` SHAPE
- * `TransactionLedger`'s `EditCell` already writes for these categories, and
- * is gated by the SAME `notEditableReason` — this is a simpler front end onto
- * the identical, already-safe per-line disposition mechanism, not a new one.
- * It never touches `requiresPaymentSelection` or `apply.ts`'s claim
- * computation, which is exactly what going through `PaymentSelection`
- * instead would have done (see that predicate's own doc for the near-miss).
+ * Partial selections write the same `POST /api/dashboard/dispositions` shape
+ * as `TransactionLedger`'s `EditCell`, with the same `notEditableReason` gate.
+ * Clearing the whole merchant uses its confirmation answer instead, so a
+ * zero-claim merchant reads back as the customer's reversible All personal
+ * choice. It does not use `PaymentSelection`'s separate travel/van rules.
  *
  * Unticking writes `{ category: null, workUsePercent: 0 }` — "not for the
  * business", the same convention `EditCell`'s `notBusiness` path uses.
@@ -60,6 +59,7 @@ export function PaymentInclusion({
   merchantName,
   claimConfirmed = true,
   onSave,
+  onDeclineMerchant,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
@@ -67,6 +67,7 @@ export function PaymentInclusion({
   merchantName?: string;
   claimConfirmed?: boolean;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
+  onDeclineMerchant?: () => Promise<boolean>;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -95,8 +96,29 @@ export function PaymentInclusion({
     return response.ok;
   }
 
+  async function declineMerchant() {
+    if (!onDeclineMerchant) return;
+    try {
+      if (!(await onDeclineMerchant())) throw new Error("save_failed");
+    } catch {
+      setError("We couldn't save this merchant. Please try again.");
+    }
+  }
+
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
+    if (
+      !checked &&
+      onDeclineMerchant &&
+      rows.every(
+        (candidate) =>
+          candidate.lineKey === row.lineKey ||
+          !(overrides.get(candidate.lineKey) ?? selected(candidate)),
+      )
+    ) {
+      await declineMerchant();
+      return;
+    }
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
@@ -119,14 +141,18 @@ export function PaymentInclusion({
   }
 
   /**
-   * Tick or untick every correctable payment at once, in a single batch
-   * request — mirrors `TransactionLedger`'s own bulk write for the same
-   * reason: one `POST` for the whole selection, never one per row.
+   * Tick every correctable payment in one disposition batch. Untick all uses
+   * the merchant's All personal answer when available; elsewhere it retains
+   * the same single-batch disposition fallback.
    */
   async function setAll(checked: boolean) {
     setError(null);
     const targets = rows.filter((r) => r.notEditableReason === null);
     if (targets.length === 0) return;
+    if (!checked && onDeclineMerchant) {
+      await declineMerchant();
+      return;
+    }
     setOverrides((current) => {
       const next = new Map(current);
       for (const row of targets) next.set(row.lineKey, checked);
