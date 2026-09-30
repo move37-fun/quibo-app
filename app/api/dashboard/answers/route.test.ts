@@ -2884,6 +2884,113 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
     }
   });
 
+  it("restores every payment after a line is unticked, the merchant is made personal, then All work is selected", async () => {
+    const lineKeys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    const initial = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 18_500,
+          },
+        ],
+      }),
+    );
+    expect(initial.status).toBe(201);
+
+    // One individually unticked payment is now newer than the first group
+    // answer, matching the payment-table gesture before "Untick all".
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          lineKeys[1],
+          {
+            lineKey: lineKeys[1],
+            merchantKey: "screwfix",
+            category: null,
+            workUsePercent: 0,
+            exclusionReason: "declined",
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    saveDispositions.mockClear();
+    const personal = await POST(
+      post({
+        leadId: "lead-1",
+        answer: { ...CONFIRM_SCREWFIX, accepted: false },
+      }),
+    );
+    expect(personal.status).toBe(201);
+    const declined = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(declined).toHaveLength(3);
+    expect(declined.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      declined.every(
+        (entry) =>
+          entry.category === null &&
+          entry.workUsePercent === 0 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+
+    listDispositions.mockResolvedValue(
+      new Map(
+        declined.map((entry) => [
+          entry.lineKey,
+          {
+            ...entry,
+            merchantKey: "screwfix",
+            decidedAt: "2026-09-15T11:00:00.000Z",
+          },
+        ]),
+      ),
+    );
+    saveDispositions.mockClear();
+    const allWork = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 37_000,
+          },
+        ],
+      }),
+    );
+    expect(allWork.status).toBe(201);
+    const restored = saveDispositions.mock.calls.at(-1)?.[0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(restored).toHaveLength(3);
+    expect(restored.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      restored.every(
+        (entry) =>
+          entry.category === "materials" &&
+          entry.workUsePercent === 100 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+  });
+
   it("leaves payments unticked when a merchant moves into Food", async () => {
     const first = await POST(
       post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),

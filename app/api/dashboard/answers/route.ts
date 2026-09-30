@@ -68,7 +68,10 @@ import {
   groupScopedMerchantKey,
   splitByScope,
 } from "@/lib/expense-form/answer-scope";
-import { buildExpenseForm } from "@/lib/expense-form/build";
+import {
+  buildExpenseForm,
+  canPostGroupWorkAmount,
+} from "@/lib/expense-form/build";
 import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import { validateManualCostAnswer } from "@/lib/expense-form/manual-costs";
@@ -870,6 +873,7 @@ function answerScope(
   askable: (questionId: string) => boolean,
   proposals: readonly Proposal[],
   answer: Answer,
+  fullWorkCorrection: "none" | "paired" | "restoring" = "none",
 ): { ok: true; scope: AnswerScopeStamp | null } | { ok: false } {
   if (CASE_LEVEL_ANSWER_KINDS.has(answer.kind)) {
     // No group to be scoped to — null correctly means "scope unknown", per
@@ -900,6 +904,19 @@ function answerScope(
       merchantKey !== null
         ? (form.cards.find((c) => c.id === merchantKey) ?? null)
         : null;
+    // After All personal, old line exclusions can temporarily make the
+    // just-accepted group look excluded during this pre-save rebuild. Its
+    // ordinary fields disappear, but a paired full-amount correction must be
+    // allowed so the old partial amount can be replaced atomically.
+    if (
+      fullWorkCorrection === "restoring" &&
+      answer.kind === "group_work_amount" &&
+      card !== null &&
+      canPostGroupWorkAmount(card.presentationCategory) &&
+      answer.workPence === card.statementTotalPence
+    ) {
+      return { ok: true, scope: groupScope };
+    }
     if (card !== null && !askable(answer.questionId)) {
       return { ok: false };
     }
@@ -927,7 +944,15 @@ function answerScope(
   const visible = visibleCardFields(card.fields, priorFromCard(card)).some(
     (f) => f.id === field.id,
   );
-  if (!visible) return { ok: false };
+  if (
+    !visible &&
+    !(
+      fullWorkCorrection !== "none" &&
+      answer.kind === "group_work_amount" &&
+      answer.workPence === card.statementTotalPence
+    )
+  )
+    return { ok: false };
 
   // A work part cannot exceed what was actually spent — otherwise the stored
   // claim would not match the answer the subbie gave. `isValidAnswer` cannot
@@ -1368,6 +1393,24 @@ export async function POST(request: Request) {
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
+  const previousAnswersById = new Map<string, Answer>(
+    storedAnswers.map((answer) => [answer.questionId, answer]),
+  );
+  // A merchant-wide personal answer replaces payment-level choices. Its
+  // reversal must do the same, including for both passes of an answer pair.
+  const resetLineDecisionsFor = new Set<string>();
+  for (const answer of answers) {
+    if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+      continue;
+    const previous = previousAnswersById.get(answer.questionId);
+    const wasPersonal =
+      (previous?.kind === "confirm_batch" ||
+        previous?.kind === "confirm_group") &&
+      !previous.accepted;
+    if (answer.accepted && !wasPersonal) continue;
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    if (merchantKey !== null) resetLineDecisionsFor.add(merchantKey);
+  }
   for (const answer of answers) {
     if (
       answer.kind === "additional_expenses" &&
@@ -1469,7 +1512,24 @@ export async function POST(request: Request) {
   // total from a customer who declared part of it.
   const saveInputs: SaveAnswerInput[] = [];
   for (const answer of answers) {
-    const answerability = answerScope(form, askableQuestion, proposals, answer);
+    const pairedFullWorkCorrection =
+      answerPair !== null &&
+      answer === answerPair[1] &&
+      answer.kind === "group_work_amount" &&
+      (answerPair[0].kind === "confirm_batch" ||
+        answerPair[0].kind === "confirm_group") &&
+      answerPair[0].accepted;
+    const answerability = answerScope(
+      form,
+      askableQuestion,
+      proposals,
+      answer,
+      pairedFullWorkCorrection
+        ? resetLineDecisionsFor.has(answer.merchantKey)
+          ? "restoring"
+          : "paired"
+        : "none",
+    );
     if (!answerability.ok) {
       // ⚠️ THE SINGLE-`answer` BODY'S 400 STAYS EXACTLY
       // `{error:"not_answerable"}` — that is this route's published contract
@@ -1547,11 +1607,10 @@ export async function POST(request: Request) {
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
   );
-  const previousAnswersById = new Map<string, Answer>(
-    storedAnswers.map((answer) => [answer.questionId, answer]),
-  );
 
-  // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
+  // ⛔ READ BEFORE WRITING. An ordinary group re-answer must not overwrite a
+  // per-line choice. An explicit All personal answer, or a return from it to
+  // work, is the exception: those choices replace the earlier line decisions.
   //
   // Re-answering a merchant's confirmation is a supported gesture
   // (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out below writes one
@@ -1684,7 +1743,10 @@ export async function POST(request: Request) {
       // group's share is the narrower statement and must survive: a subbie who
       // said one payment was 40% work keeps 40 when the group answer says 60.
       // Only a row ABOVE it moves, which is the stale direction.
-      if (existing?.decidedBy === "line") {
+      if (
+        existing?.decidedBy === "line" &&
+        !resetLineDecisionsFor.has(merchantKey)
+      ) {
         const capped = movedToPaymentSelection
           ? 100
           : Math.min(existing.workUsePercent, workUsePercent);
