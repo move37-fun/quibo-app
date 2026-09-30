@@ -183,8 +183,6 @@ export const FORM_COPY = {
     "You told us what this payment really was. If that's not right, change it here, including putting it back to “not for the business”.",
   personalWarning:
     "This looked like personal or household spending, so we left it out.",
-  cashWithdrawalPointer:
-    "We've asked about this below, where you can tell us what the cash was spent on.",
   // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
   // `needs_answer` never meant "there is a control here". A card can be badged
   // "Needs your answer" and counted in "{n} questions still to answer — they're

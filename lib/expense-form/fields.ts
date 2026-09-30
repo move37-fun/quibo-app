@@ -270,7 +270,16 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
         }),
       ];
     case "cash_withdrawal":
-      return [];
+      return [
+        field(ctx, {
+          id: "cash_withdrawal",
+          questionId: questionId("cash_withdrawal", ctx.merchantKey),
+          label: "What was this cash withdrawal for?",
+          control: "cash_withdrawal",
+          help: "A statement shows cash leaving your account, but not what it was spent on. Enter only the amount spent for work.",
+          when: null,
+        }),
+      ];
     // ⚠️ ADDED DURING TASK 4's FIX ROUND — a sixth reason this plan was written
     // without. An accepted (or unanswered) `proposed` group that `applyAnswers`
     // excludes through a DOUBLE-CLAIM REFUSAL: the mileage lock already claiming

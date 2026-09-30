@@ -26,6 +26,16 @@ const personalProposal = asProposal({
   },
 });
 
+const cashProposal = asProposal({
+  group: {
+    merchantKey: "atm withdrawal",
+    exampleDescription: "ATM WITHDRAWAL",
+    lines: [],
+    totalPence: 5_000,
+  },
+  outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
+});
+
 function surface() {
   return deriveReviewSurface({
     proposals: [personalProposal],
@@ -63,6 +73,26 @@ describe("the runner's remainder shrinks as the cards grow", () => {
     expect(questions.map((q) => q.id)).toContain(id);
     expect(runnerQuestions.map((q) => q.id)).not.toContain(id);
   });
+
+  it("offers cash-withdrawal categorisation on its card without repeating it below", () => {
+    const { questions, runnerQuestions, expenseForm } = deriveReviewSurface({
+      proposals: [cashProposal],
+      answers: [],
+      answerScopes: new Map(),
+      locks: [],
+      knownVehicles: [],
+      taxYear: TAX_YEAR,
+    });
+    const id = questionId("cash_withdrawal", "atm withdrawal");
+    expect(questions.map((question) => question.id)).toContain(id);
+    expect(runnerQuestions.map((question) => question.id)).not.toContain(id);
+    expect(
+      expenseForm.cards.find((card) => card.id === "atm withdrawal"),
+    ).toMatchObject({
+      askedBelow: false,
+      fields: [{ control: "cash_withdrawal", questionId: id }],
+    });
+  });
 });
 
 /** Motor spend, so `buildQuestions` must have a vehicle named before it asks
@@ -80,6 +110,27 @@ const motorProposal = asProposal({
     confidence: "high",
     reason: "Fuel.",
   },
+});
+
+it("does not point a cash card below when its question is delayed by vehicle setup", () => {
+  const { questions, expenseForm } = deriveReviewSurface({
+    proposals: [motorProposal, cashProposal],
+    answers: [],
+    answerScopes: new Map(),
+    locks: [],
+    knownVehicles: [],
+    taxYear: TAX_YEAR,
+  });
+  expect(questions.map((question) => question.id)).toEqual([
+    questionId("vehicle_roster"),
+  ]);
+  expect(
+    expenseForm.cards.find((card) => card.id === "atm withdrawal"),
+  ).toMatchObject({
+    status: "needs_answer",
+    askedBelow: false,
+    fields: [{ control: "cash_withdrawal" }],
+  });
 });
 
 /**

@@ -234,13 +234,15 @@ describe("fieldsFor", () => {
     expect(picker?.questionId).toBe(questionId("deny_list_correction", "dvla"));
   });
 
-  // The deviation note: a cash withdrawal needs an amount as well as a category,
-  // which `when: {field, equals}` cannot reveal conditionally, so the runner keeps it.
-  it("offers no card control for a cash withdrawal", () => {
+  it("offers one card control for a cash withdrawal's category and work amount", () => {
     const fields = fieldsFor(
       ctx({ exclusionReason: "cash_withdrawal", merchantKey: "atm" }),
     );
-    expect(fields.filter((f) => f.questionId !== null)).toHaveLength(0);
+    expect(fields).toHaveLength(1);
+    expect(fields[0]).toMatchObject({
+      control: "cash_withdrawal",
+      questionId: questionId("cash_withdrawal", "atm"),
+    });
   });
 
   it("re-offers the ordinary choice control for a customer's own decline", () => {

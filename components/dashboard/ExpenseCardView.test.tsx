@@ -169,11 +169,9 @@ function claimedElsewhereCard(): ExpenseCard {
 /**
  * A `cash_withdrawal` card — an `unplaceable` outcome whose merchant text
  * matches `CASH_WITHDRAWAL_MARKERS` (lib/live-questions/cash.ts), so
- * `exclusionReasonFor` reads it as cash rather than `place_unknown`. Like
- * `claimed_elsewhere`, `fieldsFor` gives it NO field at all — the cash's
- * category is named through the still-mounted question runner instead.
+ * `exclusionReasonFor` reads it as cash rather than `place_unknown`.
  */
-function cashWithdrawalCard(): ExpenseCard {
+function cashWithdrawalCard(answers: Answer[] = []): ExpenseCard {
   const form = buildExpenseForm({
     proposals: [
       asProposal({
@@ -192,7 +190,7 @@ function cashWithdrawalCard(): ExpenseCard {
         outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
       }),
     ],
-    answers: [],
+    answers,
     taxYear: "2025/26",
   });
   const card = form.cards.find((c) => c.id === "atm withdrawal");
@@ -864,34 +862,110 @@ describe("ExpenseCardView", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  /**
-   * Round-1 fix: `claimed_elsewhere` had a dedicated assertion but
-   * `cash_withdrawal` — the other reason with no field at all — did not,
-   * though both go through the same `exclusionOnlyCopy`. Pins the payment
-   * behind the card (Aaron's condition that a subbie can inspect it), the
-   * pointer copy, and — the part worth failing on — NO control: this card
-   * needs an AMOUNT as well as a category (what was the cash spent on, and
-   * how much of it), which is why it stays on the still-mounted question
-   * runner rather than getting a picker here.
-   */
-  it("renders cash_withdrawal with its payment but no control", () => {
+  it("saves a cash withdrawal category and work-spend amount together from its card", () => {
+    const onSave = vi.fn();
     render(
       <ExpenseCardView
         card={cashWithdrawalCard()}
         values={new Map()}
         onChange={noop}
-        onSave={noop}
+        onSave={onSave}
         onSavePair={noop}
       />,
     );
     expect(screen.getByText(/1 payment/i)).toBeTruthy();
+    expect(screen.queryByText(/We've asked about this below/)).toBeNull();
+    const category = screen.getByRole("combobox", {
+      name: "What was this cash withdrawal for?",
+    });
+    const save = screen.getByRole("button", { name: "Save cash withdrawal" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    chooseSelectOption(category, "Materials");
+    const amount = screen.getByRole("textbox", {
+      name: "Business amount of this cash withdrawal",
+    });
+    expect((amount as HTMLInputElement).value).toBe("");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: "-10" } });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: "30.00" } });
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    });
+  });
+
+  it("can mark a cash withdrawal as not for the business without an amount", () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={cashWithdrawalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    chooseSelectOption(
+      screen.getByRole("combobox", {
+        name: "What was this cash withdrawal for?",
+      }),
+      "Not for the business",
+    );
     expect(
-      screen.getByText(
-        "We've asked about this below, where you can tell us what the cash was spent on.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
+      screen.queryByRole("textbox", { name: /Business amount/ }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save cash withdrawal" }),
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: null,
+      spentPence: 0,
+    });
+  });
+
+  it("prefills a saved cash withdrawal so its category and amount can be corrected", () => {
+    const saved: Answer = {
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    };
+    const card = cashWithdrawalCard([saved]);
+    const savedValue = card.fields[0]?.answer;
+    expect(savedValue).toEqual({
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    });
+    if (savedValue === null || savedValue === undefined)
+      throw new Error("fixture missing saved cash-withdrawal answer");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map([["cash_withdrawal", savedValue]])}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(
+      screen.getByRole("combobox", {
+        name: "What was this cash withdrawal for?",
+      }).textContent,
+    ).toContain("Materials");
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "Business amount of this cash withdrawal",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("30.00");
   });
 
   /**
@@ -3502,16 +3576,11 @@ describe("the ledger's go-to-that-question pointer", () => {
     expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
   });
 
-  it("offers no pointer on a card with no focusable field at all", () => {
-    // `cashWithdrawalCard` carries NO card field (`fieldsFor` gives cash
-    // withdrawal nothing: its category is named through the still-mounted
-    // question runner instead), so `visible` is empty and the pointer would
-    // resolve to nothing. This, not `askedBelow` alone, is the case the
-    // suppression exists for.
+  it("links a cash payment back to its card's category and amount control", () => {
     const card = cashWithdrawalCard();
     const rows = groupDecidedLedgerRows(card);
-    expect(card.askedBelow).toBe(true);
-    expect(card.fields.length).toBe(0);
+    expect(card.askedBelow).toBe(false);
+    expect(card.fields.length).toBe(1);
     expect(
       rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
     ).toBe(true);
@@ -3528,15 +3597,12 @@ describe("the ledger's go-to-that-question pointer", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /see the 1 payment/i }));
-    // The refusal sentence still shows: suppressing the control must not
-    // suppress the explanation.
     expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(1);
     expect(
-      screen.queryByRole("link", { name: "Go to that question" }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Go to that question" }),
-    ).toBeNull();
+      screen
+        .getByRole("link", { name: "Go to that question" })
+        .getAttribute("href"),
+    ).toBe(`#${card.id}`);
   });
 
   it("still offers it where the card DOES carry the question", () => {

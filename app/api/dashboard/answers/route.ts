@@ -622,10 +622,9 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * the older per-vehicle QuestionRunner kinds (`motor_method`,
  * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
  * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
- * plus `place_unknown`, `cash_withdrawal` and `personal_spend` — these last
- * three are themselves the group's OWN rescue/confirm answer, not a field a
- * PRIOR one reveals, so they must stay answerable regardless of what a card
- * currently renders. Both cases are handled the same way by the caller:
+ * plus the group's OWN rescue/confirm answers, where a card may be absent or
+ * rebuilt after the answer was posted. These must stay answerable regardless
+ * of what a prior field revealed. Both cases are handled the same way by the caller:
  * allow rather than refuse, since refusing here would 400 a legitimate
  * answer this form was never built to gate.
  *

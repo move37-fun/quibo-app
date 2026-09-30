@@ -857,6 +857,92 @@ function CategoryControl({
   );
 }
 
+function CashWithdrawalControl({
+  id,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const saved = value?.kind === "cash_withdrawal" ? value : null;
+  const savedCategory = saved ? (saved.category ?? NOT_BUSINESS) : "";
+  const savedAmount = saved?.category
+    ? (saved.spentPence / 100).toFixed(2)
+    : "";
+  const [category, setCategory] = useState<
+    ExpenseCategoryId | typeof NOT_BUSINESS | ""
+  >(savedCategory);
+  const [amount, setAmount] = useState(savedAmount);
+  useEffect(() => {
+    setCategory(savedCategory);
+    setAmount(savedAmount);
+  }, [savedCategory, savedAmount]);
+
+  const forWork = category !== "" && category !== NOT_BUSINESS;
+  const spentPence = amount.trim() === "" ? null : parseAmountToPence(amount);
+  const valid =
+    category === NOT_BUSINESS ||
+    (forWork && spentPence !== null && spentPence >= 0);
+
+  function save() {
+    if (field.questionId === null) return;
+    const answer =
+      category === NOT_BUSINESS
+        ? { kind: "cash_withdrawal" as const, category: null, spentPence: 0 }
+        : category !== "" && spentPence !== null && spentPence >= 0
+          ? { kind: "cash_withdrawal" as const, category, spentPence }
+          : null;
+    if (answer === null) return;
+    onChange(answer);
+    onSave({ questionId: field.questionId, ...answer });
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <Select
+        value={category || null}
+        items={categorySelectItems("Not for the business")}
+        onValueChange={(raw) =>
+          setCategory(
+            (raw ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+          )
+        }
+      >
+        <SelectTrigger id={id} aria-label={field.label} className="w-full">
+          <SelectValue placeholder="Choose one" />
+        </SelectTrigger>
+        <SelectContent>
+          <CategoryOptions notBusinessLabel="Not for the business" />
+        </SelectContent>
+      </Select>
+      {forWork ? (
+        <CurrencyInput
+          aria-label="Business amount of this cash withdrawal"
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          placeholder="0.00"
+        />
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        className="self-start"
+        disabled={!valid}
+        onClick={save}
+      >
+        Save cash withdrawal
+      </Button>
+    </div>
+  );
+}
+
 function MoneyControl({
   id,
   field,
@@ -1998,6 +2084,17 @@ function FieldRow({
         />
       );
       break;
+    case "cash_withdrawal":
+      control = (
+        <CashWithdrawalControl
+          id={id}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
   }
 
   // The deny-list card's ONE field carries a warning, not plain help text —
@@ -2188,10 +2285,8 @@ function cardStatusLine(card: ExpenseCard): string {
 }
 
 /**
- * The explanation for the two exclusion reasons `fieldsFor` gives NO field at
- * all — `cash_withdrawal` (answered instead through the still-mounted
- * question runner, which is where the cash's category is actually named) and
- * `claimed_elsewhere` (nothing to correct: the mileage rate or the
+ * The explanation for `claimed_elsewhere`, the exclusion reason `fieldsFor`
+ * gives no field at all (nothing to correct: the mileage rate or the
  * working-from-home flat rate already covers this spend, so a picker would
  * invite claiming it twice). Every other reason explains itself through a
  * field's own help text (`personal`, `never_allowable`, `place_unknown`) or
@@ -2200,13 +2295,10 @@ function cardStatusLine(card: ExpenseCard): string {
  * including a claimable card, so this renders nothing by default.
  */
 function exclusionOnlyCopy(card: ExpenseCard): string | null {
-  if (card.exclusionReason === "cash_withdrawal") {
-    return FORM_COPY.cashWithdrawalPointer;
-  }
   if (card.exclusionReason === "claimed_elsewhere") {
     return FORM_COPY.claimedElsewhere;
   }
-  // ⚠️ THE GENERAL CASE, CHECKED LAST so the two reasons above keep their own
+  // ⚠️ THE GENERAL CASE, CHECKED LAST so the reason above keeps its own
   // sharper wording. `askedBelow` is true whenever a question holding this card
   // open has no field here — a rescued group's `apportionment`, the vehicle
   // card's `motor_method`/`vehicle_attribution` — which the card must say, or

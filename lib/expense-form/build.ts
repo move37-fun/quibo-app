@@ -472,19 +472,32 @@ function withSuggestions(
  * The four rescue kinds all carry `category: ExpenseCategoryId | null`, and
  * `null` is a real answer on every one of them ("not for the business"), never
  * "unanswered" — which is why the presence of the ROW, not the value, is what
- * decides whether anything is set.
+ * decides whether anything is set. Cash also carries the declared work amount,
+ * so its composite control gets both values from that same row.
  */
 function withCategoryAnswers(
   fields: readonly CardField[],
   byId: ReadonlyMap<string, Answer>,
 ): readonly CardField[] {
   return fields.map((f) => {
-    if (f.control !== "category" || f.questionId === null) return f;
+    if (f.questionId === null) return f;
     const stored = byId.get(f.questionId);
+    if (f.control === "cash_withdrawal") {
+      return stored?.kind === "cash_withdrawal"
+        ? {
+            ...f,
+            answer: {
+              kind: "cash_withdrawal" as const,
+              category: stored.category,
+              spentPence: stored.spentPence,
+            },
+          }
+        : f;
+    }
+    if (f.control !== "category") return f;
     if (
       stored?.kind !== "personal_spend" &&
       stored?.kind !== "place_unknown" &&
-      stored?.kind !== "cash_withdrawal" &&
       stored?.kind !== "deny_list_correction"
     ) {
       return f;
@@ -543,6 +556,11 @@ function askedBelowFrom(
   // is answerable HERE, and every other card (materials, tools) still gets it,
   // because none of their fields can write to the roster question.
   if (status.outstandingQuestionIds.length === 0) {
+    // Cash's own question may be delayed by that roster gate, but its combined
+    // category-and-amount field is already usable on this card. Pointing the
+    // customer below would be false: there is no cash question there yet.
+    if (fields.some((field) => field.control === "cash_withdrawal"))
+      return false;
     for (const id of caseOutstandingQuestionIds) {
       if (answerableHere.has(id)) return false;
     }
@@ -613,8 +631,8 @@ function confirmQuestionIdForOutcome(
  * the rescued category, so naming it would say the opposite.) `fieldsFor`
  * now receives `reason` so a
  * `personal`/`never_allowable`/`place_unknown` card carries its own
- * correction control; `cash_withdrawal` deliberately returns no fields (see
- * that switch's own comment).
+ * correction control; `cash_withdrawal` carries its category and work amount
+ * in one field, matching its single saved answer.
  *
  * ⛔ THE STATUS IS DERIVED, NEVER `"excluded"` BY CONSTRUCTION. It used to be
  * hardcoded, and that was a stranding bug rather than a cosmetic one: an
@@ -685,9 +703,8 @@ function excludedCard(
     statementTotalPence: p.group.totalPence,
     amountMeaning: FORM_COPY.amountMeaning,
     status: status.status,
-    // A `cash_withdrawal` card carries no field at all, so its own question is
-    // always asked below; every other reason here has a category control and
-    // is answered on the card.
+    // Cash's category and work amount are answered together on this card;
+    // any other outstanding follow-up still appears below.
     askedBelow: askedBelowFrom(status, fields, caseOutstandingQuestionIds),
     exclusionReason: reason,
     aiExclusionOrigin: aiExclusionOriginFor(p, isCashWithdrawal(p.group)),
@@ -1011,9 +1028,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     //
     // ⚠️ NULL FOR A RESCUED group (a `personal`/`unplaceable`/`never_allowable`
     // outcome the customer has put back into a category via its OWN answer —
-    // `personal_spend`, `place_unknown`, `cash_withdrawal` are already
-    // askable through the still-mounted question runner today, ahead of
-    // Task 5's card fields). There is no `confirm_batch`/`confirm_group`
+    // `personal_spend`, `place_unknown`, `cash_withdrawal` each have their
+    // own answer kind). There is no `confirm_batch`/`confirm_group`
     // question for such a group — the confirmation already happened through
     // that other answer — so it carries no prefill and no choice field here,
     // only the figure `cardStatusFor` derives from `applied.confirmed`.

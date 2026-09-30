@@ -42,7 +42,8 @@ export type FieldControl =
   | "percentage"
   | "short_text"
   | "item_amount_rows"
-  | "category";
+  | "category"
+  | "cash_withdrawal";
 
 export interface ChoiceOption {
   value: string;
@@ -53,6 +54,11 @@ export interface ChoiceOption {
 export type CardAnswerValue =
   | { kind: "choice"; value: string }
   | { kind: "money"; pence: Pence }
+  | {
+      kind: "cash_withdrawal";
+      category: ExpenseCategoryId | null;
+      spentPence: Pence;
+    }
   | { kind: "work_use_percent"; percent: WorkUsePercent }
   | {
       /**
@@ -235,15 +241,14 @@ export interface ExpenseCard {
    *
    * ⚠️ WHY THE CARD HAS TO SAY THIS. `needs_answer` means "something is
    * outstanding", never "there is a control here for it", and the two come
-   * apart routinely: a `cash_withdrawal` card carries no field at all, a
-   * rescued group's `apportionment` has none, and the vehicle card carries
-   * nothing for `motor_method` or `vehicle_attribution`. Such a card is
+   * apart routinely: a rescued group's `apportionment` has no field here,
+   * and the vehicle card carries nothing for `motor_method` or
+   * `vehicle_attribution`. Such a card is
    * badged "Needs your answer" and counted in "{n} questions still to answer
    * — they're in the list above" while offering nothing (or nothing relevant)
    * to answer, which reads as a broken card. `ExpenseCardView` renders
-   * `FORM_COPY.askedBelow` for it — the same job `FORM_COPY
-   * .cashWithdrawalPointer` already did for the one reason that happened to
-   * have its own wording.
+   * `FORM_COPY.askedBelow` for it. Cash withdrawals now carry their own
+   * combined category and amount control instead.
    *
    * False for every card that is not `needs_answer`, and for one whose fields
    * cover every question touching it.
