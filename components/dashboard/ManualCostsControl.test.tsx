@@ -58,6 +58,16 @@ async function select(label: string, option: string) {
 afterEach(cleanup);
 
 describe("ManualCostsControl", () => {
+  it("explains the icon-only delete action on focus while keeping a specific accessible name", async () => {
+    render(<ManualCostsControl {...props} items={[RADIO]} />);
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete Site radio",
+    });
+    expect(deleteButton.textContent).toBe("");
+    deleteButton.focus();
+    expect(await screen.findByText("Delete")).toBeTruthy();
+  });
+
   it("does not restore a deleted cost from an older server refresh", async () => {
     const onSave = vi.fn(async () => true);
     const view = render(

@@ -1,5 +1,6 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { ExpenseTableFrame } from "@/components/shadcn-studio/table/table-01";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { formatPence } from "@/lib/expense-form/copy";
 import {
   categoryForReviewGroup,
@@ -328,23 +334,23 @@ export function ManualCostsControl({
           </div>
           <ExpenseTableFrame
             caption="Costs you have added"
-            tableClassName="min-w-[44rem]"
+            tableClassName="min-w-[48rem]"
           >
             <TableHeader className="bg-muted/60">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-[28%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
+                <TableHead className="w-[33%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
                   What you added
                 </TableHead>
-                <TableHead className="w-[27%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
+                <TableHead className="w-[29%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
                   Which group
                 </TableHead>
                 <TableHead className="w-[18%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
                   When
                 </TableHead>
-                <TableHead className="w-[15%] px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
+                <TableHead className="w-[14%] px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
                   How much
                 </TableHead>
-                <TableHead className="w-[12%] px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
+                <TableHead className="w-[6%] px-1.5 text-right text-xs uppercase tracking-wide text-muted-foreground">
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
@@ -401,17 +407,24 @@ export function ManualCostsControl({
                       {formatPence(item.workPence)}
                     </span>
                   </TableCell>
-                  <TableCell className="px-2 py-2 text-right align-top">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={saving || hasStaleVanCosts}
-                      aria-label={`Delete ${item.label}`}
-                      onClick={() => void remove(item.id)}
-                    >
-                      Delete
-                    </Button>
+                  <TableCell className="px-1.5 py-2 text-right align-top">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={saving || hasStaleVanCosts}
+                            aria-label={`Delete ${item.label}`}
+                            onClick={() => void remove(item.id)}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        }
+                      />
+                      <TooltipContent>Delete</TooltipContent>
+                    </Tooltip>
                   </TableCell>
                 </TableRow>
               ))}
