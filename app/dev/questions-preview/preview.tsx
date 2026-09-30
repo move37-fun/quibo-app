@@ -148,6 +148,8 @@ export function QuestionsPreview({
         <ExpenseFormPage
           ownership={{ kind: "token", token: "preview-only" }}
           form={form}
+          proposals={proposals}
+          applied={applied}
           ledgerRows={ledgerRows}
           presentation="review"
           manualVanEligible={manualVanEligible(

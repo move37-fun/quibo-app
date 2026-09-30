@@ -49,7 +49,9 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
 import {
   REVIEW_COST_GROUPS,
   type ReviewCostGroupId,
@@ -71,6 +73,7 @@ import {
   type PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
@@ -90,6 +93,8 @@ export interface ExpenseFormPageProps {
    */
   ownership: AnswerOwnership;
   form: ExpenseForm;
+  proposals?: readonly Proposal[];
+  applied?: AppliedAnswers;
   /**
    * Every payment in this case, across every merchant group — Task 13's
    * mount of the editable ledger behind a card's payment disclosure. Built
@@ -241,6 +246,8 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
 export function ExpenseFormPage({
   ownership,
   form,
+  proposals,
+  applied,
   ledgerRows = [],
   presentation = "cards",
   financeProvider = null,
@@ -717,7 +724,13 @@ export function ExpenseFormPage({
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
 
   if (presentation === "review") {
-    const groupSummaries = reviewGroupSummaries(form, vanPurchasePence);
+    const excludedSummary =
+      proposals && applied ? excludedReviewSummary(proposals, applied) : null;
+    const groupSummaries = reviewGroupSummaries(
+      form,
+      vanPurchasePence,
+      excludedSummary ?? undefined,
+    );
     const existingGroups = reviewGroups(form);
     const allReviewGroups = groupSummaries.map(
       (summary) =>
@@ -949,6 +962,14 @@ export function ExpenseFormPage({
                 <h3 className="text-base font-semibold">
                   Not counted as expenses ({excludedCount})
                 </h3>
+                {excludedSummary ? (
+                  <span className="ml-auto text-sm font-medium tabular-nums">
+                    {formatPence(excludedSummary.leftOutPence)} left out
+                    {excludedSummary.rescuedPaymentCount
+                      ? ` · ${excludedSummary.rescuedPaymentCount} put back (${formatPence(excludedSummary.rescuedFoundPence)})`
+                      : ""}
+                  </span>
+                ) : null}
               </div>
               <CollapsibleContent className="space-y-4 pt-4">
                 <p className="text-muted-foreground text-sm">
@@ -962,6 +983,9 @@ export function ExpenseFormPage({
                     cards={group.cards}
                     reviewGroupId="other"
                     excluded
+                    excludedRows={excludedSummary?.rows.filter(
+                      (row) => row.reasonId === group.id,
+                    )}
                     valuesFor={valuesFor}
                     onChange={handleChange}
                     onSave={(draft) => void handleSave(draft)}

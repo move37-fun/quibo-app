@@ -19,6 +19,7 @@ import {
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import type { ExcludedMerchantSummary } from "@/lib/expense-form/excluded-review-summary";
 import {
   type ManualCostItem,
   manualCostMonthLabel,
@@ -95,6 +96,7 @@ export interface CategoryCardGroupProps {
   summary?: ReviewGroupSummary;
   vanPurchasePence?: number;
   excluded?: boolean;
+  excludedRows?: readonly ExcludedMerchantSummary[];
   manualCosts?: readonly ManualCostItem[];
   revealCardId?: string | null;
   forceOpen?: boolean;
@@ -121,6 +123,7 @@ export function CategoryCardGroup({
   summary,
   vanPurchasePence = 0,
   excluded = false,
+  excludedRows = [],
   manualCosts = [],
   revealCardId = null,
   forceOpen = false,
@@ -163,6 +166,14 @@ export function CategoryCardGroup({
     0,
   );
   const total = summary?.foundPence ?? cardTotal;
+  const leftOut =
+    excluded && excludedRows.length
+      ? excludedRows.reduce((sum, row) => sum + row.leftOutPence, 0)
+      : total;
+  const putBack = excludedRows.reduce(
+    (sum, row) => sum + row.rescuedPaymentCount,
+    0,
+  );
   const counted = summary?.countedPence ?? cardCounted;
   const waiting = summary?.waitingPence ?? cardWaiting;
   const outstanding = cards.filter(
@@ -307,7 +318,7 @@ export function CategoryCardGroup({
           className="group shrink-0"
           aria-label={
             excluded
-              ? `${title}, ${merchantSummary}, ${formatPence(total)} not counted`
+              ? `${title}, ${merchantSummary}, ${formatPence(leftOut)} left out, ${putBack} put back`
               : reviewGroupId
                 ? `${title}, ${merchantSummary}, ${formatPence(counted)} counted of ${formatPence(total)} found${summary?.countedPercentLabel ? `, ${summary.countedPercentLabel}` : ""}, ${formatPence(waiting)} waiting`
                 : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
@@ -333,7 +344,7 @@ export function CategoryCardGroup({
               className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
             >
               {excluded
-                ? `${formatPence(total)} not counted`
+                ? `${formatPence(leftOut)} left out`
                 : reviewGroupId
                   ? `${formatPence(counted)} counted of ${formatPence(total)} found`
                   : formatPence(total)}
@@ -343,7 +354,7 @@ export function CategoryCardGroup({
               className="text-muted-foreground text-xs"
             >
               {excluded
-                ? `${merchantSummary} · ${formatPence(total)} found`
+                ? `${merchantSummary} · ${formatPence(total)} found${putBack ? ` · ${putBack} put back` : ""}`
                 : reviewGroupId
                   ? `${merchantSummary}${summary?.countedPercentLabel ? ` · ${summary.countedPercentLabel}` : ""}${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
                   : `${merchantSummary} · ${statusSummary}`}
@@ -395,6 +406,11 @@ export function CategoryCardGroup({
             flatten={flatten}
             review={Boolean(reviewGroupId)}
             excluded={excluded}
+            excludedSummary={excludedRows.find((row) =>
+              card.groups.some(
+                (group) => group.merchantKey === row.merchantKey,
+              ),
+            )}
             forceOpen={revealCardId === card.id}
           >
             {(paymentDisclosureOpen, openPayments, merchantHeading) =>
@@ -462,6 +478,7 @@ function MerchantSection({
   flatten,
   review = false,
   excluded = false,
+  excludedSummary,
   forceOpen = false,
   children,
 }: {
@@ -469,6 +486,7 @@ function MerchantSection({
   flatten: boolean;
   review?: boolean;
   excluded?: boolean;
+  excludedSummary?: ExcludedMerchantSummary;
   forceOpen?: boolean;
   children: (
     paymentDisclosureOpen: boolean,
@@ -525,7 +543,8 @@ function MerchantSection({
           )}
           <Badge
             variant={
-              excluded || card.exclusionReason === "declined"
+              (excluded && !excludedSummary?.rescuedPaymentCount) ||
+              card.exclusionReason === "declined"
                 ? "destructive"
                 : card.exclusionReason === "claimed_elsewhere"
                   ? "secondary"
@@ -535,7 +554,9 @@ function MerchantSection({
             }
           >
             {excluded
-              ? "Not counted"
+              ? excludedSummary?.rescuedPaymentCount
+                ? `${excludedSummary.rescuedPaymentCount} put back`
+                : "Not counted"
               : card.exclusionReason === "declined"
                 ? "All personal · not counted"
                 : card.exclusionReason === "claimed_elsewhere"
@@ -551,9 +572,18 @@ function MerchantSection({
           </span>
           <span className="text-foreground block text-base font-semibold leading-snug">
             {excluded
-              ? `${formatPence(card.statementTotalPence)} not counted`
+              ? `${formatPence(excludedSummary?.leftOutPence ?? card.statementTotalPence)} left out`
               : `${formatPence(card.claimablePence ?? 0)} counted`}
           </span>
+          {excludedSummary?.destinationGroupIds.map((groupId) => (
+            <a
+              key={groupId}
+              href={`#review-${groupId}`}
+              className="text-primary text-xs underline underline-offset-2"
+            >
+              View in {groupId.replaceAll("_", " ")}
+            </a>
+          ))}
         </span>
       </div>
     );

@@ -744,6 +744,8 @@ export interface ConfirmedClaim {
   proposal: Confirmed;
   category: ExpenseCategoryId;
   claimablePence: Pence;
+  /** Original payment identities when a rescued AI exclusion was selected line by line. */
+  sourceLineKeys?: readonly string[];
   evidence: Evidence;
   /**
    * Why `claimablePence` is not simply the sum of the lines — null when it IS,

@@ -29,6 +29,46 @@ function form(
 }
 
 describe("reviewGroupSummaries", () => {
+  it("moves only rescued AI payment value into its confirmed destination", () => {
+    const rescued = {
+      ...card("rescued", "professional_fees", 30_000, 5_000),
+      groups: [
+        {
+          merchantKey: "shop",
+          exampleDescription: "Shop",
+          lines: [],
+          totalPence: 30_000,
+        },
+      ],
+      aiExclusionOrigin: { kind: "personal" },
+    } as ExpenseCard;
+    const summaries = reviewGroupSummaries(form([rescued]), 0, {
+      leftOutPence: 20_000,
+      rescuedFoundPence: 10_000,
+      rescuedPaymentCount: 1,
+      rows: [
+        {
+          merchantKey: "shop",
+          reasonId: "personal",
+          leftOutPence: 20_000,
+          rescuedFoundPence: 10_000,
+          rescuedCountedPence: 5_000,
+          rescuedPaymentCount: 1,
+          destinationGroupIds: ["professional_fees"],
+        },
+      ],
+      destinations: [
+        {
+          groupId: "professional_fees",
+          foundPence: 10_000,
+          countedPence: 5_000,
+        },
+      ],
+    });
+    expect(
+      summaries.find((item) => item.id === "professional_fees"),
+    ).toMatchObject({ foundPence: 10_000, countedPence: 5_000 });
+  });
   it("counts partial and moved merchants, manual costs, and outright van purchase once", () => {
     const summaries = reviewGroupSummaries(
       form(

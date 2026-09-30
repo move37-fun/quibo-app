@@ -538,6 +538,8 @@ export default async function TokenQuestionsPage({
                 <ExpenseFormPage
                   ownership={ownership}
                   form={surface.expenseForm}
+                  proposals={proposals}
+                  applied={applied ?? undefined}
                   ledgerRows={ledgerRows}
                   presentation="review"
                   manualVanEligible={manualVanEligible(

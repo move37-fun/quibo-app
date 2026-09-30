@@ -1,3 +1,4 @@
+import type { ExcludedReviewSummary } from "./excluded-review-summary";
 import { REVIEW_COST_GROUPS, type ReviewCostGroupId } from "./manual-costs";
 import { reviewGroups } from "./review-groups";
 import type { ExpenseForm } from "./types";
@@ -26,14 +27,26 @@ function countedPercentLabel(
 export function reviewGroupSummaries(
   form: ExpenseForm,
   vanPurchasePence: number,
+  excludedSummary?: ExcludedReviewSummary,
 ): readonly ReviewGroupSummary[] {
   const groups = reviewGroups(form);
+  const excludedRows = new Map(
+    excludedSummary?.rows.map((row) => [row.merchantKey, row]) ?? [],
+  );
   return REVIEW_COST_GROUPS.flatMap(({ id }): ReviewGroupSummary[] => {
     const group = groups.find((entry) => entry.id === id);
     const cards = group?.cards ?? [];
     const manualCosts = group?.manualCosts ?? [];
     const vanPurchase = id === "van" ? Math.max(0, vanPurchasePence) : 0;
-    if (cards.length === 0 && manualCosts.length === 0 && vanPurchase === 0)
+    const destination = excludedSummary?.destinations.find(
+      (item) => item.groupId === id,
+    );
+    if (
+      cards.length === 0 &&
+      manualCosts.length === 0 &&
+      vanPurchase === 0 &&
+      !destination
+    )
       return [];
 
     const manualTotal = manualCosts.reduce(
@@ -41,13 +54,37 @@ export function reviewGroupSummaries(
       0,
     );
     const foundPence =
-      cards.reduce((sum, card) => sum + card.statementTotalPence, 0) +
+      cards.reduce(
+        (sum, card) =>
+          sum +
+          card.statementTotalPence -
+          (card.groups ?? []).reduce(
+            (excluded, group) =>
+              excluded +
+              (excludedRows.has(group.merchantKey) ? group.totalPence : 0),
+            0,
+          ),
+        0,
+      ) +
       manualTotal +
-      vanPurchase;
+      vanPurchase +
+      (destination?.foundPence ?? 0);
     const countedPence =
-      cards.reduce((sum, card) => sum + (card.claimablePence ?? 0), 0) +
+      cards.reduce(
+        (sum, card) =>
+          sum +
+          (card.claimablePence ?? 0) -
+          (card.groups ?? []).reduce(
+            (excluded, group) =>
+              excluded +
+              (excludedRows.get(group.merchantKey)?.rescuedCountedPence ?? 0),
+            0,
+          ),
+        0,
+      ) +
       manualTotal +
-      vanPurchase;
+      vanPurchase +
+      (destination?.countedPence ?? 0);
     const waitingPence = cards.reduce(
       (sum, card) =>
         sum +

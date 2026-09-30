@@ -69,12 +69,19 @@ export function isAiExcludedCard(card: ExpenseCard): boolean {
 }
 
 export function reviewGroupForCard(card: ExpenseCard): ReviewCostGroupId {
-  if (card.claimCategory === "travel_and_subsistence") {
-    return card.presentationCategory === "subsistence"
-      ? "food"
-      : "travel_and_accommodation";
-  }
-  return REVIEW_GROUP_FOR_CATEGORY[card.claimCategory];
+  return reviewGroupForCategory(
+    card.claimCategory,
+    card.presentationCategory === "subsistence",
+  );
+}
+
+export function reviewGroupForCategory(
+  category: ExpenseCategoryId,
+  food = false,
+): ReviewCostGroupId {
+  if (category === "travel_and_subsistence")
+    return food ? "food" : "travel_and_accommodation";
+  return REVIEW_GROUP_FOR_CATEGORY[category];
 }
 
 export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {

@@ -504,6 +504,8 @@ export default async function QuestionsPage({
         <ExpenseFormPage
           ownership={sessionOwnership}
           form={expenseForm}
+          proposals={proposals}
+          applied={applied}
           ledgerRows={ledgerRows}
           presentation="review"
           manualVanEligible={canAddVanCost}
@@ -785,6 +787,8 @@ export default async function QuestionsPage({
         <ExpenseFormPage
           ownership={sessionOwnership}
           form={expenseForm}
+          proposals={proposals}
+          applied={applied}
           ledgerRows={ledgerRows}
           presentation="review"
           manualVanEligible={canAddVanCost}
