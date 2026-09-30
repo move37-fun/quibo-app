@@ -358,7 +358,7 @@ export function ManualCostsControl({
             <TableBody>
               {savedItems.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell className="px-2 py-2 align-top whitespace-normal">
+                  <TableCell className="px-2 py-2 align-middle whitespace-normal">
                     <Button
                       type="button"
                       variant="link"
@@ -368,7 +368,7 @@ export function ManualCostsControl({
                       {item.label}
                     </Button>
                   </TableCell>
-                  <TableCell className="px-2 py-2 align-top">
+                  <TableCell className="px-2 py-2 align-middle">
                     <Select
                       items={REVIEW_COST_GROUPS.map((entry) => ({
                         value: entry.id,
@@ -399,15 +399,15 @@ export function ManualCostsControl({
                       </SelectContent>
                     </Select>
                   </TableCell>
-                  <TableCell className="px-2 py-2 align-top tabular-nums">
+                  <TableCell className="px-2 py-2 align-middle tabular-nums">
                     {manualCostMonthLabel(item.month)}
                   </TableCell>
-                  <TableCell className="px-2 py-2 text-right align-top tabular-nums">
+                  <TableCell className="px-2 py-2 text-right align-middle tabular-nums">
                     <span className="font-medium text-foreground">
                       {formatPence(item.workPence)}
                     </span>
                   </TableCell>
-                  <TableCell className="px-1.5 py-2 text-right align-top">
+                  <TableCell className="px-1.5 py-2 text-right align-middle">
                     <Tooltip>
                       <TooltipTrigger
                         render={
