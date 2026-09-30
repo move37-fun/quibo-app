@@ -19,6 +19,24 @@ const ready: CisReviewDraft = {
 };
 
 describe("CisFiguresSummary", () => {
+  it("does not show zero checked income when every CIS file failed", () => {
+    render(
+      <CisFiguresSummary
+        draft={{
+          ...ready,
+          grossPence: 0,
+          deductedPence: 0,
+          reconciledFiles: 0,
+          failedFiles: 2,
+          confirmed: false,
+        }}
+      />,
+    );
+    expect(screen.queryByText("£0.00")).toBeNull();
+    expect(screen.getByRole("status").textContent).toMatch(
+      /could not check any CIS statements/i,
+    );
+  });
   it("shows gross, deducted, and derived net in pounds with failed-file context", () => {
     render(<CisFiguresSummary draft={ready} />);
     expect(screen.getByText("£42,000.00")).toBeTruthy();

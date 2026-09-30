@@ -283,8 +283,9 @@ export function ExpenseFormPage({
   const [reviewFilter, setReviewFilter] = useState<"all" | "todo" | "done">(
     "all",
   );
+  const [excludedOpen, setExcludedOpen] = useState(false);
   const [revealTarget, setRevealTarget] = useState<{
-    groupId: ReviewCostGroupId;
+    groupId: ReviewCostGroupId | "excluded";
     cardId?: string;
     manualId?: string;
   } | null>(null);
@@ -297,6 +298,13 @@ export function ExpenseFormPage({
     setReviewFilter("all");
     setReviewSearch("");
     setRevealTarget({ groupId, cardId, manualId });
+  }
+
+  function revealExcluded(cardId: string) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setExcludedOpen(true);
+    setRevealTarget({ groupId: "excluded", cardId });
   }
 
   useLayoutEffect(() => {
@@ -743,32 +751,63 @@ export function ExpenseFormPage({
           manualCosts: [],
         },
     );
-    const excludedCategories = excludedReviewGroups(form);
-    const excludedCount = excludedCategories.reduce(
+    const allExcludedCategories = excludedReviewGroups(form);
+    const excludedCount = allExcludedCategories.reduce(
       (sum, group) => sum + group.cards.length,
       0,
     );
     const totals = reviewTotals(form, ledgerRows, vanPurchasePence);
     const filterCounts = {
-      all: allReviewGroups.reduce(
-        (sum, group) => sum + group.cards.length + group.manualCosts.length,
-        0,
-      ),
-      todo: allReviewGroups.reduce(
-        (sum, group) =>
-          sum +
-          group.cards.filter((card) => card.status === "needs_answer").length,
-        0,
-      ),
-      done: allReviewGroups.reduce(
-        (sum, group) =>
-          sum +
-          group.cards.filter((card) => card.status !== "needs_answer").length +
-          group.manualCosts.length,
-        0,
-      ),
+      all:
+        allReviewGroups.reduce(
+          (sum, group) => sum + group.cards.length + group.manualCosts.length,
+          0,
+        ) + excludedCount,
+      todo:
+        allReviewGroups.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status === "needs_answer").length,
+          0,
+        ) +
+        allExcludedCategories.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status === "needs_answer").length,
+          0,
+        ),
+      done:
+        allReviewGroups.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status !== "needs_answer")
+              .length +
+            group.manualCosts.length,
+          0,
+        ) +
+        allExcludedCategories.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status !== "needs_answer").length,
+          0,
+        ),
     };
     const query = reviewSearch.trim().toLowerCase();
+    const excludedCategories = allExcludedCategories
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || card.status === "needs_answer") &&
+            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+      }))
+      .filter((group) => group.cards.length > 0);
     const visibleCategories = allReviewGroups
       .map((group) => ({
         ...group,
@@ -791,7 +830,13 @@ export function ExpenseFormPage({
         ),
       }))
       .filter(
-        (group) => group.cards.length > 0 || group.manualCosts.length > 0,
+        (group) =>
+          group.cards.length > 0 ||
+          group.manualCosts.length > 0 ||
+          (group.id === "van" &&
+            vanPurchasePence > 0 &&
+            reviewFilter !== "todo" &&
+            (!query || group.title.toLowerCase().includes(query))),
       );
     return (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -845,10 +890,12 @@ export function ExpenseFormPage({
               variant="outline"
               onClick={() =>
                 firstOutstandingCard &&
-                revealGroup(
-                  reviewGroupForCard(firstOutstandingCard),
-                  firstOutstandingCard.id,
-                )
+                (isAiExcludedCard(firstOutstandingCard)
+                  ? revealExcluded(firstOutstandingCard.id)
+                  : revealGroup(
+                      reviewGroupForCard(firstOutstandingCard),
+                      firstOutstandingCard.id,
+                    ))
               }
               disabled={!firstOutstandingCard}
             >
@@ -946,8 +993,13 @@ export function ExpenseFormPage({
               />
             </div>
           ) : null}
-          {excludedCount > 0 ? (
-            <Collapsible className="border-border bg-card rounded-2xl border p-5">
+          {excludedCategories.length > 0 ? (
+            <Collapsible
+              id="review-excluded"
+              open={excludedOpen}
+              onOpenChange={setExcludedOpen}
+              className="border-border bg-card rounded-2xl border p-5"
+            >
               <div className="flex items-center gap-2">
                 <CollapsibleTrigger
                   render={<Button variant="ghost" size="icon" />}

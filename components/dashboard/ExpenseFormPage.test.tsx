@@ -370,6 +370,78 @@ describe("ExpenseFormPage", () => {
         ?.querySelector('[data-slot="category-total"]')?.textContent,
     ).toBe("£2,000.00 counted of £3,860.00 found");
   });
+
+  it("renders the Van group when an outright purchase is its only cost", () => {
+    const empty = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={empty}
+        presentation="review"
+        vanPurchasePence={200_000}
+      />,
+    );
+    expect(document.getElementById("review-van")).not.toBeNull();
+    expect(document.getElementById("review-van")?.textContent).toContain(
+      "£2,000.00",
+    );
+  });
+
+  it("opens the excluded section when the next unanswered merchant is AI-excluded", async () => {
+    const proposal = asProposal({
+      group: {
+        merchantKey: "private shop",
+        exampleDescription: "Private shop",
+        lines: [
+          {
+            date: "2025-05-01",
+            description: "PRIVATE SHOP",
+            moneyOutPence: 10_000,
+          },
+        ],
+        totalPence: 10_000,
+      },
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Looks private.",
+        personalReason: "other",
+      },
+    });
+    const reviewForm = buildExpenseForm({
+      proposals: [proposal],
+      answers: [
+        {
+          questionId: "personal_spend:private shop",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Go to next unsorted" }),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Toggle not counted as expenses" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      document.querySelector('[data-merchant-focus="private shop"]'),
+    ).not.toBeNull();
+  });
   it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
     const built = buildExpenseForm({
       proposals: [

@@ -85,8 +85,8 @@ export interface AppliedAnswers {
    * a figure is on screen, and a per-line edit would change the row and not the
    * total. That is the failure the ledger must decline rather than perform.
    *
-   * ⚠️ A RESCUED OR UNPLACEABLE GROUP IS NEVER IN THIS SET. Those are claimed
-   * group-wide by `claimRescuedGroup`, which never looks at a line.
+   * Rescued groups are included once their category answer makes their
+   * individual payment choices actionable.
    */
   lineEditableMerchantKeys: ReadonlySet<string>;
   /**
@@ -658,12 +658,13 @@ export function applyAnswers(
 
   /**
    * The tail EVERY RESCUE SHARES: a group we proposed to leave out, which the
-   * customer has put back into a real category. Two kinds of answer reach it —
-   * `personal_spend` (they say our "private spending" reading was wrong) and
-   * `deny_list_correction` (they say the deny list's substring match was wrong).
+   * customer has put back into a real category. Three answers reach it:
+   * `personal_spend`, `deny_list_correction`, and `place_unknown` once the
+   * customer names a category.
    *
-   * ONE code path for both, deliberately. The guards below are the reason: a
-   * second copy would be free to drift past the mileage disposition or the
+   * ONE code path for all three, deliberately. The guards below are the reason: a
+   * second
+   * copy would be free to drift past the mileage disposition or the
    * use-of-home refusal, which is precisely the defect `effective-category.ts`'s
    * module doc records — guarding in one place and claiming in another. A
    * rescued group is an ORDINARY claim from here on and must meet every check
@@ -695,8 +696,31 @@ export function applyAnswers(
       return;
     }
 
+    noteLineEditable(group, category);
     if (requiresPaymentSelection(category)) {
-      noteLineEditable(group, category);
+      const lines = reconcileGroupLines(
+        resolveGroupLines(group, proposal, dispositions),
+        category,
+        groupWorkSharePercent(group, category, byId),
+        financeProvider,
+      );
+      const claims = claimsFromResolvedLines(group, proposal, answer, lines);
+      if (claims.length > 0) confirmed.push(...claims);
+      else
+        confirmed.push({
+          proposal: asConfirmed(proposal, answer),
+          category,
+          claimablePence: 0,
+          evidence: "customer_assertion",
+          basis: null,
+        });
+      return;
+    }
+
+    // A rescued merchant is answered as a whole until the customer corrects a
+    // payment. Once any line is corrected, honour its category or exclusion and
+    // let untouched siblings inherit the merchant's answer.
+    if (anyLineDecided(group, dispositions)) {
       const lines = reconcileGroupLines(
         resolveGroupLines(group, proposal, dispositions),
         category,
@@ -845,12 +869,15 @@ export function applyAnswers(
         continue;
       }
 
+      if (answer.kind === "place_unknown") {
+        claimRescuedGroup(proposal, category, answer);
+        continue;
+      }
+
       // Cash: only the part the customer says was business — which is also what
       // the basis records, so the screen can say why the claim sits below the
-      // withdrawal. An unplaceable merchant: the whole group (null), since they
-      // told us what the merchant was.
-      const declaredSpentPence =
-        answer.kind === "cash_withdrawal" ? answer.spentPence : null;
+      // withdrawal. Place-unknown merchants took the payment-aware path above.
+      const declaredSpentPence = answer.spentPence;
 
       const { claimablePence, basis } = claimFrom(
         group,
@@ -863,9 +890,8 @@ export function applyAnswers(
         proposal: asConfirmed(proposal, answer),
         category,
         claimablePence,
-        // Neither sub-kind has a document behind it. For cash the statement
-        // says CASH; for an unknown merchant the statement said nothing we
-        // could place. Both are the customer's own assertion.
+        // The statement says CASH; the business purpose is the customer's
+        // own assertion.
         evidence: "customer_assertion",
         basis,
       });

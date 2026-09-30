@@ -4,13 +4,19 @@ import { formatPence } from "@/lib/expense-form/copy";
 
 export function CisFiguresSummary({ draft }: { draft: CisReviewDraft }) {
   if (draft.status === "not_required") return null;
-  if (draft.status === "waiting" || draft.status === "unavailable") {
+  if (
+    draft.status === "waiting" ||
+    draft.status === "unavailable" ||
+    (draft.reconciledFiles === 0 && !draft.confirmed)
+  ) {
     return (
       <Card className="border border-border shadow-none ring-0">
         <CardContent role="status" className="text-sm">
           {draft.status === "waiting"
             ? "We’re checking your CIS statements. Your figures will appear when the checks finish."
-            : "We can’t load the CIS figures right now. Please refresh in a moment."}
+            : draft.status === "unavailable"
+              ? "We can’t load the CIS figures right now. Please refresh in a moment."
+              : "We could not check any CIS statements. Check the files and correct your figures below."}
         </CardContent>
       </Card>
     );

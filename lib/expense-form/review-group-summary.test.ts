@@ -116,6 +116,13 @@ describe("reviewGroupSummaries", () => {
       0,
     );
     expect(under[0].countedPercentLabel).toBe("under 1%");
+    for (const counted of [50, 75, 99]) {
+      const fraction = reviewGroupSummaries(
+        form([card(`fraction-${counted}`, "materials", 10_000, counted)]),
+        0,
+      );
+      expect(fraction[0].countedPercentLabel).toBe("under 1%");
+    }
     const near = reviewGroupSummaries(
       form([card("near", "materials", 1_000, 999)]),
       0,

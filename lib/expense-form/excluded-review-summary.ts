@@ -65,6 +65,10 @@ export function excludedReviewSummary(
     const reason = reasonId(proposal);
     if (!reason) continue;
     const { group } = proposal;
+    const categoryQuestionPending = applied.outstanding.some(
+      (question) =>
+        "group" in question && question.group.merchantKey === group.merchantKey,
+    );
     const keys = dispositionKeys(group.lines);
     const payments = group.lines.map((line, index) => ({
       key: keys[index],
@@ -80,6 +84,7 @@ export function excludedReviewSummary(
 
     const claims = applied.confirmed.filter(
       (claim): claim is ConfirmedClaim =>
+        !categoryQuestionPending &&
         claim.proposal.group.merchantKey === group.merchantKey &&
         claim.claimablePence > 0,
     );

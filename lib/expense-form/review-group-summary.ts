@@ -17,8 +17,8 @@ function countedPercentLabel(
 ): string | null {
   if (foundPence <= 0 || countedPence > foundPence) return null;
   if (countedPence <= 0) return "0%";
+  if (countedPence * 100 < foundPence) return "under 1%";
   const rounded = Math.round((countedPence / foundPence) * 100);
-  if (rounded === 0) return "under 1%";
   if (rounded === 100 && countedPence < foundPence) return "99%";
   return `${rounded}%`;
 }

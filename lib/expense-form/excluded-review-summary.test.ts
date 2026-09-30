@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { disposition } from "@/lib/dispositions/test-fixtures";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import { applyAnswers } from "@/lib/live-questions/apply";
 import { asConfirmed, type ConfirmedClaim } from "@/lib/live-questions/types";
 import { excludedReviewSummary } from "./excluded-review-summary";
 import { dispositionKeys } from "./scope";
@@ -69,6 +71,65 @@ function applied(confirmed: readonly ConfirmedClaim[]): AppliedAnswers {
 }
 
 describe("excludedReviewSummary", () => {
+  it("rescues only the included line of an ordinary merchant using real answers", () => {
+    const dispositions = new Map([
+      [keys[0], disposition({ lineKey: keys[0], category: "materials" })],
+      [keys[1], disposition({ lineKey: keys[1], category: null })],
+    ]);
+    const result = applyAnswers([personal], [answer], [], [], dispositions);
+    expect(result.confirmed.map((item) => item.claimablePence)).toEqual([
+      10_000,
+    ]);
+    expect(excludedReviewSummary([personal], result)).toMatchObject({
+      leftOutPence: 20_000,
+      rescuedFoundPence: 10_000,
+      rescuedPaymentCount: 1,
+    });
+  });
+
+  it("rescues one payment from a merchant the classifier could not place", () => {
+    const unknown = asProposal({
+      group: { ...personal.group, merchantKey: "mystery" },
+      outcome: { kind: "unplaceable", reason: "Unknown merchant." },
+    });
+    const dispositions = new Map([
+      [keys[0], disposition({ lineKey: keys[0], category: "materials" })],
+      [keys[1], disposition({ lineKey: keys[1], category: null })],
+    ]);
+    const result = applyAnswers(
+      [unknown],
+      [
+        {
+          questionId: "place_unknown:mystery",
+          kind: "place_unknown",
+          category: "materials",
+        },
+      ],
+      [],
+      [],
+      dispositions,
+    );
+    expect(result.confirmed.map((item) => item.claimablePence)).toEqual([
+      10_000,
+    ]);
+    expect(excludedReviewSummary([unknown], result).leftOutPence).toBe(20_000);
+  });
+
+  it("keeps a correction left out while its new category question is unanswered", () => {
+    const phoneAnswer = { ...answer, category: "phone_and_internet" as const };
+    const result = applyAnswers([personal], [phoneAnswer]);
+    expect(
+      result.outstanding.some(
+        (question) =>
+          "group" in question && question.group.merchantKey === "shop",
+      ),
+    ).toBe(true);
+    expect(excludedReviewSummary([personal], result)).toMatchObject({
+      leftOutPence: 30_000,
+      rescuedFoundPence: 0,
+      rescuedPaymentCount: 0,
+    });
+  });
   it("moves only a confirmed payment identity out of left out and into its chosen group", () => {
     const summary = excludedReviewSummary(
       [personal],
