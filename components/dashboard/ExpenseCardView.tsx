@@ -1202,31 +1202,6 @@ function MoneyControl({
     />
   );
   if (percentageOnly) {
-    const chooseShortcut = (share: WorkUsePercent) => {
-      if (field.questionId === null) return;
-      const workPence = applyWorkUse(linkedTotal, share);
-      setShareText(String(share));
-      setText(
-        amountTextFromPence(
-          linkedAmountForShare(
-            selectedTotal ?? linkedTotal,
-            share,
-            selectedPaymentAmountsPence,
-          ),
-        ),
-      );
-      setAmountProblem(null);
-      setShareProblem(null);
-      onChange({ kind: "money", pence: workPence });
-      const draft: AnswerDraft = {
-        questionId: field.questionId,
-        kind: "group_work_amount",
-        merchantKey: keyFromQuestionId(field.questionId),
-        workPence,
-      };
-      if (pendingConfirm) onSavePair(pendingConfirm, draft);
-      else onSave(draft);
-    };
     const share =
       shareText.trim() === "" ? null : asWorkUsePercent(Number(shareText));
     const selectedPence = selectedTotal ?? linkedTotal;
@@ -1255,10 +1230,6 @@ function MoneyControl({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </div>
-        <ShareShortcuts
-          onSelect={chooseShortcut}
-          disabled={field.questionId === null}
-        />
         {share !== null && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {share}%{" "}
@@ -1302,37 +1273,6 @@ function LinkedShareRow({
         <span className="text-sm text-muted-foreground">%</span>
       </div>
     </div>
-  );
-}
-
-const SHARE_SHORTCUTS = [25, 50, 75, 90] as const;
-
-function ShareShortcuts({
-  onSelect,
-  disabled = false,
-}: {
-  onSelect: (share: WorkUsePercent) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <fieldset className="flex flex-wrap items-center gap-1.5">
-      <legend className="sr-only">Work percentage shortcuts</legend>
-      {SHARE_SHORTCUTS.map((share) => (
-        <Button
-          key={share}
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => {
-            const validShare = asWorkUsePercent(share);
-            if (validShare !== null) onSelect(validShare);
-          }}
-        >
-          {share}%
-        </Button>
-      ))}
-    </fieldset>
   );
 }
 
@@ -1608,27 +1548,6 @@ function WorkUsePercentControl({
     ) : null;
 
   if (percentageOnly) {
-    const chooseShortcut = (share: WorkUsePercent) => {
-      if (field.questionId === null) return;
-      setText(String(share));
-      setAmountProblem(null);
-      setShareProblem(null);
-      if (linkedTotal !== null) {
-        setAmountText(
-          amountTextFromPence(
-            linkedAmountForShare(
-              linkedTotal,
-              share,
-              selectedPaymentAmountsPence,
-            ),
-          ),
-        );
-      }
-      onChange({ kind: "work_use_percent", percent: share });
-      const draft = workUsePercentAnswerDraft(field.questionId, share);
-      if (pendingConfirm) onSavePair(pendingConfirm, draft);
-      else onSave(draft);
-    };
     return (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
@@ -1637,7 +1556,6 @@ function WorkUsePercentControl({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </div>
-        <ShareShortcuts onSelect={chooseShortcut} disabled={disabled} />
         {showCountedSummary && percent !== null && total !== undefined && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {percent}% of every ticked payment counts:{" "}
@@ -2094,6 +2012,13 @@ function FieldRow({
     card.presentationCategory !== "vehicle" &&
     ((field.control === "money" && field.linkedShareTotalPence !== undefined) ||
       field.id === "work_use_percent");
+  // Other views still use the field guidance; the compact merchant review
+  // omits these repeated sentences beside the same merchant summary.
+  const hideMerchantHelp =
+    percentageOnly &&
+    ((card.presentationCategory === "tools_materials" &&
+      field.id === "business_use") ||
+      (percentageQuestion && card.presentationCategory !== "accountancy"));
 
   return (
     // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
@@ -2110,7 +2035,7 @@ function FieldRow({
             : "How much of each bill is for work?"
           : field.label}
       </FieldLabel>
-      {isDenyListWarning ? (
+      {hideMerchantHelp ? null : isDenyListWarning ? (
         <Item variant="outline">
           <ItemContent>
             <ItemDescription data-testid="field-help">
@@ -2814,9 +2739,6 @@ export function ExpenseCardView({
                       ))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>
-                    Move these payments between standard cost groups.
-                  </FieldDescription>
                   {selectedCategory !== cardReviewGroup &&
                   (confirmField.answer === null ||
                     (card.presentationCategory === "phone" &&

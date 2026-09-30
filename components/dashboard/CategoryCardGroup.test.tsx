@@ -475,7 +475,7 @@ describe("CategoryCardGroup", () => {
     );
   });
 
-  it("starts Some work at 50%, offers shortcuts, and opens the payment list", async () => {
+  it("uses one percentage input without shortcut buttons or redundant merchant help", async () => {
     const card = twoSameCategoryCards()[0];
     const savePair = vi.fn();
     function InteractiveGroup() {
@@ -517,10 +517,27 @@ describe("CategoryCardGroup", () => {
         name: "Hide 1 payment from TRAVIS PERKINS",
       }),
     ).toBeTruthy();
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(1);
     for (const share of [25, 50, 75, 90]) {
-      expect(screen.getByRole("button", { name: `${share}%` })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: `${share}%` })).toBeNull();
     }
-    await userEvent.click(screen.getByRole("button", { name: "75%" }));
+    expect(
+      screen.queryByText(/Leave out anything bought for personal use/),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Move these payments between standard cost groups."),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "Use one percentage for this merchant. Untick any payment that should not count.",
+      ),
+    ).toBeNull();
+    const share = screen.getByRole("spinbutton", {
+      name: "Percentage of these payments that was for work",
+    });
+    await userEvent.clear(share);
+    await userEvent.type(share, "75");
+    await userEvent.tab();
     expect(savePair).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "confirm_batch", accepted: true }),
       expect.objectContaining({ kind: "group_work_amount", workPence: 37_500 }),
