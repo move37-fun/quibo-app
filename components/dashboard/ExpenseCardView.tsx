@@ -15,9 +15,10 @@
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
  * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +41,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -2039,16 +2039,19 @@ function FieldRow({
           : field.label}
       </FieldLabel>
       {hideMerchantHelp ? null : isDenyListWarning ? (
-        <Item variant="outline">
-          <ItemContent>
-            <ItemDescription data-testid="field-help">
-              {FORM_COPY.denyListWarning.replace(
-                "{matched}",
-                card.matchedPhrase ?? "",
-              )}
-            </ItemDescription>
-          </ItemContent>
-        </Item>
+        <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+          <InfoIcon
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
+          <AlertTitle>Why we left this out</AlertTitle>
+          <AlertDescription data-testid="field-help">
+            {FORM_COPY.denyListWarning.replace(
+              "{matched}",
+              card.matchedPhrase ?? "",
+            )}
+          </AlertDescription>
+        </Alert>
       ) : (
         <FieldDescription data-testid="field-help">
           {percentageQuestion
@@ -2059,14 +2062,24 @@ function FieldRow({
         </FieldDescription>
       )}
       {field.suggestion !== null ? (
-        <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
-          You previously said{" "}
-          <span className="text-foreground">
-            {describeSuggestion(field, field.suggestion)}
-          </span>
-          {": "}
-          this group has changed since then, so please check it again.
-        </p>
+        <Alert
+          role="note"
+          className="border-primary/40 bg-primary/5 px-3 py-2.5"
+        >
+          <InfoIcon
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
+          <AlertTitle>Previous answer</AlertTitle>
+          <AlertDescription>
+            You previously said{" "}
+            <span className="text-foreground">
+              {describeSuggestion(field, field.suggestion)}
+            </span>
+            {": "}
+            this group has changed since then, so please check it again.
+          </AlertDescription>
+        </Alert>
       ) : null}
       {control}
     </Field>

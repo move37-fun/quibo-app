@@ -615,6 +615,11 @@ describe("ExpenseCardView", () => {
     // below it.
     const banner = screen.getByText(/you previously said/i);
     expect(banner.textContent).toContain("Some work");
+    const suggestionNote = screen
+      .getByText("Previous answer")
+      .closest('[data-slot="alert"]');
+    expect(suggestionNote?.getAttribute("role")).toBe("note");
+    expect(suggestionNote?.querySelector("svg[aria-hidden=true]")).toBeTruthy();
 
     // NEVER prefilled: the choice control still reads as unanswered — no
     // radio in the group carries `aria-checked="true"`.
@@ -769,6 +774,11 @@ describe("ExpenseCardView", () => {
     );
     expect(screen.getByText(/payment on account/)).toBeTruthy();
     expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
+    const explanation = screen
+      .getByText("Why we left this out")
+      .closest('[data-slot="alert"]');
+    expect(explanation?.getAttribute("role")).toBe("note");
+    expect(explanation?.querySelector("svg[aria-hidden=true]")).toBeTruthy();
   });
 
   it("offers no use_of_home option in any category picker", () => {
