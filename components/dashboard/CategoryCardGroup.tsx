@@ -47,7 +47,7 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
     "Getting to a job and staying over can count. Your normal commute to one regular place does not.",
   food: FORM_COPY.foodQualifies,
   professional_fees:
-    "Accountancy, trade body membership and public liability count. Personal advice does not.",
+    "Accountancy, trade body membership and public liability count. Personal advice does not. The fee may cover business accounts, your personal tax return or both. Enter the share for business accounts or bookkeeping.",
   other:
     "Only costs that were for work. If something was partly personal, tell us roughly what share was for the job.",
 };

@@ -2025,7 +2025,8 @@ function FieldRow({
         field.id === "phone_business_use") ||
       (card.presentationCategory === "clothing" &&
         field.id === "qualifying_clothing") ||
-      (percentageQuestion && card.presentationCategory !== "accountancy"));
+      (card.presentationCategory === "accountancy" && field.id === "service") ||
+      percentageQuestion);
 
   return (
     // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled

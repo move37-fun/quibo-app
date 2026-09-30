@@ -666,6 +666,67 @@ describe("CategoryCardGroup", () => {
     ).toBeTruthy();
   });
 
+  it("moves accountant fee guidance from the merchant form into the Professional fees popover", async () => {
+    const accountant = specimenCards().find(
+      (card) => card.presentationCategory === "accountancy",
+    );
+    expect(accountant).toBeDefined();
+    if (!accountant) return;
+    const accountantCards = [accountant];
+    function AccountantGroupHarness() {
+      const [values, setValues] = useState(new Map<string, CardAnswerValue>());
+      return (
+        <CategoryCardGroup
+          title="Professional fees"
+          cards={accountantCards}
+          reviewGroupId="professional_fees"
+          valuesFor={() => values}
+          onChange={(_cardId, fieldId, value) =>
+            setValues((current) => {
+              const next = new Map(current);
+              if (value === null) next.delete(fieldId);
+              else next.set(fieldId, value);
+              return next;
+            })
+          }
+          onSave={() => {}}
+          onSavePair={() => {}}
+          ownership={OWNERSHIP}
+        />
+      );
+    }
+    render(<AccountantGroupHarness />);
+
+    const choice = screen.getByLabelText("What did the accountant do?");
+    expect(
+      screen.queryByText(/The fee may cover business accounts/),
+    ).toBeNull();
+    await userEvent.click(
+      within(choice).getByRole("radio", { name: "Some work" }),
+    );
+    expect(
+      screen.getByRole("spinbutton", {
+        name: "Percentage of these payments that was for work",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Enter the share for business accounts or bookkeeping.",
+      ),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "What counts as Professional fees?" }),
+    );
+    const guidance = screen.getByText(/The fee may cover business accounts/);
+    expect(guidance.textContent).toContain(
+      "The fee may cover business accounts, your personal tax return or both.",
+    );
+    expect(guidance.textContent).toContain(
+      "Enter the share for business accounts or bookkeeping.",
+    );
+  });
+
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {
     const cards = mixedStatusCards();
     render(
