@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { ExpenseTableFrame } from "@/components/shadcn-studio/table/table-01";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,7 +12,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -326,14 +326,25 @@ export function ManualCostsControl({
               {formatPence(manualCostTotal(savedItems))}
             </p>
           </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>What you added</TableHead>
-                <TableHead>Which group</TableHead>
-                <TableHead>When</TableHead>
-                <TableHead className="text-right">How much</TableHead>
-                <TableHead>
+          <ExpenseTableFrame
+            caption="Costs you have added"
+            tableClassName="min-w-[44rem]"
+          >
+            <TableHeader className="bg-muted/60">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-[28%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
+                  What you added
+                </TableHead>
+                <TableHead className="w-[27%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
+                  Which group
+                </TableHead>
+                <TableHead className="w-[18%] px-2 text-xs uppercase tracking-wide text-muted-foreground">
+                  When
+                </TableHead>
+                <TableHead className="w-[15%] px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
+                  How much
+                </TableHead>
+                <TableHead className="w-[12%] px-2 text-right text-xs uppercase tracking-wide text-muted-foreground">
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
@@ -341,17 +352,17 @@ export function ManualCostsControl({
             <TableBody>
               {savedItems.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell>
+                  <TableCell className="px-2 py-2 align-top whitespace-normal">
                     <Button
                       type="button"
                       variant="link"
-                      className="px-0"
+                      className="h-auto min-h-8 justify-start px-0 py-1 text-left whitespace-normal break-words"
                       onClick={() => onJumpToManualCost?.(item.id)}
                     >
                       {item.label}
                     </Button>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="px-2 py-2 align-top">
                     <Select
                       items={REVIEW_COST_GROUPS.map((entry) => ({
                         value: entry.id,
@@ -365,7 +376,7 @@ export function ManualCostsControl({
                     >
                       <SelectTrigger
                         aria-label={`Which group ${item.label} belongs to`}
-                        className="min-w-36"
+                        className="w-full min-w-36"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -382,13 +393,15 @@ export function ManualCostsControl({
                       </SelectContent>
                     </Select>
                   </TableCell>
-                  <TableCell className="tabular-nums">
+                  <TableCell className="px-2 py-2 align-top tabular-nums">
                     {manualCostMonthLabel(item.month)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatPence(item.workPence)}
+                  <TableCell className="px-2 py-2 text-right align-top tabular-nums">
+                    <span className="font-medium text-foreground">
+                      {formatPence(item.workPence)}
+                    </span>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="px-2 py-2 text-right align-top">
                     <Button
                       type="button"
                       variant="ghost"
@@ -403,7 +416,7 @@ export function ManualCostsControl({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </ExpenseTableFrame>
         </div>
       ) : null}
     </div>
