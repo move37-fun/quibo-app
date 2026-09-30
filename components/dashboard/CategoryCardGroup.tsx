@@ -42,7 +42,7 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   protective_clothing:
     "Safety gear and workwear count. Everyday clothes do not, even if you only wear them on site.",
   phone_and_internet:
-    "Only the work share of a bill used for both work and personal calls counts.",
+    "Only the work share of phone and internet bills counts, including calls and data.",
   travel_and_accommodation:
     "Getting to a job and staying over can count. Your normal commute to one regular place does not.",
   food: FORM_COPY.foodQualifies,

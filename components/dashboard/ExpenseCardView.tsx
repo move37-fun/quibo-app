@@ -2021,6 +2021,8 @@ function FieldRow({
     percentageOnly &&
     ((card.presentationCategory === "tools_materials" &&
       field.id === "business_use") ||
+      (card.presentationCategory === "phone" &&
+        field.id === "phone_business_use") ||
       (percentageQuestion && card.presentationCategory !== "accountancy"));
 
   return (

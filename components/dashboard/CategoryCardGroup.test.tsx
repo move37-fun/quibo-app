@@ -594,7 +594,7 @@ describe("CategoryCardGroup", () => {
     );
   });
 
-  it("offers the merchant category picker on phone cards", () => {
+  it("keeps phone merchant controls concise and explains the work share in the category popover", async () => {
     const phone = specimenCards().find(
       (card) => card.presentationCategory === "phone",
     );
@@ -615,6 +615,20 @@ describe("CategoryCardGroup", () => {
 
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: /Category for/ })).toBeTruthy();
+    expect(
+      screen.queryByText(
+        /Phone and internet costs can be claimed for the work share/,
+      ),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "What counts as Phone & internet?" }),
+    );
+    expect(
+      screen.getByText(
+        "Only the work share of phone and internet bills counts, including calls and data.",
+      ),
+    ).toBeTruthy();
   });
 
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {
