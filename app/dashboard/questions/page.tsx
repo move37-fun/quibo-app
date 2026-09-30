@@ -351,6 +351,7 @@ export default async function QuestionsPage({
   // The batch's own file names, so the per-payment control can say WHICH
   // document it opens rather than the bare word "Statement".
   const sourceFileNames = loaded.kind === "ready" ? loaded.fileNames : [];
+  const sourceBatches = loaded.kind === "ready" ? loaded.sourceBatches : [];
 
   // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
   // call. `/upload/[token]/questions` runs the IDENTICAL derivation, differing
@@ -531,6 +532,7 @@ export default async function QuestionsPage({
             ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
             fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
           >
             {changePanel}
             {correctionForm}
@@ -621,6 +623,7 @@ export default async function QuestionsPage({
             ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
             fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
           >
             <AuthorizationFlow
               // The session proof, spelled out. `AuthorizationFlow` now serves
@@ -702,6 +705,7 @@ export default async function QuestionsPage({
           ownership={{ kind: "session", leadId: selectedCase.leadId }}
           batchId={sourceBatchId}
           fileNames={sourceFileNames}
+          sourceBatches={sourceBatches}
         >
           {changePanel}
           {correctionForm}
@@ -753,6 +757,7 @@ export default async function QuestionsPage({
         ownership={{ kind: "session", leadId: selectedCase.leadId }}
         batchId={sourceBatchId}
         fileNames={sourceFileNames}
+        sourceBatches={sourceBatches}
       >
         {vanSetup.decided ? (
           <VanSetup

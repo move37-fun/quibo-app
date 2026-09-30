@@ -30,6 +30,8 @@ import {
 import { chooseSelectOption, openSelect } from "@/test/select-option";
 import { ExpenseCardView } from "./ExpenseCardView";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
 // own note) — plain `.toBeTruthy()` / `.toBeNull()` throughout.
 afterEach(cleanup);
@@ -2479,6 +2481,63 @@ function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
 }
 
 describe("ExpenseCardView payment disclosure", () => {
+  it("labels Van Costs payments by merchant", () => {
+    const base = toolsCard();
+    const card: ExpenseCard = {
+      ...base,
+      id: "van-costs",
+      title: "Van costs",
+      presentationCategory: "vehicle",
+      claimCategory: "motor_and_fuel",
+      fields: [],
+      groups: [
+        {
+          merchantKey: "shell",
+          exampleDescription: "SHELL",
+          totalPence: 4_200,
+          lines: [
+            { date: "2025-08-12", description: "SHELL", moneyOutPence: 4_200 },
+          ],
+        },
+        {
+          merchantKey: "esso",
+          exampleDescription: "ESSO",
+          totalPence: 5_000,
+          lines: [
+            { date: "2025-08-13", description: "ESSO", moneyOutPence: 5_000 },
+          ],
+        },
+      ],
+    };
+    const rows: LedgerRow[] = card.groups.map((group) => ({
+      lineKey: group.merchantKey,
+      merchantKey: group.merchantKey,
+      date: group.lines[0].date,
+      description: group.exampleDescription,
+      amountPence: group.totalPence,
+      category: "motor_and_fuel",
+      workUsePercent: 100,
+      source: "suggested",
+      sourceFileIndex: null,
+      notEditableReason: null,
+    }));
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "token", token: "tok" }}
+        paymentSelection
+      />,
+    );
+    expect(screen.getByRole("region", { name: "SHELL payments" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "ESSO payments" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "SHELL" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "ESSO" })).toBeTruthy();
+  });
   it("opens an EDITABLE ledger, not a read-only list", () => {
     const card = screwfixCardWithLines();
     render(

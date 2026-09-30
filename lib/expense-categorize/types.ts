@@ -63,6 +63,8 @@ export interface CandidateLine {
    * would be a second copy of that list's order, free to drift from the first.
    */
   sourceFileIndex?: number | null;
+  /** Batch owning sourceFileIndex; absent on legacy or hand-built lines. */
+  sourceBatchId?: string | null;
 }
 
 /**

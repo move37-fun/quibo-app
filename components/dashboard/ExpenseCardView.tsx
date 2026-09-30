@@ -209,12 +209,24 @@ function GroupLedgerDisclosure({
   const count = group.lines.length;
   if (paymentCategory && ownership) {
     return (
-      <PaymentSelection
-        rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
-        category={paymentCategory}
-        financeProvider={financeProvider}
-        ownership={ownership}
-      />
+      <section
+        className="border-border border-t pt-4"
+        aria-label={`${group.exampleDescription} payments`}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-medium">{group.exampleDescription}</h3>
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {count} payment{count === 1 ? "" : "s"} ·{" "}
+            {formatPence(group.totalPence)}
+          </span>
+        </div>
+        <PaymentSelection
+          rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
+          category={paymentCategory}
+          financeProvider={financeProvider}
+          ownership={ownership}
+        />
+      </section>
     );
   }
   if (excludableCategory && ownership) {

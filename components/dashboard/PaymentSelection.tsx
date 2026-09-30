@@ -24,6 +24,18 @@ function selected(
   return isDefaultSelectedPayment(category, row.description, financeProvider);
 }
 
+function selectedWorkShare(
+  row: LedgerRow,
+  category: ExpenseCategoryId,
+): number {
+  if (category === "travel_and_subsistence") return 100;
+  // An excluded line stores 0%, which describes the exclusion rather than the
+  // share to apply if the customer selects it again.
+  return row.category === null
+    ? (row.groupWorkUsePercent ?? 100)
+    : row.workUsePercent;
+}
+
 /** One checkbox per bank payment; the selection is saved by stable line key. */
 export function PaymentSelection({
   rows,
@@ -58,10 +70,7 @@ export function PaymentSelection({
               lineKey: row.lineKey,
               merchantKey: row.merchantKey,
               category: checked ? (row.category ?? category) : null,
-              workUsePercent:
-                category === "travel_and_subsistence"
-                  ? 100
-                  : row.workUsePercent,
+              workUsePercent: selectedWorkShare(row, category),
             },
           ],
         }),
@@ -131,8 +140,7 @@ export function PaymentSelection({
             lineKey: row.lineKey,
             merchantKey: row.merchantKey,
             category: checked ? (row.category ?? category) : null,
-            workUsePercent:
-              category === "travel_and_subsistence" ? 100 : row.workUsePercent,
+            workUsePercent: selectedWorkShare(row, category),
           })),
         }),
       });
@@ -234,7 +242,10 @@ function PaymentRow({
   onToggle: (checked: boolean) => void;
 }) {
   const openStatement = useStatementOpener();
-  const statementName = useStatementName(row.sourceFileIndex);
+  const statementName = useStatementName(
+    row.sourceFileIndex,
+    row.sourceBatchId,
+  );
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
 
@@ -279,7 +290,7 @@ function PaymentRow({
             onClick={() => {
               setOpenError(null);
               setOpening(true);
-              openStatement(row.sourceFileIndex ?? 0)
+              openStatement(row.sourceFileIndex ?? 0, row.sourceBatchId)
                 .catch((cause: unknown) => {
                   setOpenError(
                     cause instanceof Error && cause.message

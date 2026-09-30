@@ -42,6 +42,8 @@ const state = vi.hoisted(() => ({
    * is outstanding and the page never reaches its ending.
    */
   answers: [] as unknown[],
+  cisStatus: "not_required" as "not_required" | "waiting" | "ready",
+  cisConfirmed: false,
   // Annotated with the real type rather than a hand-kept copy of its fields:
   // a structural cast cannot drift loudly, which is how three sibling files
   // silently lost the ability to represent a subbie who skipped the CIS step.
@@ -61,7 +63,11 @@ const redirectMock = vi.hoisted(() =>
     throw new Error(`NEXT_REDIRECT:${url}`);
   }),
 );
-vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
+vi.mock("next/navigation", () => ({
+  notFound,
+  redirect: redirectMock,
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 vi.mock("@/config/expense-categories", async (importOriginal) => {
   const actual =
@@ -108,6 +114,13 @@ const findLeadForUnexpiredToken = vi.hoisted(() =>
 );
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({ findLeadForUnexpiredToken }),
+}));
+vi.mock("@/lib/cis-documents/review", () => ({
+  getCisReviewDraft: async () => ({
+    status: state.cisStatus,
+    reconciledFiles: state.cisStatus === "ready" ? 12 : 0,
+    confirmed: state.cisConfirmed,
+  }),
 }));
 
 const taxYearFor = vi.hoisted(() =>
@@ -248,6 +261,8 @@ beforeEach(() => {
   state.stepped = false;
   state.paperPost = false;
   state.answers = [];
+  state.cisStatus = "not_required";
+  state.cisConfirmed = false;
   state.artefacts = null;
   notFound.mockClear();
   redirectMock.mockClear();
@@ -272,6 +287,32 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(screen.getByTestId("runner")).toBeTruthy();
     expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
       "review",
+    );
+  });
+
+  it("lets the CIS review card own turnover and materials while statements are being checked", async () => {
+    state.cisStatus = "waiting";
+    await renderPage();
+    expect(screen.getByTestId("runner").dataset.kinds).not.toMatch(
+      /turnover_declared|cis_materials_declared/,
+    );
+  });
+
+  it("keeps those manual questions hidden when checked CIS figures are ready for confirmation", async () => {
+    state.cisStatus = "ready";
+    await renderPage();
+    expect(screen.getByTestId("runner").dataset.kinds).not.toMatch(
+      /turnover_declared|cis_materials_declared/,
+    );
+  });
+
+  it("keeps manual turnover and materials questions when there are no CIS statements", async () => {
+    await renderPage();
+    expect(screen.getByTestId("runner").dataset.kinds).toMatch(
+      /turnover_declared/,
+    );
+    expect(screen.getByTestId("runner").dataset.kinds).toMatch(
+      /cis_materials_declared/,
     );
   });
 
@@ -304,6 +345,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["march.pdf"] }],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -344,6 +386,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["march.pdf"] }],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -534,6 +577,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.queryByTestId("next-steps")).toBeNull();
     });
 
+    it("does not offer Form while CIS figures still need confirmation", async () => {
+      state.stepped = true;
+      state.paperPost = true;
+      state.answers = EVERYTHING_ANSWERED;
+      state.cisStatus = "ready";
+      state.cisConfirmed = false;
+      await renderPage();
+      expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
+    });
+
     it("keeps the full expense review available after every question is answered", async () => {
       state.stepped = true;
       state.paperPost = true;
@@ -632,6 +685,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["march.pdf"] }],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -663,6 +717,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["march.pdf"] }],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -704,6 +759,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       blockedFamilies: [],
       batchId: "batch-1",
       fileNames: ["march.pdf"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["march.pdf"] }],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });

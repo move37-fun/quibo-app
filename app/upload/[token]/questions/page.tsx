@@ -61,6 +61,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -217,6 +218,11 @@ export default async function TokenQuestionsPage({
   // Unconditional, unlike the other steps: `leadId` is guaranteed non-null by the
   // notFound() above, so there is no expired-token branch to guard against here.
   const header = await loadJourneyHeader(leadId);
+  const cisDraft = await getCisReviewDraft(leadId);
+  // The CIS review card owns these two answers while its evidence is being
+  // checked. Keep the manual questions only when no CIS figures can be read.
+  const cisReviewOwnsFigures =
+    cisDraft.status === "waiting" || cisDraft.status === "ready";
 
   // `leadId` is guaranteed non-null here (the notFound() above already
   // refused a missing one), so knowledge is always `known` or `unreadable`,
@@ -227,29 +233,31 @@ export default async function TokenQuestionsPage({
   // The page participates, so standing on the questions step lights that
   // station even before the first answer is saved. `furthestPosition` takes the
   // later of the two, so the rail never walks backwards.
-  const stations = artifacts
-    ? journeyStationsFrom(
-        knowledge,
-        furthestPosition("questions", positionFromArtifacts(artifacts)),
-        {
-          formReachable: PAPER_POST_FLOW_ENABLED,
-          stepped: TOKEN_JOURNEY_STEPPED,
-          // The page you are ON. The position above stays the furthest the case
-          // has reached, so the rail is still monotone; this is what stops it
-          // lighting a station you are not standing on.
-          //
-          // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /documents, /review AND /return, WHICH
-          // PASS IT UNCONDITIONALLY. This page has no `TOKEN_JOURNEY_STEPPED`
-          // gate: it rides `EXPENSE_TAXONOMY_SIGNED_OFF` alone (see the module
-          // doc), so it renders in the un-stepped production world too, where
-          // there is no one-page-per-station journey and the artefacts are the
-          // only honest answer to "where am I". `/upload/[token]/bank` is
-          // conditional for the same reason, and `/upload/[token]` omits it.
-          here: TOKEN_JOURNEY_STEPPED ? "questions" : undefined,
-          nav: { kind: "token", token, here: "questions" },
-        },
-      )
-    : null;
+  const stationsFor = (formReady: boolean) =>
+    artifacts
+      ? journeyStationsFrom(
+          knowledge,
+          furthestPosition("questions", positionFromArtifacts(artifacts)),
+          {
+            formReachable: PAPER_POST_FLOW_ENABLED,
+            formReady,
+            stepped: TOKEN_JOURNEY_STEPPED,
+            // The page you are ON. The position above stays the furthest the case
+            // has reached, so the rail is still monotone; this is what stops it
+            // lighting a station you are not standing on.
+            //
+            // ⛔ CONDITIONAL ON THE FLAG, UNLIKE /documents, /review AND /return, WHICH
+            // PASS IT UNCONDITIONALLY. This page has no `TOKEN_JOURNEY_STEPPED`
+            // gate: it rides `EXPENSE_TAXONOMY_SIGNED_OFF` alone (see the module
+            // doc), so it renders in the un-stepped production world too, where
+            // there is no one-page-per-station journey and the artefacts are the
+            // only honest answer to "where am I". `/upload/[token]/bank` is
+            // conditional for the same reason, and `/upload/[token]` omits it.
+            here: TOKEN_JOURNEY_STEPPED ? "questions" : undefined,
+            nav: { kind: "token", token, here: "questions" },
+          },
+        )
+      : null;
 
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
   // the year is never shown on screen, so guessing would stamp the wrong year
@@ -333,6 +341,21 @@ export default async function TokenQuestionsPage({
           dispositions: dispositions as NonNullable<typeof dispositions>,
           taxYear,
         });
+  // A single saved answer moves the artefact position to Form, while this
+  // surface may still have categories or return figures left to confirm.
+  const formReady =
+    (loaded.kind === "ready" || loaded.kind === "none") &&
+    surface?.questions.length === 0 &&
+    (cisDraft.status === "not_required" ||
+      (cisDraft.status === "ready" && cisDraft.confirmed));
+  const stations = stationsFor(formReady);
+  const visibleRunnerQuestions =
+    surface?.runnerQuestions.filter(
+      (question) =>
+        !cisReviewOwnsFigures ||
+        (question.kind !== "turnover_declared" &&
+          question.kind !== "cis_materials_declared"),
+    ) ?? [];
   const vanDetails = surface?.scopedAnswers.find(
     (answer) => answer.kind === "van_details" && answer.onFinance,
   );
@@ -371,7 +394,7 @@ export default async function TokenQuestionsPage({
       )
     : [];
   return (
-    <main className="relative min-h-dvh overflow-hidden">
+    <main className="relative min-h-dvh overflow-x-clip">
       <div
         aria-hidden
         className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
@@ -439,6 +462,7 @@ export default async function TokenQuestionsPage({
           <ParseProgressList
             token={token}
             nextHref={null}
+            explainCheckAgain
             showBlocked={false}
             // The coverage bar answers "how many months did you actually
             // read?", which is the question the cards below are built on.
@@ -507,6 +531,9 @@ export default async function TokenQuestionsPage({
               ownership={{ kind: "token", token }}
               batchId={loaded.kind === "ready" ? loaded.batchId : null}
               fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+              sourceBatches={
+                loaded.kind === "ready" ? loaded.sourceBatches : []
+              }
             >
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
@@ -540,7 +567,7 @@ export default async function TokenQuestionsPage({
                   financeProvider={financeProvider}
                 />
               </section>
-              {surface.runnerQuestions.length > 0 ? (
+              {visibleRunnerQuestions.length > 0 ? (
                 <section
                   className="mt-8 space-y-3"
                   aria-label="Other questions about your return"
@@ -550,7 +577,7 @@ export default async function TokenQuestionsPage({
                   </h2>
                   <LiveQuestionsFlow
                     ownership={ownership}
-                    initialQuestions={surface.runnerQuestions}
+                    initialQuestions={visibleRunnerQuestions}
                   />
                 </section>
               ) : null}
@@ -605,7 +632,7 @@ export default async function TokenQuestionsPage({
               the panel stays exactly as it was: the sign-in is then genuinely
               the only door onward.
             */}
-            {surface.questions.length === 0 ? (
+            {formReady ? (
               TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
                 <div className="mt-10 text-center">
                   <p className="text-muted-foreground mx-auto max-w-sm text-sm">

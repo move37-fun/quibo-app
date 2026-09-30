@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { PaymentSelection } from "./PaymentSelection";
@@ -8,6 +14,9 @@ import { StatementOpenerProvider } from "./StatementOpener";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 afterEach(cleanup);
+
+const fetchMock = vi.fn();
+afterEach(() => fetchMock.mockReset());
 
 const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   lineKey: "a",
@@ -25,6 +34,25 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("restores the group work share when an excluded van payment is selected", async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, workUsePercent: 0, groupWorkUsePercent: 75 }),
+        ]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Work payment2025/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      edits: [{ category: "motor_and_fuel", workUsePercent: 75 }],
+    });
+  });
   it("does not call an excluded payment's zero work share 100% private use for the whole list", () => {
     render(
       <PaymentSelection

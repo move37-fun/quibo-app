@@ -250,6 +250,9 @@ export async function advanceCisPipeline(input: {
     usage: sent.usage,
   });
   if (!stored) return;
+  // Leave the next file to the sweep at the chain boundary. Dispatching a
+  // depth-ten hop schedules a Worker that immediately returns without a claim.
+  if (chainDepth + 1 >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
   if (
     !(await dispatchNextCisHop(input.documentId, input.hop + 1, chainDepth + 1))
   ) {

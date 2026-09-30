@@ -368,8 +368,12 @@ function navFor(
   source: JourneyNavSource | undefined,
   stepped: boolean,
   formReachable: boolean,
+  formReady: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
+  // A saved answer advances the artefact position before the whole question
+  // set is complete. The return page would redirect an unfinished case back.
+  if (station === "form" && !formReady) return undefined;
   // Form is always drawn, but stepPathFor withholds its link while the flow is
   // unavailable. Keeping that decision here prevents an upcoming station from
   // advertising a route that will 404.
@@ -401,6 +405,8 @@ export function journeyStationsFrom(
   position: JourneyStation | null,
   options: {
     formReachable: boolean;
+    /** True only when the caller has proved the return can be opened. */
+    formReady?: boolean;
     // Required, not optional with a default: a caller that forgets it is a
     // compile error, not a silently unstepped rail.
     stepped: boolean;
@@ -455,6 +461,9 @@ export function journeyStationsFrom(
       options.nav,
       options.stepped,
       options.formReachable,
+      options.formReady ??
+        (knowledge.kind === "known" &&
+          knowledge.artifacts.declarationCount > 0),
     ),
   }));
 }

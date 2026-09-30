@@ -835,7 +835,7 @@ export function ExpenseFormPage({
           </p>
         </div>
         <aside
-          className="space-y-4 lg:sticky lg:top-6 lg:self-start"
+          className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto"
           aria-label="Your work costs summary"
         >
           <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">

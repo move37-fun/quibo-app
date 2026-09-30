@@ -184,6 +184,7 @@ describe("loadCaseProposals", () => {
       // actually built from.
       batchId: "batch-1",
       fileNames: ["file-0"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0"] }],
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -414,6 +415,7 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: [],
       batchId: "batch-1",
       fileNames: ["file-0", "file-1"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0", "file-1"] }],
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Carried straight off the verdict, never re-derived — see the module
@@ -660,6 +662,7 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: ["some-merchant"],
       batchId: "batch-1",
       fileNames: ["file-0"],
+      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0"] }],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Nothing was blocked in this fixture — `readyVerdict`'s default.
@@ -954,11 +957,9 @@ describe("loadCaseProposals", () => {
       expect(result).toEqual({ kind: "unavailable" });
     });
 
-    it("keeps sourceFileIndex only for the newest contributing batch", async () => {
-      // An index addresses ONE batch's file list, and CaseProposals.batchId
-      // names the batch the opener resolves against, so a kept index from
-      // another batch would open the wrong document as the source of a
-      // figure. Asserted on the RESOLVER passed to candidateLinesForVerdict
+    it("keeps each contributing batch's own source-file index", async () => {
+      // An index addresses ONE batch's file list; the produced line also
+      // carries that batch id. Asserted on the RESOLVER passed to candidateLinesForVerdict
       // per call — the same technique the nested "source-file resolver"
       // describe block above uses — since candidateLinesForVerdict itself is
       // mocked and does not stamp anything onto a real line here.
@@ -990,13 +991,15 @@ describe("loadCaseProposals", () => {
         throw new Error("expected two candidateLinesForVerdict calls");
       }
 
-      // The newest contributing batch (b2) keeps a real index into its own
+      // The newest contributing batch (b2) keeps an index into its own
       // file list for the SAME statement object every batch's mock reuses...
       expect(resolverForNewest(RECONCILED_STATEMENT)).toBe(0);
-      // ...but the older batch's (b1) resolver returns null for it — an
-      // index carried over from another batch would open a different
-      // document and present it as the source of a payment.
-      expect(resolverForOlder(RECONCILED_STATEMENT)).toBeNull();
+      // The older bank batch keeps its index too; each produced line carries
+      // its own batch id to the opener, so it cannot open b2's card file.
+      expect(resolverForOlder(RECONCILED_STATEMENT)).toBe(0);
+      expect(
+        result.kind === "ready" && result.sourceBatches.map((b) => b.batchId),
+      ).toEqual(["b2", "b1"]);
     });
 
     it("still reports awaiting_processing when no batch is usable", async () => {

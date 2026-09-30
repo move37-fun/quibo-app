@@ -35,18 +35,21 @@ import type { CaseOwnership } from "@/lib/upload/case-ownership";
  */
 
 /**
- * Open the statement at `fileIndex` in the case's batch.
+ * Open the statement at `fileIndex` in its source batch.
  *
  * Resolves once the document has been opened. REJECTS with customer-facing copy in
  * `Error.message` when it could not be — the caller renders that message and nothing
  * else, so no route wording ever reaches the screen.
  */
-export type StatementOpener = (fileIndex: number) => Promise<void>;
+export type StatementOpener = (
+  fileIndex: number,
+  sourceBatchId?: string | null,
+) => Promise<void>;
 
 const StatementOpenerContext = createContext<StatementOpener | null>(null);
 
 /**
- * The documents behind a batch, by the index a `sourceFileIndex` uses.
+ * The documents behind each contributing batch, by source file index.
  *
  * ⛔ A SEPARATE CONTEXT FROM THE OPENER, not a field on it, because the two are
  * independently absent. A batch can be openable with no names to hand (an
@@ -54,7 +57,9 @@ const StatementOpenerContext = createContext<StatementOpener | null>(null);
  * nameable with no opener. Folding them together would make one of those
  * states unrepresentable and the other a lie.
  */
-const StatementNamesContext = createContext<readonly string[]>([]);
+const StatementNamesContext = createContext<
+  ReadonlyMap<string, readonly string[]>
+>(new Map());
 
 /** The page's opener, or null when there is no document to open. */
 export function useStatementOpener(): StatementOpener | null {
@@ -71,16 +76,20 @@ export function useStatementOpener(): StatementOpener | null {
  * before. An index past the end is the same case, deliberately: a list that
  * has drifted out of step with the batch must not name the wrong document.
  */
-export function useStatementName(fileIndex: number | null): string | null {
+export function useStatementName(
+  fileIndex: number | null,
+  sourceBatchId?: string | null,
+): string | null {
   const names = useContext(StatementNamesContext);
   if (fileIndex === null) return null;
-  return names[fileIndex] ?? null;
+  return names.get(sourceBatchId ?? "")?.[fileIndex] ?? null;
 }
 
 export function StatementOpenerProvider({
   ownership,
   batchId,
   fileNames = [],
+  sourceBatches = [],
   children,
 }: {
   /**
@@ -107,12 +116,25 @@ export function StatementOpenerProvider({
    * fall back to the word "Statement".
    */
   fileNames?: readonly string[];
+  sourceBatches?: readonly { batchId: string; fileNames: readonly string[] }[];
   children: ReactNode;
 }) {
+  const namesByBatch = useMemo(() => {
+    const names = new Map<string, readonly string[]>([["", fileNames]]);
+    for (const source of sourceBatches)
+      names.set(source.batchId, source.fileNames);
+    return names;
+  }, [fileNames, sourceBatches]);
   const opener = useMemo<StatementOpener | null>(() => {
     if (!batchId) return null;
 
-    return async (fileIndex: number) => {
+    return async (fileIndex: number, sourceBatchId?: string | null) => {
+      const resolvedBatchId = sourceBatchId ?? batchId;
+      if (sourceBatchId && !namesByBatch.has(sourceBatchId)) {
+        throw new Error(
+          "We couldn't identify that statement. Please refresh and try again.",
+        );
+      }
       // THE CUSTOMER ROUTE, and the reason this file exists rather than the admin
       // minter being reused: /api/admin/file-url authorises by staff role and takes a
       // storage path, so pointing a subbie's screen at it would be both a privilege
@@ -124,7 +146,7 @@ export function StatementOpenerProvider({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ownership,
-          groupId: batchId,
+          groupId: resolvedBatchId,
           kind: "statement",
           index: fileIndex,
         }),
@@ -148,11 +170,11 @@ export function StatementOpenerProvider({
       // is neither.
       window.open(data.url, "_blank", "noopener,noreferrer");
     };
-  }, [ownership, batchId]);
+  }, [ownership, batchId, namesByBatch]);
 
   return (
     <StatementOpenerContext.Provider value={opener}>
-      <StatementNamesContext.Provider value={fileNames}>
+      <StatementNamesContext.Provider value={namesByBatch}>
         {children}
       </StatementNamesContext.Provider>
     </StatementOpenerContext.Provider>
