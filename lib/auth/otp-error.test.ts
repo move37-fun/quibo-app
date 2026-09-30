@@ -75,6 +75,21 @@ describe("otpSendErrorMessage", () => {
     ).toBe(GENERIC_SEND_FAILURE_MESSAGE);
   });
 
+  it("does not blame the address when the SMTP provider fails", () => {
+    expect(
+      otpSendErrorMessage(
+        {
+          code: "unexpected_failure",
+          status: 500,
+          message: "451 Authentication failed: Maximum credits exceeded",
+        },
+        SIGNIN,
+      ),
+    ).toBe(
+      "We couldn't send your email link right now. Please try again later.",
+    );
+  });
+
   it("does not mistake a 4xx that merely contains 429 for a rate limit", () => {
     // Guards against a substring/loose-equality regression on the status check.
     expect(otpSendErrorMessage({ status: 422 }, SIGNIN)).toBe(

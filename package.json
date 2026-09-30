@@ -43,7 +43,8 @@
     "git:prune": "bash scripts/git-sync-prune.sh",
     "export:brandmark": "node scripts/export-brandmark-png.mjs",
     "render:emails": "tsx scripts/render-emails.tsx",
-    "push:email-templates": "node scripts/push-email-templates.mjs"
+    "push:email-templates": "node scripts/push-email-templates.mjs",
+    "configure:mailgun-smtp": "node scripts/configure-mailgun-smtp.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.125.0",

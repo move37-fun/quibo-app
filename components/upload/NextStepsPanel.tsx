@@ -47,7 +47,8 @@
  *
  * THE JUNK-FOLDER SENTENCE IS LOAD-BEARING, NOT POLITENESS. Quibo's auth mail passes SPF,
  * DKIM and DMARC and Outlook still junks it (SCL 5) — rewriting the content did not move
- * that, and SendGrid click tracking is the standing suspect. Hotmail/Outlook addresses are
+ * that. SendGrid click tracking was a suspect in the August 2026 probe; keep link
+ * tracking off when changing SMTP providers too. Hotmail/Outlook addresses are
  * common among subbies, so this is the likeliest silent failure in the whole journey; the
  * sent state names the folder explicitly and shows the masked address so someone who gave
  * a wrong or stale one can tell immediately, rather than waiting on mail that never comes.
