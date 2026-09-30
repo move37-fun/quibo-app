@@ -329,26 +329,37 @@ export function CategoryCardGroup({
             className="size-4 transition-transform group-data-[panel-open]:rotate-180"
           />
         </CollapsibleTrigger>
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-1 py-3 pr-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div className="flex min-w-0 flex-1 flex-row items-center justify-between gap-2 py-3 pr-2">
           <span className="min-w-0">
             <span className="block text-lg font-semibold leading-snug break-words">
               {title}
             </span>
           </span>
-          {/* The money carries its own weight rather than sitting third in a
-              muted run-on line: on a phone that line wrapped, and the figure a
-              subbie is looking for read as the least important thing in it. */}
-          <span className="flex min-w-0 flex-col items-start leading-tight sm:items-end">
-            <span
-              data-slot="category-total"
-              className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
-            >
-              {excluded
-                ? `${formatPence(leftOut)} left out`
-                : reviewGroupId
-                  ? `${formatPence(counted)} counted of ${formatPence(total)} found`
+          {/* Keep the title and totals in one row; the found figure is quieter
+              than the counted figure, as it is on each merchant card. */}
+          <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end text-right leading-tight">
+            {reviewGroupId && !excluded ? (
+              <span
+                data-slot="category-total"
+                className="flex flex-col items-end"
+              >
+                <span className="text-muted-foreground text-xs font-medium tabular-nums sm:text-sm">
+                  {formatPence(total)} found
+                </span>
+                <span className="text-foreground text-sm font-semibold tabular-nums sm:text-base">
+                  {formatPence(counted)} counted
+                </span>
+              </span>
+            ) : (
+              <span
+                data-slot="category-total"
+                className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
+              >
+                {excluded
+                  ? `${formatPence(leftOut)} left out`
                   : formatPence(total)}
-            </span>
+              </span>
+            )}
             <span
               data-slot="category-meta"
               className="text-muted-foreground text-xs"

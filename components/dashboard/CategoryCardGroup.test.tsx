@@ -249,6 +249,34 @@ describe("CategoryCardGroup", () => {
     ).toBe("secondary");
   });
 
+  it("keeps a single category row with distinct found and counted amounts", () => {
+    render(
+      <CategoryCardGroup
+        title="Materials"
+        cards={mixedStatusCards()}
+        reviewGroupId="materials"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /^Materials,/ });
+    const row = trigger.parentElement?.children.item(1);
+    const total = row?.querySelector('[data-slot="category-total"]');
+    expect(row?.classList.contains("flex-row")).toBe(true);
+    expect(total?.children.item(0)?.textContent).toBe("£620.00 found");
+    expect(total?.children.item(1)?.textContent).toBe("£500.00 counted");
+    expect(
+      total?.children.item(0)?.classList.contains("text-muted-foreground"),
+    ).toBe(true);
+    expect(total?.children.item(1)?.classList.contains("font-semibold")).toBe(
+      true,
+    );
+  });
+
   it("keeps merchant answers visible while only the payment list opens", async () => {
     const proposals = twoSameCategoryProposals();
     const card = twoSameCategoryCards()[0];
