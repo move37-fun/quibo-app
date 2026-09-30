@@ -40,7 +40,7 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
     "Only materials you paid for yourself. Anything the contractor supplied should not be here.",
   van: "Your van method and work-use answers decide how much of these costs is counted.",
   protective_clothing:
-    "Safety gear and workwear count. Everyday clothes do not, even if you only wear them on site.",
+    "Safety boots, protective clothing, and uniforms can count. Everyday clothes do not, even if worn on site.",
   phone_and_internet:
     "Only the work share of phone and internet bills counts, including calls and data.",
   travel_and_accommodation:

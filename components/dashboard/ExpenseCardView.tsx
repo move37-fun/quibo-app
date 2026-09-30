@@ -2023,6 +2023,8 @@ function FieldRow({
       field.id === "business_use") ||
       (card.presentationCategory === "phone" &&
         field.id === "phone_business_use") ||
+      (card.presentationCategory === "clothing" &&
+        field.id === "qualifying_clothing") ||
       (percentageQuestion && card.presentationCategory !== "accountancy"));
 
   return (

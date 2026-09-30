@@ -631,6 +631,41 @@ describe("CategoryCardGroup", () => {
     ).toBeTruthy();
   });
 
+  it("keeps workwear merchant controls concise and explains excluded clothes in the category popover", async () => {
+    const clothing = specimenCards().find(
+      (card) => card.presentationCategory === "clothing",
+    );
+    expect(clothing).toBeDefined();
+    if (!clothing) return;
+    render(
+      <CategoryCardGroup
+        title="Workwear & boots"
+        cards={[clothing]}
+        reviewGroupId="protective_clothing"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /Category for/ })).toBeTruthy();
+    expect(
+      screen.queryByText(/Everyday clothes do not qualify just because/),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "What counts as Workwear & boots?" }),
+    );
+    expect(
+      screen.getByText(
+        "Safety boots, protective clothing, and uniforms can count. Everyday clothes do not, even if worn on site.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("shows found, counted and waiting totals in a review group with a compact merchant disclosure", () => {
     const cards = mixedStatusCards();
     render(
