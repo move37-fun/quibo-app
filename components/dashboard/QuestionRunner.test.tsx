@@ -575,9 +575,12 @@ describe("QuestionRunner", () => {
       />,
     );
     fireEvent.click(screen.getByText(/there's something missing/i));
-    fireEvent.change(screen.getByPlaceholderText("£"), {
-      target: { value: "123.45" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Total missing vehicle costs" }),
+      {
+        target: { value: "123.45" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: `missing_vehicle_costs:${VAN.id}`,
@@ -601,17 +604,23 @@ describe("QuestionRunner", () => {
       />,
     );
     fireEvent.click(screen.getByText(/there's something missing/i));
-    fireEvent.change(screen.getByPlaceholderText("£"), {
-      target: { value: "-50" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Total missing vehicle costs" }),
+      {
+        target: { value: "-50" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).not.toHaveBeenCalled();
 
     // The same field still accepts the positive figure, so the guard has not
     // simply disabled the screen.
-    fireEvent.change(screen.getByPlaceholderText("£"), {
-      target: { value: "50" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Total missing vehicle costs" }),
+      {
+        target: { value: "50" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: `missing_vehicle_costs:${VAN.id}`,
@@ -835,9 +844,14 @@ describe("QuestionRunner", () => {
       />,
     );
     chooseCategory("materials");
-    fireEvent.change(screen.getByPlaceholderText(/how much/i), {
-      target: { value: "(300)" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Business amount of this cash withdrawal",
+      }),
+      {
+        target: { value: "(300)" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).not.toHaveBeenCalled();
   });
@@ -940,9 +954,14 @@ describe("QuestionRunner", () => {
       />,
     );
     chooseCategory("materials");
-    fireEvent.change(screen.getByPlaceholderText(/how much/i), {
-      target: { value: "300" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Business amount of this cash withdrawal",
+      }),
+      {
+        target: { value: "300" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "cash_withdrawal:cash withdrawal barclays",

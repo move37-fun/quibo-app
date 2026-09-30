@@ -5,7 +5,8 @@
  * Provenance: [config/material-theme.json](./material-theme.json)
  * (seed #F7B135; cores: primary amber #F7B135, secondary pink #D40D55,
  * tertiary green #1D9E75). The logo is an amber→pink gradient swirl, so that
- * gradient is the app's signature (see BRAND_GRADIENT and `.tb-glow`).
+ * gradient is the app's signature (see BRAND_GRADIENT and `.tb-glow`). The
+ * tertiary green also marks completed cost groups with a light tint.
  *
  * These values are mirrored by the shadcn token layer in `app/globals.css`
  * (the `:root` CSS variables + `@theme inline` map) — amber is `--primary`,
@@ -14,7 +15,7 @@
  * components read the shadcn tokens. When you change a colour, change BOTH.
  */
 
-/** The two logo stops — used for the brand gradient. */
+/** Brand colours: amber and pink make the logo gradient; green marks completion. */
 export const BRAND = {
   amber: "#F7B135", // primary / seed
   pink: "#D40D55", // secondary

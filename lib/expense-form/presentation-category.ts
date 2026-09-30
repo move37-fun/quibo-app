@@ -32,6 +32,7 @@ function looksLikeAccommodation(text: string): boolean {
 export function presentationCategoryFor(
   category: ExpenseCategoryId,
   group: MerchantGroup,
+  reviewGroup?: "food" | "travel_and_accommodation",
 ): PresentationCategory {
   switch (category) {
     case "materials":
@@ -49,6 +50,8 @@ export function presentationCategoryFor(
         ? "accountancy"
         : "other";
     case "travel_and_subsistence":
+      if (reviewGroup === "food") return "subsistence";
+      if (reviewGroup === "travel_and_accommodation") return "travel";
       // Accommodation is checked BEFORE suppression: a hotel is a trigger for
       // the overnight-trip question, and suppressing it would lose the only
       // route by which travel meals can legitimately be claimed.

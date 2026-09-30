@@ -37,6 +37,8 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
     outstandingCount: 0,
     expenses: {
       confirmedClaimsPence: box20 * 100,
+      manualCostsPence: 0,
+      manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
       useOfHomePence: null,
@@ -80,6 +82,41 @@ function save(leadId: string, box20: number) {
 }
 
 describe("latestForLead", () => {
+  it("snapshots the customer-entered component and its itemisation", () => {
+    const manual = [
+      {
+        id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+        label: "Insurance",
+        group: "professional_fees",
+        category: "professional_fees",
+        month: "2025-09",
+        workPence: 12_000,
+      },
+    ] as const;
+    const base = result(5_120);
+    const row = toRow({
+      leadId: "manual-lead",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: {
+        ...base,
+        expenses: {
+          ...base.expenses,
+          manualCostsPence: 12_000,
+          manualCosts: manual,
+        },
+      },
+      claimCount: 3,
+      acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
+    });
+    expect(row.expenses).toMatchObject({
+      manualCostsPence: 12_000,
+      manualCosts: manual,
+    });
+    expect(row.box20).toBe(5_120);
+  });
   it("returns null for a lead that has never authorised", async () => {
     expect(await getAuthorizationStore().latestForLead("nobody")).toBeNull();
   });

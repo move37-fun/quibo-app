@@ -17,6 +17,11 @@ import {
   TAX_YEAR,
 } from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
+import {
+  manualCostsFromAnswers,
+  manualVanEligible,
+} from "@/lib/expense-form/manual-costs";
+import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { computeCapitalAllowances } from "./capital-allowance";
@@ -102,6 +107,17 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
   // declaring no income.
   if (!Number.isFinite(input.turnoverPence) || input.turnoverPence <= 0) {
     return { ok: false, refusal: "missing_turnover" };
+  }
+
+  const manualCosts = manualCostsFromAnswers(input.answers);
+  if (manualCosts.some((item) => item.group === "van")) {
+    const roster = input.answers.find(
+      (answer) => answer.kind === "vehicle_roster",
+    );
+    const vehicles = roster?.kind === "vehicle_roster" ? roster.vehicles : [];
+    if (!manualVanEligible(vehicles, methodsFromAnswers(input.answers))) {
+      return { ok: false, refusal: "manual_van_cost_needs_correction" };
+    }
   }
 
   // THE INCOME SIDE OF THE CASH BASIS. Aaron, 7 Aug 2026: sale proceeds of kit a

@@ -11,10 +11,9 @@
  *     their own category picker;
  *   - `declined` is the customer's own choice, reversed with the very same
  *     all/some/none control they used, so it needs nothing extra;
- *   - `cash_withdrawal` and `claimed_elsewhere` get NO control at all — the
- *     first is answered in the still-mounted question runner, and the second is
- *     already claimed by another mechanism, so a picker would invite claiming it
- *     twice.
+ *   - `cash_withdrawal` gets one combined category and work-amount control;
+ *     `claimed_elsewhere` gets none because another mechanism already claims
+ *     it, so a picker would invite claiming it twice.
  * A single flag would make the deny-list card look like the others and invite
  * giving it the same control.
  *

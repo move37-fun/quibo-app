@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import { PaymentSelection } from "./PaymentSelection";
@@ -25,6 +32,132 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("confirms an unanswered travel merchant when a payment is ticked", async () => {
+    const onConfirm = vi.fn(async () => true);
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, source: "suggested" }),
+          row({
+            lineKey: "b",
+            description: "Other stay",
+            category: null,
+            source: "suggested",
+          }),
+        ]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered={false}
+        onConfirm={onConfirm}
+        onSave={onSave}
+      />,
+    );
+
+    expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        lineKey: "a",
+        category: "travel_and_subsistence",
+      }),
+      expect.objectContaining({ lineKey: "b", category: null }),
+    ]);
+    expect(screen.queryByText("Nothing here is ticked yet.")).toBeNull();
+  });
+
+  it("can confirm that an unanswered travel merchant has no work payments", async () => {
+    const onConfirm = vi.fn(async () => true);
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered={false}
+        onConfirm={onConfirm}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Yes, that is right" }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({ category: null }),
+    ]);
+  });
+
+  it("shows counted money within the amount column as the payment tick changes", () => {
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="travel_and_subsistence"
+        ownership={{ kind: "token", token: "tok" }}
+        onSave={async () => true}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent?.trim()),
+    ).toEqual([
+      "Select payment",
+      "Date",
+      "As printed on your statement",
+      "Source",
+      "Amount",
+    ]);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells).toHaveLength(5);
+    expect(cells[1].textContent).toBe("12 Aug 25");
+    expect(within(cells[4]).getByText("£42.00")).toBeTruthy();
+    expect(within(cells[4]).getByText("£0.00 counted")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    expect(within(cells[4]).getByText("£42.00 counted")).toBeTruthy();
+  });
+
+  it("does not label a ticked payment as counted before its merchant is confirmed", () => {
+    render(
+      <PaymentSelection
+        rows={[row()]}
+        category="motor_and_fuel"
+        claimConfirmed={false}
+        ownership={{ kind: "token", token: "tok" }}
+      />,
+    );
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£0.00 counted"),
+    ).toBeTruthy();
+  });
+
+  it("restores the merchant work share when a previously excluded van payment is ticked", async () => {
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, workUsePercent: 0, groupWorkUsePercent: 80 }),
+        ]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£33.60 counted"),
+    ).toBeTruthy();
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        category: "motor_and_fuel",
+        workUsePercent: 80,
+      }),
+    ]);
+  });
+
   it("does not call an excluded payment's zero work share 100% private use for the whole list", () => {
     render(
       <PaymentSelection

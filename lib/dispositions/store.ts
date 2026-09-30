@@ -46,6 +46,12 @@ export interface Disposition {
   decidedAt: string;
 }
 
+/** The customer correction payload shared by the ledger and payment checkboxes. */
+export type DispositionEdit = Pick<
+  Disposition,
+  "lineKey" | "merchantKey" | "category" | "workUsePercent"
+>;
+
 /** Input to `saveDispositions` — one row of `transaction_dispositions`. */
 export interface SaveDispositionInput {
   leadId: string;

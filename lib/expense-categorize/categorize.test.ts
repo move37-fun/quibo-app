@@ -18,7 +18,14 @@ function group(
 }
 
 function response(assignments: unknown) {
-  return JSON.stringify({ assignments });
+  return JSON.stringify({
+    assignments: Array.isArray(assignments)
+      ? assignments.map((assignment) => ({
+          personalReason: null,
+          ...assignment,
+        }))
+      : assignments,
+  });
 }
 
 describe("categorizeGroups", () => {
@@ -262,6 +269,7 @@ describe("categorizeGroups", () => {
           category: "personal",
           confidence: "medium",
           reason: "Streaming entertainment subscription.",
+          personalReason: "other",
         },
       ]),
     );
@@ -272,7 +280,46 @@ describe("categorizeGroups", () => {
       kind: "personal",
       confidence: "medium",
       reason: "Streaming entertainment subscription.",
+      personalReason: "other",
     });
+  });
+
+  it("preserves ordinary clothing as a structured personal reason", () => {
+    const result = categorizeGroups(
+      [group("high-street clothes")],
+      response([
+        {
+          merchantKey: "high-street clothes",
+          category: "personal",
+          confidence: "high",
+          reason: "Ordinary clothing shop.",
+          personalReason: "ordinary_clothing",
+        },
+      ]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toMatchObject({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+  });
+
+  it("rejects new personal assignments without a structured reason", () => {
+    const result = categorizeGroups(
+      [group("clothes")],
+      JSON.stringify({
+        assignments: [
+          {
+            merchantKey: "clothes",
+            category: "personal",
+            confidence: "high",
+            reason: "Clothes.",
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
   });
 
   // The model's weakest calls must still be ASKED, not quietly dropped. Same
@@ -288,6 +335,7 @@ describe("categorizeGroups", () => {
           category: "personal",
           confidence: "low",
           reason: "General online retailer.",
+          personalReason: "other",
         },
       ]),
     );

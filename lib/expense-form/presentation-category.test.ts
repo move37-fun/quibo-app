@@ -49,6 +49,20 @@ describe("presentationCategoryFor", () => {
     ).toBe("subsistence");
   });
 
+  it("keeps a customer's Food or Travel choice for an otherwise ambiguous merchant", () => {
+    const merchant = group("CORNER SHOP");
+    expect(
+      presentationCategoryFor("travel_and_subsistence", merchant, "food"),
+    ).toBe("subsistence");
+    expect(
+      presentationCategoryFor(
+        "travel_and_subsistence",
+        merchant,
+        "travel_and_accommodation",
+      ),
+    ).toBe("travel");
+  });
+
   it("recognises accommodation, which is a question trigger rather than food", () => {
     expect(
       presentationCategoryFor("travel_and_subsistence", group("PREMIER INN")),

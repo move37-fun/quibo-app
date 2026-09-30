@@ -130,10 +130,17 @@ export async function getCisReviewDraft(
   }
   let confirmed = false;
   let claimMaterials = false;
+  let confirmedFigures: {
+    grossPence: number;
+    deductedPence: number;
+    materialsPence: number;
+  } | null = null;
   if (!waiting && evidenceVersion) {
     const { data: confirmation, error: confirmationError } = await svc
       .from("cis_review_confirmations")
-      .select("evidence_version, claim_materials")
+      .select(
+        "evidence_version, claim_materials, gross_pence, deducted_pence, materials_pence",
+      )
       .eq("lead_id", leadId)
       .order("confirmed_at", { ascending: false })
       .limit(1)
@@ -156,12 +163,46 @@ export async function getCisReviewDraft(
     // seen, and surfacing it would re-assert their declaration on their
     // behalf.
     claimMaterials = confirmed && confirmation?.claim_materials === true;
+    if (confirmed && confirmation) {
+      const figures = [
+        confirmation.gross_pence,
+        confirmation.deducted_pence,
+        confirmation.materials_pence,
+      ];
+      if (
+        !figures.every(
+          (value) =>
+            typeof value === "number" &&
+            Number.isSafeInteger(value) &&
+            value >= 0,
+        ) ||
+        confirmation.gross_pence <= 0 ||
+        confirmation.deducted_pence > confirmation.gross_pence
+      ) {
+        return {
+          status: "unavailable",
+          grossPence: 0,
+          deductedPence: 0,
+          materialsPence: 0,
+          reconciledFiles: 0,
+          failedFiles: 0,
+          evidenceVersion: null,
+          confirmed: false,
+          claimMaterials: false,
+        };
+      }
+      confirmedFigures = {
+        grossPence: confirmation.gross_pence,
+        deductedPence: confirmation.deducted_pence,
+        materialsPence: confirmation.materials_pence,
+      };
+    }
   }
   return {
     status: waiting ? "waiting" : "ready",
-    grossPence,
-    deductedPence,
-    materialsPence,
+    grossPence: confirmedFigures?.grossPence ?? grossPence,
+    deductedPence: confirmedFigures?.deductedPence ?? deductedPence,
+    materialsPence: confirmedFigures?.materialsPence ?? materialsPence,
     reconciledFiles,
     failedFiles,
     evidenceVersion,

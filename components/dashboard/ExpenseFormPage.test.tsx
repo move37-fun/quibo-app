@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
@@ -32,6 +33,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 afterEach(() => {
   cleanup();
   refresh.mockClear();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -184,6 +186,166 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("shows tools and materials in separate reference groups on the one-page review", () => {
+    const reviewForm = buildExpenseForm({
+      proposals: twoMaterialsProposals(),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+
+    const groups = screen.getAllByTestId("review-group");
+    expect(groups).toHaveLength(2);
+    expect(groups[0].id).toBe("review-tools_and_equipment");
+    expect(groups[1].id).toBe("review-materials");
+    expect(categoryTrigger(/Tools & equipment/)).toBeTruthy();
+    expect(categoryTrigger(/Materials/)).toBeTruthy();
+  });
+
+  it("keeps a changed merchant amount aligned in its heading and sidebar link", () => {
+    const initial = form();
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={initial}
+        presentation="review"
+      />,
+    );
+    const heading = () =>
+      Array.from(
+        document
+          .getElementById("review-phone_and_internet")
+          ?.querySelector('[data-slot="category-total"]')?.children ?? [],
+        (line) => line.textContent,
+      );
+    const link = () =>
+      screen
+        .getByRole("navigation", { name: "Jump to a category" })
+        .querySelector('a[href="#review-phone_and_internet"]')?.textContent;
+    expect(heading()).toEqual(["£456.00 found", "£319.20 counted (70%)"]);
+    expect(link()).toContain("£319.20 counted of £456.00 found");
+
+    const changed = {
+      ...initial,
+      cards: initial.cards.map((card) =>
+        card.presentationCategory === "phone"
+          ? { ...card, claimablePence: 15_960 }
+          : card,
+      ),
+    };
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={changed}
+        presentation="review"
+      />,
+    );
+    expect(heading()).toEqual(["£456.00 found", "£159.60 counted (35%)"]);
+    expect(link()).toContain("£159.60 counted of £456.00 found");
+  });
+
+  it("reveals and focuses the next unsorted merchant even when a filter hides it", async () => {
+    const reviewForm = buildExpenseForm({
+      proposals: twoMaterialsProposals(),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Still to sort (2)" }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /^Sorted/ }));
+    expect(screen.getByText(/Nothing matches/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Go to next unsorted" }),
+    );
+    expect(
+      screen.getByRole("button", { name: /^All/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    const merchant = document.querySelector(
+      '[data-merchant-focus="travis-perkins"]',
+    );
+    expect(merchant).toBeTruthy();
+    expect(document.activeElement).toBe(merchant);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      behavior: "auto",
+      block: "center",
+    });
+  });
+
+  it("jumps from the cost-group rail to a filtered-out section", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />,
+    );
+
+    const navigation = screen.getByRole("navigation", {
+      name: "Jump to a category",
+    });
+    const destination = within(navigation).getByRole("link", {
+      name: /Professional fees/,
+    });
+    expect(destination.getAttribute("href")).toBe("#review-professional_fees");
+
+    await userEvent.type(screen.getByRole("searchbox"), "no matching merchant");
+    expect(document.getElementById("review-professional_fees")).toBeNull();
+    await userEvent.click(destination);
+
+    const group = document.getElementById("review-professional_fees");
+    expect(group).toBeTruthy();
+    expect(scrolled).toContain(group);
+    expect(document.activeElement).toBe(
+      group?.querySelector("[data-category-trigger]"),
+    );
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+  });
+
+  it("shows the missing-answer count beside a disabled review confirmation", () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />,
+    );
+
+    const summary = screen.getByRole("complementary", {
+      name: "Your work costs summary",
+    });
+    expect(
+      within(summary).getByRole("button", { name: "Confirm answers" }),
+    ).toHaveProperty("disabled", true);
+    expect(within(summary).getByRole("status").textContent).toMatch(
+      /merchants? still need(s)? an answer/,
+    );
+  });
+
   it("includes an outright van purchase in the review total and names its source", () => {
     const reviewForm = form();
     render(
@@ -196,7 +358,7 @@ describe("ExpenseFormPage", () => {
     );
     const summary = screen.getByLabelText("Your work costs summary");
     expect(
-      within(summary).getByText(
+      within(summary).getAllByText(
         `£${((reviewForm.draftTotalPence + 200_000) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}`,
       ),
     ).toBeTruthy();
@@ -205,6 +367,86 @@ describe("ExpenseFormPage", () => {
         /Includes £2,000.00 for your van bought outright/,
       ),
     ).toBeTruthy();
+    expect(
+      Array.from(
+        document
+          .getElementById("review-van")
+          ?.querySelector('[data-slot="category-total"]')?.children ?? [],
+        (line) => line.textContent,
+      ),
+    ).toEqual(["£3,860.00 found", "£2,000.00 counted (52%)"]);
+  });
+
+  it("renders the Van group when an outright purchase is its only cost", () => {
+    const empty = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={empty}
+        presentation="review"
+        vanPurchasePence={200_000}
+      />,
+    );
+    expect(document.getElementById("review-van")).not.toBeNull();
+    expect(document.getElementById("review-van")?.textContent).toContain(
+      "£2,000.00",
+    );
+  });
+
+  it("opens the excluded section when the next unanswered merchant is AI-excluded", async () => {
+    const proposal = asProposal({
+      group: {
+        merchantKey: "private shop",
+        exampleDescription: "Private shop",
+        lines: [
+          {
+            date: "2025-05-01",
+            description: "PRIVATE SHOP",
+            moneyOutPence: 10_000,
+          },
+        ],
+        totalPence: 10_000,
+      },
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Looks private.",
+        personalReason: "other",
+      },
+    });
+    const reviewForm = buildExpenseForm({
+      proposals: [proposal],
+      answers: [
+        {
+          questionId: "personal_spend:private shop",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Go to next unsorted" }),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Toggle not counted as expenses" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      document.querySelector('[data-merchant-focus="private shop"]'),
+    ).not.toBeNull();
   });
   it("keeps high-confidence groups in the batch instead of duplicating them as cards", () => {
     const built = buildExpenseForm({
@@ -303,7 +545,7 @@ describe("ExpenseFormPage", () => {
     await userEvent.click(
       within(screen.getByLabelText("Were these purchases for work?")).getByRole(
         "radio",
-        { name: "All for work" },
+        { name: "All work" },
       ),
     );
     expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
@@ -346,12 +588,12 @@ describe("ExpenseFormPage", () => {
     await openCategory(/Tools & materials/);
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
     // Scoped to this field's own radio group — CHOICE_OPTIONS.toolsBusinessUse
-    // (and its "Some for work" option) is shared with the "other" category's
+    // (and its "Some work" option) is shared with the "other" category's
     // business_use field, so a bare page-wide `getByRole` would be ambiguous.
     await userEvent.click(
       within(screen.getByLabelText("Were these purchases for work?")).getByRole(
         "radio",
-        { name: "Some for work" },
+        { name: "Some work" },
       ),
     );
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
@@ -998,6 +1240,75 @@ describe("ExpenseFormPage — excluded cards", () => {
     });
   }
 
+  it("uses a labeled chevron button to expand and collapse excluded costs in review mode", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+        presentation="review"
+      />,
+    );
+
+    const heading = screen.getByRole("heading", {
+      name: "Not counted as expenses (1)",
+    });
+    const toggle = screen.getByRole("button", {
+      name: "Toggle not counted as expenses",
+    });
+    expect(toggle.querySelector("svg.lucide-chevron-down")).not.toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(heading);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/If we left out a work payment/)).toBeTruthy();
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("shows excluded merchants inside category cards with a separate payment disclosure", async () => {
+    const excludedForm = formWithExcluded();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={excludedForm}
+        ledgerRows={buildLedger(
+          excludedForm.cards[0].groups,
+          new Map(),
+          new Map(),
+        )}
+        presentation="review"
+      />,
+    );
+
+    const outerToggle = screen.getByRole("button", {
+      name: "Toggle not counted as expenses",
+    });
+    await userEvent.click(outerToggle);
+    const excluded = outerToggle.closest('[data-slot="collapsible"]');
+    if (!excluded) throw new Error("expected excluded-cost section");
+    const categories = excluded.querySelectorAll(
+      '[data-slot="category-group"]',
+    );
+    expect(categories).toHaveLength(1);
+    const category = categories[0] as HTMLElement;
+    expect(within(category).getByText("Never allowable")).toBeTruthy();
+    expect(
+      category.querySelector('[data-slot="category-description"]')?.textContent,
+    ).toMatch(/fine, a tax payment or money you drew out/);
+    expect(within(category).getByText("Travis Perkins")).toBeTruthy();
+
+    const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
+      name: "View 1 payment from Travis Perkins",
+    });
+    expect(paymentToggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(paymentToggle);
+    expect(paymentToggle.getAttribute("aria-expanded")).toBe("true");
+    const table = within(excluded as HTMLElement).getByRole("table");
+    expect(within(table).getByText("1 Jan 26")).toBeTruthy();
+  });
+
   it("renders excluded groups as cards with their payments, not as a bare list", async () => {
     const { container } = render(
       <ExpenseFormPage
@@ -1050,17 +1361,8 @@ describe("ExpenseFormPage — excluded cards", () => {
     });
   });
 
-  /**
-   * ⛔ THE CUSTOMER'S LITERAL FIRST SENTENCE: "If I accidentally set a group
-   * of expenses to 'None for work', they end up in 'Not counted as
-   * expenses', and there is no way to revert them." Every other test in this
-   * describe block builds a classifier-excluded card; this one is the
-   * customer's OWN decline, and it rests on a different code path end to
-   * end — `applyAnswers`' `!answer.accepted` branch, not
-   * `exclusionReasonFor`'s never_allowable/personal/unplaceable branches —
-   * so it needs its own proof rather than being inferred from the others.
-   */
-  it("puts a customer's own decline inside the excluded section, reversible with its own control", async () => {
+  /** A customer's own All personal answer must remain reversible in context. */
+  it("keeps an All personal merchant in its category with a clear zero-claim flag", () => {
     const declinedForm = buildExpenseForm({
       proposals: [
         asProposal({
@@ -1099,24 +1401,29 @@ describe("ExpenseFormPage — excluded cards", () => {
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
         form={declinedForm}
+        presentation="review"
       />,
     );
 
-    await userEvent.click(screen.getByText(/Not counted as expenses/));
-
-    const section = screen
-      .getByText(/Not counted as expenses/)
-      .closest('[data-slot="excluded-expenses"]');
-    if (!section) throw new Error("expected the excluded-expenses section");
-    // Scoped to the section: `CHOICE_OPTIONS.toolsBusinessUse` is shared with
-    // every other tools/materials or "other" card, so an unscoped query would
-    // be ambiguous the moment this section sits alongside open cards.
-    const noneForWork = within(section as HTMLElement).getByRole("radio", {
-      name: "None for work",
+    expect(screen.queryByText(/Not counted as expenses/)).toBeNull();
+    const category = document.querySelector('[data-slot="category-group"]');
+    if (!(category instanceof HTMLElement))
+      throw new Error("expected Materials category");
+    expect(
+      within(category).getByRole("button", { name: /Materials, 1 merchant/ }),
+    ).toBeTruthy();
+    expect(within(category).getByText("Screwfix")).toBeTruthy();
+    expect(
+      within(category).getByText("All personal · not counted"),
+    ).toBeTruthy();
+    expect(
+      within(category)
+        .getByText("All personal · not counted")
+        .getAttribute("data-variant"),
+    ).toBe("destructive");
+    const noneForWork = within(category).getByRole("radio", {
+      name: "All personal",
     });
-    // `aria-checked`, never `.checked` — Base UI puts the role and the state
-    // on a `<span>`, so `.checked` has no runtime backing there and would
-    // pass whether or not the fix holds.
     expect(noneForWork.getAttribute("aria-checked")).toBe("true");
   });
 });
@@ -1140,7 +1447,16 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
   const SAVED_ITEM: Answer = {
     questionId: "additional_expenses",
     kind: "additional_expenses",
-    items: [{ label: "Site radio", workPence: 4500 }],
+    items: [
+      {
+        id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+        label: "Site radio",
+        group: "tools_and_equipment",
+        category: "tools_and_equipment",
+        month: "2025-09",
+        workPence: 4500,
+      },
+    ],
   };
 
   it("prefills a saved item and CARRIES IT into the next save", async () => {
@@ -1168,9 +1484,14 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
       answer: { items: { label: string; workPence: number }[] };
     };
     // BOTH items — the radio survives the ladder.
-    expect(body.answer.items).toEqual([
-      { label: "Site radio", workPence: 4500 },
-      { label: "Ladder", workPence: 12_000 },
+    expect(body.answer.items).toMatchObject([
+      {
+        label: "Site radio",
+        group: "tools_and_equipment",
+        month: "2025-09",
+        workPence: 4500,
+      },
+      { label: "Ladder", group: "other", month: "2026-03", workPence: 12_000 },
     ]);
   });
 
@@ -1205,24 +1526,30 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     expect(hours.value).toBe("50");
   });
 
-  it("says the item will be reviewed, never that it is already included", () => {
-    // Controller ruling 25: `additional_expenses` is RECORD-ONLY in this
-    // release (nothing in lib/recompute reads it), so the copy must not imply
-    // the amount reaches the total.
+  it("shows the reference add form once and keeps the home-working questions", () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
-        form={formWith([])}
+        form={formWith([
+          {
+            questionId: "use_of_home_hours",
+            kind: "use_of_home_hours",
+            hoursPerMonth: 50,
+          },
+        ])}
+        presentation="review"
       />,
     );
-    expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
-    expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "What was it?" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Add cost" })).toHaveLength(1);
+    expect(screen.getByLabelText("Do you do paperwork at home?")).toBeTruthy();
+    expect(screen.queryByText(/accountant reviews anything added/i)).toBeNull();
   });
 });
 
 /**
- * ⛔ THE REPORTED BUG. "Selecting 'Some for work' opens an extra input, but
- * clicking away closes it and the choice resets to 'All for work', so the
+ * ⛔ THE REPORTED BUG. "Selecting 'Some work' opens an extra input, but
+ * clicking away closes it and the choice resets to 'All work', so the
  * amount can never be set."
  *
  * Clicking away was never the trigger — a radio group cannot even be
@@ -1230,17 +1557,17 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
  * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
  * SOME from ALL by whether a `group_work_amount` answer exists — which at that
  * moment it does not. So the `router.refresh()` that followed handed this
- * component a form reading "All for work", the `when` gate closed, and the box
+ * component a form reading "All work", the `when` gate closed, and the box
  * vanished a beat after the click.
  */
-describe('ExpenseFormPage — "Some for work" holds its amount box open', () => {
+describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
   /**
    * ONE tools card, carrying whatever answers the case has — `[]` is the state
    * a subbie meets a new group in.
    *
    * ⚠️ NOT the specimen, deliberately. Its materials group is already
    * confirmed in full, so `priorAnswersForGroup` reads `business_use` back as
-   * "All for work" and the server seed legitimately OWNS that key — the one
+   * "All work" and the server seed legitimately OWNS that key — the one
    * case the reseed merge must let the server win. The reported bug happens on
    * an unanswered group.
    */
@@ -1310,7 +1637,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
 
     // NOT A REFINEMENT — the whole fix. A bare "some" is not a storable state:
     // stored alone it reads back as ALL and claims the group's full total.
@@ -1327,7 +1654,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     await userEvent.type(screen.getByLabelText("How much was for work?"), "50");
     await userEvent.tab();
 
@@ -1358,7 +1685,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     // A fresh server prop, as `router.refresh()` produces — rebuilt from
     // whatever was POSTED, so this fails if the bare "some" starts saving
     // again as well as if the reseed goes back to replacing the draft map.
@@ -1372,9 +1699,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     // `aria-checked`, never `.checked`: Base UI puts the role and the state on
     // a `<span>`, not on the hidden native input, so `.checked` has no runtime
     // backing there and produces an assertion that cannot fail.
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
@@ -1383,7 +1708,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
    * why. "The server wins on every key it has an answer for" reads a draft made
    * ONE INTERACTION AGO as stale, so on a group already stored as ALL —
    * a confirmation with no amount — the reported reset came straight back:
-   * pick "Some for work" (saves nothing, by design), let ANY other card's save
+   * pick "Some work" (saves nothing, by design), let ANY other card's save
    * fire `router.refresh()`, and the seed still says "all" because that is what
    * is stored. On a page of eleven cards that is not a corner, it is the
    * ordinary way through.
@@ -1408,11 +1733,9 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     await openCategory(/Tools & materials/);
     // The premise: a confirmation with no amount reads back as ALL, so this is
     // a group whose key the server genuinely has an answer for.
-    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("All work").getAttribute("aria-checked")).toBe("true");
 
-    await userEvent.click(businessUse("Some for work"));
+    await userEvent.click(businessUse("Some work"));
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
 
     // AN UNRELATED SAVE, on the "Anything else?" card — the refresh the
@@ -1432,9 +1755,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
   });
 
@@ -1468,9 +1789,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     await openCategory(/Tools & materials/);
     // Confirmation PLUS an amount is what `priorAnswersForGroup` reads back as
     // SOME — the seeded draft this test then leaves alone.
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
 
     rerender(
       <ExpenseFormPage
@@ -1479,9 +1798,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       />,
     );
 
-    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("All work").getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 
@@ -1572,9 +1889,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     // `ready_for_draft` from the applied answers, so its category is collapsed
     // on mount; it stays open across the rerender below.
     await openCategory(/Tools & materials/);
-    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(businessUse("Some work").getAttribute("aria-checked")).toBe("true");
 
     rerender(
       <ExpenseFormPage
@@ -1584,12 +1899,7 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
     );
 
     // NOTHING preselected, and no money box carrying the old figure.
-    for (const option of [
-      "All for work",
-      "Some for work",
-      "None for work",
-      "Not sure",
-    ]) {
+    for (const option of ["All work", "Some work", "All personal"]) {
       expect(businessUse(option).getAttribute("aria-checked")).toBe("false");
     }
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
@@ -1806,8 +2116,8 @@ describe("ExpenseFormPage — the outstanding message persists, and focus moves"
     // doc), `GroupLines` renders its "See the N payments" disclosure
     // `<button>` BEFORE the field controls — an unscoped "first focusable
     // element" query lands there, which is not a control the customer can
-    // answer. The materials card's `business_use` field (4 options) renders
-    // as a vertical `RadioGroup`, so the real target carries `role="radio"`.
+    // answer. The materials card's three-option `business_use` field renders
+    // as a `RadioGroup`, so the real target carries `role="radio"`.
     expect(document.activeElement?.getAttribute("role")).toBe("radio");
     // And explicitly NOT the disclosure button, named for the merchant.
     expect(document.activeElement?.textContent).not.toMatch(/See the/);
@@ -2196,17 +2506,8 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     );
   });
 
-  /**
-   * ⛔ THE TWO HALVES OF THE FLATTEN OPEN-STATE GUARD, each on a fixture that
-   * can actually tell them apart. Every other flattening fixture in this file
-   * uses a `needs_answer` card, so `flatten || card.status === "needs_answer"`
-   * is true through its second disjunct and BOTH mutations stay green. These
-   * two use a `ready_for_draft` card, where the status disjunct is false and
-   * only the `flatten` half can hold the panel open.
-   */
-  it("keeps a flattened survivor on screen when its category drops to one card", () => {
-    // Travis Perkins is `needs_answer`; Screwfix is confirmed, so ITS merchant
-    // section seeds CLOSED and its card is not mounted at first.
+  /** A decline changes the amount, not the merchant's category or row. */
+  it("keeps both merchant rows in their category when one becomes All personal", async () => {
     const confirmed = {
       questionId: "confirm_batch:screwfix",
       kind: "confirm_batch",
@@ -2232,8 +2533,11 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
         form={before}
       />,
     );
-    // The premise: it starts UNMOUNTED, behind its own closed merchant row.
+    // The answered Screwfix panel starts closed, while both merchant rows exist.
     expect(document.querySelector('[data-card-id="screwfix"]')).toBeNull();
+    expect(
+      document.querySelectorAll('[data-slot="merchant-section"]'),
+    ).toHaveLength(2);
 
     rerender(
       <ExpenseFormPage
@@ -2242,17 +2546,17 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       />,
     );
 
-    // ⛔ PRESENCE, not identity. Flattening removes the merchant trigger, so
-    // with `open={open}` instead of `open={flatten || open}` this card sits
-    // behind a closed panel with nothing left able to open it: permanently
-    // unreachable, and invisible to any `toBe` check because there is no node
-    // to compare.
+    expect(
+      document.querySelectorAll('[data-slot="merchant-section"]'),
+    ).toHaveLength(2);
+    expect(document.querySelector('[data-card-id="screwfix"]')).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Screwfix, answered/i }),
+    );
     expect(document.querySelector('[data-card-id="screwfix"]')).not.toBeNull();
   });
 
-  it("keeps a flattened card on screen when its category gains a second merchant", async () => {
-    // ONE card in tools_materials, already confirmed, so `needs_answer` is
-    // false and only `flatten` can be seeding its panel open.
+  it("keeps an answered merchant mounted when a neighbor's All personal answer is reversed", async () => {
     const declined = {
       questionId: "confirm_batch:screwfix",
       kind: "confirm_batch",
@@ -2280,13 +2584,12 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
         form={before}
       />,
     );
-    // Nothing in the category needs answering, so the CATEGORY seeds closed
-    // too. Open it the way a subbie reviewing their own work would; the
-    // merchant level below it is what this test is about.
+    // The category and merchant panels start closed because both answers are
+    // settled. Opening Travis proves the same row survives Screwfix's change.
     await openCategory(/Tools & materials/);
-    // Mounted DESPITE being answered, which is the flatten seed doing its job:
-    // its own status disjunct is false, so only `flatten` can be holding the
-    // merchant panel open.
+    await userEvent.click(
+      screen.getByRole("button", { name: /TRAVIS PERKINS, answered/i }),
+    );
     const existing = document.querySelector('[data-card-id="travis-perkins"]');
     expect(existing).not.toBeNull();
 
@@ -2297,9 +2600,7 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
       />,
     );
 
-    // With the seed as `card.status === "needs_answer"` alone, this answered
-    // card's `open` would be false, so the moment a trigger appears the panel
-    // slams shut and the card the subbie was reading disappears.
+    // The category retains both rows, and the card the subbie opened stays put.
     expect(document.querySelector('[data-card-id="travis-perkins"]')).toBe(
       existing,
     );

@@ -41,6 +41,39 @@ function emptyApplied(): AppliedAnswers {
   return applied([]);
 }
 
+it("counts saved manual work costs once beside confirmed statement claims", () => {
+  const item = {
+    id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+    label: "Public liability insurance",
+    group: "professional_fees",
+    category: "professional_fees",
+    month: "2025-09",
+    workPence: 12_000,
+  } as const;
+  const base = computeExpenseComponents(
+    applied([claim(50_000)]),
+    [],
+    "2025/26",
+    null,
+  );
+  const withManual = computeExpenseComponents(
+    applied([claim(50_000)]),
+    [
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [item],
+      },
+    ],
+    "2025/26",
+    null,
+  );
+  expect(withManual.manualCostsPence).toBe(12_000);
+  expect(withManual.manualCosts).toEqual([item]);
+  expect(withManual.totalPence - base.totalPence).toBe(12_000);
+  expect(withManual.confirmedClaimsPence).toBe(base.confirmedClaimsPence);
+});
+
 function rosterAnswer(
   vehicles: readonly {
     id: string;
@@ -661,12 +694,14 @@ describe("a card-bought expense is counted once, across both statements", () => 
             category: "other",
             confidence: "high",
             reason: "Card account payment.",
+            personalReason: null,
           },
           {
             merchantKey: cardKey,
             category: "materials",
             confidence: "high",
             reason: "Builders' merchant.",
+            personalReason: null,
           },
         ],
       }),

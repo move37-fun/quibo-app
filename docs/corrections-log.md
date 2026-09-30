@@ -46,3 +46,140 @@ hide them exactly when they matter. Rules currently holding traps: [filing](../.
 - **A test whose NAME carries the requirement and whose BODY does not** — this shape passed review seven times on one plan (Stage 3, 15 Sep 2026) before mutation testing caught it: the test's title states the constraint, but the assertions inside it hold under the wrong implementation too. Instances: an MFA test asserted the words "get in touch" appeared while nothing on the page was clickable; an idempotency test compared two timestamps written in the same millisecond, so it passed against an unconditional overwrite 1999 times in 2000; an "earliest stamp" test used a fixture where the correct rule and the wrong rule gave the same answer; a redirector test asserted where it redirected but never asserted the constraint the task existed to enforce; a review-step test named for a Next button's destination never checked its `href`; a guard tested falsiness where it needed `=== undefined`, which every other test in its own block happened to pass under regardless; and a loop test written into Task 8's own brief FAILS against a correct implementation. **Do instead:** for each load-bearing assertion, construct the plausible wrong implementation in your head and confirm the test would fail against it before trusting it passes against the right one — report mutation results, not a reading of the test file.
 
 - **Renaming an identifier to match this repo's British prose** (superseded — kept for history only) — the repo rule used to say British "everywhere we author prose or names", which generated a standing task to rename three correct `normalize*` helpers backwards. Code spelling is American in every repo and a local rule cannot override it, so a British identifier is the bug and the American one is never "inconsistent with our style". Resolved by tightening the Naming section in CLAUDE.md; `normalize*` was left alone.
+
+## 28 Sep 2026: Questions cost-group navigation
+
+Gabriel reported that the Questions summary rail's cost-group items did not scroll to their sections. The items were buttons whose only navigation was a React click handler. On the shared `127.0.0.1` preview, hydration did not complete because Next blocked its dev WebSocket (diagnosed in the entry below), so a click left focus on the rail and moved the page only enough to bring the button into view. The fix made each item a fragment link, retained the hydrated filter-clearing behavior, scrolled the group container itself, and focused its trigger without a second browser scroll. A browser check confirmed both a filtered destination with JavaScript and a native jump with JavaScript disabled.
+
+## 28 Sep 2026: Questions preview controls inert on 127.0.0.1
+
+Gabriel reported that no cost-group card or merchant row could collapse or expand in the shared Questions preview. Browser checks showed the shadcn/Base UI Collapsible controls worked on `localhost:3027` but stayed unchanged on `127.0.0.1:3027`. The Next dev server log identified the cause: it blocked `/_next/hmr` from the latter hostname because that hostname was absent from `allowedDevOrigins`. The HTML and scripts still returned 200, which made a status-only check misleading. Adding the exact loopback hostname to `next.config.ts` restored hydration; browser checks then toggled category and merchant controls on both hosts without changing the component code.
+
+## 28 Sep 2026: Questions confirmation available before answers were complete
+
+Gabriel pointed out that the review rail's "Confirm answers" button was active even while the case needed more information. The component had counts for unanswered cost-group cards and separate runner questions, but only showed those counts after a click. That click refreshed the page and could move focus to a missing card; it did not confirm an incomplete claim, yet its enabled state promised that it could. The review button now disables while either count is above zero and displays the missing counts immediately. The separate non-review question flow keeps its own confirm-and-focus behavior.
+
+## 28 Sep 2026: Cost-group info button did not open on click
+
+Gabriel reported that the "What counts as Materials?" icon did not open its guidance. The page used the shadcn/Base UI Tooltip and had a comment claiming it opened on tap. A live browser showed the opposite: the popup opened on hover and keyboard focus, but not on click. Base UI documents tooltips as visual hover/focus labels and recommends a Popover for an info button that must work on touch. The group header now uses the existing shadcn Popover with hover support; a click and Enter open it, Escape closes it, and none of those interactions collapse the cost group.
+
+## 28 Sep 2026: Questions work-cost breakdown looked cramped and hid small slices
+
+Gabriel called out the 12px segmented strip in the Questions summary rail as unprofessional and requested a Recharts stacked bar that could also inform a near-term dashboard. The strip made each slice a popover button; the £136.80 personal or left-out amount occupied less than 1% of the width, leaving about a 2px target. At that point, the rail used the existing shadcn Recharts wrapper for a taller horizontal stack with theme colors and a sterling tooltip that showed all three amounts. The three labeled rows stayed visible and opened the detailed popovers by mouse, touch, or keyboard. The chart had a text alternative containing every category and amount, so the narrow slice did not carry information by color or hit area alone. Desktop and phone browser checks confirmed the proportions and no horizontal overflow. The later correction below removed the chart.
+
+## 28 Sep 2026: Questions chart duplicated the breakdown rows
+
+After reviewing the live page, Gabriel asked to remove the Recharts stack altogether. The three labeled rows underneath already showed each amount and opened the merchant-level breakdown, so the chart repeated the same information and crowded the rail. `ReviewSummaryRail` now renders just the heading, total found, and the three currency-labeled popover rows. Recharts remains in the project for other dashboard charts; this decision concerns the Questions rail.
+
+## 28 Sep 2026: Phone amount input focus ring was clipped
+
+Gabriel reported that the outer focus ring on the phone work-amount input was partly hidden on its left edge. A live browser inspection showed the input and its compact `ExpenseCardView` both started at x=50 on a 390px viewport. The shared shadcn `Card` has `overflow-hidden`, so it clipped the ring at that exact edge. The compact card now uses `overflow-visible`; the outer cost-group card still has `overflow-hidden`, but begins 26px farther left, leaving room for the ring. Browser checks at 390px and 1440px confirmed the focused input and the layout geometry.
+
+## 28 Sep 2026: Questions headers toggled from any point on the row
+
+Gabriel asked for a dedicated toggle button on both cost-group and merchant headers. Both headers had rendered their labels, badges and amounts inside a full-width `CollapsibleTrigger`, so hovering the entire row suggested it was an action and clicking any text opened or closed the section. Each now uses the existing shadcn pattern of `CollapsibleTrigger` rendered as an icon `Button`, with a separate static header. Gabriel also asked for more horizontal inner padding on the card headers, so the category and merchant headers were inset. A browser check at 390px and 1440px verified that title clicks leave disclosure state unchanged, each chevron toggles twice, and no horizontal overflow appears.
+
+## 29 Sep 2026: Merchant header and answer area had different insets
+
+Gabriel noticed that the merchant header looked misaligned with the content immediately below it. The preceding change had increased the review-mode header to `px-4` while leaving its answer wrapper at `px-3`, a 4px offset on each side. The answer wrapper now uses `px-4` too. The surrounding cost-group card keeps its matching `px-3` header and content insets.
+
+## 29 Sep 2026: Merchant payment toggle was unclear beside the name
+
+Gabriel pointed out that the icon-only chevron next to a merchant's name did not explain its purpose. In the review layout, work-use and category answers stay visible; the chevron opened only the payment list. The trigger now sits below the answer controls as a labeled shadcn button, such as "View 1 payment from TRAVIS PERKINS", and changes to "Hide" when open. The merchant header stays static. The "Go to next unsorted" action focuses that header rather than the payment button, so it still lands at the start of the merchant card. The older category-at-a-time layout retains its header disclosure because it opens the whole merchant card there.
+
+## 29 Sep 2026: Questions cards had inconsistent elevations
+
+Gabriel noticed that the Questions cards did not have matching shadows, including the right sidebar and "Anything else?". The cost groups and summary used `shadow-sm`, but the sidebar navigation, search/filter surface, and "Anything else?" did not. The review page now applies the same small shadow to every top-level card surface, including optional empty and excluded states. "Anything else?" also replaces shadcn Card's default ring with the same border used by the other surfaces. A browser check at phone and desktop widths confirmed the same computed Tailwind shadow token and 1px border across the visible top-level cards, with no horizontal overflow. Nested merchant rows remain flat within their parent group.
+
+## 29 Sep 2026: Merchant payment divider had excess spacing
+
+Gabriel pointed out that the expanded merchant payment list sat too far below its toggle button and divider. The shadcn `CollapsibleContent` added `pt-4` even though the payment controls inside it already supplied their own top spacing. Removing that panel padding keeps the divider and the list closer without changing the disclosure behavior.
+
+## 28 Sep 2026: Food guidance appeared twice in Questions
+
+Gabriel pointed out that the highlighted paragraph above Food's payments duplicated the guidance in the group's info popover. The paragraph combined the same qualification sentence with "Select each eligible payment", while the popover already answered what counts as Food. The duplicate paragraph and its now-unused instruction were removed; the popover remains reachable by click and keyboard. A browser check confirmed the paragraph is absent and the popover still shows the qualification guidance.
+
+## 28 Sep 2026: Cost-group badge sat too high beside its text
+
+Gabriel pointed out that the leading status badge in the Questions cost-group navigation was top-aligned beside a two-line label and amount. The rail's link used `items-start`, so the badge sat near the first line rather than the text block's center. Changing the link to `items-center` aligns each badge with both lines; the live desktop preview showed the corrected alignment.
+
+## 28 Sep 2026: Generic merchant decisions used the wrong labels and count
+
+Gabriel clarified that the approved HTML uses "All work", "Some work", and "All personal" for a generic merchant decision, with fewer options for some specialised categories by design. The app's generic materials, clothing, and other-cost controls still used "All for work", "Some for work", "None for work", and a fourth "Not sure" option. The generic lists now match the three HTML choices while preserving their stored `all`/`some`/`none` values and the existing amount calculation. Phone, travel, van, and accountant controls keep their separate category-specific questions. A mobile browser check confirmed the clothing choices fit on one row and have the three approved labels.
+
+## 28 Sep 2026: Specialised Questions cards still offered Not sure yet
+
+Gabriel then asked to remove the exact "Not sure yet" choice. It remained in the accountancy-service, overnight-work, and phone-use option lists, even after the generic merchant choices were aligned with the approved HTML. Those three choices were removed while keeping their distinct questions and answer values. The vehicle-arrangement fallback, "Another arrangement / not sure", has separate wording and remains available. A focused test now checks the option lists so the removed choice does not return.
+
+## 28 Sep 2026: Merchant disclosure hid the answer controls
+
+Gabriel pointed out that the approved HTML lets a customer answer a merchant's work-use question, set its share and choose its category without opening the merchant. Opening reveals only the individual payments. The app's `MerchantSection` instead wrapped the entire `ExpenseCardView` in `CollapsibleContent`, so closing a merchant also hid every answer control; proposed merchants lacked a visible category picker. The review row now keeps the controls mounted, adds a shadcn category picker for the five compatible standard cost groups, and uses the merchant's disclosure for payment details only. A category chosen before the work decision is saved with that decision; changing the category of an answered merchant updates its existing confirmation answer. Phone, van and per-payment trip decisions cannot yet be reclassified with this picker: carrying their answer into a generic category could claim the wrong amount. Component tests cover the safe payloads, including a partial amount, and a mobile browser check covers the disclosure, picker and overflow.
+
+## 29 Sep 2026: Questions cards should be flat
+
+Gabriel asked to remove card elevation after reviewing the previously unified `shadow-sm` treatment. The review page now uses borders without shadows on the search panel, cost groups, summary, category navigation, "Anything else?", empty state and excluded section. The shadcn "Anything else?" Card keeps its explicit border and `ring-0` so it remains visually consistent. This supersedes the earlier equal-shadow decision above.
+
+## 29 Sep 2026: Currency disappeared from filled Questions inputs
+
+Gabriel pointed out that the phone work-amount input showed `£` only as placeholder text. Entering `319.20` removed the currency cue. The Questions money fields now use a shared `CurrencyInput` built from shadcn's `InputGroup`: a visible pound sign stays beside the editable numeric value in merchant cards, added costs, and follow-up questions. Mileage, hours, counts, and percentages remain unit-specific inputs. A live browser check confirmed the pound sign persists after typing in the phone and added-cost fields at desktop and mobile widths without horizontal overflow.
+
+## 29 Sep 2026: Excluded-cost disclosure looked like a static heading
+
+Gabriel could not tell that "Not counted as expenses" was expandable because the heading text itself was the only trigger and had no disclosure icon. The review page now shows a separate shadcn icon button with a rotating chevron beside a static heading. The button has an accessible name and `aria-expanded`; a component test confirms that the heading does not toggle the section and the button opens and closes it.
+
+## 29 Sep 2026: Excluded expenses did not share the merchant payment layout
+
+Gabriel asked for the "Not counted as expenses" section to show the same merchant and category structure as the rest of Questions, with a labeled control to reveal each merchant's payments. It previously rendered every excluded card directly inside one disclosure, leaving no category grouping or merchant-level payment view. The review page now groups excluded cards by review category, renders each merchant with the existing compact card, and uses its labeled payment disclosure. The optional `?excluded=1` development preview includes a tax payment and parking fine to inspect the section without changing the default specimen. Component and browser checks cover the nested structure, payment visibility, and mobile overflow.
+
+## 29 Sep 2026: All personal was mistaken for an AI exclusion
+
+Gabriel clarified that choosing "All personal" must leave a merchant in its original cost group, marked as not counted. The previous section routing used `status === "excluded"`, which combines customer declines with AI-origin exclusions and moved the merchant away from its reversible choice. The review now separates those reasons: customer declines stay in their category with an "All personal · not counted" badge, while AI-left-out merchants appear under reason groups in "Not counted as expenses". The optional `?excluded=1` preview now also shows Tesco, Greggs, and Subway as AI-left-out food and shopping examples with their individual statement payments. The default preview is unchanged. Tests cover routing, the badge, and the fixture; browser checks cover the choice and mobile layout.
+
+## 29 Sep 2026: Phone bills offered per-payment categories
+
+Gabriel noticed that expanding a Phone & Internet merchant exposed a category selector on every payment. The Questions review mounted the generic transaction ledger because `phone_and_internet` was missing from the accepted-payment exclusion list. The phone payment disclosure now uses inclusion checkboxes: the customer can leave a personal bill out while the merchant retains its single category and work-use percentage. The compact-card test checks that no payment category selector appears.
+
+## 29 Sep 2026: Partial-work merchant offered an unnecessary amount input
+
+Gabriel reproduced a merchant set to Some work at 50%, then unticked some of its payments. The card's counted total followed the selected payments, but the linked amount input kept its original figure because its local text was seeded from the full merchant total once. After checking the approved HTML, Gabriel clarified that the review should ask only for a percentage. Compact Questions cards now show the merchant percentage and a read-only counted summary based on selected payments, using the claim path's per-payment penny rounding. The legacy noncompact control still accepts an amount and converts an edited selected amount back to the original merchant base before saving. Tests cover the percentage-only review, selection changes, an empty selection, and equal-total selections with different rounding; the live browser check covers a generic merchant and Phone & Internet.
+
+## 29 Sep 2026: All personal payment rows had different cell content
+
+Gabriel noticed that choosing All personal made each payment's description cell grow a category label, provenance line and repeated instruction to return to the merchant question. The merchant review uses the detailed `TransactionLedger` as its fallback when the claim path refuses individual edits, while the selectable path uses the simpler payment table. The compact merchant table now shows only the statement narrative in that cell for a whole-merchant decision. Every payment still has a checkbox, unchecked and disabled for All personal; a counted whole-merchant decision shows a checked disabled box. The detailed ledger outside the Questions merchant table retains its explanatory metadata. A component regression test and live preview check cover the read-only merchant table.
+
+## 29 Sep 2026: All work still showed the partial-work percentage
+
+Gabriel pointed out that selecting All work should remove the percentage input. A merchant previously saved as Some work still displayed it because `visibleCardFields` retains a stored money field under `equalsIfAnswered`: the corrected full amount must remain answerable when the server validates the save. The compact Questions card now hides that field's row once All work is selected, while still posting the full amount and retaining it for server read-back. A regression test covers both the immediate change and the saved full-work state.
+
+## 29 Sep 2026: Merchant category dropdown omitted review groups
+
+Gabriel asked to select every available category and keep Food separate from Travel as in the approved HTML. The merchant dropdown listed only five generic tax categories, while the review page had nine cost groups. It now draws from the review groups. Food and Travel retain separate on-screen identities in the saved confirmation while sharing the signed-off tax category; Use of home remains outside transaction routing because it uses declared hours. Category changes now preserve or re-ask the relevant work percentage and payment ticks. Moving into Food or Travel clears old bulk selections and keeps the card outstanding until the customer confirms its individual payments, including when switching between those two groups. Focused component, domain and route tests and a live browser check cover the menu, Food movement and payment selection.
+
+## 29 Sep 2026: Accountancy radio choices appeared out of sequence
+
+Gabriel asked for the work-use choices to read left to right as All work, Some work, All personal. The generic and phone cards already did; accountancy retained All work, All personal, Some work because its distinct stored values had been listed in that order. The accountancy options now follow the same visible sequence without changing their stored meanings. A rendered-card test checks the radio order.
+
+## 29 Sep 2026: Accountancy still asked for an exact fee amount
+
+Gabriel pointed out that choosing Some work for an accountant still revealed a pound input. The accountancy field had no linked merchant total, so the compact Questions review could not use the percentage-only control already used for other partial-work merchants. The compact card now links that field to the merchant total and asks for one percentage; it converts the result to the existing saved work amount. The card test checks that no currency input appears and that 50% of a £600 fee saves £300; a live browser check confirmed 50% of the preview's £540 fee displays £270 with no page errors.
+For a previously saved amount such as £200 of £600, the display percentage rounds to 33.33%. The read-only summary retains the saved £200 until the customer edits the percentage, avoiding a misleading £199.98 read-back.
+
+## 29 Sep 2026: Empty merchant answer column narrowed the category selector
+
+Gabriel noticed that Food merchants with payment-by-payment answers displayed an empty left column while the Category selector remained confined to a narrow right column. The compact merchant card now uses the two-column layout only when answer fields are present. With none, the empty container is omitted and Category fills the available width. A live desktop preview confirmed the dropdown matched its wrapper width, with no empty sibling; focused component tests, typecheck and lint passed.
+
+## 30 Sep 2026: Excluded-payment summary passed synthetic-claim tests but overstated real rescues
+
+The final branch review found that a corrected AI-excluded merchant in an ordinary category still claimed its whole total even when a payment was left out. A category change to Phone also showed the whole merchant as put back before its work-use question was answered. The earlier summary tests assembled `ConfirmedClaim` objects directly, so they never exercised `applyAnswers`. The rescue path now reads per-payment decisions for ordinary and unknown merchants; the summary keeps merchants with outstanding category questions left out. Integration tests pass real proposals, answers and dispositions through `applyAnswers` before checking the visible totals. The same review caught a Van-only group hidden by the page filter, navigation that could not reach an unanswered excluded merchant, and unsupported £0 CIS figures when every file failed; those display paths now have focused tests.
+
+## 30 Sep 2026: Untick all hid the merchant's work and category choices
+
+Gabriel found that unticking every payment in a merchant card replaced its editable work-use and category controls with copy saying the expense was included through mileage or home working. The bulk payment action wrote `category: null` dispositions for each line but left the merchant's accepted work answer in place. With no surviving claim and a non-null merchant category, the form classified it as `claimed_elsewhere`, which removes those controls. The Questions card now saves the merchant's own All personal answer when `Untick all` is used or the final individual payment is unticked. A partly selected merchant still uses per-payment dispositions. Preview and component tests cover the controls, totals, and reversing the choice; a live browser check confirmed all three choices and the category selector remain available without the duplicate-claim copy.
+
+## 30 Sep 2026: Questions repeated the van finance question
+
+Gabriel noticed that Questions asked how a vehicle was paid for after the earlier van setup step had already asked whether the van was on finance. The setup saves `van_details`, whereas the expense card suppressed its payment-arrangement field only when a `vehicle_finance_type` answer existed. That latter answer is requested by `buildQuestions` for certain car purchases, not vans, so van cards offered a redundant and potentially inconsistent second answer. The card now reserves the arrangement field for cars; the van's work-use field remains. A regression test covers unknown vehicles, vans, unanswered cars, and answered cars.
+
+## 30 Sep 2026: Cash withdrawals had no category control on their card
+
+Gabriel asked to assign cash withdrawals to a category from the Questions card. The app previously sent the whole `cash_withdrawal` question to the runner below the cards because the answer also needs the amount actually spent for work; the card displayed only a pointer to that lower question. The card now shows the same category choices and a work-spend amount when a business category is selected, saving both as one `cash_withdrawal` answer. "Not for the business" saves zero. A saved answer is prefilled for correction, and the card's question id removes the duplicate from the runner's remainder. A vehicle-roster gate could still put a misleading "question below" pointer above the usable cash control, so that pointer is suppressed while the cash question is delayed. Focused component and review-surface tests cover those paths; the live excluded-data preview confirmed the £30 counted update, no browser errors, and no mobile overflow.

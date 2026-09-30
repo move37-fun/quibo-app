@@ -129,6 +129,12 @@ const loadCaseProposals = vi.fn();
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
 }));
+const getCisReviewDraft = vi.fn(
+  async (_leadId: string): Promise<unknown> => ({ status: "not_required" }),
+);
+vi.mock("@/lib/cis-documents/review", () => ({
+  getCisReviewDraft: (leadId: string) => getCisReviewDraft(leadId),
+}));
 
 // Defaults to "not authorised yet", which is every case in this file except the
 // one that asserts the guard. Mocked rather than left real because the page now
@@ -182,10 +188,25 @@ vi.mock("@/components/dashboard/QuestionRunner", () => ({
 vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     form,
+    manualVanEligible,
+    runnerQuestionCount,
   }: {
-    form: { cards: readonly { id: string }[] };
+    form: {
+      cards: readonly { id: string }[];
+      manualCosts: readonly { workPence: number }[];
+    };
+    manualVanEligible?: boolean;
+    runnerQuestionCount?: number;
   }) => (
-    <ul data-testid="questions">
+    <ul
+      data-testid="questions"
+      data-manual-total={form.manualCosts.reduce(
+        (sum, item) => sum + item.workPence,
+        0,
+      )}
+      data-van-eligible={String(manualVanEligible)}
+      data-runner-count={runnerQuestionCount}
+    >
       {form.cards.map((c) => (
         <li key={c.id}>{c.id}</li>
       ))}
@@ -271,6 +292,7 @@ beforeEach(() => {
   listVehicles.mockReset().mockResolvedValue([]);
   listAnswerScopes.mockReset().mockResolvedValue(new Map());
   loadCaseProposals.mockReset();
+  getCisReviewDraft.mockReset().mockResolvedValue({ status: "not_required" });
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
   // A "known" artefact set — which values doesn't matter for these tests,
@@ -290,6 +312,45 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/dashboard/questions", () => {
+  it("passes saved added costs and this year's van method into the shared review", async () => {
+    listVehicles.mockResolvedValue([
+      { id: "veh-1", label: "Van", kind: "van" },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "motor_method:veh-1",
+        kind: "motor_method",
+        vehicleId: "veh-1",
+        method: "actuals",
+      },
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 12000,
+          },
+        ],
+      },
+    ] as Answer[]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    render(
+      await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      }),
+    );
+    const review = screen.getByTestId("questions");
+    expect(review.dataset.manualTotal).toBe("12000");
+    expect(review.dataset.vanEligible).toBe("true");
+    expect(Number(review.dataset.runnerCount)).toBeGreaterThan(0);
+    expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
+  });
+
   it("404s while the customer dashboard is dark", async () => {
     flags.customerDashboardEnabled = false;
     await expect(
@@ -503,6 +564,59 @@ describe("/dashboard/questions", () => {
     );
   });
 
+  it("withholds authorisation and points to the added-cost correction when a saved van item becomes ineligible", async () => {
+    listAnswers.mockResolvedValue([
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Van repair",
+            group: "van",
+            category: "motor_and_fuel",
+            month: "2025-09",
+            workPence: 12000,
+          },
+        ],
+      },
+    ] as Answer[]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    render(
+      await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      }),
+    );
+    expect(
+      screen.getByText(/Your added Van costs no longer match/),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: /correct added van costs/i })
+        .getAttribute("href"),
+    ).toBe("#manual-costs");
+    expect(
+      screen.queryByRole("button", { name: /Authorise this figure/ }),
+    ).toBeNull();
+  });
+
   it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {
     // The branch the suppression actually lives on: nothing left to ask, so
     // without the guard this is where a recompute would run and hand the
@@ -552,8 +666,27 @@ describe("/dashboard/questions", () => {
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {
+    getCisReviewDraft.mockResolvedValue({
+      status: "ready",
+      grossPence: 4_200_000,
+      deductedPence: 840_000,
+      materialsPence: 0,
+      reconciledFiles: 2,
+      failedFiles: 0,
+      confirmed: true,
+    });
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [
+        {
+          name: "bank.pdf",
+          family: "bank",
+          state: "read",
+          periodStart: "2025-04-06",
+          periodEnd: "2025-05-05",
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -565,6 +698,16 @@ describe("/dashboard/questions", () => {
     // A real card for the merchant group, keyed on its merchantKey — the
     // card-based page's equivalent of the old per-merchant Question.
     expect(screen.getByText("screwfix")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeTruthy();
+    expect(screen.getByText("£33,600.00")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Statement coverage for/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /April bank statements: covered/ }),
+    ).toBeTruthy();
     // Plus the "Anything else?" card, always present.
     expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
@@ -579,6 +722,7 @@ describe("/dashboard/questions", () => {
   it("tells the subbie a document family was blocked, on the same screen that asks them to confirm figures", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
@@ -594,7 +738,9 @@ describe("/dashboard/questions", () => {
     expect(
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
-    expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    expect(
+      screen.getByText(/^We could not use your credit card statements/i),
+    ).toBeTruthy();
     // Links back to the overview, where the re-upload form lives.
     expect(
       screen.getByRole("link", { name: /send them to us again/i }),
@@ -604,6 +750,7 @@ describe("/dashboard/questions", () => {
   it("renders no blocked-documents notice when nothing was blocked", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -632,6 +779,7 @@ describe("/dashboard/questions", () => {
   it("keeps a high-confidence merchant out of the runner remainder once the card's questionId matches", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -658,6 +806,7 @@ describe("/dashboard/questions", () => {
     // here proposals ARE non-empty, so the notice must appear alongside them.
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
       blockedFamilies: [],
@@ -994,6 +1143,7 @@ describe("/dashboard/questions", () => {
 
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [],
       missingMerchantKeys: ["some-unusable-row"],
       blockedFamilies: [],
@@ -1083,6 +1233,7 @@ describe("an answer a later upload has outgrown", () => {
     listAnswers.mockResolvedValue(everythingAnswered());
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [widenedProposal],
       missingMerchantKeys: [],
       blockedFamilies: [],

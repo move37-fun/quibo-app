@@ -1,4 +1,5 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoIcon } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export interface MissingMerchantsNoticeProps {
   /**
@@ -37,14 +38,13 @@ export function MissingMerchantsNotice({
   const count = missingMerchantKeys.length;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          We couldn&apos;t place {count} business
-          {count === 1 ? "" : "es"} you paid
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="text-sm text-muted-foreground">
+    <Alert role="note" className="p-4">
+      <InfoIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+      <AlertTitle className="text-base">
+        We couldn&apos;t place {count} business
+        {count === 1 ? "" : "es"} you paid
+      </AlertTitle>
+      <AlertDescription className="text-pretty">
         <p>
           {count === 1
             ? "One business on your statements"
@@ -53,7 +53,7 @@ export function MissingMerchantsNotice({
           {count === 1 ? "it" : "them"} aren't included yet. This isn't
           something you need to do anything about right now.
         </p>
-      </CardContent>
-    </Card>
+      </AlertDescription>
+    </Alert>
   );
 }

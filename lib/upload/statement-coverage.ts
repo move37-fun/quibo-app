@@ -1,4 +1,8 @@
-import type { CustomerFileView } from "./parse-progress";
+export interface CoveragePeriod {
+  state: "waiting" | "read" | "unreadable" | "missing" | "held";
+  periodStart?: string | null;
+  periodEnd?: string | null;
+}
 
 const DAY_MS = 86_400_000;
 const MONTH_NAMES = [
@@ -84,8 +88,8 @@ function describeMonths(
 }
 
 /** Fiscal-month coverage proved by parsed statement dates, never filenames. */
-export function statementCoverage(
-  files: readonly CustomerFileView[],
+export function statementCoverage<T extends CoveragePeriod>(
+  files: readonly T[],
   taxYear: string,
 ): StatementCoverage | null {
   const start = taxYearStart(taxYear);

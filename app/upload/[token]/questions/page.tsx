@@ -43,6 +43,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import { ManualVanCorrectionNotice } from "@/components/dashboard/ManualVanCorrectionNotice";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -53,6 +54,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -61,10 +63,12 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { manualVanEligible } from "@/lib/expense-form/manual-costs";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
@@ -78,6 +82,7 @@ import { getLeadStore } from "@/lib/leads/store";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
@@ -93,16 +98,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * Same shell as `/dashboard/questions`, and for the same reason: GroupLines'
- * five-column row (date, description, amount, category, "Statement") needs
- * `max-w-3xl` (768px), or the description column wraps character by
- * character into an unreadable ribbon — see the full comment on that page's
- * own `PAGE_SHELL`. `bank`, `review` and `return` were narrowed to `max-w-2xl`
- * in an earlier pass of this same refactor and then widened back here, so
- * every step of the journey converges on the GroupLines floor, not below it.
+ * Same wide shell as `/dashboard/questions`: the Questions page has a main
+ * column and a summary rail. Other journey steps keep their own widths.
  */
 const PAGE_SHELL =
-  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * One retry card for any read this page cannot proceed without — the categorise
@@ -317,6 +317,7 @@ export default async function TokenQuestionsPage({
     answerScopes === null ||
     dispositions === null ||
     loaded.kind === "unavailable";
+  const cisDraft = failed ? null : await getCisReviewDraft(leadId);
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const surface =
@@ -338,6 +339,14 @@ export default async function TokenQuestionsPage({
   );
   const financeProvider =
     vanDetails?.kind === "van_details" ? vanDetails.financeProvider : null;
+  const staleManualVanCost =
+    Boolean(
+      surface?.expenseForm.manualCosts.some((item) => item.group === "van"),
+    ) &&
+    !manualVanEligible(
+      knownVehicles as NonNullable<typeof knownVehicles>,
+      methodsFromAnswers(surface?.scopedAnswers ?? []),
+    );
 
   const ownership: AnswerOwnership = { kind: "token", token };
 
@@ -468,6 +477,7 @@ export default async function TokenQuestionsPage({
           <LoadFailureNotice />
         ) : (
           <>
+            {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
             <CisTaxReview token={token} />
             <MissingMerchantsNotice
               missingMerchantKeys={
@@ -507,6 +517,7 @@ export default async function TokenQuestionsPage({
               ownership={{ kind: "token", token }}
               batchId={loaded.kind === "ready" ? loaded.batchId : null}
               fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+              fileFamilies={loaded.kind === "ready" ? loaded.fileFamilies : []}
             >
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
@@ -531,8 +542,15 @@ export default async function TokenQuestionsPage({
                 <ExpenseFormPage
                   ownership={ownership}
                   form={surface.expenseForm}
+                  proposals={proposals}
+                  applied={applied ?? undefined}
                   ledgerRows={ledgerRows}
                   presentation="review"
+                  manualVanEligible={manualVanEligible(
+                    knownVehicles as NonNullable<typeof knownVehicles>,
+                    methodsFromAnswers(surface.scopedAnswers),
+                  )}
+                  runnerQuestionCount={surface.runnerQuestions.length}
                   vanPurchasePence={vanPurchaseClaimPence(
                     surface.scopedAnswers,
                     taxYear,
@@ -540,6 +558,7 @@ export default async function TokenQuestionsPage({
                   financeProvider={financeProvider}
                 />
               </section>
+              {staleManualVanCost ? <ManualVanCorrectionNotice /> : null}
               {surface.runnerQuestions.length > 0 ? (
                 <section
                   className="mt-8 space-y-3"
@@ -605,7 +624,7 @@ export default async function TokenQuestionsPage({
               the panel stays exactly as it was: the sign-in is then genuinely
               the only door onward.
             */}
-            {surface.questions.length === 0 ? (
+            {surface.questions.length === 0 && !staleManualVanCost ? (
               TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
                 <div className="mt-10 text-center">
                   <p className="text-muted-foreground mx-auto max-w-sm text-sm">

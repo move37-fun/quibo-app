@@ -2,11 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
-import { formatPence } from "@/lib/expense-form/copy";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
 
@@ -27,16 +31,15 @@ function selected(row: LedgerRow): boolean {
 /**
  * One checkbox per bank payment, for pulling ONE wrong payment back out of an
  * otherwise-accepted merchant group (materials, tools & equipment, clothing,
- * professional fees, "other") — never the whole group's own answer, which
- * stays exactly as answered on the card above.
+ * phone, professional fees, "other"). Unticking the final payment, or using
+ * bulk "Untick all", declines the merchant when that choice is available,
+ * just like selecting "All personal" on the card above.
  *
- * ⛔ WRITES THE SAME `POST /api/dashboard/dispositions` SHAPE
- * `TransactionLedger`'s `EditCell` already writes for these categories, and
- * is gated by the SAME `notEditableReason` — this is a simpler front end onto
- * the identical, already-safe per-line disposition mechanism, not a new one.
- * It never touches `requiresPaymentSelection` or `apply.ts`'s claim
- * computation, which is exactly what going through `PaymentSelection`
- * instead would have done (see that predicate's own doc for the near-miss).
+ * Partial selections write the same `POST /api/dashboard/dispositions` shape
+ * as `TransactionLedger`'s `EditCell`, with the same `notEditableReason` gate.
+ * Clearing the whole merchant uses its confirmation answer instead, so a
+ * zero-claim merchant reads back as the customer's reversible All personal
+ * choice. It does not use `PaymentSelection`'s separate travel/van rules.
  *
  * Unticking writes `{ category: null, workUsePercent: 0 }` — "not for the
  * business", the same convention `EditCell`'s `notBusiness` path uses.
@@ -53,10 +56,18 @@ export function PaymentInclusion({
   rows,
   category,
   ownership,
+  merchantName,
+  claimConfirmed = true,
+  onSave,
+  onDeclineMerchant,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
   ownership: CaseOwnership;
+  merchantName?: string;
+  claimConfirmed?: boolean;
+  onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
+  onDeclineMerchant?: () => Promise<boolean>;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -74,21 +85,45 @@ export function PaymentInclusion({
     };
   }
 
+  async function saveEdits(edits: readonly DispositionEdit[]) {
+    if (onSave) return onSave(edits);
+    const response = await fetch("/api/dashboard/dispositions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ownership, edits }),
+    });
+    if (response.ok) router.refresh();
+    return response.ok;
+  }
+
+  async function declineMerchant() {
+    if (!onDeclineMerchant) return;
+    try {
+      if (!(await onDeclineMerchant())) throw new Error("save_failed");
+    } catch {
+      setError("We couldn't save this merchant. Please try again.");
+    }
+  }
+
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
+    if (
+      !checked &&
+      onDeclineMerchant &&
+      rows.every(
+        (candidate) =>
+          candidate.lineKey === row.lineKey ||
+          !(overrides.get(candidate.lineKey) ?? selected(candidate)),
+      )
+    ) {
+      await declineMerchant();
+      return;
+    }
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: [editFor(row, checked)],
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+      if (!(await saveEdits([editFor(row, checked)])))
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -106,14 +141,18 @@ export function PaymentInclusion({
   }
 
   /**
-   * Tick or untick every correctable payment at once, in a single batch
-   * request — mirrors `TransactionLedger`'s own bulk write for the same
-   * reason: one `POST` for the whole selection, never one per row.
+   * Tick every correctable payment in one disposition batch. Untick all uses
+   * the merchant's All personal answer when available; elsewhere it retains
+   * the same single-batch disposition fallback.
    */
   async function setAll(checked: boolean) {
     setError(null);
     const targets = rows.filter((r) => r.notEditableReason === null);
     if (targets.length === 0) return;
+    if (!checked && onDeclineMerchant) {
+      await declineMerchant();
+      return;
+    }
     setOverrides((current) => {
       const next = new Map(current);
       for (const row of targets) next.set(row.lineKey, checked);
@@ -125,16 +164,8 @@ export function PaymentInclusion({
       return next;
     });
     try {
-      const response = await fetch("/api/dashboard/dispositions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          edits: targets.map((row) => editFor(row, checked)),
-        }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      router.refresh();
+      if (!(await saveEdits(targets.map((row) => editFor(row, checked)))))
+        throw new Error("save_failed");
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -185,17 +216,20 @@ export function PaymentInclusion({
           {error}
         </p>
       ) : null}
-      <ul className="divide-y divide-border rounded-lg border border-border">
+      <ExpenseTable
+        caption={`Payments from ${merchantName ?? "this merchant"}`}
+      >
         {rows.map((row) => (
           <InclusionRow
             key={row.lineKey}
             row={row}
+            claimConfirmed={claimConfirmed}
             checked={overrides.get(row.lineKey) ?? selected(row)}
             disabled={row.notEditableReason !== null || saving.has(row.lineKey)}
             onToggle={(checked) => void toggle(row, checked)}
           />
         ))}
-      </ul>
+      </ExpenseTable>
     </div>
   );
 }
@@ -210,11 +244,13 @@ export function PaymentInclusion({
  */
 function InclusionRow({
   row,
+  claimConfirmed,
   checked,
   disabled,
   onToggle,
 }: {
   row: LedgerRow;
+  claimConfirmed: boolean;
   checked: boolean;
   disabled: boolean;
   onToggle: (checked: boolean) => void;
@@ -223,59 +259,72 @@ function InclusionRow({
   const statementName = useStatementName(row.sourceFileIndex);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const share =
+    row.category === null
+      ? (row.groupWorkUsePercent ?? row.workUsePercent)
+      : row.workUsePercent;
+  const countedPence =
+    checked && claimConfirmed ? Math.round((row.amountPence * share) / 100) : 0;
 
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-3">
-      <Checkbox
-        id={`payment-inclusion-${row.lineKey}`}
-        checked={checked}
-        disabled={disabled}
-        aria-label={`Count ${row.description} on ${row.date} as a work payment`}
-        onCheckedChange={(value) => onToggle(value === true)}
-      />
-      <label
-        htmlFor={`payment-inclusion-${row.lineKey}`}
-        className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
-      >
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{row.description}</span>
-          <span className="text-muted-foreground">{row.date}</span>
-        </span>
-        <span className="shrink-0 font-medium tabular-nums">
-          {formatPence(row.amountPence)}
-        </span>
-      </label>
-      {row.sourceFileIndex !== null && openStatement ? (
-        <span className="shrink-0">
-          <Button
-            type="button"
-            variant="subtle-link"
-            size="xs"
-            disabled={opening}
-            aria-label={statementName ? `Open ${statementName}` : undefined}
-            onClick={() => {
-              setOpenError(null);
-              setOpening(true);
-              openStatement(row.sourceFileIndex ?? 0)
-                .catch((cause: unknown) => {
-                  setOpenError(
-                    cause instanceof Error && cause.message
-                      ? cause.message
-                      : "We couldn't open that statement. Please try again.",
-                  );
-                })
-                .finally(() => setOpening(false));
-            }}
-          >
-            {opening ? "Opening…" : (statementName ?? "Statement")}
-          </Button>
-          {openError ? (
-            <span className="mt-0.5 block text-destructive text-xs">
-              {openError}
-            </span>
-          ) : null}
-        </span>
-      ) : null}
-    </li>
+    <ExpenseTableRow
+      date={row.date}
+      amountPence={row.amountPence}
+      countedPence={countedPence}
+      selection={
+        <Checkbox
+          id={`payment-inclusion-${row.lineKey}`}
+          checked={checked}
+          disabled={disabled}
+          aria-label={`Count ${row.description} on ${row.date} as a work payment`}
+          onCheckedChange={(value) => onToggle(value === true)}
+        />
+      }
+      description={
+        <label
+          htmlFor={`payment-inclusion-${row.lineKey}`}
+          className="cursor-pointer"
+        >
+          {row.description}
+        </label>
+      }
+      source={
+        row.sourceFileIndex !== null && openStatement ? (
+          <span>
+            <Button
+              type="button"
+              variant="subtle-link"
+              size="xs"
+              disabled={opening}
+              aria-label={statementName ? `Open ${statementName}` : undefined}
+              title={statementName ?? undefined}
+              className="w-full justify-start overflow-hidden"
+              onClick={() => {
+                setOpenError(null);
+                setOpening(true);
+                openStatement(row.sourceFileIndex ?? 0)
+                  .catch((cause: unknown) => {
+                    setOpenError(
+                      cause instanceof Error && cause.message
+                        ? cause.message
+                        : "We couldn't open that statement. Please try again.",
+                    );
+                  })
+                  .finally(() => setOpening(false));
+              }}
+            >
+              <span className="block min-w-0 truncate font-mono underline decoration-solid underline-offset-2">
+                {opening ? "Opening…" : (statementName ?? "Statement")}
+              </span>
+            </Button>
+            {openError ? (
+              <span className="mt-0.5 block text-destructive text-xs">
+                {openError}
+              </span>
+            ) : null}
+          </span>
+        ) : null
+      }
+    />
   );
 }

@@ -6,6 +6,7 @@ import type {
 } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExclusionReason } from "./exclusion-reason";
+import type { ManualCostItem } from "./manual-costs";
 import type { WorkUsePercent } from "./percent";
 
 // Re-exported from the same module as `ExpenseCard`, so a consumer of the
@@ -41,7 +42,8 @@ export type FieldControl =
   | "percentage"
   | "short_text"
   | "item_amount_rows"
-  | "category";
+  | "category"
+  | "cash_withdrawal";
 
 export interface ChoiceOption {
   value: string;
@@ -52,6 +54,11 @@ export interface ChoiceOption {
 export type CardAnswerValue =
   | { kind: "choice"; value: string }
   | { kind: "money"; pence: Pence }
+  | {
+      kind: "cash_withdrawal";
+      category: ExpenseCategoryId | null;
+      spentPence: Pence;
+    }
   | { kind: "work_use_percent"; percent: WorkUsePercent }
   | {
       /**
@@ -65,7 +72,7 @@ export type CardAnswerValue =
       value: number;
     }
   | { kind: "text"; text: string }
-  | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
+  | { kind: "items"; items: readonly ManualCostItem[] }
   | {
       /**
        * RESERVED for the follow-up PR (spec §8): letting a subbie tick the
@@ -93,6 +100,8 @@ export type CardAnswerValue =
 export interface CardField {
   /** Stable within the card. Matches Rich's field ids where one exists. */
   id: string;
+  /** Case tax year for the temporary item-row editor's paid-month default. */
+  taxYear?: string;
   /**
    * The `live_question_answers` question id this field writes to, or null for a
    * display-only field. The save route REFUSES a null-questionId field.
@@ -194,6 +203,8 @@ export interface ExpenseCard {
   /** Rich's constant. See `FORM_COPY.amountMeaning`. */
   amountMeaning: string;
   status: CardStatus;
+  /** False after a category move into Food/Travel until payment ticks are confirmed. */
+  paymentSelectionConfirmed?: boolean;
   /**
    * WHY this card is not claimed, or null when it is claimable.
    *
@@ -204,6 +215,14 @@ export interface ExpenseCard {
    * phrase, a warning, and a correction that never disputes the rule.
    */
   exclusionReason: ExclusionReason | null;
+  /** The classifier's original exclusion, retained when a customer corrects it. */
+  aiExclusionOrigin:
+    | {
+        kind: "personal";
+        personalReason?: "food_shopping" | "ordinary_clothing" | "other";
+      }
+    | { kind: "never_allowable" | "place_unknown" | "cash_withdrawal" }
+    | null;
   /**
    * The deny-list phrase that matched, for a `never_allowable` card only; null
    * everywhere else.
@@ -222,15 +241,14 @@ export interface ExpenseCard {
    *
    * ⚠️ WHY THE CARD HAS TO SAY THIS. `needs_answer` means "something is
    * outstanding", never "there is a control here for it", and the two come
-   * apart routinely: a `cash_withdrawal` card carries no field at all, a
-   * rescued group's `apportionment` has none, and the vehicle card carries
-   * nothing for `motor_method` or `vehicle_attribution`. Such a card is
+   * apart routinely: a rescued group's `apportionment` has no field here,
+   * and the vehicle card carries nothing for `motor_method` or
+   * `vehicle_attribution`. Such a card is
    * badged "Needs your answer" and counted in "{n} questions still to answer
    * — they're in the list above" while offering nothing (or nothing relevant)
    * to answer, which reads as a broken card. `ExpenseCardView` renders
-   * `FORM_COPY.askedBelow` for it — the same job `FORM_COPY
-   * .cashWithdrawalPointer` already did for the one reason that happened to
-   * have its own wording.
+   * `FORM_COPY.askedBelow` for it. Cash withdrawals now carry their own
+   * combined category and amount control instead.
    *
    * False for every card that is not `needs_answer`, and for one whose fields
    * cover every question touching it.
@@ -256,7 +274,9 @@ export interface ExpenseForm {
   /** True for Rich's specimen. Blocks authorisation. */
   isSpecimen: boolean;
   cards: readonly ExpenseCard[];
-  /** Σ `claimablePence` over `ready_for_draft` cards ONLY. */
+  /** Customer-entered work costs missing from statements, saved as one answer. */
+  manualCosts: readonly ManualCostItem[];
+  /** Σ `claimablePence` over ready cards plus saved manual work costs. */
   draftTotalPence: Pence;
   /**
    * Σ `possiblePence` over held cards. Displayed separately, NEVER added in.

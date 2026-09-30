@@ -1,9 +1,8 @@
 /**
  * The auto second-check — deterministic rules over a finished recompute.
  *
- * Flags NEVER adjust a figure. Anything flagged routes back into the
- * live-questions flow, because only that step can produce `Confirmed`, and that
- * is what stops an automated adjustment landing on a return unconfirmed.
+ * Flags NEVER adjust a figure. They ask the customer to check a confirmed
+ * statement claim or a saved, manually added cost before authorisation.
  */
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
@@ -87,7 +86,14 @@ export function evaluateSecondCheck(
       (byCategory.get(c.category) ?? 0) + c.claimablePence,
     );
   }
-  // Declared CIS materials vs materials actually claimed from merchant records.
+  for (const item of result.expenses.manualCosts) {
+    byCategory.set(
+      item.category,
+      (byCategory.get(item.category) ?? 0) + item.workPence,
+    );
+  }
+  // Declared CIS materials vs materials actually claimed from merchant records
+  // and the customer's added costs. Both already contribute to box 20.
   //
   // Deliberately compares against the CLAIMS, not against a parsed CIS
   // statement. `lib/statement-parse/cis-statement.ts` does extract a materials
@@ -99,9 +105,8 @@ export function evaluateSecondCheck(
   // is no shortfall to be short of, and dividing by zero would flag every
   // customer whose statements showed no materials at all.
   //
-  // ⚠️ ALSO SKIPPED ENTIRELY WHEN NO TOLERANCE IS SET, which is the case today. The
-  // rule AND the ratio are now both Aaron's (2026-08-21), so this fires on ANY
-  // shortfall. The `> 0` guard below is what keeps that honest: a customer who
+  // Skipped when no tolerance is set. The live ratio is Aaron's 1.0
+  // (2026-08-21), so it fires on ANY shortfall. The `> 0` guard below means a customer who
   // declared no materials at all has nothing to fall short OF, and comparing
   // against zero would divide by it. See config/second-check.ts for the
   // counter-argument he was given and overruled.
@@ -132,6 +137,15 @@ export function evaluateSecondCheck(
         code: "single_claim_large",
         message: `One payment of ${formatPence(c.claimablePence)} is larger than most. Please check it before you authorise it.`,
         merchantKey: c.proposal.group.merchantKey,
+      });
+    }
+  }
+  for (const item of result.expenses.manualCosts) {
+    if (item.workPence >= thresholds.maxSingleClaimPence) {
+      flags.push({
+        code: "single_claim_large",
+        message: `The work cost you added, ${item.label} (${formatPence(item.workPence)}), is larger than most. Please check it before you authorise it.`,
+        merchantKey: null,
       });
     }
   }

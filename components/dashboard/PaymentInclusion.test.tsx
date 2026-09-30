@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
@@ -43,6 +49,41 @@ const stubFetch = (ok: boolean) => {
 };
 
 describe("PaymentInclusion", () => {
+  it("shows counted money within the amount column and updates it when unticked", () => {
+    render(
+      <PaymentInclusion
+        rows={[row({ workUsePercent: 60, groupWorkUsePercent: 60 })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={async () => true}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    const cells = within(table).getAllByRole("cell");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(5);
+    expect(cells).toHaveLength(5);
+    expect(within(cells[4]).getByText("£48.20")).toBeTruthy();
+    expect(within(cells[4]).getByText("£28.92 counted")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/Count SCREWFIX 402/));
+    expect(within(cells[4]).getByText("£0.00 counted")).toBeTruthy();
+  });
+
+  it("shows zero counted while the merchant's work answer is still missing", () => {
+    render(
+      <PaymentInclusion
+        rows={[row()]}
+        category="materials"
+        claimConfirmed={false}
+        ownership={TOKEN_OWNERSHIP}
+      />,
+    );
+    expect(
+      within(screen.getAllByRole("cell")[4]).getByText("£0.00 counted"),
+    ).toBeTruthy();
+  });
+
   it("starts CHECKED from the row's own category — mounting must never itself shrink an accepted claim", () => {
     render(
       <PaymentInclusion
@@ -182,6 +223,43 @@ describe("PaymentInclusion", () => {
     expect(
       body.edits.every((e: { category: unknown }) => e.category === null),
     ).toBe(true);
+  });
+
+  it("uses the merchant's All personal answer when Untick all clears the group", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const onDeclineMerchant = vi.fn().mockResolvedValue(true);
+    render(
+      <PaymentInclusion
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+        onDeclineMerchant={onDeclineMerchant}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    await vi.waitFor(() => expect(onDeclineMerchant).toHaveBeenCalledOnce());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("declines the merchant when the last individual payment is unticked", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const onDeclineMerchant = vi.fn().mockResolvedValue(true);
+    render(
+      <PaymentInclusion
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        onSave={onSave}
+        onDeclineMerchant={onDeclineMerchant}
+      />,
+    );
+    const payments = screen.getAllByRole("checkbox");
+    fireEvent.click(payments[0]);
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    fireEvent.click(payments[1]);
+    await vi.waitFor(() => expect(onDeclineMerchant).toHaveBeenCalledOnce());
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it("offers no bulk buttons with only one correctable payment", () => {

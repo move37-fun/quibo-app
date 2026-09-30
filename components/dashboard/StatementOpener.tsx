@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
@@ -55,6 +56,13 @@ const StatementOpenerContext = createContext<StatementOpener | null>(null);
  * states unrepresentable and the other a lie.
  */
 const StatementNamesContext = createContext<readonly string[]>([]);
+const StatementFamiliesContext = createContext<
+  readonly (StatementSourceType | null)[]
+>([]);
+
+export function useStatementFileFamilies(): readonly (StatementSourceType | null)[] {
+  return useContext(StatementFamiliesContext);
+}
 
 /** The page's opener, or null when there is no document to open. */
 export function useStatementOpener(): StatementOpener | null {
@@ -77,10 +85,34 @@ export function useStatementName(fileIndex: number | null): string | null {
   return names[fileIndex] ?? null;
 }
 
+/** Supply the same per-payment source controls from either a case or a local preview. */
+export function StatementSourceProvider({
+  opener,
+  fileNames,
+  fileFamilies = [],
+  children,
+}: {
+  opener: StatementOpener | null;
+  fileNames: readonly string[];
+  fileFamilies?: readonly (StatementSourceType | null)[];
+  children: ReactNode;
+}) {
+  return (
+    <StatementOpenerContext.Provider value={opener}>
+      <StatementNamesContext.Provider value={fileNames}>
+        <StatementFamiliesContext.Provider value={fileFamilies}>
+          {children}
+        </StatementFamiliesContext.Provider>
+      </StatementNamesContext.Provider>
+    </StatementOpenerContext.Provider>
+  );
+}
+
 export function StatementOpenerProvider({
   ownership,
   batchId,
   fileNames = [],
+  fileFamilies = [],
   children,
 }: {
   /**
@@ -107,55 +139,66 @@ export function StatementOpenerProvider({
    * fall back to the word "Statement".
    */
   fileNames?: readonly string[];
+  fileFamilies?: readonly (StatementSourceType | null)[];
   children: ReactNode;
 }) {
   const opener = useMemo<StatementOpener | null>(() => {
     if (!batchId) return null;
 
     return async (fileIndex: number) => {
-      // THE CUSTOMER ROUTE, and the reason this file exists rather than the admin
-      // minter being reused: /api/admin/file-url authorises by staff role and takes a
-      // storage path, so pointing a subbie's screen at it would be both a privilege
-      // check that cannot pass and a client-named capability. This one takes the batch
-      // id and an index, re-derives the lead from the session's own verified email,
-      // and resolves the path itself.
-      const res = await fetch("/api/dashboard/documents/file-url", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership,
-          groupId: batchId,
-          kind: "statement",
-          index: fileIndex,
-        }),
-      }).catch(() => null);
+      // Reserve the tab during the click. Opening after the signed-URL request
+      // completes loses the browser's user gesture and can be popup-blocked.
+      const tab = window.open("about:blank", "_blank");
+      if (!tab)
+        throw new Error(
+          "Your browser blocked the new tab. Allow pop-ups and try again.",
+        );
+      tab.opener = null;
+      try {
+        // THE CUSTOMER ROUTE, and the reason this file exists rather than the admin
+        // minter being reused: /api/admin/file-url authorises by staff role and takes a
+        // storage path, so pointing a subbie's screen at it would be both a privilege
+        // check that cannot pass and a client-named capability. This one takes the batch
+        // id and an index, re-derives the lead from the session's own verified email,
+        // and resolves the path itself.
+        const res = await fetch("/api/dashboard/documents/file-url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ownership,
+            groupId: batchId,
+            kind: "statement",
+            index: fileIndex,
+          }),
+        }).catch(() => null);
 
-      const data = res
-        ? ((await res.json().catch(() => null)) as {
-            url?: string;
-            error?: string;
-          } | null)
-        : null;
+        const data = res
+          ? ((await res.json().catch(() => null)) as {
+              url?: string;
+              error?: string;
+            } | null)
+          : null;
 
-      if (!res?.ok || !data?.url) {
-        throw new Error(messageFor(data?.error, res?.status));
+        if (!res?.ok || !data?.url) {
+          throw new Error(messageFor(data?.error, res?.status));
+        }
+
+        tab.location.replace(data.url);
+      } catch (cause) {
+        tab.close();
+        throw cause;
       }
-
-      // AFTER the await, with the URL in hand. Opening a blank tab first is what popup
-      // blockers treat most kindly, but it leaves an orphan tab when minting fails —
-      // and it can fail, since the route is fail-closed on its audit row. A blocked
-      // popup is visible and recoverable; a blank tab claiming to be a bank statement
-      // is neither.
-      window.open(data.url, "_blank", "noopener,noreferrer");
     };
   }, [ownership, batchId]);
 
   return (
-    <StatementOpenerContext.Provider value={opener}>
-      <StatementNamesContext.Provider value={fileNames}>
-        {children}
-      </StatementNamesContext.Provider>
-    </StatementOpenerContext.Provider>
+    <StatementSourceProvider
+      opener={opener}
+      fileNames={fileNames}
+      fileFamilies={fileFamilies}
+    >
+      {children}
+    </StatementSourceProvider>
   );
 }
 

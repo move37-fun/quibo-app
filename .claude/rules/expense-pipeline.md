@@ -263,18 +263,24 @@ working check. The direction of harm is an accepted under-claim (a subbie who fo
 loses £120–£312/year on HMRC's flat-rate bands); the remedy, if that proves too costly, is putting
 the question back on the page outright — never resurrecting the circular gate.
 
-⛔ **`additional_expenses` IS RECORD-ONLY IN THIS RELEASE, and the card's copy says so.**
-Nothing in [lib/recompute/](../../lib/recompute/) or `lib/live-questions/apply.ts` reads the
-items: they are stored on the case for a human to read, and they reach no box and no figure.
-That is controller ruling 25, not an oversight — a free-text, customer-declared cost with no
-evidence and no categorisation is an allowability question for Aaron, and we do not have his
-sign-off, so wiring it into `recompute` would put an unsigned deduction on a return. Removing
-the card instead would drop a section Rich requires (his `optional_item_and_work_cost`). So it
-stays and states its status: `FORM_COPY.anythingElseHelp` promises we will REVIEW the item and
-says plainly that it is not in the total yet. **If it is ever wired into a figure, that sentence
-changes in the same commit** — a card that collects a claim and silently drops it is worse than
-no card. Note the ONE answer on that card that does reach the return is `use_of_home_hours`,
-through `computeExpenseComponents`.
+**`additional_expenses` counts immediately in the saved tax figure (Gabriel, 25 Sep 2026).**
+Gabriel and Rich approved the HTML's four-field added-cost flow and Gabriel explicitly replaced
+the earlier record-only ruling. Each item has an id, description, one of the nine visible groups,
+paid month within the case tax year, and a positive work amount. The answer route validates the
+whole list; `computeExpenseComponents` adds its total once to box 20, and the authorisation
+snapshot carries the item detail. The Questions groups and breakdown read the same saved items,
+never a browser-only figure. The second check includes these items in the materials comparison
+and single-cost threshold, so its warnings agree with box 20. The old accountant-review footer
+is removed.
+
+⛔ **A manually added Van costs item is valid only with exactly one known van on actual costs in
+this tax year.** The answer route checks the current roster and `methodsFromAnswers`, not the
+cross-year method locks. If later answers make a saved van item ineligible, `caseFigureFrom` and
+`recompute` refuse `manual_van_cost_needs_correction`; the Questions pages point back to the
+added-cost register, where all stale van items can be removed in one save, and authorisation
+returns 409. Never silently omit it or claim it under
+mileage. Customer-declared amounts remain separate from statement dispositions; a description
+match is not proof that two costs are duplicates.
 
 **All three "Anything else?" fields prefill from what is stored** — the items list, the
 `works_from_home` toggle and the hours. The toggle's displayed value is DERIVED from the stored
@@ -393,6 +399,27 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Leaving a cash withdrawal's category only in the question runner below its merchant card** — the card shows no category dropdown even though the customer needs to classify the withdrawal there, and choosing a category without a work-spend amount would fabricate a claim from the cash taken out. **Do instead:** show a combined shadcn category and currency control on the cash card, save both in one `cash_withdrawal` answer, retain "Not for the business" with zero work spend, and let `reachableQuestionIds` remove the duplicate runner question. Keep the saved category and amount editable on the rescued card.
+
+- **Showing the vehicle payment-arrangement card for a van because `vehicle_finance_type` is absent** — the preceding `VanSetup` step already saves its finance answer as `van_details`, while `buildQuestions` asks `vehicle_finance_type` only for qualifying car purchases. **Do instead:** reserve the card's arrangement question for cars; preserve the van work-use controls and the car arrangement question.
+
+- **Unticking every payment while leaving the merchant confirmed for work** — the claim falls to zero but the retained accepted answer makes the form classify the merchant as `claimed_elsewhere`, hide its work and category controls, and show misleading mileage or home-working copy. **Do instead:** when the last payment is unticked, including through `Untick all`, save the merchant's own `All personal` confirmation through the same answer path as its radio choice. Keep individual exclusions for a partly selected merchant.
+
+- **Testing excluded-payment rescue with hand-built confirmed claims** — a summary can look correct while `applyAnswers` still claims every payment in an AI-excluded merchant, or counts a category whose follow-up is unanswered. **Do instead:** test a real proposal, answer, and disposition through `applyAnswers` before asserting the displayed left-out and put-back totals; check ordinary and payment-selection categories.
+
+- **Rendering merchant-wide decisions with a different payment description cell** — the Questions table falls back to `TransactionLedger` when individual edits are refused, so its detailed category, provenance and "Go to that question" text appeared on every payment while selectable merchants showed only the statement narrative. **Do instead:** keep the compact merchant table's description cell to the narrative for `decided_as_a_whole` rows, and show disabled checked or unchecked shadcn checkboxes reflecting whether the merchant's answer counts them. Keep the detailed explanation on the standalone ledger.
+- **Showing a per-payment category picker inside an already categorised Phone & Internet merchant** — the fallback transaction ledger exposes a classification control on every bill even though the Questions decision belongs to the merchant. **Do instead:** use `PaymentInclusion` for phone payments, so a customer can exclude a personal bill without assigning its category again; retain the merchant's phone work-use share.
+- **Offering both amount and percentage for a partial-work merchant in the Questions review** — the approved HTML asks for one percentage per merchant, and a linked amount input can become stale after individual payments are unticked. **Do instead:** show only the percentage control in the compact review card; derive the read-only counted summary from the selected payments and merchant share, rounding per payment as the claim path does. The legacy noncompact control still supports an amount entry and converts it back to the merchant's original base before saving.
+- **Treating generic merchant decisions as four-option category questions** — the approved HTML uses exactly `All work`, `Some work`, and `All personal` for the generic all/some/none decision; the extra `Not sure` radio and older "for work" labels made the app diverge. **Do instead:** keep those three labels and option values in `CHOICE_OPTIONS.toolsBusinessUse` and `qualifyingClothing`; leave phone, travel, van, and accountant questions on their distinct controls and answer rules.
+- **Putting the Questions form inside a merchant's payment disclosure** — the approved HTML keeps work-use, share and category controls visible on the merchant row; the disclosure opens only its individual payments. Hiding `ExpenseCardView` behind `MerchantSection` made a customer open every merchant just to answer it. **Do instead:** keep the card controls mounted in the review row and put only payment controls inside the shadcn `CollapsibleContent`. Whole-merchant category changes currently use the confirmation answer only among the five categories with compatible work-decision rules; do not carry a phone share or travel ticks across as an all-work decision.
+- **Making an entire Questions card header the disclosure trigger** — hovering or clicking its label or amounts then opens or closes the card accidentally. **Do instead:** keep text and totals static, use an icon shadcn `CollapsibleTrigger` for each cost group, and place a clearly labeled shadcn payment trigger below each review merchant's visible answer controls. Keep the header and answer insets aligned.
+- **Putting a merchant's payment toggle beside its name** — a chevron before the merchant name looks like it hides the whole merchant card, even though the answers remain visible and only the payment list changes. **Do instead:** put a button labeled `View/Hide N payments from MERCHANT` after the answer controls and immediately before the payment list; keep the merchant header static and focusable for the unsorted-item jump.
+- **Padding a merchant header differently from its answer area** — `px-4` above `px-3` shifts the inner edges of one card by 4px. **Do instead:** keep both review-mode merchant wrappers at `px-4`; keep each cost-group header and content at their matching `px-3`.
+- **Letting the compact Questions card clip a focused input ring** — shadcn `Card` defaults to `overflow-hidden`, and compact `ExpenseCardView` removes its own padding, so the phone amount input meets the card's left edge and its outer ring disappears there. **Do instead:** keep `overflow-visible` on compact expense cards; the surrounding cost-group card still clips its rounded boundary with ample inset around the input.
+- **Adding a chart to the Questions cost breakdown when the labeled rows already explain it** — the Recharts stack duplicated three visible amounts and made the summary rail visually crowded. **Do instead:** show the three currency-labeled rows with their detailed shadcn popovers; reserve charts for dashboard surfaces where they add information.
+- **Leaving a `Not sure yet` choice on specialised Questions cards** — the accountancy, overnight-work, and phone-use controls still offered that exact option after the generic choices were corrected. **Do instead:** keep their category-specific questions and remaining options, but omit `Not sure yet` from `CHOICE_OPTIONS`; the vehicle-arrangement fallback has different wording and remains available.
+- **Letting one work-use radio list render out of sequence** — accountancy's stored values differ from the generic choices, so its `CHOICE_OPTIONS` placed `All personal` before `Some work` even though the other cards used the approved sequence. **Do instead:** order each three-choice list `All work`, `Some work`, `All personal` and check the rendered radio order.
+- **Leaving accountancy's partial-work answer as a pound entry in the compact Questions review** — unlike the other merchant cards, its `business_fee_minor` field has no linked total, so `MoneyControl` falls back to an amount input even though the reference asks for one merchant percentage. **Do instead:** link the compact accountancy field to its statement total at render time, show only the percentage, and convert it to the existing `group_work_amount` answer on save.
 - **Letting a card and the runner each defer to the other** — the token questions page
   offers an outstanding question through exactly three doors (a sweep card, a batched
   `confirm_batch` screen, the runner remainder), and nothing checked that every question

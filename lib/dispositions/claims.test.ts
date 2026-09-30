@@ -29,6 +29,36 @@ const allMaterials = (g: ReturnType<typeof group>) =>
   );
 
 describe("claimsFromResolvedLines", () => {
+  it("retains only the selected payment identities for an AI-excluded merchant", () => {
+    const g = group(THREE);
+    const keys = dispositionKeys(g.lines);
+    const proposal = asProposal({
+      group: g,
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Personal spending",
+      },
+    });
+    const selected = new Map([
+      [
+        keys[1],
+        disposition({
+          lineKey: keys[1],
+          category: "materials",
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const claims = claimsFromResolvedLines(
+      g,
+      proposal,
+      ACCEPTED,
+      resolveGroupLines(g, proposal, selected),
+    );
+    expect(claims).toHaveLength(1);
+    expect(claims[0].sourceLineKeys).toEqual([keys[1]]);
+  });
   it("produces ONE claim for a group whose lines all agree", () => {
     const g = group(THREE);
     const claims = claimsFromResolvedLines(
