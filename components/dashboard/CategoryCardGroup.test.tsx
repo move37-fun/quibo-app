@@ -289,6 +289,10 @@ describe("CategoryCardGroup", () => {
     );
     expect(reviewHeader).toBeTruthy();
     expect(reviewHeader?.contains(merchantHeader)).toBe(true);
+    expect(reviewHeader?.classList.contains("flex-col")).toBe(true);
+    expect(merchantHeader?.classList.contains("sm:flex-row")).toBe(true);
+    const answersAndCategory = reviewHeader?.children.item(1)?.children.item(0);
+    expect(answersAndCategory?.classList.contains("flex-col")).toBe(true);
     expect(
       within(reviewHeader as HTMLElement).getByRole("radio", {
         name: "All work",

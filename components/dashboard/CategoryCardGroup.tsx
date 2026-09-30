@@ -521,52 +521,55 @@ function MerchantSection({
       <div
         data-merchant-focus={card.id}
         tabIndex={-1}
-        className="flex min-w-0 flex-col gap-2 text-sm"
+        className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4"
       >
-        <span className="min-w-0 text-base font-semibold leading-snug break-words">
-          {name}
-        </span>
-        <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-          <span>
-            {paymentCount} payment{paymentCount === 1 ? "" : "s"}
+        {/* The merchant summary gets a full row above the answer controls. */}
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="min-w-0 text-base font-semibold leading-snug break-words">
+            {name}
           </span>
-          {sourceFamilies.length > 0 ? (
-            sourceFamilies.map((family) => (
-              <Badge key={family} variant="secondary">
-                {family === "bank" ? "Bank" : "Card"}
+          <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+            <span>
+              {paymentCount} payment{paymentCount === 1 ? "" : "s"}
+            </span>
+            {sourceFamilies.length > 0 ? (
+              sourceFamilies.map((family) => (
+                <Badge key={family} variant="secondary">
+                  {family === "bank" ? "Bank" : "Card"}
+                </Badge>
+              ))
+            ) : (
+              <Badge variant="secondary">
+                {card.groups.length > 0 ? "Statement" : "Your answers"}
               </Badge>
-            ))
-          ) : (
-            <Badge variant="secondary">
-              {card.groups.length > 0 ? "Statement" : "Your answers"}
+            )}
+            <Badge
+              variant={
+                (excluded && !excludedSummary?.rescuedPaymentCount) ||
+                card.exclusionReason === "declined"
+                  ? "destructive"
+                  : card.exclusionReason === "claimed_elsewhere"
+                    ? "secondary"
+                    : outstanding
+                      ? "warning"
+                      : "success"
+              }
+            >
+              {excluded
+                ? excludedSummary?.rescuedPaymentCount
+                  ? `${excludedSummary.rescuedPaymentCount} put back`
+                  : "Not counted"
+                : card.exclusionReason === "declined"
+                  ? "All personal · not counted"
+                  : card.exclusionReason === "claimed_elsewhere"
+                    ? "Counted another way"
+                    : outstanding
+                      ? "Still to sort"
+                      : "Sorted"}
             </Badge>
-          )}
-          <Badge
-            variant={
-              (excluded && !excludedSummary?.rescuedPaymentCount) ||
-              card.exclusionReason === "declined"
-                ? "destructive"
-                : card.exclusionReason === "claimed_elsewhere"
-                  ? "secondary"
-                  : outstanding
-                    ? "warning"
-                    : "success"
-            }
-          >
-            {excluded
-              ? excludedSummary?.rescuedPaymentCount
-                ? `${excludedSummary.rescuedPaymentCount} put back`
-                : "Not counted"
-              : card.exclusionReason === "declined"
-                ? "All personal · not counted"
-                : card.exclusionReason === "claimed_elsewhere"
-                  ? "Counted another way"
-                  : outstanding
-                    ? "Still to sort"
-                    : "Sorted"}
-          </Badge>
-        </span>
-        <span className="min-w-0 tabular-nums">
+          </span>
+        </div>
+        <span className="min-w-0 tabular-nums sm:text-right">
           <span className="text-muted-foreground block text-sm font-medium">
             {formatPence(card.statementTotalPence)} found
           </span>

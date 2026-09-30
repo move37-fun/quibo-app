@@ -2688,21 +2688,12 @@ export function ExpenseCardView({
         ) : null}
         <div
           data-slot={merchantHeading ? "merchant-review-header" : undefined}
-          className={cn(
-            "min-w-0",
-            merchantHeading &&
-              "grid gap-4 lg:grid-cols-[minmax(11rem,1fr)_minmax(0,2fr)]",
-          )}
+          className={cn("min-w-0", merchantHeading && "flex flex-col gap-4")}
         >
           {merchantHeading}
           <div className="flex min-w-0 flex-col gap-4">
             {canChangeMerchantCategory && confirmField ? (
-              <div
-                className={cn(
-                  answerFields.length > 0 &&
-                    "grid gap-4 lg:grid-cols-[minmax(0,1fr)_13rem]",
-                )}
-              >
+              <div className="flex min-w-0 flex-col gap-4">
                 {answerFields.length > 0 ? (
                   <div className="flex min-w-0 flex-col gap-4">
                     {answerFields}
