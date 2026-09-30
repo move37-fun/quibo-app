@@ -133,7 +133,7 @@ export function ExpenseTableRow({
             leftOut && "opacity-60",
           )}
         >
-          {source ?? "—"}
+          {source ?? "No source"}
         </div>
       </TableCell>
       <TableCell className="px-2 py-2 text-right align-top tabular-nums">
