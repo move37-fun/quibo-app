@@ -399,6 +399,8 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
+- **Showing the vehicle payment-arrangement card for a van because `vehicle_finance_type` is absent** — the preceding `VanSetup` step already saves its finance answer as `van_details`, while `buildQuestions` asks `vehicle_finance_type` only for qualifying car purchases. **Do instead:** reserve the card's arrangement question for cars; preserve the van work-use controls and the car arrangement question.
+
 - **Unticking every payment while leaving the merchant confirmed for work** — the claim falls to zero but the retained accepted answer makes the form classify the merchant as `claimed_elsewhere`, hide its work and category controls, and show misleading mileage or home-working copy. **Do instead:** when the last payment is unticked, including through `Untick all`, save the merchant's own `All personal` confirmation through the same answer path as its radio choice. Keep individual exclusions for a partly selected merchant.
 
 - **Testing excluded-payment rescue with hand-built confirmed claims** — a summary can look correct while `applyAnswers` still claims every payment in an AI-excluded merchant, or counts a category whose follow-up is unanswered. **Do instead:** test a real proposal, answer, and disposition through `applyAnswers` before asserting the displayed left-out and put-back totals; check ordinary and payment-selection categories.

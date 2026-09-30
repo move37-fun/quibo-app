@@ -8,7 +8,8 @@
  *
  * ⚠️ TWO SUPPRESSION BEHAVIOURS THAT LOOK LIKE ONE:
  *  - a STRUCTURAL fact already established OMITS the field (vehicle kind,
- *    arrangement) — Rich's `if (!g.vehicleType)` / `if (!g.arrangementEstablished)`;
+ *    arrangement for cars) — Rich's `if (!g.vehicleType)` /
+ *    `if (!g.arrangementEstablished)`;
  *  - an ANSWERED VALUE still renders, PREFILLED, as an editable summary — his
  *    own output emits `work_percent` for the van and phone despite both being
  *    answered.
@@ -24,7 +25,7 @@
  * `vehicle_private_use`; a non-vehicle card (phone) uses `apportionment`; an
  * un-named vehicle gets a NULL questionId — the field renders (display-only)
  * but is not answerable until the subbie names the vehicle, exactly like
- * `vehicle_arrangement`'s existing null-when-unnamed case below.
+ * `vehicle_arrangement`'s null-when-unnamed case for cars below.
  */
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import { questionId } from "@/lib/live-questions/types";
@@ -391,9 +392,10 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           `${found} Give the work-use share so we can leave out personal use.`,
         ),
       );
-      // STRUCTURAL, and never inferred from a merchant name: "a payment to a
-      // finance company does not by itself prove an ordinary lease."
-      if (!ctx.arrangementEstablished) {
+      // Car ownership can affect capital allowances, so ask this only for a
+      // car. VanSetup already collects the van's finance details in the
+      // previous step; asking again here would give the van two answers.
+      if (ctx.vehicleKind === "car" && !ctx.arrangementEstablished) {
         fields.push(
           field(ctx, {
             id: "vehicle_arrangement",
