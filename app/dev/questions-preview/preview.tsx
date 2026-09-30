@@ -6,6 +6,7 @@ import {
   type StatementOpener,
   StatementSourceProvider,
 } from "@/components/dashboard/StatementOpener";
+import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import type { Disposition, DispositionEdit } from "@/lib/dispositions/store";
@@ -170,6 +171,19 @@ export function QuestionsPreview({
             address: null,
           },
         ]}
+      />
+      <CisFiguresSummary
+        draft={{
+          status: "ready",
+          grossPence: 4_200_000,
+          deductedPence: 840_000,
+          materialsPence: 20_000,
+          reconciledFiles: 3,
+          failedFiles: 0,
+          evidenceVersion: "preview",
+          confirmed: true,
+          claimMaterials: false,
+        }}
       />
       <StatementSourceProvider
         opener={openSourceFile}

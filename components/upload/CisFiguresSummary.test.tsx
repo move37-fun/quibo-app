@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { CisReviewDraft } from "@/lib/cis-documents/review";
+import { CisFiguresSummary } from "./CisFiguresSummary";
+
+afterEach(cleanup);
+
+const ready: CisReviewDraft = {
+  status: "ready",
+  grossPence: 4_200_000,
+  deductedPence: 840_000,
+  materialsPence: 0,
+  reconciledFiles: 2,
+  failedFiles: 1,
+  evidenceVersion: "v1",
+  confirmed: true,
+  claimMaterials: false,
+};
+
+describe("CisFiguresSummary", () => {
+  it("shows gross, deducted, and derived net in pounds with failed-file context", () => {
+    render(<CisFiguresSummary draft={ready} />);
+    expect(screen.getByText("£42,000.00")).toBeTruthy();
+    expect(screen.getByText("£8,400.00")).toBeTruthy();
+    expect(screen.getByText("£33,600.00")).toBeTruthy();
+    expect(screen.getByText(/1 statement could not be checked/)).toBeTruthy();
+  });
+
+  it("does not present an unavailable or waiting read as zero income", () => {
+    const { rerender } = render(
+      <CisFiguresSummary draft={{ ...ready, status: "waiting" }} />,
+    );
+    expect(screen.queryByText(/£0\.00/)).toBeNull();
+    expect(screen.getByRole("status").textContent).toMatch(
+      /checking your CIS statements/i,
+    );
+    rerender(<CisFiguresSummary draft={{ ...ready, status: "unavailable" }} />);
+    expect(screen.queryByText(/£0\.00/)).toBeNull();
+    expect(screen.getByRole("status").textContent).toMatch(
+      /can.t load the CIS figures/i,
+    );
+    rerender(
+      <CisFiguresSummary draft={{ ...ready, status: "not_required" }} />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});

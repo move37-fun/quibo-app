@@ -53,6 +53,7 @@ import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { VanSetup } from "@/components/upload/VanSetup";
 import { isBillingEligible } from "@/config/billing";
@@ -65,6 +66,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
@@ -318,6 +320,7 @@ export default async function QuestionsPage({
   });
   if (loaded.kind === "unavailable")
     return <LoadFailureNotice stations={stations} />;
+  const cisDraft = await getCisReviewDraft(selectedCase.leadId);
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -502,6 +505,7 @@ export default async function QuestionsPage({
             taxYear={selectedCase.taxYear}
           />
         ) : null}
+        <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
           <StatementCoverage
             files={loaded.coverageFiles}
@@ -792,6 +796,7 @@ export default async function QuestionsPage({
             taxYear={selectedCase.taxYear}
           />
         ) : null}
+        <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
           <StatementCoverage
             files={loaded.coverageFiles}

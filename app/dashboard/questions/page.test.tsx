@@ -129,6 +129,12 @@ const loadCaseProposals = vi.fn();
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
 }));
+const getCisReviewDraft = vi.fn(
+  async (_leadId: string): Promise<unknown> => ({ status: "not_required" }),
+);
+vi.mock("@/lib/cis-documents/review", () => ({
+  getCisReviewDraft: (leadId: string) => getCisReviewDraft(leadId),
+}));
 
 // Defaults to "not authorised yet", which is every case in this file except the
 // one that asserts the guard. Mocked rather than left real because the page now
@@ -286,6 +292,7 @@ beforeEach(() => {
   listVehicles.mockReset().mockResolvedValue([]);
   listAnswerScopes.mockReset().mockResolvedValue(new Map());
   loadCaseProposals.mockReset();
+  getCisReviewDraft.mockReset().mockResolvedValue({ status: "not_required" });
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
   // A "known" artefact set — which values doesn't matter for these tests,
@@ -659,6 +666,15 @@ describe("/dashboard/questions", () => {
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {
+    getCisReviewDraft.mockResolvedValue({
+      status: "ready",
+      grossPence: 4_200_000,
+      deductedPence: 840_000,
+      materialsPence: 0,
+      reconciledFiles: 2,
+      failedFiles: 0,
+      confirmed: true,
+    });
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
       coverageFiles: [
@@ -682,6 +698,10 @@ describe("/dashboard/questions", () => {
     // A real card for the merchant group, keyed on its merchantKey — the
     // card-based page's equivalent of the old per-merchant Question.
     expect(screen.getByText("screwfix")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeTruthy();
+    expect(screen.getByText("£33,600.00")).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: /Statement coverage for/ }),
     ).toBeTruthy();
@@ -718,7 +738,9 @@ describe("/dashboard/questions", () => {
     expect(
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
-    expect(screen.getByText(/^We could not use your credit card statements/i)).toBeTruthy();
+    expect(
+      screen.getByText(/^We could not use your credit card statements/i),
+    ).toBeTruthy();
     // Links back to the overview, where the re-upload form lives.
     expect(
       screen.getByRole("link", { name: /send them to us again/i }),

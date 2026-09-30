@@ -54,6 +54,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -62,6 +63,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -315,6 +317,7 @@ export default async function TokenQuestionsPage({
     answerScopes === null ||
     dispositions === null ||
     loaded.kind === "unavailable";
+  const cisDraft = failed ? null : await getCisReviewDraft(leadId);
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const surface =
@@ -474,6 +477,7 @@ export default async function TokenQuestionsPage({
           <LoadFailureNotice />
         ) : (
           <>
+            {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
             <CisTaxReview token={token} />
             <MissingMerchantsNotice
               missingMerchantKeys={

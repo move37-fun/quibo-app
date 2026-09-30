@@ -147,6 +147,14 @@ vi.mock("@/lib/live-questions/store", () => ({
 const loadCaseProposals = vi.hoisted(() =>
   vi.fn(async (): Promise<CaseProposals> => ({ kind: "none" as const })),
 );
+const getCisReviewDraft = vi.hoisted(() =>
+  vi.fn(
+    async (_leadId: string): Promise<unknown> => ({ status: "not_required" }),
+  ),
+);
+vi.mock("@/lib/cis-documents/review", () => ({
+  getCisReviewDraft: (leadId: string) => getCisReviewDraft(leadId),
+}));
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals,
 }));
@@ -273,6 +281,7 @@ beforeEach(() => {
   listMethodLocks.mockClear();
   listVehicles.mockClear();
   loadCaseProposals.mockReset().mockResolvedValue({ kind: "none" as const });
+  getCisReviewDraft.mockReset().mockResolvedValue({ status: "not_required" });
   vi.mocked(recordStationVisit).mockClear();
   fetchMock.mockReset();
   fetchMock.mockRejectedValue(new Error("offline"));
@@ -317,7 +326,20 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
   });
 
   it("renders the single-page review with the remaining interview questions", async () => {
+    getCisReviewDraft.mockResolvedValue({
+      status: "ready",
+      grossPence: 4_200_000,
+      deductedPence: 840_000,
+      materialsPence: 0,
+      reconciledFiles: 2,
+      failedFiles: 0,
+      confirmed: true,
+    });
     await renderPage();
+    expect(
+      screen.getByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeTruthy();
+    expect(screen.getByText("£33,600.00")).toBeTruthy();
     expect(screen.getByTestId("runner")).toBeTruthy();
     expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
       "review",
