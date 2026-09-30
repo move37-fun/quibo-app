@@ -334,6 +334,12 @@ export function CategoryCardGroup({
             <span className="block text-lg font-semibold leading-snug break-words">
               {title}
             </span>
+            <span
+              data-slot="category-merchants"
+              className="text-muted-foreground block text-xs"
+            >
+              {merchantSummary}
+            </span>
           </span>
           {/* Keep the title and totals in one row; the found figure is quieter
               than the counted figure, as it is on each merchant card. */}
@@ -348,6 +354,11 @@ export function CategoryCardGroup({
                 </span>
                 <span className="text-foreground text-sm font-semibold tabular-nums sm:text-base">
                   {formatPence(counted)} counted
+                  {summary?.countedPercentLabel ? (
+                    <span className="text-muted-foreground text-xs font-normal">
+                      {` (${summary.countedPercentLabel})`}
+                    </span>
+                  ) : null}
                 </span>
               </span>
             ) : (
@@ -360,16 +371,16 @@ export function CategoryCardGroup({
                   : formatPence(total)}
               </span>
             )}
-            <span
-              data-slot="category-meta"
-              className="text-muted-foreground text-xs"
-            >
-              {excluded
-                ? `${merchantSummary} · ${formatPence(total)} found${putBack ? ` · ${putBack} put back` : ""}`
-                : reviewGroupId
-                  ? `${merchantSummary}${summary?.countedPercentLabel ? ` · ${summary.countedPercentLabel}` : ""}${waiting > 0 ? ` · ${formatPence(waiting)} waiting` : ""}`
-                  : `${merchantSummary} · ${statusSummary}`}
-            </span>
+            {reviewGroupId && !excluded ? null : (
+              <span
+                data-slot="category-meta"
+                className="text-muted-foreground text-xs"
+              >
+                {excluded
+                  ? `${formatPence(total)} found${putBack ? ` · ${putBack} put back` : ""}`
+                  : statusSummary}
+              </span>
+            )}
           </span>
         </div>
         {/* This info button must open on tap as well as hover. Base UI tooltips

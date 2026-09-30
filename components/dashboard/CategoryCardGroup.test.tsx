@@ -255,6 +255,13 @@ describe("CategoryCardGroup", () => {
         title="Materials"
         cards={mixedStatusCards()}
         reviewGroupId="materials"
+        summary={{
+          id: "materials",
+          foundPence: 62_000,
+          countedPence: 50_000,
+          waitingPence: 12_000,
+          countedPercentLabel: "81%",
+        }}
         valuesFor={() => new Map<string, CardAnswerValue>()}
         onChange={() => {}}
         onSave={() => {}}
@@ -266,9 +273,24 @@ describe("CategoryCardGroup", () => {
     const trigger = screen.getByRole("button", { name: /^Materials,/ });
     const row = trigger.parentElement?.children.item(1);
     const total = row?.querySelector('[data-slot="category-total"]');
+    const titleColumn = row?.children.item(0);
     expect(row?.classList.contains("flex-row")).toBe(true);
+    expect(titleColumn?.children.item(0)?.textContent).toBe("Materials");
+    expect(titleColumn?.children.item(1)?.getAttribute("data-slot")).toBe(
+      "category-merchants",
+    );
+    expect(
+      row?.querySelector('[data-slot="category-merchants"]')?.textContent,
+    ).toBe("2 merchants");
     expect(total?.children.item(0)?.textContent).toBe("£620.00 found");
-    expect(total?.children.item(1)?.textContent).toBe("£500.00 counted");
+    expect(total?.children.item(1)?.textContent).toBe("£500.00 counted (81%)");
+    expect(
+      total?.children
+        .item(1)
+        ?.querySelector("span")
+        ?.classList.contains("text-xs"),
+    ).toBe(true);
+    expect(row?.querySelector('[data-slot="category-meta"]')).toBeNull();
     expect(
       total?.children.item(0)?.classList.contains("text-muted-foreground"),
     ).toBe(true);
@@ -914,18 +936,29 @@ describe("CategoryCardGroup", () => {
     });
 
     // OPEN, seeded from its own status. The card inside carries the badge, so
-    // the row must not repeat it: exactly one on the page, and not in the row.
+    // the merchant row must not repeat it. The category header has its own
+    // status line outside this merchant section.
     expect(trigger.hasAttribute("data-panel-open")).toBe(true);
     const header = trigger.parentElement as HTMLElement;
+    const merchantSection = trigger.closest('[data-slot="merchant-section"]');
+    expect(merchantSection).toBeTruthy();
     expect(within(header).queryByText(FORM_COPY.needsAnswerBadge)).toBeNull();
-    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+    expect(
+      within(merchantSection as HTMLElement).getAllByText(
+        FORM_COPY.needsAnswerBadge,
+      ),
+    ).toHaveLength(1);
 
     // CLOSED: Base UI unmounts the panel, taking the card's own badge with it,
     // so the row has to say it itself — and still only once.
     await userEvent.click(trigger);
     expect(trigger.hasAttribute("data-panel-open")).toBe(false);
     expect(within(header).getByText(FORM_COPY.needsAnswerBadge)).toBeTruthy();
-    expect(screen.getAllByText(FORM_COPY.needsAnswerBadge)).toHaveLength(1);
+    expect(
+      within(merchantSection as HTMLElement).getAllByText(
+        FORM_COPY.needsAnswerBadge,
+      ),
+    ).toHaveLength(1);
   });
 
   it("says an answered merchant row is answered, rather than leaving it a bare amount", () => {
@@ -1065,19 +1098,15 @@ describe("CategoryCardGroup", () => {
 
     const trigger = screen.getByRole("button", { name: /Tools & materials/ });
     const header = trigger.parentElement as HTMLElement;
-    // Addressed by slot, not by position: the money now sits in its own span
-    // above the meta line, so `span:last-of-type` names neither of them.
-    const parts = (
-      header.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
-    ).split(" · ");
-    expect(parts).toHaveLength(2);
-    // Left: a merchant count, which stays a number.
-    expect(parts[0]).toMatch(/merchants?$/);
-    expect(parts[0]).toMatch(/\d/);
-    // Middle: the settled phrase, with NO digit at all: "All answered" has
-    // none, so a separate `not.toMatch(/\d/)` here would be dead, nothing
-    // that fails `toBe` could still pass it.
-    expect(parts[1]).toBe("All answered");
+    const merchantCount =
+      header.querySelector('[data-slot="category-merchants"]')?.textContent ??
+      "";
+    expect(merchantCount).toMatch(/merchants?$/);
+    expect(merchantCount).toMatch(/\d/);
+    // The status remains separate from the merchant count; it has no number.
+    expect(
+      header.querySelector('[data-slot="category-meta"]')?.textContent,
+    ).toBe("All answered");
     // The money, untouched, now in its own slot.
     expect(
       header
@@ -1111,16 +1140,15 @@ describe("CategoryCardGroup", () => {
 
     const trigger = screen.getByRole("button", { name: /^Vehicle costs/ });
     const header = trigger.parentElement as HTMLElement;
-    const parts = (
-      header.querySelector('[data-slot="category-meta"]')?.textContent ?? ""
-    ).split(" · ");
-    expect(parts).toHaveLength(2);
-    // Left: the merchant count, which stays a number.
-    expect(parts[0]).toMatch(/merchants?$/);
-    expect(parts[0]).toMatch(/\d/);
-    // Middle: the outstanding phrase, reusing the card's own badge wording,
-    // with NO digit: never a card count masquerading as a merchant count.
-    expect(parts[1]).toBe(FORM_COPY.needsAnswerBadge);
+    const merchantCount =
+      header.querySelector('[data-slot="category-merchants"]')?.textContent ??
+      "";
+    expect(merchantCount).toMatch(/merchants?$/);
+    expect(merchantCount).toMatch(/\d/);
+    // The status remains separate from the merchant count, with no digit.
+    expect(
+      header.querySelector('[data-slot="category-meta"]')?.textContent,
+    ).toBe(FORM_COPY.needsAnswerBadge);
     // The money, untouched, now in its own slot.
     expect(
       header

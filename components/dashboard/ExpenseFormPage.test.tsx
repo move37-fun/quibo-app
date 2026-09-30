@@ -228,7 +228,7 @@ describe("ExpenseFormPage", () => {
       screen
         .getByRole("navigation", { name: "Jump to a category" })
         .querySelector('a[href="#review-phone_and_internet"]')?.textContent;
-    expect(heading()).toEqual(["£456.00 found", "£319.20 counted"]);
+    expect(heading()).toEqual(["£456.00 found", "£319.20 counted (70%)"]);
     expect(link()).toContain("£319.20 counted of £456.00 found");
 
     const changed = {
@@ -246,7 +246,7 @@ describe("ExpenseFormPage", () => {
         presentation="review"
       />,
     );
-    expect(heading()).toEqual(["£456.00 found", "£159.60 counted"]);
+    expect(heading()).toEqual(["£456.00 found", "£159.60 counted (35%)"]);
     expect(link()).toContain("£159.60 counted of £456.00 found");
   });
 
@@ -374,7 +374,7 @@ describe("ExpenseFormPage", () => {
           ?.querySelector('[data-slot="category-total"]')?.children ?? [],
         (line) => line.textContent,
       ),
-    ).toEqual(["£3,860.00 found", "£2,000.00 counted"]);
+    ).toEqual(["£3,860.00 found", "£2,000.00 counted (52%)"]);
   });
 
   it("renders the Van group when an outright purchase is its only cost", () => {
