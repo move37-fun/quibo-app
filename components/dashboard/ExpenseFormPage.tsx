@@ -520,7 +520,7 @@ export function ExpenseFormPage({
     }
     // AI-left-out costs have their own reason groups. A customer's own decline
     // keeps this category and its reversible All personal control.
-    if (isAiExcludedCard(card)) continue;
+    if (isAiExcludedCard(card) && card.status !== "needs_answer") continue;
     grouped.get(card.presentationCategory)?.push(card);
   }
   // Empties dropped: a category whose every card is excluded has nothing to
@@ -529,7 +529,9 @@ export function ExpenseFormPage({
     .map((category) => [category, grouped.get(category) ?? []] as const)
     .filter(([, cards]) => cards.length > 0);
 
-  const excludedCards = form.cards.filter(isAiExcludedCard);
+  const excludedCards = form.cards.filter(
+    (card) => isAiExcludedCard(card) && card.status !== "needs_answer",
+  );
   // Task 14's reorder, unchanged: the one always-open card sits last of the
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.

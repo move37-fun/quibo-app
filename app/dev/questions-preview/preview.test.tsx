@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { buildExpenseForm } from "@/lib/expense-form/build";
+import { excludedReviewGroups } from "@/lib/expense-form/review-groups";
 import {
   SPECIMEN_VAN,
   specimenAnswers,
@@ -26,6 +28,36 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   refresh.mockClear();
+});
+
+it("has every AI-excluded reason in the opt-in preview, backed by an openable source", () => {
+  const proposals = specimenPreviewProposals({ includeExcluded: true });
+  const form = buildExpenseForm({
+    proposals,
+    answers: [],
+    taxYear: "2025/26",
+    isSpecimen: true,
+  });
+  const groups = excludedReviewGroups(form);
+  expect(groups.map((group) => group.id)).toEqual(
+    expect.arrayContaining([
+      "never_allowable",
+      "food",
+      "ordinary_clothing",
+      "personal",
+      "place_unknown",
+      "cash_withdrawal",
+    ]),
+  );
+  const sourceIndex = specimenPreviewStatementFiles().indexOf(
+    "preview/excluded-samples.txt",
+  );
+  expect(sourceIndex).toBeGreaterThan(0);
+  expect(
+    proposals.find(
+      (proposal) => proposal.group.merchantKey === "ordinary-clothing",
+    )?.group.lines[0].sourceFileIndex,
+  ).toBe(sourceIndex);
 });
 
 it("recalculates the preview when a specimen payment is unticked and ticked again", async () => {

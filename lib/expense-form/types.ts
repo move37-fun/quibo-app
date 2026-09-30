@@ -209,6 +209,14 @@ export interface ExpenseCard {
    * phrase, a warning, and a correction that never disputes the rule.
    */
   exclusionReason: ExclusionReason | null;
+  /** The classifier's original exclusion, retained when a customer corrects it. */
+  aiExclusionOrigin:
+    | {
+        kind: "personal";
+        personalReason?: "food_shopping" | "ordinary_clothing" | "other";
+      }
+    | { kind: "never_allowable" | "place_unknown" | "cash_withdrawal" }
+    | null;
   /**
    * The deny-list phrase that matched, for a `never_allowable` card only; null
    * everywhere else.

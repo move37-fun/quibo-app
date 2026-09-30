@@ -8,7 +8,7 @@ import {
 describe("specimenPreviewProposals", () => {
   it("ties each payment to the statement PDF that contains it", () => {
     const files = specimenPreviewStatementFiles();
-    expect(files).toHaveLength(12);
+    expect(files).toHaveLength(13);
     expect(files[0]).toBe("bank/statement-01-2025-04-06-to-2025-05-05.pdf");
     const travis = specimenPreviewProposals().find(
       (proposal) => proposal.group.exampleDescription === "Travis Perkins",
@@ -58,10 +58,10 @@ describe("specimenPreviewProposals", () => {
     ]);
   });
 
-  it("can add the specimen's two excluded payments for reviewing that section", () => {
+  it("can add the specimen's exclusions and separate fictional reason examples", () => {
     const baseline = specimenPreviewProposals();
     const withExcluded = specimenPreviewProposals({ includeExcluded: true });
-    expect(withExcluded).toHaveLength(baseline.length + 2);
+    expect(withExcluded).toHaveLength(baseline.length + 6);
     expect(
       withExcluded
         .filter((proposal) => proposal.outcome.kind === "never_allowable")
@@ -84,6 +84,13 @@ describe("specimenPreviewProposals", () => {
       ["Tesco", 12],
       ["Greggs", 4],
       ["Subway", 1],
+      ["HIGH STREET FASHION", 1],
+      ["STREAMING MEMBERSHIP", 1],
     ]);
+    expect(
+      withExcluded.filter(
+        (proposal) => proposal.outcome.kind === "unplaceable",
+      ),
+    ).toHaveLength(2);
   });
 });

@@ -87,12 +87,17 @@ describe("review groups", () => {
         {
           ...excluded(card("tax", "other", "other")),
           exclusionReason: "never_allowable",
+          aiExclusionOrigin: { kind: "never_allowable" },
         },
         {
           ...excluded(
             card("shopping", "travel_and_subsistence", "subsistence"),
           ),
           exclusionReason: "personal",
+          aiExclusionOrigin: {
+            kind: "personal",
+            personalReason: "food_shopping",
+          },
         },
         card("included", "materials", "tools_materials"),
       ],
@@ -117,5 +122,27 @@ describe("review groups", () => {
       { id: "never_allowable", cards: ["tax"] },
       { id: "food", cards: ["shopping"] },
     ]);
+  });
+
+  it("keeps an AI-excluded clothing merchant in its original reason group after rescue", () => {
+    const clothing = {
+      ...card("clothing", "protective_clothing", "clothing"),
+      aiExclusionOrigin: {
+        kind: "personal",
+        personalReason: "ordinary_clothing",
+      },
+    } as ExpenseCard;
+    const form = {
+      cards: [clothing],
+      manualCosts: [],
+    } as unknown as ExpenseForm;
+    expect(excludedReviewGroups(form)).toMatchObject([
+      { id: "ordinary_clothing", cards: [{ id: "clothing" }] },
+    ]);
+    expect(excludedReviewGroups(form)[0].description).toContain("Safety boots");
+    expect(
+      reviewGroups(form).find((group) => group.id === "protective_clothing")
+        ?.cards,
+    ).toContain(clothing);
   });
 });

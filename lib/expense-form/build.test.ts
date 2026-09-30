@@ -260,6 +260,46 @@ describe("buildExpenseForm", () => {
     );
   });
 
+  it("keeps the AI's clothing origin after the customer changes the cost group", () => {
+    const original = {
+      group: group("clothes", 9_500),
+      outcome: {
+        kind: "personal" as const,
+        confidence: "high" as const,
+        reason: "Ordinary clothing shop.",
+        personalReason: "ordinary_clothing" as const,
+      },
+    } as Proposal;
+    const unanswered = buildExpenseForm({
+      proposals: [original],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const corrected = buildExpenseForm({
+      proposals: [original],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "clothes"),
+          kind: "personal_spend",
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      unanswered.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+    expect(
+      corrected.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+  });
+
   // ⚠️ THE STRANDING PIN. An UNANSWERED `personal`/`unplaceable` group is in
   // NEITHER of `applyAnswers`' terminal buckets — both branches do
   // `if (!answer) continue; // outstanding, not excluded` — so a card that

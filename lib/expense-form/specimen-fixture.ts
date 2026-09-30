@@ -38,11 +38,12 @@ export function specimenPreviewStatementFiles(): readonly string[] {
   const raw = JSON.parse(
     readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
   ) as { groups: SpecimenGroup[] };
-  return [
+  const bankFiles = [
     ...new Set(
       raw.groups.flatMap((group) => group.sources.map((source) => source.file)),
     ),
   ].sort();
+  return [...bankFiles, "preview/excluded-samples.txt"];
 }
 
 /** Rich's category codes → our nine. `null` means the group produces no proposal. */
@@ -116,6 +117,7 @@ export function specimenPreviewProposals({
           kind: "personal",
           confidence: "high",
           reason: "Food and shopping looked personal.",
+          personalReason: "food_shopping",
         },
       });
     }),
@@ -135,7 +137,7 @@ export function specimenPreviewProposals({
           )
       : []),
   ];
-  return previewProposals.flatMap((proposal) => {
+  const splitProposals = previewProposals.flatMap((proposal) => {
     const specimen = groups.get(proposal.group.merchantKey);
     if (!specimen) throw new Error("Specimen group is missing");
     const byMerchant = new Map(
@@ -184,6 +186,72 @@ export function specimenPreviewProposals({
       });
     });
   });
+  if (!includeExcluded) return splitProposals;
+  const extraSourceIndex = sourceFiles.indexOf("preview/excluded-samples.txt");
+  const extraExamples = [
+    {
+      key: "ordinary-clothing",
+      description: "HIGH STREET FASHION",
+      date: "2025-10-14",
+      amount: 9_500,
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Everyday clothes and footwear.",
+        personalReason: "ordinary_clothing",
+      },
+    },
+    {
+      key: "other-personal",
+      description: "STREAMING MEMBERSHIP",
+      date: "2025-11-03",
+      amount: 1_900,
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Private entertainment subscription.",
+        personalReason: "other",
+      },
+    },
+    {
+      key: "unknown-place",
+      description: "MYSTERY TRADING",
+      date: "2025-12-12",
+      amount: 4_500,
+      outcome: {
+        kind: "unplaceable",
+        reason: "Could not identify this merchant.",
+      },
+    },
+    {
+      key: "cash-withdrawal",
+      description: "ATM CASH WITHDRAWAL",
+      date: "2026-01-08",
+      amount: 10_000,
+      outcome: { kind: "unplaceable", reason: "Cash withdrawn from an ATM." },
+    },
+  ] as const;
+  return [
+    ...splitProposals,
+    ...extraExamples.map((example) =>
+      asProposal({
+        group: {
+          merchantKey: example.key,
+          exampleDescription: example.description,
+          lines: [
+            {
+              date: example.date,
+              description: example.description,
+              moneyOutPence: example.amount,
+              sourceFileIndex: extraSourceIndex,
+            },
+          ],
+          totalPence: example.amount,
+        },
+        outcome: example.outcome,
+      }),
+    ),
+  ];
 }
 
 /**

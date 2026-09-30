@@ -34,6 +34,7 @@ export interface ExcludedReviewGroup {
   id:
     | "never_allowable"
     | "food"
+    | "ordinary_clothing"
     | "personal"
     | "place_unknown"
     | "cash_withdrawal";
@@ -45,14 +46,18 @@ export interface ExcludedReviewGroup {
 function excludedGroupIdForCard(
   card: ExpenseCard,
 ): ExcludedReviewGroup["id"] | null {
-  if (card.status !== "excluded") return null;
-  switch (card.exclusionReason) {
+  const origin = card.aiExclusionOrigin;
+  if (!origin) return null;
+  switch (origin.kind) {
     case "personal":
-      return card.presentationCategory === "subsistence" ? "food" : "personal";
+      if (origin.personalReason === "food_shopping") return "food";
+      if (origin.personalReason === "ordinary_clothing")
+        return "ordinary_clothing";
+      return "personal";
     case "never_allowable":
     case "place_unknown":
     case "cash_withdrawal":
-      return card.exclusionReason;
+      return origin.kind;
     default:
       return null;
   }
@@ -80,7 +85,7 @@ export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {
       (card) =>
         card.id !== ALWAYS_OPEN_CARD_ID &&
         reviewGroupForCard(card) === group.id &&
-        !isAiExcludedCard(card),
+        (!isAiExcludedCard(card) || card.status === "ready_for_draft"),
     ),
     manualCosts: form.manualCosts.filter((item) => item.group === group.id),
   })).filter((group) => group.cards.length > 0 || group.manualCosts.length > 0);
@@ -102,6 +107,12 @@ export function excludedReviewGroups(
       title: "Food and shopping",
       description:
         "Food and supermarket shopping is usually personal spending. Check individual payments if you had a qualifying meal while working away.",
+    },
+    {
+      id: "ordinary_clothing",
+      title: "Clothing that is not workwear",
+      description:
+        "Ordinary clothes and trainers do not count, even when worn only on site. Safety boots, hard hats, gloves, hi-vis and overalls can count wherever you bought them.",
     },
     {
       id: "personal",

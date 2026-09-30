@@ -690,6 +690,7 @@ function excludedCard(
     // is answered on the card.
     askedBelow: askedBelowFrom(status, fields, caseOutstandingQuestionIds),
     exclusionReason: reason,
+    aiExclusionOrigin: aiExclusionOriginFor(p, isCashWithdrawal(p.group)),
     // Both null in every branch `cardStatusFor` can reach from here: this card
     // is only built when `reason !== null`, which requires either no effective
     // category (nothing to claim) or an exclusion, so `applied.confirmed` never
@@ -706,6 +707,25 @@ function excludedCard(
     matchedPhrase:
       p.outcome.kind === "never_allowable" ? p.outcome.matched : null,
   };
+}
+
+function aiExclusionOriginFor(
+  proposal: Proposal,
+  isCash: boolean,
+): ExpenseCard["aiExclusionOrigin"] {
+  const outcome = proposal.outcome;
+  if (outcome.kind === "personal") {
+    return {
+      kind: "personal",
+      ...(outcome.personalReason
+        ? { personalReason: outcome.personalReason }
+        : {}),
+    };
+  }
+  if (outcome.kind === "never_allowable") return { kind: "never_allowable" };
+  if (outcome.kind === "unplaceable")
+    return { kind: isCash ? "cash_withdrawal" : "place_unknown" };
+  return null;
 }
 
 /**
@@ -1134,6 +1154,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // the guard's comment above the loop for the authoritative derivation
       // of that set (not repeated at each of its three use sites).
       exclusionReason: reason,
+      aiExclusionOrigin: aiExclusionOriginFor(p, isCash),
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       // Quantifiable only when a share is already known. Null otherwise —
@@ -1284,6 +1305,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // card via `vehicleCardExclusionReason`, across every group it
       // aggregates, rather than assumed from one cause.
       exclusionReason: vehicleExclusionReason,
+      aiExclusionOrigin: null,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:
@@ -1336,6 +1358,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     askedBelow: false,
     // Optional, never excluded — there is nothing here to have a reason.
     exclusionReason: null,
+    aiExclusionOrigin: null,
     matchedPhrase: null,
     possiblePence: null,
     claimablePence: null,

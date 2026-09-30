@@ -4,7 +4,7 @@ import { specimenPreviewStatementFiles } from "@/lib/expense-form/specimen-fixtu
 
 export const dynamic = "force-dynamic";
 
-/** Serve only the committed fictional PDFs, and only from the local dev server. */
+/** Serve only committed fictional source files, and only from the local dev server. */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ index: string }> },
@@ -14,14 +14,28 @@ export async function GET(
   const { index } = await params;
   if (!/^(0|[1-9]\d*)$/.test(index)) return new Response(null, { status: 404 });
   const file = specimenPreviewStatementFiles()[Number(index)];
-  if (!file?.startsWith("bank/statement-") || !file.endsWith(".pdf"))
+  if (
+    !file ||
+    !(
+      (file.startsWith("bank/statement-") && file.endsWith(".pdf")) ||
+      file === "preview/excluded-samples.txt"
+    )
+  )
     return new Response(null, { status: 404 });
-  const pdf = readFileSync(
-    join(process.cwd(), "test/fixtures/rich-specimen", file),
-  );
-  return new Response(new Uint8Array(pdf), {
+  const source =
+    file === "preview/excluded-samples.txt"
+      ? join(
+          process.cwd(),
+          "test/fixtures/questions-preview",
+          "excluded-samples.txt",
+        )
+      : join(process.cwd(), "test/fixtures/rich-specimen", file);
+  const contents = readFileSync(source);
+  return new Response(new Uint8Array(contents), {
     headers: {
-      "Content-Type": "application/pdf",
+      "Content-Type": file.endsWith(".pdf")
+        ? "application/pdf"
+        : "text/plain; charset=utf-8",
       "Content-Disposition": `inline; filename="${basename(file)}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",

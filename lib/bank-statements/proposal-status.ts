@@ -113,6 +113,11 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
       kind: "personal",
       confidence: row.confidence,
       reason: row.reason,
+      ...(row.personalReason === "food_shopping" ||
+      row.personalReason === "ordinary_clothing" ||
+      row.personalReason === "other"
+        ? { personalReason: row.personalReason }
+        : {}),
     };
   }
   if (row.outcome === "never_allowable") {

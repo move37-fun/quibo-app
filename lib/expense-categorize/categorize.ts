@@ -61,6 +61,9 @@ const responseSchema = z.object({
       merchantKey: z.string(),
       category: z.string(),
       confidence: z.enum(["high", "medium", "low"]),
+      personalReason: z
+        .enum(["food_shopping", "ordinary_clothing", "other"])
+        .nullable(),
       /**
        * Bounded and single-line, NOT a bare `z.string()`. See REASON_MAX_CHARS
        * for the length. The newline rule is not cosmetic: a multi-line reason is
@@ -191,11 +194,26 @@ export function categorizeGroups(
       );
       continue;
     }
+    if (
+      assignment.category !== "personal" &&
+      assignment.personalReason !== null
+    ) {
+      return {
+        ok: false,
+        error: "assignments.personalReason must be null for this category",
+      };
+    }
 
     // Ordered AFTER the deny list so Aaron's regulated list still wins, and
     // BEFORE the category lookup because `personal` is deliberately not an
     // ExpenseCategoryId and would otherwise fall through as unrecognised.
     if (assignment.category === "personal") {
+      if (assignment.personalReason === null) {
+        return {
+          ok: false,
+          error: "assignments.personalReason must describe personal spending",
+        };
+      }
       // Fail toward asking on the model's weakest calls. A shaky "probably
       // personal" that silently defaults to excluded is an under-claim the
       // customer cannot see, so it becomes a real question instead. Same move
@@ -216,6 +234,7 @@ export function categorizeGroups(
             kind: "personal",
             confidence: assignment.confidence,
             reason: assignment.reason,
+            personalReason: assignment.personalReason,
           },
         }),
       );
