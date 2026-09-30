@@ -3292,6 +3292,66 @@ function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
 }
 
 describe("ExpenseCardView payment disclosure", () => {
+  it("labels Van Costs payments by merchant", () => {
+    const base = toolsCard();
+    const card: ExpenseCard = {
+      ...base,
+      id: "van-costs",
+      title: "Van costs",
+      presentationCategory: "vehicle",
+      claimCategory: "motor_and_fuel",
+      fields: [],
+      groups: [
+        {
+          merchantKey: "shell",
+          exampleDescription: "SHELL",
+          totalPence: 4_200,
+          lines: [
+            { date: "2025-08-12", description: "SHELL", moneyOutPence: 4_200 },
+          ],
+        },
+        {
+          merchantKey: "esso",
+          exampleDescription: "ESSO",
+          totalPence: 5_000,
+          lines: [
+            { date: "2025-08-13", description: "ESSO", moneyOutPence: 5_000 },
+          ],
+        },
+      ],
+    };
+    const rows: LedgerRow[] = card.groups.map((group) => ({
+      lineKey: group.merchantKey,
+      merchantKey: group.merchantKey,
+      date: group.lines[0].date,
+      description: group.exampleDescription,
+      amountPence: group.totalPence,
+      category: "motor_and_fuel",
+      workUsePercent: 100,
+      source: "suggested",
+      sourceFileIndex: null,
+      notEditableReason: null,
+    }));
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "token", token: "tok" }}
+        paymentSelection
+      />,
+    );
+    expect(
+      screen.getByRole("table", { name: "Payments from SHELL" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "Payments from ESSO" }),
+    ).toBeTruthy();
+  });
+
   it("lets a phone merchant exclude a payment without choosing a category per payment", () => {
     const group = {
       merchantKey: "vodafone",

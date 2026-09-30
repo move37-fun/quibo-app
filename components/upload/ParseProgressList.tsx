@@ -1059,6 +1059,8 @@ export type ParseProgressCredential = { token: string };
 /** Destination and display options for a parsed-document progress list. */
 type ParseProgressNext = {
   nextHref?: string | null;
+  /** Explain the manual status check on the Questions page. */
+  explainCheckAgain?: boolean;
   /** The authenticated server page proved there were no uploads. */
   initiallyEmpty?: boolean;
   /** Enables the fiscal-year coverage bar on the consolidated upload page. */
@@ -1494,6 +1496,8 @@ export function ParseProgressList(
   );
   /** True between pressing "Check again" and that request answering. */
   const [checking, setChecking] = useState(false);
+  const [checkMessage, setCheckMessage] = useState<string | null>(null);
+  const manualCheckPending = useRef(false);
   const [loaded, setLoaded] = useState(false);
   /**
    * "Check again", as a handle on the RUNNING poll loop rather than a second fetch
@@ -1522,6 +1526,7 @@ export function ParseProgressList(
     familiesDefaultOpen = true,
     taxYear = null,
     documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
+    explainCheckAgain = false,
   } = props;
 
   useEffect(() => {
@@ -1531,6 +1536,7 @@ export function ParseProgressList(
 
     const tick = async () => {
       polls += 1;
+      let checked = false;
       try {
         const response = await fetch("/api/upload/parse-status", {
           method: "POST",
@@ -1540,6 +1546,7 @@ export function ParseProgressList(
           body: JSON.stringify({ token }),
         });
         if (!response.ok) return;
+        checked = true;
         const body = (await response.json()) as {
           progress?: WatchedProgress | null;
         };
@@ -1611,6 +1618,14 @@ export function ParseProgressList(
         if (!canceled) {
           setChecking(false);
           setLoaded(true);
+          if (manualCheckPending.current) {
+            setCheckMessage(
+              checked
+                ? "Document status checked. CIS figures update automatically as statements finish."
+                : "We couldn’t check your documents just now. Please try again.",
+            );
+            manualCheckPending.current = false;
+          }
         }
       }
     };
@@ -1624,6 +1639,8 @@ export function ParseProgressList(
       canShowEmpty.current = false;
       if (timer) clearTimeout(timer);
       polls = 0;
+      manualCheckPending.current = true;
+      setCheckMessage(null);
       setChecking(true);
       void tick();
     };
@@ -1678,8 +1695,9 @@ export function ParseProgressList(
   }
 
   /**
-   * CIS statements have no parse pipeline, so this half is a plain receipt: names and
-   * a date, with no state and nothing to poll for.
+   * CIS statements have their own parse pipeline. This section uses the shared
+   * status poll to show each file's state; the tax-figure card refreshes its
+   * separate review draft while any file is still being checked.
    *
    * ⚠️ IT IS GATED SEPARATELY FROM THE BANK HALF ON PURPOSE. A subbie can have sent
    * CIS statements and no bank statements at all, which is exactly the case that used
@@ -2003,6 +2021,17 @@ export function ParseProgressList(
               >
                 {checking ? "Checking…" : "Check again"}
               </Button>
+            )}
+            {explainCheckAgain && outstanding(progress) && (
+              <p className="text-muted-foreground mt-2 text-sm">
+                Check again refreshes this list and restarts a paused bank or
+                card check.
+              </p>
+            )}
+            {explainCheckAgain && checkMessage && (
+              <p className="text-muted-foreground mt-2 text-sm" role="status">
+                {checkMessage}
+              </p>
             )}
 
             {/* TRUE ONLY WHEN A HOP WAS ACTUALLY DISPATCHED — the route sets `restarted`

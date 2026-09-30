@@ -38,6 +38,7 @@ export interface LedgerRow {
   workUsePercent: number;
   source: LineSource;
   sourceFileIndex: number | null;
+  sourceBatchId?: string | null;
   /**
    * What the merchant GROUP's own current answer implies for work-use share —
    * `expected ?? 100`, the same figure `reconciledWorkUsePercent` uses to seed
@@ -219,6 +220,7 @@ export function buildLedger(
         // a `StatementLink` tests `=== null` rather than falsiness, because 0
         // is the FIRST file of a batch and therefore the commonest value.
         sourceFileIndex: r.line.sourceFileIndex ?? null,
+        sourceBatchId: r.line.sourceBatchId ?? null,
         notEditableReason,
       });
     }

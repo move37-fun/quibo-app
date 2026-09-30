@@ -31,7 +31,10 @@ import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
-import { useStatementFileFamilies } from "./StatementOpener";
+import {
+  useStatementFileFamilies,
+  useStatementFileFamiliesByBatch,
+} from "./StatementOpener";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -517,7 +520,12 @@ function MerchantSection({
   ) => React.ReactNode;
 }) {
   const fileFamilies = useStatementFileFamilies();
-  const sourceFamilies = sourceFamiliesForCard(card, fileFamilies);
+  const familiesByBatch = useStatementFileFamiliesByBatch();
+  const sourceFamilies = sourceFamiliesForCard(
+    card,
+    fileFamilies,
+    familiesByBatch,
+  );
   const [open, setOpen] = useState(
     () => flatten || (!review && card.status === "needs_answer"),
   );

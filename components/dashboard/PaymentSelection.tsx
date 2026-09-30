@@ -31,7 +31,7 @@ function selected(
 function workShare(row: LedgerRow, category: ExpenseCategoryId): number {
   if (category === "travel_and_subsistence") return 100;
   return row.category === null
-    ? (row.groupWorkUsePercent ?? row.workUsePercent)
+    ? (row.groupWorkUsePercent ?? 100)
     : row.workUsePercent;
 }
 
@@ -187,6 +187,7 @@ export function PaymentSelection({
             lineKey: row.lineKey,
             merchantKey: row.merchantKey,
             category: checked ? (row.category ?? category) : null,
+
             workUsePercent:
               category === "travel_and_subsistence"
                 ? 100
@@ -334,7 +335,10 @@ function PaymentRow({
   onToggle: (checked: boolean) => void;
 }) {
   const openStatement = useStatementOpener();
-  const statementName = useStatementName(row.sourceFileIndex);
+  const statementName = useStatementName(
+    row.sourceFileIndex,
+    row.sourceBatchId,
+  );
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const share = workShare(row, category);
@@ -382,7 +386,7 @@ function PaymentRow({
               onClick={() => {
                 setOpenError(null);
                 setOpening(true);
-                openStatement(row.sourceFileIndex ?? 0)
+                openStatement(row.sourceFileIndex ?? 0, row.sourceBatchId)
                   .catch((cause: unknown) => {
                     setOpenError(
                       cause instanceof Error && cause.message

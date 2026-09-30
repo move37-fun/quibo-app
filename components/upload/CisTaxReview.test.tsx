@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisTaxReview } from "./CisTaxReview";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers.
@@ -51,6 +59,55 @@ const tick = () =>
   screen.getByRole("checkbox", { name: /i personally paid these materials/i });
 
 describe("CisTaxReview — the materials declaration", () => {
+  it("refreshes a waiting CIS draft until the checked figures are ready", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => draft({ status: "waiting" }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => draft() });
+      render(<CisTaxReview token="tok" />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        screen.getAllByText(/We’re checking your CIS statements/),
+      ).toHaveLength(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(
+        screen.getByRole("heading", { name: "Review your CIS figures" }),
+      ).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets the customer supply figures when every CIS file was unreadable", async () => {
+    answerDraftThenSave(
+      draft({
+        reconciledFiles: 0,
+        failedFiles: 2,
+        grossPence: 0,
+        deductedPence: 0,
+        materialsPence: 0,
+      }),
+    );
+    render(<CisTaxReview token="tok" />);
+    expect(
+      await screen.findByText(/Enter the totals from them below/),
+    ).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Confirm CIS figures" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Gross income (pence)"), {
+      target: { value: "500000" },
+    });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+  });
   it("starts unticked and unlocked, so nothing is claimed by default", async () => {
     answerDraftThenSave(draft());
 

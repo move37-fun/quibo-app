@@ -144,7 +144,10 @@ export function GroupLines({
                   It NAMES the document (22 Sep 2026, Gabriel): "Statement"
                   told a subbie with four accounts nothing about which one
                   this payment came off. */}
-                <StatementLink fileIndex={line.sourceFileIndex ?? null} />
+                <StatementLink
+                  fileIndex={line.sourceFileIndex ?? null}
+                  sourceBatchId={line.sourceBatchId}
+                />
               </div>
             </li>
           ))}
@@ -170,11 +173,17 @@ export function GroupLines({
  * here — nothing the subbie was doing has been lost, only one document did not open,
  * and the flow they are in is answering questions about their return.
  */
-function StatementLink({ fileIndex }: { fileIndex: number | null }) {
+function StatementLink({
+  fileIndex,
+  sourceBatchId,
+}: {
+  fileIndex: number | null;
+  sourceBatchId?: string | null;
+}) {
   const openStatement = useStatementOpener();
   // ⚠️ FALLS BACK TO THE OLD WORD, never to an empty control. A page that
   // supplies no names still renders exactly what it rendered before.
-  const name = useStatementName(fileIndex);
+  const name = useStatementName(fileIndex, sourceBatchId);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -196,7 +205,7 @@ function StatementLink({ fileIndex }: { fileIndex: number | null }) {
         onClick={() => {
           setError(null);
           setOpening(true);
-          openStatement(fileIndex)
+          openStatement(fileIndex, sourceBatchId)
             .catch((cause: unknown) => {
               // Only the opener's own vetted wording is shown. Anything else is a
               // programming fault, and its message is not written for this audience.

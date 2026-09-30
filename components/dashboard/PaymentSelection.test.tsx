@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 afterEach(cleanup);
 
+const fetchMock = vi.fn();
+afterEach(() => fetchMock.mockReset());
+
 const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   lineKey: "a",
   merchantKey: "merchant",
@@ -32,6 +35,30 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("restores the group work share when an excluded van payment is selected", async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, workUsePercent: 0, groupWorkUsePercent: 75 }),
+        ]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      edits: [{ category: "motor_and_fuel", workUsePercent: 75 }],
+    });
+    expect(screen.getByText("£31.50 counted")).toBeTruthy();
+    expect(
+      screen.getByText("Work payment").closest("div.font-medium")?.className,
+    ).not.toContain("line-through");
+  });
+
   it("confirms an unanswered travel merchant when a payment is ticked", async () => {
     const onConfirm = vi.fn(async () => true);
     const onSave = vi.fn(async () => true);

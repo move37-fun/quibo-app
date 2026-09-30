@@ -357,6 +357,9 @@ export default async function QuestionsPage({
   // The batch's own file names, so the per-payment control can say WHICH
   // document it opens rather than the bare word "Statement".
   const sourceFileNames = loaded.kind === "ready" ? loaded.fileNames : [];
+
+  const sourceBatches = loaded.kind === "ready" ? loaded.sourceBatches : [];
+
   const sourceFileFamilies = loaded.kind === "ready" ? loaded.fileFamilies : [];
 
   // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
@@ -554,6 +557,7 @@ export default async function QuestionsPage({
             ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
             fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
             fileFamilies={sourceFileFamilies}
           >
             {changePanel}
@@ -645,6 +649,7 @@ export default async function QuestionsPage({
             ownership={{ kind: "session", leadId: selectedCase.leadId }}
             batchId={sourceBatchId}
             fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
             fileFamilies={sourceFileFamilies}
           >
             <AuthorizationFlow
@@ -732,6 +737,7 @@ export default async function QuestionsPage({
           ownership={{ kind: "session", leadId: selectedCase.leadId }}
           batchId={sourceBatchId}
           fileNames={sourceFileNames}
+          sourceBatches={sourceBatches}
           fileFamilies={sourceFileFamilies}
         >
           {changePanel}
@@ -784,6 +790,7 @@ export default async function QuestionsPage({
         ownership={{ kind: "session", leadId: selectedCase.leadId }}
         batchId={sourceBatchId}
         fileNames={sourceFileNames}
+        sourceBatches={sourceBatches}
         fileFamilies={sourceFileFamilies}
       >
         {vanSetup.decided ? (

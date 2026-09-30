@@ -44,4 +44,16 @@ describe("sourceFamiliesForCard", () => {
     expect(sourceFamiliesForCard(withIndexes(null, 4, -1), [null])).toEqual([]);
     expect(sourceFamiliesForCard(withIndexes(0), [null])).toEqual([]);
   });
+
+  it("uses the payment's own batch when a newer card upload has the same index", () => {
+    const card = withIndexes(0);
+    card.groups[0].lines[0].sourceBatchId = "older-bank";
+    expect(
+      sourceFamiliesForCard(
+        card,
+        ["credit_card"],
+        new Map([["older-bank", ["bank"]]]),
+      ),
+    ).toEqual(["bank"]);
+  });
 });

@@ -39,8 +39,8 @@ import type { CandidateLine } from "./types";
  * duplicate is invisible and lands on a return.
  *
  * FIRST OCCURRENCE WINS. The caller passes batches newest-first, so the
- * surviving copy is the one whose `sourceFileIndex` still resolves against
- * `CaseProposals.batchId`.
+ * surviving copy points at the latest copy of the statement. Each source also
+ * carries its own batch id; an older surviving line remains openable.
  *
  * ---------------------------------------------------------------------------
  * ⛔ THE ONE OVER-CLAIM THIS DOES NOT CATCH, NAMED RATHER THAN LEFT SILENT.

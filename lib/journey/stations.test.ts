@@ -306,6 +306,23 @@ describe("stepPathFor", () => {
 });
 
 describe("journey navigation", () => {
+  it("withholds Form while answers remain even if one saved answer moved the position to Form", () => {
+    const rail = journeyStationsFrom(
+      known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
+      "form",
+      {
+        formReachable: true,
+        formReady: false,
+        stepped: true,
+        here: "questions",
+        nav: { kind: "token", token: "tok", here: "questions" },
+      },
+    );
+    expect(
+      rail?.find((entry) => entry.station === "form")?.nav,
+    ).toBeUndefined();
+  });
+
   it("links reachable stations but never the current page", () => {
     const rail = journeyStationsFrom(
       known({ statementBatchCount: 1, proposalCount: 1 }),

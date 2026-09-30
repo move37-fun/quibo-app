@@ -983,6 +983,21 @@ describe("ParseProgressList", () => {
       // The shared Button stamps its own slot; a hand-rolled <button> does not.
       expect(button.getAttribute("data-slot")).toBe("button");
     });
+
+    it("explains the result of a manual Questions-page status check", async () => {
+      answer(progress());
+      render(
+        <ParseProgressList token="tok" nextHref={null} explainCheckAgain />,
+      );
+      expect(
+        await screen.findByText(/restarts a paused bank or card check/),
+      ).toBeTruthy();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Check again" }),
+      );
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(screen.getByText(/Document status checked/)).toBeTruthy();
+    });
   });
 });
 

@@ -5,6 +5,10 @@ import type { ExpenseCard } from "./types";
 export function sourceFamiliesForCard(
   card: ExpenseCard,
   fileFamilies: readonly (StatementSourceType | null)[],
+  familiesByBatch: ReadonlyMap<
+    string,
+    readonly (StatementSourceType | null)[]
+  > = new Map(),
 ): readonly StatementSourceType[] {
   const present = new Set<StatementSourceType>();
   for (const group of card.groups) {
@@ -17,7 +21,9 @@ export function sourceFamiliesForCard(
         index < 0
       )
         continue;
-      const family = fileFamilies[index];
+      const family = line.sourceBatchId
+        ? familiesByBatch.get(line.sourceBatchId)?.[index]
+        : fileFamilies[index];
       if (family) present.add(family);
     }
   }

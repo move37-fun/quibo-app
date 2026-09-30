@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,6 +20,7 @@ type Draft = {
 };
 
 export function CisTaxReview({ token }: { token: string }) {
+  const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gross, setGross] = useState("");
   const [deducted, setDeducted] = useState("");
@@ -32,6 +34,7 @@ export function CisTaxReview({ token }: { token: string }) {
 
   useEffect(() => {
     let aborted = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       let body: { draft?: Draft } | null = null;
       try {
@@ -44,10 +47,18 @@ export function CisTaxReview({ token }: { token: string }) {
           draft?: Draft;
         } | null;
       } catch {
+        if (!aborted) timer = setTimeout(load, 5_000);
         return;
       }
-      if (aborted || !body?.draft) return;
+      if (aborted) return;
+      if (!body?.draft) {
+        timer = setTimeout(load, 5_000);
+        return;
+      }
       setDraft(body.draft);
+      if (body.draft.status === "waiting") {
+        timer = setTimeout(load, 5_000);
+      }
       if (body.draft.status === "ready") {
         setGross(String(body.draft.grossPence));
         setDeducted(String(body.draft.deductedPence));
@@ -63,6 +74,7 @@ export function CisTaxReview({ token }: { token: string }) {
     void load();
     return () => {
       aborted = true;
+      if (timer) clearTimeout(timer);
     };
   }, [token]);
 
@@ -88,7 +100,6 @@ export function CisTaxReview({ token }: { token: string }) {
       </p>
     );
   }
-
   const submit = async () => {
     setError(null);
     const response = await fetch("/api/upload/cis-review", {
@@ -107,7 +118,17 @@ export function CisTaxReview({ token }: { token: string }) {
       return;
     }
     setSaved(true);
+    router.refresh();
   };
+  const validFigures =
+    [gross, deducted, materials].every(
+      (value) =>
+        value.trim() !== "" &&
+        Number.isInteger(Number(value)) &&
+        Number(value) >= 0,
+    ) &&
+    Number(gross) > 0 &&
+    Number(deducted) <= Number(gross);
 
   return (
     <section
@@ -116,10 +137,9 @@ export function CisTaxReview({ token }: { token: string }) {
     >
       <h2 className="text-lg font-semibold">Review your CIS figures</h2>
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-        We found figures in {draft.reconciledFiles} checked CIS{" "}
-        {draft.reconciledFiles === 1 ? "statement" : "statements"}. Check and
-        correct them before they are used in your tax return. Add any other
-        business income not shown here to your turnover declaration.
+        {draft.reconciledFiles === 0
+          ? "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
+          : `We found figures in ${draft.reconciledFiles} checked CIS ${draft.reconciledFiles === 1 ? "statement" : "statements"}. Check and correct them before they are used in your tax return. Add any other business income not shown here to your turnover declaration.`}
       </p>
       {draft.failedFiles > 0 && (
         <p className="mt-2 text-sm">
@@ -217,7 +237,11 @@ export function CisTaxReview({ token }: { token: string }) {
         )
       )}
       {!saved ? (
-        <Button className="mt-4" onClick={() => void submit()}>
+        <Button
+          className="mt-4"
+          disabled={!validFigures}
+          onClick={() => void submit()}
+        >
           Confirm CIS figures
         </Button>
       ) : (
