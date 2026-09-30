@@ -3,9 +3,8 @@
  * "not for the business at all".
  *
  * ⚠️ ONE DEFINITION, SHARED BY THE RUNNER AND THE CARDS. Both surfaces let a
- * customer name a category (`place_unknown`/`cash_withdrawal` in
- * components/dashboard/QuestionRunner.tsx, and the excluded-card pickers in
- * components/dashboard/ExpenseCardView.tsx). A second copy would drift, and the
+ * customer name a category (the runner fallback and excluded-card pickers in
+ * components/dashboard/QuestionRunner.tsx and ExpenseCardView.tsx). A second copy would drift, and the
  * drift that matters is `use_of_home` reappearing in one of them.
  *
  * `use_of_home` is excluded and must stay excluded. Its claim is HMRC's

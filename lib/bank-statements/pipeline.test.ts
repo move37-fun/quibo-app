@@ -290,6 +290,7 @@ const PROPOSALS_JSON = JSON.stringify({
       category: "motor_and_fuel",
       confidence: "high",
       reason: "Vehicle fuel for getting to site.",
+      personalReason: null,
     },
   ],
 });

@@ -27,26 +27,18 @@
  * category is decided by the classifier and no answer can change it, so
  * bucketing on it keeps a card where the subbie left it.
  *
- * ⚠️ ONE ANSWER STILL MOVES ITS OWN CARD, DELIBERATELY, AND THE EARLIER
- * WORDING HERE CLAIMED OTHERWISE. Answering "not a business cost", or
- * declining a group, pushes it to `excluded` (lib/live-questions/apply.ts),
- * and the loop below skips `excluded` before bucketing — so that card leaves
- * its category for the "Not counted as expenses" slot. That is Rich's design
- * and it is the feedback the answer earns: the subbie said it was not a work
- * cost, and the screen shows them where it went. The invariant is narrower
- * than "nothing ever moves": a card moves only where the SUBBIE'S OWN ANSWER
- * is what moved it, never as a side effect of saving something else. The
- * bystander half of that — the sibling left behind when a two-merchant
- * category drops to one — is held by `CategoryCardGroup`, which renders
- * `MerchantSection` unconditionally so the surviving card is not remounted.
+ * A customer's "All personal" answer stays in its original category, with a
+ * zero-counted flag and the same control available to reverse it. Only AI-origin
+ * exclusions move to the separate "Not counted as expenses" section.
  *
  * Two slots stay OUTSIDE the category groups, both because they are
  * cross-category and would lose their meaning filed under one heading:
  *  - "Anything else?" — always open, always last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -56,7 +48,22 @@ import {
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
+import type { Proposal } from "@/lib/expense-categorize/types";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
+import {
+  REVIEW_COST_GROUPS,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
+import { reviewGroupSummaries } from "@/lib/expense-form/review-group-summary";
+import {
+  excludedReviewGroups,
+  isAiExcludedCard,
+  reviewGroupForCard,
+  reviewGroups,
+} from "@/lib/expense-form/review-groups";
+import { reviewTotals } from "@/lib/expense-form/review-totals";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import {
   ALWAYS_OPEN_CARD_ID,
@@ -66,10 +73,13 @@ import {
   type PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { ReviewSummaryRail } from "./ReviewSummaryRail";
 
 export interface ExpenseFormPageProps {
   /**
@@ -83,6 +93,8 @@ export interface ExpenseFormPageProps {
    */
   ownership: AnswerOwnership;
   form: ExpenseForm;
+  proposals?: readonly Proposal[];
+  applied?: AppliedAnswers;
   /**
    * Every payment in this case, across every merchant group — Task 13's
    * mount of the editable ledger behind a card's payment disclosure. Built
@@ -101,6 +113,12 @@ export interface ExpenseFormPageProps {
   presentation?: "cards" | "sweep" | "interview" | "review";
   financeProvider?: string | null;
   vanPurchasePence?: number;
+  manualVanEligible?: boolean;
+  runnerQuestionCount?: number;
+  /** Development preview only: stores sample answers in the preview tab. */
+  onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
+  /** Development preview only: saves sample payment corrections in browser state. */
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -228,10 +246,16 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
 export function ExpenseFormPage({
   ownership,
   form,
+  proposals,
+  applied,
   ledgerRows = [],
   presentation = "cards",
   financeProvider = null,
   vanPurchasePence = 0,
+  manualVanEligible = false,
+  runnerQuestionCount = 0,
+  onSaveRequest,
+  onSaveDispositions,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -259,6 +283,53 @@ export function ExpenseFormPage({
   const [reviewFilter, setReviewFilter] = useState<"all" | "todo" | "done">(
     "all",
   );
+  const [excludedOpen, setExcludedOpen] = useState(false);
+  const [revealTarget, setRevealTarget] = useState<{
+    groupId: ReviewCostGroupId | "excluded";
+    cardId?: string;
+    manualId?: string;
+  } | null>(null);
+
+  function revealGroup(
+    groupId: ReviewCostGroupId,
+    cardId?: string,
+    manualId?: string,
+  ) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setRevealTarget({ groupId, cardId, manualId });
+  }
+
+  function revealExcluded(cardId: string) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setExcludedOpen(true);
+    setRevealTarget({ groupId: "excluded", cardId });
+  }
+
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    const group = document.getElementById(`review-${revealTarget.groupId}`);
+    const focusTarget = revealTarget.cardId
+      ? group?.querySelector<HTMLElement>(
+          `[data-merchant-focus="${CSS.escape(revealTarget.cardId)}"]`,
+        )
+      : revealTarget.manualId
+        ? document.getElementById(`manual-cost-${revealTarget.manualId}`)
+        : group?.querySelector<HTMLElement>("[data-category-trigger]");
+    if (!focusTarget) return;
+    const reduce =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const scrollTarget =
+      revealTarget.cardId || revealTarget.manualId ? focusTarget : group;
+    scrollTarget?.scrollIntoView?.({
+      behavior: reduce ? "auto" : "smooth",
+      block: scrollTarget === group ? "start" : "center",
+    });
+    focusTarget.focus({ preventScroll: true });
+    const timer = window.setTimeout(() => setRevealTarget(null), 0);
+    return () => window.clearTimeout(timer);
+  }, [revealTarget]);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -366,22 +437,26 @@ export function ExpenseFormPage({
   async function post(body: AnswersRequest) {
     setError(null);
     try {
-      const res = await fetch("/api/dashboard/answers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
+      const ok = onSaveRequest
+        ? await onSaveRequest(answersOf(body))
+        : (
+            await fetch("/api/dashboard/answers", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            })
+          ).ok;
+      if (!ok) {
         setError(
           "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
-        return;
+        return false;
       }
     } catch {
       setError(
         "Network error. Please try again, or come back later and we'll ask again.",
       );
-      return;
+      return false;
     }
     // SAVED, so these keys go back to being the server's to own — the refresh
     // below will re-seed them from what actually landed. Only on success: a
@@ -405,12 +480,13 @@ export function ExpenseFormPage({
       for (const key of saved) next.delete(key);
       return next;
     });
-    router.refresh();
+    if (!onSaveRequest) router.refresh();
+    return true;
   }
 
   /** One field's answer — every control on the page except the paired money box. */
   async function handleSave(answer: AnswerDraft) {
-    await post({ ownership, answer });
+    return await post({ ownership, answer });
   }
 
   /**
@@ -457,16 +533,9 @@ export function ExpenseFormPage({
       order.push(card.presentationCategory);
       grouped.set(card.presentationCategory, []);
     }
-    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
-    // category's PLACE without appearing in it — it renders in the excluded
-    // slot, which spans every category at once.
-    if (
-      card.status === "excluded" &&
-      !(
-        presentation === "review" && card.presentationCategory === "subsistence"
-      )
-    )
-      continue;
+    // AI-left-out costs have their own reason groups. A customer's own decline
+    // keeps this category and its reversible All personal control.
+    if (isAiExcludedCard(card) && card.status !== "needs_answer") continue;
     grouped.get(card.presentationCategory)?.push(card);
   }
   // Empties dropped: a category whose every card is excluded has nothing to
@@ -476,9 +545,7 @@ export function ExpenseFormPage({
     .filter(([, cards]) => cards.length > 0);
 
   const excludedCards = form.cards.filter(
-    (c) =>
-      c.status === "excluded" &&
-      !(presentation === "review" && c.presentationCategory === "subsistence"),
+    (card) => isAiExcludedCard(card) && card.status !== "needs_answer",
   );
   // Task 14's reorder, unchanged: the one always-open card sits last of the
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
@@ -665,33 +732,112 @@ export function ExpenseFormPage({
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
 
   if (presentation === "review") {
-    const visibleCategories = categories
-      .map(
-        ([category, cards]) =>
-          [
-            category,
-            cards.filter((card) => {
-              if (reviewFilter === "todo" && card.status !== "needs_answer")
-                return false;
-              if (reviewFilter === "done" && card.status === "needs_answer")
-                return false;
-              const query = reviewSearch.trim().toLowerCase();
-              return (
-                !query ||
-                card.merchants.some((merchant) =>
-                  merchant.toLowerCase().includes(query),
-                ) ||
-                CARD_TITLES[category].toLowerCase().includes(query)
-              );
-            }),
-          ] as const,
-      )
-      .filter(([, cards]) => cards.length > 0);
-    const sortedCount = form.cards.filter(
-      (card) => !isAlwaysOpen(card) && card.status !== "needs_answer",
-    ).length;
-    const reviewCount = form.cards.filter((card) => !isAlwaysOpen(card)).length;
-
+    const excludedSummary =
+      proposals && applied ? excludedReviewSummary(proposals, applied) : null;
+    const groupSummaries = reviewGroupSummaries(
+      form,
+      vanPurchasePence,
+      excludedSummary ?? undefined,
+    );
+    const existingGroups = reviewGroups(form);
+    const allReviewGroups = groupSummaries.map(
+      (summary) =>
+        existingGroups.find((group) => group.id === summary.id) ?? {
+          id: summary.id,
+          title:
+            REVIEW_COST_GROUPS.find((group) => group.id === summary.id)
+              ?.label ?? summary.id,
+          cards: [],
+          manualCosts: [],
+        },
+    );
+    const allExcludedCategories = excludedReviewGroups(form);
+    const excludedCount = allExcludedCategories.reduce(
+      (sum, group) => sum + group.cards.length,
+      0,
+    );
+    const totals = reviewTotals(form, ledgerRows, vanPurchasePence);
+    const filterCounts = {
+      all:
+        allReviewGroups.reduce(
+          (sum, group) => sum + group.cards.length + group.manualCosts.length,
+          0,
+        ) + excludedCount,
+      todo:
+        allReviewGroups.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status === "needs_answer").length,
+          0,
+        ) +
+        allExcludedCategories.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status === "needs_answer").length,
+          0,
+        ),
+      done:
+        allReviewGroups.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status !== "needs_answer")
+              .length +
+            group.manualCosts.length,
+          0,
+        ) +
+        allExcludedCategories.reduce(
+          (sum, group) =>
+            sum +
+            group.cards.filter((card) => card.status !== "needs_answer").length,
+          0,
+        ),
+    };
+    const query = reviewSearch.trim().toLowerCase();
+    const excludedCategories = allExcludedCategories
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || card.status === "needs_answer") &&
+            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+      }))
+      .filter((group) => group.cards.length > 0);
+    const visibleCategories = allReviewGroups
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || card.status === "needs_answer") &&
+            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+        manualCosts: group.manualCosts.filter(
+          (item) =>
+            reviewFilter !== "todo" &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              item.label.toLowerCase().includes(query)),
+        ),
+      }))
+      .filter(
+        (group) =>
+          group.cards.length > 0 ||
+          group.manualCosts.length > 0 ||
+          (group.id === "van" &&
+            vanPurchasePence > 0 &&
+            reviewFilter !== "todo" &&
+            (!query || group.title.toLowerCase().includes(query))),
+      );
     return (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-5">
@@ -733,7 +879,8 @@ export function ExpenseFormPage({
                     ? "All"
                     : filter === "todo"
                       ? "Still to sort"
-                      : "Sorted"}
+                      : "Sorted"}{" "}
+                  ({filterCounts[filter]})
                 </Button>
               ))}
             </fieldset>
@@ -742,11 +889,13 @@ export function ExpenseFormPage({
               size="sm"
               variant="outline"
               onClick={() =>
-                document
-                  .getElementById(
-                    `review-${firstOutstandingCard?.presentationCategory}`,
-                  )
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                firstOutstandingCard &&
+                (isAiExcludedCard(firstOutstandingCard)
+                  ? revealExcluded(firstOutstandingCard.id)
+                  : revealGroup(
+                      reviewGroupForCard(firstOutstandingCard),
+                      firstOutstandingCard.id,
+                    ))
               }
               disabled={!firstOutstandingCard}
             >
@@ -758,22 +907,32 @@ export function ExpenseFormPage({
           </p>
           <div ref={cardsRef} className="space-y-4">
             {visibleCategories.length ? (
-              visibleCategories.map(([category, cards]) => (
+              visibleCategories.map((group) => (
                 <div
-                  key={category}
-                  id={`review-${category}`}
+                  key={group.id}
+                  id={`review-${group.id}`}
+                  data-testid="review-group"
                   className="scroll-mt-6"
                 >
                   <CategoryCardGroup
-                    title={CARD_TITLES[category]}
-                    cards={cards}
+                    title={group.title}
+                    cards={group.cards}
+                    reviewGroupId={group.id}
+                    summary={groupSummaries.find(
+                      (item) => item.id === group.id,
+                    )}
+                    vanPurchasePence={group.id === "van" ? vanPurchasePence : 0}
+                    manualCosts={group.manualCosts}
+                    forceOpen={revealTarget?.groupId === group.id}
+                    revealCardId={revealTarget?.cardId}
                     valuesFor={valuesFor}
                     onChange={handleChange}
-                    onSave={(draft) => void handleSave(draft)}
+                    onSave={handleSave}
                     onSavePair={(confirm, amount) =>
                       void handleSavePair(confirm, amount)
                     }
                     ledgerRows={ledgerRows}
+                    onSaveDispositions={onSaveDispositions}
                     ownership={ownership}
                     paymentSelection
                     financeProvider={financeProvider}
@@ -781,49 +940,115 @@ export function ExpenseFormPage({
                 </div>
               ))
             ) : (
-              <p className="border-border bg-card rounded-2xl border p-6 text-sm">
-                Nothing matches. Clear the search or choose All.
-              </p>
+              <div className="border-border bg-card rounded-2xl border p-6 text-sm">
+                <p>Nothing matches. Clear the search or choose All.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => {
+                    setReviewSearch("");
+                    setReviewFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
             )}
           </div>
           {anythingElseCard ? (
-            <ExpenseCardView
-              card={anythingElseCard}
-              values={valuesFor(anythingElseCard)}
-              onChange={(fieldId, value) =>
-                handleChange(anythingElseCard, fieldId, value)
-              }
-              onSave={(draft) => void handleSave(draft)}
-              onSavePair={(confirm, amount) =>
-                void handleSavePair(confirm, amount)
-              }
-              ledgerRows={ledgerRows}
-              ownership={ownership}
-            />
+            <div id="manual-costs" className="scroll-mt-6">
+              {/* This shadcn Card defaults to a ring; review surfaces use
+                  the same flat border as the sidebar. */}
+              <ExpenseCardView
+                card={anythingElseCard}
+                className="border border-border ring-0"
+                values={valuesFor(anythingElseCard)}
+                onChange={(fieldId, value) =>
+                  handleChange(anythingElseCard, fieldId, value)
+                }
+                onSave={handleSave}
+                onSavePair={(confirm, amount) =>
+                  void handleSavePair(confirm, amount)
+                }
+                ledgerRows={ledgerRows}
+                onSaveDispositions={onSaveDispositions}
+                ownership={ownership}
+                manualCostsControl={
+                  <ManualCostsControl
+                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                    items={form.manualCosts}
+                    taxYear={form.taxYear}
+                    manualVanEligible={manualVanEligible}
+                    onSave={handleSave}
+                    onJumpToManualCost={(id) => {
+                      const item = form.manualCosts.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      if (item) revealGroup(item.group, undefined, id);
+                    }}
+                  />
+                }
+              />
+            </div>
           ) : null}
-          {excludedCards.length ? (
-            <Collapsible className="border-border bg-card rounded-2xl border p-5">
-              <CollapsibleTrigger className="font-semibold">
-                Not counted as expenses ({excludedCards.length})
-              </CollapsibleTrigger>
+          {excludedCategories.length > 0 ? (
+            <Collapsible
+              id="review-excluded"
+              open={excludedOpen}
+              onOpenChange={setExcludedOpen}
+              className="border-border bg-card rounded-2xl border p-5"
+            >
+              <div className="flex items-center gap-2">
+                <CollapsibleTrigger
+                  render={<Button variant="ghost" size="icon" />}
+                  className="group shrink-0"
+                  aria-label="Toggle not counted as expenses"
+                >
+                  <ChevronDown
+                    aria-hidden
+                    className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+                  />
+                </CollapsibleTrigger>
+                <h3 className="text-base font-semibold">
+                  Not counted as expenses ({excludedCount})
+                </h3>
+                {excludedSummary ? (
+                  <span className="ml-auto text-sm font-medium tabular-nums">
+                    {formatPence(excludedSummary.leftOutPence)} left out
+                    {excludedSummary.rescuedPaymentCount
+                      ? ` · ${excludedSummary.rescuedPaymentCount} put back (${formatPence(excludedSummary.rescuedFoundPence)})`
+                      : ""}
+                  </span>
+                ) : null}
+              </div>
               <CollapsibleContent className="space-y-4 pt-4">
                 <p className="text-muted-foreground text-sm">
                   If we left out a work payment, open it here and put it right.
                 </p>
-                {excludedCards.map((card) => (
-                  <ExpenseCardView
-                    key={card.id}
-                    card={card}
-                    values={valuesFor(card)}
-                    onChange={(fieldId, value) =>
-                      handleChange(card, fieldId, value)
-                    }
+                {excludedCategories.map((group) => (
+                  <CategoryCardGroup
+                    key={group.id}
+                    title={group.title}
+                    description={group.description}
+                    cards={group.cards}
+                    reviewGroupId="other"
+                    excluded
+                    excludedRows={excludedSummary?.rows.filter(
+                      (row) => row.reasonId === group.id,
+                    )}
+                    valuesFor={valuesFor}
+                    onChange={handleChange}
                     onSave={(draft) => void handleSave(draft)}
                     onSavePair={(confirm, amount) =>
                       void handleSavePair(confirm, amount)
                     }
                     ledgerRows={ledgerRows}
+                    onSaveDispositions={onSaveDispositions}
                     ownership={ownership}
+                    paymentSelection
+                    financeProvider={financeProvider}
                   />
                 ))}
               </CollapsibleContent>
@@ -834,84 +1059,25 @@ export function ExpenseFormPage({
             and post your finished return.
           </p>
         </div>
-        <aside
-          className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto"
-          aria-label="Your work costs summary"
-        >
-          <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
-            <p className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-              Counted for work
-            </p>
-            <p className="mt-2 text-3xl font-bold tabular-nums">
-              {formatPence(form.draftTotalPence + vanPurchasePence)}
-            </p>
-            {vanPurchasePence > 0 ? (
-              <p className="mt-2 text-muted-foreground text-sm">
-                Includes {formatPence(vanPurchasePence)} for your van bought
-                outright, after its work-use share.
-              </p>
-            ) : null}
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t pt-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Waiting on you</p>
-                <p className="font-semibold">{outstandingCards.length}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Sorted</p>
-                <p className="font-semibold">
-                  {sortedCount} of {reviewCount}
-                </p>
-              </div>
-            </div>
-            <Button
-              className="mt-5 w-full"
-              size="lg"
-              onClick={() => {
-                router.refresh();
-                setPressedWithOutstanding(outstandingCards.length > 0);
-                document
-                  .getElementById(
-                    `review-${firstOutstandingCard?.presentationCategory}`,
-                  )
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-            >
-              Confirm answers
-            </Button>
-            {showOutstanding ? (
-              <p role="status" className="mt-2 text-sm">
-                {outstandingCards.length}{" "}
-                {outstandingCards.length === 1
-                  ? "merchant still needs"
-                  : "merchants still need"}{" "}
-                an answer.
-              </p>
-            ) : null}
-          </div>
-          <nav
-            className="border-border bg-card rounded-2xl border p-5"
-            aria-label="Jump to a category"
-          >
-            <p className="text-xs font-semibold uppercase tracking-widest">
-              Your cost groups
-            </p>
-            <ul className="mt-4 space-y-2">
-              {categories.map(([category, cards]) => (
-                <li key={category}>
-                  <a
-                    className="text-sm underline-offset-2 hover:underline"
-                    href={`#review-${category}`}
-                  >
-                    {CARD_TITLES[category]}{" "}
-                    <span className="text-muted-foreground">
-                      ({outstandingIn(cards)} to sort)
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </aside>
+
+        <ReviewSummaryRail
+          totals={totals}
+          groups={allReviewGroups}
+          groupSummaries={groupSummaries}
+          onConfirm={() => {
+            router.refresh();
+            setPressedWithOutstanding(true);
+          }}
+          onJumpToGroup={(id) => revealGroup(id)}
+          showConfirmed={
+            pressedWithOutstanding &&
+            outstandingCards.length === 0 &&
+            runnerQuestionCount === 0
+          }
+          outstandingCount={outstandingCards.length}
+          runnerQuestionCount={runnerQuestionCount}
+          vanPurchasePence={vanPurchasePence}
+        />
       </div>
     );
   }

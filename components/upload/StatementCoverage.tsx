@@ -7,20 +7,20 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import type { CustomerFileView } from "@/lib/upload/parse-progress";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import type { CoveragePeriod } from "@/lib/upload/statement-coverage";
 import { statementCoverage } from "@/lib/upload/statement-coverage";
 import { cn } from "@/lib/utils";
 
-type DocumentKind = "statement" | "cis";
-
-type CoverageFile = {
+export interface CoverageDocument extends CoveragePeriod {
   name: string;
-  fileRef?: string;
-  kind: DocumentKind;
-  periodStart?: string | null;
-  periodEnd?: string | null;
+  family: "bank" | "credit_card" | null;
   uploadedAt?: string | null;
-};
+  address:
+    | { kind: "token_ref"; fileRef: string }
+    | { kind: "batch_index"; groupId: string; index: number }
+    | null;
+}
 
 const MONTHS = [
   "April",
@@ -63,7 +63,7 @@ function displayDate(value: string | null | undefined) {
       }).format(timestamp);
 }
 
-function fileMetadata(file: CoverageFile) {
+function fileMetadata(file: CoverageDocument) {
   const from = displayDate(file.periodStart);
   const to = displayDate(file.periodEnd);
   if (from && to) return `Statement period: ${from} to ${to}`;
@@ -78,17 +78,18 @@ function MonthCell({
   kindLabel,
   covered,
   files,
-  token,
+  ownership,
 }: {
   month: string;
   kindLabel: string;
   covered: boolean | null;
-  files: readonly CoverageFile[];
-  token: string;
+  files: readonly CoverageDocument[];
+  ownership: CaseOwnership;
 }) {
   const [error, setError] = useState<string | null>(null);
 
-  const openFile = async (file: CoverageFile) => {
+  const openFile = async (file: CoverageDocument) => {
+    if (!file.address) return;
     setError(null);
     const newTab = window.open("about:blank", "_blank");
     if (!newTab) {
@@ -101,9 +102,14 @@ function MonthCell({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        ownership: { kind: "token", token },
-        kind: file.kind,
-        fileRef: file.fileRef,
+        ownership,
+        ...(file.address.kind === "token_ref"
+          ? { kind: "statement", fileRef: file.address.fileRef }
+          : {
+              kind: "statement",
+              groupId: file.address.groupId,
+              index: file.address.index,
+            }),
       }),
     }).catch(() => null);
     const result = response
@@ -174,18 +180,29 @@ function MonthCell({
               {files.map((file) => (
                 <li
                   className="rounded-md border border-border p-2"
-                  key={file.fileRef ?? file.name}
+                  key={
+                    file.address?.kind === "token_ref"
+                      ? file.address.fileRef
+                      : file.address?.kind === "batch_index"
+                        ? `${file.address.groupId}:${file.address.index}`
+                        : file.name
+                  }
                 >
-                  <button
-                    type="button"
-                    onClick={() => void openFile(file)}
-                    disabled={!file.fileRef}
-                    className="text-primary inline-flex max-w-full items-center gap-1 text-left text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
-                    aria-label={`Open ${file.name} in a new tab`}
-                  >
-                    <span className="truncate">{file.name}</span>
-                    <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                  </button>
+                  {file.address ? (
+                    <button
+                      type="button"
+                      onClick={() => void openFile(file)}
+                      className="text-primary inline-flex max-w-full items-center gap-1 text-left text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                      aria-label={`Open ${file.name} in a new tab`}
+                    >
+                      <span className="truncate">{file.name}</span>
+                      <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+                    </button>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">
+                      {file.name}
+                    </span>
+                  )}
                   <p className="text-muted-foreground mt-1 text-xs">
                     {fileMetadata(file)}
                   </p>
@@ -223,13 +240,13 @@ function CoverageRow({
   files,
   coveredMonths,
   taxYear,
-  token,
+  ownership,
 }: {
   label: string;
-  files: readonly CoverageFile[];
+  files: readonly CoverageDocument[];
   coveredMonths: readonly (boolean | null)[];
   taxYear: string;
-  token: string;
+  ownership: CaseOwnership;
 }) {
   return (
     <div className="border-border grid gap-2 border-t py-3 first:border-t-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-center">
@@ -256,7 +273,7 @@ function CoverageRow({
                   : false
               }
               files={monthFiles}
-              token={token}
+              ownership={ownership}
             />
           );
         })}
@@ -268,14 +285,14 @@ function CoverageRow({
 export function StatementCoverage({
   files,
   taxYear,
-  token,
+  ownership,
 }: {
-  files: readonly CustomerFileView[];
+  files: readonly CoverageDocument[];
   taxYear: string;
-  token: string;
+  ownership: CaseOwnership;
 }) {
   const bankFiles = useMemo(
-    () => files.filter((file) => (file.family ?? "bank") === "bank"),
+    () => files.filter((file) => file.family === "bank"),
     [files],
   );
   const cardFiles = useMemo(
@@ -299,27 +316,21 @@ export function StatementCoverage({
       <div className="mt-3">
         <CoverageRow
           label="Bank statements"
-          files={bankFiles.map((file) => ({
-            ...file,
-            kind: "statement" as const,
-          }))}
+          files={bankFiles}
           coveredMonths={
             bankCoverage?.months.map((month) => month.covered) ?? []
           }
           taxYear={taxYear}
-          token={token}
+          ownership={ownership}
         />
         <CoverageRow
           label="Credit card statements"
-          files={cardFiles.map((file) => ({
-            ...file,
-            kind: "statement" as const,
-          }))}
+          files={cardFiles}
           coveredMonths={
             cardCoverage?.months.map((month) => month.covered) ?? []
           }
           taxYear={taxYear}
-          token={token}
+          ownership={ownership}
         />
       </div>
     </section>

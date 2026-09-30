@@ -41,6 +41,7 @@ describe("buildProposalInsert", () => {
       category: "tools_and_equipment",
       confidence: "high",
       reason: "Trade tool merchant.",
+      personal_reason: null,
       matched: null,
       model: "claude-opus-5",
       usage: { inputTokens: 10, outputTokens: 20 },
@@ -48,6 +49,17 @@ describe("buildProposalInsert", () => {
       // as an unknown human. An admin override sets it to their email.
       proposed_by: null,
     });
+  });
+
+  it("stores a structured personal reason without changing the tax category", () => {
+    const insert = buildProposalInsert({
+      ...base,
+      outcome: "personal",
+      category: null,
+      personalReason: "ordinary_clothing",
+    });
+    expect(insert.personal_reason).toBe("ordinary_clothing");
+    expect(insert.category).toBeNull();
   });
 
   it("sends an override's author, and NULL when the model proposed it", () => {
@@ -199,6 +211,7 @@ describe("getProposalsForBatch", () => {
       category: "tools_and_equipment",
       confidence: "high",
       reason: "Trade tool merchant.",
+      personalReason: null,
       matched: null,
       model: "claude-opus-5",
       usage: { inputTokens: 1, outputTokens: 2 },

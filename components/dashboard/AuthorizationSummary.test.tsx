@@ -138,6 +138,8 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     withheldDisposalReason: null,
     expenses: {
       confirmedClaimsPence: 500_000,
+      manualCostsPence: 0,
+      manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
       useOfHomePence: null,
@@ -176,6 +178,37 @@ const applied: AppliedAnswers = {
 };
 
 describe("AuthorizationSummary", () => {
+  it("explains saved added costs inside the authorised box 20 itemisation", () => {
+    const current = result();
+    const item = {
+      id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+      label: "Public liability insurance",
+      group: "professional_fees",
+      category: "professional_fees",
+      month: "2025-09",
+      workPence: 12_000,
+    } as const;
+    render(
+      <AuthorizationSummary
+        result={result({
+          expenses: {
+            ...current.expenses,
+            manualCostsPence: 12_000,
+            manualCosts: [item],
+            totalPence: 512_000,
+          },
+          boxes: { ...current.boxes, box20: 5_120 },
+        })}
+        applied={applied}
+        flags={[]}
+        onAuthorize={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Added by you/ }));
+    expect(screen.getByText("Public liability insurance")).toBeTruthy();
+    expect(screen.getByText(/September 2025/)).toBeTruthy();
+    expect(screen.getByText(/you told us/i)).toBeTruthy();
+  });
   it("shows the box 20 total", () => {
     const { container } = render(
       <AuthorizationSummary
@@ -610,6 +643,8 @@ describe("AuthorizationSummary", () => {
         result={result({
           expenses: {
             confirmedClaimsPence: 500_000,
+            manualCostsPence: 0,
+            manualCosts: [],
             missingVehiclePence: 0,
             mileagePence: null,
             useOfHomePence: null,
@@ -956,6 +991,8 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: null,
               useOfHomePence: 4_000,
@@ -978,6 +1015,8 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 12_000,
               mileagePence: 30_000,
               useOfHomePence: null,
@@ -1002,6 +1041,8 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 500_000,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: null,
               useOfHomePence: 4_000,
@@ -1035,6 +1076,8 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: null,
               useOfHomePence: null,
@@ -1058,6 +1101,8 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: 0,
               useOfHomePence: 4_000,

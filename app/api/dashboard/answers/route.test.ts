@@ -1512,7 +1512,19 @@ describe("isValidAnswer — the new expense-form kinds", () => {
   });
 
   it("accepts additional expense rows and an empty list", async () => {
-    for (const items of [[], [{ label: "Site radio", workPence: 4_500 }]]) {
+    for (const items of [
+      [],
+      [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    ]) {
       const res = await post({
         questionId: "additional_expenses",
         kind: "additional_expenses",
@@ -1526,9 +1538,64 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     const res = await post({
       questionId: "additional_expenses",
       kind: "additional_expenses",
-      items: [{ label: "  ", workPence: 4_500 }],
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "  ",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
     });
     expect(res.status).toBe(400);
+  });
+
+  it("applies the same month and category validation to session and token writes", async () => {
+    const valid = {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    };
+    for (const ownership of [
+      { kind: "session", leadId: "lead-1" },
+      { kind: "token", token: "tok-good" },
+    ]) {
+      const good = await POST(
+        new Request("http://localhost/api/dashboard/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ownership, answer: valid }),
+        }),
+      );
+      expect(good.status).toBe(201);
+      for (const changes of [{ month: "2026-04" }, { group: "food" }]) {
+        const bad = await POST(
+          new Request("http://localhost/api/dashboard/answers", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ownership,
+              answer: {
+                ...valid,
+                items: [{ ...valid.items[0], ...changes }],
+              },
+            }),
+          }),
+        );
+        expect(bad.status).toBe(400);
+      }
+    }
   });
 
   // ⚠️ The drafts must NOT be accepted AS-IS. They carry a WORK-use
@@ -2558,6 +2625,70 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
     ]);
   });
 
+  it.each([50, 100])(
+    "atomically saves a phone confirmation with a %s%% work share",
+    async (workUsePercent) => {
+      state.proposals = [VODAFONE_PROPOSAL];
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answers: [
+            {
+              questionId: "confirm_batch:vodafone",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "phone_and_internet",
+            },
+            {
+              questionId: "apportionment:vodafone",
+              kind: "apportionment_work_use",
+              merchantKey: "vodafone",
+              workUsePercent,
+            },
+          ],
+        }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(saveAnswers).toHaveBeenCalledTimes(1);
+      expect(saveAnswer).not.toHaveBeenCalled();
+      expect(savedRows.map((row) => row.answer)).toEqual([
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "apportionment",
+          questionId: "apportionment:vodafone",
+          privateUsePercent: 100 - workUsePercent,
+        }),
+      ]);
+    },
+  );
+
+  it("refuses a phone-share pair whose two answers name different merchants", async () => {
+    state.proposals = [VODAFONE_PROPOSAL];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          {
+            questionId: "confirm_batch:vodafone",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "phone_and_internet",
+          },
+          {
+            questionId: "apportionment:someone-else",
+            kind: "apportionment_work_use",
+            merchantKey: "someone-else",
+            workUsePercent: 50,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request" });
+    expect(saveAnswers).not.toHaveBeenCalled();
+  });
+
   it("judges the pair's visibility with BOTH members folded in", async () => {
     // ⚠️ THE ASSERTION THAT SEPARATES A WORKING PAIR FROM A PLAUSIBLE ONE.
     // `work_amount_minor` is revealed by `business_use === "some"`, and
@@ -2751,6 +2882,266 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
       expect(input.decidedBy).toBe("bulk");
       expect(input.category).toBe("materials");
     }
+  });
+
+  it("restores every payment after a line is unticked, the merchant is made personal, then All work is selected", async () => {
+    const lineKeys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    const initial = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 18_500,
+          },
+        ],
+      }),
+    );
+    expect(initial.status).toBe(201);
+
+    // One individually unticked payment is now newer than the first group
+    // answer, matching the payment-table gesture before "Untick all".
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          lineKeys[1],
+          {
+            lineKey: lineKeys[1],
+            merchantKey: "screwfix",
+            category: null,
+            workUsePercent: 0,
+            exclusionReason: "declined",
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    saveDispositions.mockClear();
+    const personal = await POST(
+      post({
+        leadId: "lead-1",
+        answer: { ...CONFIRM_SCREWFIX, accepted: false },
+      }),
+    );
+    expect(personal.status).toBe(201);
+    const declined = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(declined).toHaveLength(3);
+    expect(declined.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      declined.every(
+        (entry) =>
+          entry.category === null &&
+          entry.workUsePercent === 0 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+
+    listDispositions.mockResolvedValue(
+      new Map(
+        declined.map((entry) => [
+          entry.lineKey,
+          {
+            ...entry,
+            merchantKey: "screwfix",
+            decidedAt: "2026-09-15T11:00:00.000Z",
+          },
+        ]),
+      ),
+    );
+    saveDispositions.mockClear();
+    const allWork = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 37_000,
+          },
+        ],
+      }),
+    );
+    expect(allWork.status).toBe(201);
+    const restored = saveDispositions.mock.calls.at(-1)?.[0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(restored).toHaveLength(3);
+    expect(restored.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      restored.every(
+        (entry) =>
+          entry.category === "materials" &&
+          entry.workUsePercent === 100 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves payments unticked when a merchant moves into Food", async () => {
+    const first = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+    expect(first.status).toBe(201);
+    saveDispositions.mockClear();
+
+    const second = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      }),
+    );
+    expect(second.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      category: string | null;
+    }[];
+    expect(inputs).toHaveLength(3);
+    expect(inputs.every((input) => input.category === null)).toBe(true);
+
+    const confirmed = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: true,
+        },
+      }),
+    );
+    expect(confirmed.status).toBe(201);
+  });
+
+  it("clears an individually ticked payment when its merchant moves into Food", async () => {
+    const selectedLineKey = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          selectedLineKey,
+          {
+            lineKey: selectedLineKey,
+            merchantKey: "screwfix",
+            category: "materials",
+            workUsePercent: 100,
+            exclusionReason: null,
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+    }[];
+    expect(
+      inputs.find((input) => input.lineKey === selectedLineKey)?.category,
+    ).toBeNull();
+  });
+
+  it("keeps the new merchant category through a confirm-and-percentage pair", async () => {
+    const selectedLineKey = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          selectedLineKey,
+          {
+            lineKey: selectedLineKey,
+            merchantKey: "screwfix",
+            category: "materials",
+            workUsePercent: 100,
+            exclusionReason: null,
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          { ...CONFIRM_SCREWFIX, category: "phone_and_internet" },
+          {
+            questionId: "apportionment:screwfix",
+            kind: "apportionment_work_use",
+            merchantKey: "screwfix",
+            workUsePercent: 50,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveDispositions).toHaveBeenCalledTimes(2);
+    for (const [inputs] of saveDispositions.mock.calls) {
+      const selected = (
+        inputs as { lineKey: string; category: string | null }[]
+      ).find((input) => input.lineKey === selectedLineKey);
+      expect(selected?.category).toBe("phone_and_internet");
+    }
+  });
+
+  it("accepts a phone work share when moving the merchant to Materials", async () => {
+    state.proposals = [VODAFONE_PROPOSAL];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          {
+            questionId: "confirm_batch:vodafone",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+          {
+            questionId: "group_work_amount:vodafone",
+            kind: "group_work_amount",
+            merchantKey: "vodafone",
+            workPence: 2_000,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls.at(-1)?.[0] as
+      | { category: string | null; workUsePercent: number }[]
+      | undefined;
+    expect(inputs?.every((input) => input.category === "materials")).toBe(true);
+    expect(inputs?.every((input) => input.workUsePercent === 50)).toBe(true);
   });
 
   it("stamps profileId NULL on the token branch and the profile on the session branch", async () => {

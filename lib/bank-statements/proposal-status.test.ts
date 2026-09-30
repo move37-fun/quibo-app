@@ -235,6 +235,38 @@ describe("summarizeProposals", () => {
     });
   });
 
+  it("keeps a stored clothing reason and treats legacy reasons as other personal spending", () => {
+    const current = summarizeProposals(
+      [group("clothes")],
+      [
+        row("clothes", {
+          outcome: "personal",
+          category: null,
+          confidence: "high",
+          reason: "Ordinary clothing shop.",
+          personalReason: "ordinary_clothing",
+        }),
+      ],
+    );
+    expect(current.proposals[0].outcome).toMatchObject({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+    const legacy = summarizeProposals(
+      [group("clothes")],
+      [
+        row("clothes", {
+          outcome: "personal",
+          category: null,
+          confidence: "high",
+          reason: "Clothes.",
+          personalReason: null,
+        }),
+      ],
+    );
+    expect(legacy.proposals[0].outcome).not.toHaveProperty("personalReason");
+  });
+
   // Symmetric with the `proposed` branch: a row that cannot form a valid outcome
   // is DROPPED into missingMerchantKeys, never coerced. A personal row with no
   // reason would otherwise put an unexplained merchant on the exclusion screen.

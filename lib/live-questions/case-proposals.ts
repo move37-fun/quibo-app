@@ -79,6 +79,7 @@
  * here, and `categorize_proposals.tax_year` is the column it would use.
  */
 
+import type { CoverageDocument } from "@/components/upload/StatementCoverage";
 import {
   assessBatchForGrouping,
   type BlockedFamily,
@@ -138,11 +139,18 @@ export type CaseProposals =
        * with their own batch id, so a card upload cannot relabel a bank debit.
        */
       fileNames: readonly string[];
+
       /** File names for every contributing batch, including older bank uploads. */
       sourceBatches: readonly {
         batchId: string;
         fileNames: readonly string[];
+        fileFamilies?: readonly (StatementSourceType | null)[];
       }[];
+
+      /** Index-aligned typed source metadata; absent legacy values remain unknown. */
+      fileFamilies: readonly (StatementSourceType | null)[];
+      /** All contributing batches' display-only statement periods and audited addresses. */
+      coverageFiles: readonly CoverageDocument[];
 
       /**
        * How many documents these questions were built from, and when they
@@ -248,6 +256,8 @@ export async function loadCaseProposals(
     lines: readonly CandidateLine[];
     fileCount: number;
     fileNames: readonly string[];
+    fileFamilies: readonly (StatementSourceType | null)[];
+    coverageFiles: readonly CoverageDocument[];
     uploadedAt: string;
     blockedFamilies: readonly BlockedFamily[];
   }[] = [];
@@ -337,6 +347,33 @@ export async function loadCaseProposals(
       continue;
     }
 
+    // Coverage includes every document even when only part of a batch can be used.
+    const usableSources = new Set(verdict.chains.map((chain) => chain.source));
+    const coverageFiles: CoverageDocument[] = batch.files.map((file, index) => {
+      const status = statuses[index];
+      const readable =
+        status?.kind === "reconciled" && usableSources.has(status.source);
+      return {
+        name: file.name,
+        family:
+          status && "source" in status
+            ? status.source
+            : (file.sourceType ?? null),
+        state: readable
+          ? "read"
+          : status?.kind === "held"
+            ? "held"
+            : status?.kind === "failed"
+              ? "unreadable"
+              : "waiting",
+        periodStart: readable ? (status.statement.periodStart ?? null) : null,
+        periodEnd: readable ? (status.statement.periodEnd ?? null) : null,
+        address: file.path
+          ? { kind: "batch_index", groupId: batchId, index }
+          : null,
+      };
+    });
+
     // Which file of the batch each reconciled statement came from, so a
     // payment on screen can be traced back to the document it was
     // transcribed from.
@@ -379,6 +416,8 @@ export async function loadCaseProposals(
       // Index-aligned with `files` by construction, which is what
       // `sourceFileIndex` indexes into.
       fileNames: batch.files.map((f) => f.name),
+      fileFamilies: batch.files.map((f) => f.sourceType ?? null),
+      coverageFiles,
       uploadedAt: batch.uploadedAt,
       // Straight off the verdict already in hand for THIS batch — never a
       // second derivation, so this can never disagree with which family
@@ -418,10 +457,16 @@ export async function loadCaseProposals(
     // The newest batch for legacy consumers; sourced lines name their own.
     batchId: newest.batchId,
     fileNames: newest.fileNames,
-    sourceBatches: contributing.map(({ batchId, fileNames }) => ({
+
+    sourceBatches: contributing.map(({ batchId, fileNames, fileFamilies }) => ({
       batchId,
       fileNames,
+      fileFamilies,
     })),
+
+    fileFamilies: newest.fileFamilies,
+    coverageFiles: contributing.flatMap((batch) => batch.coverageFiles),
+
     fileCount: contributing.reduce((total, b) => total + b.fileCount, 0),
     // ⚠️ THE NEWEST CONTRIBUTING BATCH'S. In the common case every batch was
     // posted seconds apart by one submit, so this is simply when they

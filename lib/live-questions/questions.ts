@@ -458,7 +458,11 @@ export function buildQuestions(
         ? dispositionFor(group.merchantKey)
         : null;
 
-    if (!answered.has(id)) {
+    if (
+      !answered.has(id) ||
+      ((answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
+        answer.paymentsConfirmed === false)
+    ) {
       questions.push({
         id,
         kind,

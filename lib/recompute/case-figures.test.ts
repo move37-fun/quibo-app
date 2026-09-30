@@ -115,6 +115,37 @@ function figureFrom(
 }
 
 describe("caseFigureFrom", () => {
+  it("refuses a saved manual van item if the known vehicle roster changed", () => {
+    const manual: Answer = {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Fuel",
+          group: "van",
+          category: "motor_and_fuel",
+          month: "2025-09",
+          workPence: 12_000,
+        },
+      ],
+    };
+    const out = figureFrom([
+      ...CASE_ANSWERS,
+      {
+        questionId: "motor_method:v1",
+        kind: "motor_method",
+        vehicleId: "v1",
+        method: "actuals",
+        businessMiles: null,
+      },
+      manual,
+    ]);
+    expect(out).toEqual({
+      kind: "refused",
+      refusal: "manual_van_cost_needs_correction",
+    });
+  });
   it("produces NO figure at all while a question is still outstanding", () => {
     // Turnover IS answered here, so a figure could have been computed — which
     // is the point. The outstanding question is the disposal one, and a
@@ -200,6 +231,37 @@ describe("caseFigureFrom", () => {
     // array is what a hardcoded `flags: []` would also produce.
     expect(out.flags.map((f) => f.code)).toContain("expense_ratio_high");
     expect(out.region).toBe("rest_of_uk");
+  });
+
+  it("passes added costs into the same second-check flags used at authorisation", () => {
+    const out = figureFrom([
+      ...CASE_ANSWERS,
+      confirmAnswer,
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "6c251a38-5ac3-42a6-8ecd-ce29604c9a3f",
+            label: "Cash-paid insurance",
+            group: "professional_fees",
+            category: "professional_fees",
+            month: "2025-09",
+            workPence: 600_000,
+          },
+        ],
+      },
+    ]);
+    if (out.kind !== "ready")
+      throw new Error(`expected ready, got ${out.kind}`);
+    expect(out.result.expenses.manualCostsPence).toBe(600_000);
+    expect(out.flags).toContainEqual(
+      expect.objectContaining({
+        code: "single_claim_large",
+        message: expect.stringContaining("Cash-paid insurance"),
+        merchantKey: null,
+      }),
+    );
   });
 
   // ⚠️ RENAMED, body untouched. It used to be titled "uses the SCOPED answers,

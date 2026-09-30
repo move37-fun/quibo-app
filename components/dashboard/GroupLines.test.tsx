@@ -340,7 +340,12 @@ describe("GroupLines", () => {
         json: async () => ({ ok: true, url: "https://example.test/signed" }),
       });
       vi.stubGlobal("fetch", fetchMock);
-      const open = vi.fn();
+      const tab = {
+        opener: null,
+        location: { replace: vi.fn() },
+        close: vi.fn(),
+      };
+      const open = vi.fn(() => tab);
       vi.stubGlobal("open", open);
 
       render(
@@ -353,7 +358,12 @@ describe("GroupLines", () => {
       );
       fireEvent.click(screen.getByText(/7 payments/i));
       fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[1]);
-      await waitFor(() => expect(open).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(tab.location.replace).toHaveBeenCalledWith(
+          "https://example.test/signed",
+        ),
+      );
+      expect(open).toHaveBeenCalledWith("about:blank", "_blank");
 
       // THE CUSTOMER ROUTE, and a body carrying no storage path. That route
       // refuses a client-supplied path outright, so a path here would be both
@@ -378,7 +388,14 @@ describe("GroupLines", () => {
         json: async () => ({ url: "https://example.test/signed" }),
       });
       vi.stubGlobal("fetch", fetchMock);
-      vi.stubGlobal("open", vi.fn());
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => ({
+          opener: null,
+          location: { replace: vi.fn() },
+          close: vi.fn(),
+        })),
+      );
       const drawings: MerchantGroup = {
         merchantKey: "owner drawings",
         exampleDescription: "OWNER DRAWINGS",
@@ -429,7 +446,12 @@ describe("GroupLines", () => {
           json: async () => ({ ok: false, error: "unavailable" }),
         }),
       );
-      const open = vi.fn();
+      const tab = {
+        opener: null,
+        location: { replace: vi.fn() },
+        close: vi.fn(),
+      };
+      const open = vi.fn(() => tab);
       vi.stubGlobal("open", open);
 
       render(
@@ -444,7 +466,9 @@ describe("GroupLines", () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[0]);
 
       expect(await screen.findByText(/file is no longer there/i)).toBeTruthy();
-      expect(open).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+      expect(tab.close).toHaveBeenCalledOnce();
+      expect(tab.location.replace).not.toHaveBeenCalled();
     });
   });
 });

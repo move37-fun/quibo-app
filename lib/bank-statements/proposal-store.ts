@@ -20,7 +20,10 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import type { ConfidenceBand } from "@/lib/expense-categorize/types";
+import type {
+  ConfidenceBand,
+  ProposalOutcome,
+} from "@/lib/expense-categorize/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ProposalRow {
@@ -37,6 +40,9 @@ export interface ProposalRow {
   confidence: ConfidenceBand | null;
   /** The model's customer-safe sentence. Null for never_allowable. */
   reason: string | null;
+  personalReason?:
+    | Extract<ProposalOutcome, { kind: "personal" }>["personalReason"]
+    | null;
   /** The deny-list entry that matched. Null unless never_allowable. */
   matched: string | null;
   model: string;
@@ -64,6 +70,7 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     category: row.category,
     confidence: row.confidence,
     reason: row.reason,
+    personal_reason: row.personalReason ?? null,
     matched: row.matched,
     model: row.model,
     usage: row.usage,
@@ -159,7 +166,7 @@ export async function getProposalsForBatch(
     const { data, error } = await svc
       .from("categorize_proposals")
       .select(
-        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at, proposed_by",
+        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by",
       )
       .eq("batch_id", batchId)
       .order("proposed_at", { ascending: true });
@@ -181,6 +188,7 @@ export async function getProposalsForBatch(
       category: row.category as ExpenseCategoryId | null,
       confidence: row.confidence as ConfidenceBand | null,
       reason: row.reason,
+      personalReason: row.personal_reason ?? null,
       matched: row.matched,
       model: row.model,
       usage: row.usage as { inputTokens: number; outputTokens: number } | null,

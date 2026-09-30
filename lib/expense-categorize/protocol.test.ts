@@ -154,6 +154,13 @@ describe("renderGroupsForPrompt", () => {
 });
 
 describe("CATEGORIZE_RESPONSE_SCHEMA", () => {
+  it("requires a nullable structured personal reason on each assignment", () => {
+    const item = CATEGORIZE_RESPONSE_SCHEMA.properties.assignments.items;
+    expect(item.required).toContain("personalReason");
+    expect(item.properties.personalReason).toMatchObject({
+      enum: ["food_shopping", "ordinary_clothing", "other", null],
+    });
+  });
   it("constrains category to the nine ids plus personal and unknown", () => {
     // Cast through `unknown`: the schema is `as const`, so a direct cast to a
     // mutable shape is rejected as a possible mistake.

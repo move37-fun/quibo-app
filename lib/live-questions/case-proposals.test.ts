@@ -148,6 +148,43 @@ describe("loadCaseProposals", () => {
     candidateLinesForVerdict.mockReturnValue(LINES);
   });
 
+  it("keeps typed file families aligned with the names in the contributing batch", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    const batch = batchRow(["one.pdf", "two.pdf"]);
+    getBatch.mockResolvedValue({
+      ...batch,
+      files: [
+        {
+          ...batch.files[0],
+          name: "card-looking-bank.pdf",
+          sourceType: "bank",
+        },
+        { ...batch.files[1], name: "plain.pdf", sourceType: "credit_card" },
+      ],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("one.pdf"),
+      parsedRow("two.pdf"),
+    ]);
+    summarizeParsedFiles.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      { kind: "reconciled", source: "credit_card", statement: {} },
+    ]);
+    groupCandidates.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([]);
+    summarizeProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+    expect(result.kind).toBe("ready");
+    if (result.kind !== "ready") return;
+    expect(result.fileNames).toEqual(["card-looking-bank.pdf", "plain.pdf"]);
+    expect(result.fileFamilies).toEqual(["bank", "credit_card"]);
+  });
+
   it("returns a lone batch's proposals, regrouped from the live parse", async () => {
     // Retitled from "returns the NEWEST batch's proposals..." (Task 10, 16
     // Sep 2026): this fixture's two mocks (getBatch, getParsedStatementsForBatch,
@@ -184,7 +221,23 @@ describe("loadCaseProposals", () => {
       // actually built from.
       batchId: "batch-1",
       fileNames: ["file-0"],
-      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0"] }],
+
+      sourceBatches: [
+        { batchId: "batch-1", fileNames: ["file-0"], fileFamilies: [null] },
+      ],
+
+      fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
+
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -415,7 +468,35 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: [],
       batchId: "batch-1",
       fileNames: ["file-0", "file-1"],
-      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0", "file-1"] }],
+
+      sourceBatches: [
+        {
+          batchId: "batch-1",
+          fileNames: ["file-0", "file-1"],
+          fileFamilies: [null, null],
+        },
+      ],
+
+      fileFamilies: [null, null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+        {
+          name: "file-1",
+          family: "credit_card",
+          state: "unreadable",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 1 },
+        },
+      ],
+
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Carried straight off the verdict, never re-derived — see the module
@@ -662,7 +743,23 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: ["some-merchant"],
       batchId: "batch-1",
       fileNames: ["file-0"],
-      sourceBatches: [{ batchId: "batch-1", fileNames: ["file-0"] }],
+
+      sourceBatches: [
+        { batchId: "batch-1", fileNames: ["file-0"], fileFamilies: [null] },
+      ],
+
+      fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
+
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Nothing was blocked in this fixture — `readyVerdict`'s default.
@@ -824,7 +921,14 @@ describe("loadCaseProposals", () => {
         attempted: true,
       });
 
-      await loadCaseProposals("lead-1");
+      const result = await loadCaseProposals("lead-1");
+      expect(result.kind).toBe("ready");
+      if (result.kind === "ready") {
+        expect(result.coverageFiles.map((file) => file.address)).toEqual([
+          { kind: "batch_index", groupId: "b2", index: 0 },
+          { kind: "batch_index", groupId: "b1", index: 0 },
+        ]);
+      }
 
       // BOTH batches were read — the whole point of this task: a subbie who
       // sent two accounts must have both looked at, not just the newest.

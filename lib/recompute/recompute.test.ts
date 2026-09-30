@@ -41,6 +41,67 @@ function input(over: Partial<RecomputeInput> = {}): RecomputeInput {
   };
 }
 
+it("adds a saved manual cost once to box 20, and refuses a stale van item", () => {
+  const item = {
+    id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+    label: "Public liability insurance",
+    group: "professional_fees",
+    category: "professional_fees",
+    month: "2025-09",
+    workPence: 12_000,
+  } as const;
+  const without = recompute(input());
+  const withManual = recompute(
+    input({
+      answers: [
+        {
+          questionId: "additional_expenses",
+          kind: "additional_expenses",
+          items: [item],
+        },
+      ],
+    }),
+  );
+  expect(without.ok).toBe(true);
+  expect(withManual.ok).toBe(true);
+  if (!without.ok || !withManual.ok) return;
+  expect(withManual.result.expenses.manualCostsPence).toBe(12_000);
+  expect(
+    withManual.result.expenses.totalPence - without.result.expenses.totalPence,
+  ).toBe(12_000);
+  expect(withManual.result.boxes.box20 - without.result.boxes.box20).toBe(120);
+  const staleVan = recompute(
+    input({
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [
+            { id: "v1", label: "Van", kind: "van" },
+            { id: "v2", label: "Car", kind: "car" },
+          ],
+        },
+        {
+          questionId: "motor_method:v1",
+          kind: "motor_method",
+          vehicleId: "v1",
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: "additional_expenses",
+          kind: "additional_expenses",
+          items: [{ ...item, group: "van", category: "motor_and_fuel" }],
+        },
+      ],
+    }),
+  );
+  expect(staleVan).toEqual({
+    ok: false,
+    refusal: "manual_van_cost_needs_correction",
+  });
+});
+
 /** A single car, on actuals, bought this tax year — the only allowed case. */
 function inputWithFirstYearCar(opts: {
   costPence: number;

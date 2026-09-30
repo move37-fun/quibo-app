@@ -11,6 +11,10 @@
  */
 import { useOfHomeMonthlyRate } from "@/config/expense-categories";
 import { mileageClaimPence } from "@/config/live-questions";
+import {
+  manualCostsFromAnswers,
+  manualCostTotal,
+} from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import { type Pence, sumPence } from "@/lib/statement-parse/money";
@@ -111,6 +115,8 @@ export function computeExpenseComponents(
   const confirmedClaimsPence = sumPence(
     applied.confirmed.map((c) => c.claimablePence),
   );
+  const manualCosts = manualCostsFromAnswers(answers);
+  const manualCostsPence = manualCostTotal(manualCosts);
   const confirmedCisMaterialsPence = sumPence(
     caseAnswers(answers, "cis_materials_declared").flatMap((answer) =>
       answer.kind === "cis_materials_declared" && answer.claimAsExpense
@@ -255,6 +261,7 @@ export function computeExpenseComponents(
 
   const totalPence =
     confirmedClaimsPence +
+    manualCostsPence +
     confirmedCisMaterialsPence +
     missingVehiclePence +
     vanPurchasePence +
@@ -263,6 +270,8 @@ export function computeExpenseComponents(
 
   return {
     confirmedClaimsPence,
+    manualCostsPence,
+    manualCosts,
     missingVehiclePence,
     vanPurchasePence,
     mileagePence,

@@ -1062,6 +1062,7 @@ export async function runCategorize(
         // No deny-list entry fired — this is the classifier's reading, and the
         // customer confirms it. `matched` belongs to never_allowable alone.
         matched: null,
+        personalReason: outcome.personalReason ?? null,
       };
     }
     return {

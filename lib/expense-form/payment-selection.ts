@@ -25,9 +25,9 @@ export function requiresPaymentSelection(category: ExpenseCategoryId): boolean {
 }
 
 /**
- * Categories whose classifier-accepted spend is normally ALL business for a
- * subbie (a builders' merchant, a tool shop, protective clothing, an
- * accountant's fee) — where a per-payment control's job is narrower than
+ * Categories whose accepted payments start included in the merchant's answer
+ * (a builders' merchant, a phone provider, a tool shop, protective clothing,
+ * an accountant's fee) — where a per-payment control's job is narrower than
  * `requiresPaymentSelection`'s: not "decide every payment from scratch", but
  * "pull ONE wrong payment back out of an otherwise-accepted merchant group".
  *
@@ -49,6 +49,7 @@ export function excludablePaymentCategory(
     category === "materials" ||
     category === "tools_and_equipment" ||
     category === "protective_clothing" ||
+    category === "phone_and_internet" ||
     category === "professional_fees" ||
     category === "other"
   );

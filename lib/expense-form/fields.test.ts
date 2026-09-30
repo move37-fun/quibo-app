@@ -138,24 +138,38 @@ describe("fieldsFor", () => {
   // field entirely; an ANSWERED VALUE still renders, prefilled, as an editable
   // summary. Rich's own output emits work_percent for the van and the phone
   // despite both being answered.
-  it("omits the vehicle kind and arrangement questions once established", () => {
+  it("asks the vehicle kind when unknown, but reserves payment arrangements for cars", () => {
     const unknown = fieldsFor(
       ctx({ presentation: "vehicle", vehicleId: "veh-1" }),
     ).map((f) => f.id);
     expect(unknown).toContain("vehicle_kind");
-    expect(unknown).toContain("vehicle_arrangement");
+    expect(unknown).not.toContain("vehicle_arrangement");
 
-    const known = fieldsFor(
+    const van = fieldsFor(
       ctx({
         presentation: "vehicle",
         vehicleId: "veh-1",
         vehicleKind: "van",
+      }),
+    ).map((f) => f.id);
+    expect(van).not.toContain("vehicle_kind");
+    expect(van).not.toContain("vehicle_arrangement");
+    expect(van).toContain("work_use_percent");
+
+    const car = fieldsFor(
+      ctx({ presentation: "vehicle", vehicleId: "veh-2", vehicleKind: "car" }),
+    ).map((f) => f.id);
+    expect(car).toContain("vehicle_arrangement");
+
+    const carWithArrangement = fieldsFor(
+      ctx({
+        presentation: "vehicle",
+        vehicleId: "veh-2",
+        vehicleKind: "car",
         arrangementEstablished: true,
       }),
     ).map((f) => f.id);
-    expect(known).not.toContain("vehicle_kind");
-    expect(known).not.toContain("vehicle_arrangement");
-    expect(known).toContain("work_use_percent");
+    expect(carWithArrangement).not.toContain("vehicle_arrangement");
   });
 
   it("still renders an answered percentage, prefilled", () => {
@@ -220,13 +234,15 @@ describe("fieldsFor", () => {
     expect(picker?.questionId).toBe(questionId("deny_list_correction", "dvla"));
   });
 
-  // The deviation note: a cash withdrawal needs an amount as well as a category,
-  // which `when: {field, equals}` cannot reveal conditionally, so the runner keeps it.
-  it("offers no card control for a cash withdrawal", () => {
+  it("offers one card control for a cash withdrawal's category and work amount", () => {
     const fields = fieldsFor(
       ctx({ exclusionReason: "cash_withdrawal", merchantKey: "atm" }),
     );
-    expect(fields.filter((f) => f.questionId !== null)).toHaveLength(0);
+    expect(fields).toHaveLength(1);
+    expect(fields[0]).toMatchObject({
+      control: "cash_withdrawal",
+      questionId: questionId("cash_withdrawal", "atm"),
+    });
   });
 
   it("re-offers the ordinary choice control for a customer's own decline", () => {

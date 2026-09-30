@@ -140,6 +140,42 @@ function formWithScopes(input: {
 }
 
 describe("buildExpenseForm", () => {
+  it("restores a customer's Food choice after reclassifying a merchant", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "corner shop",
+            exampleDescription: "CORNER SHOP",
+            lines: [],
+            totalPence: 2_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Merchant payment.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:corner shop",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "corner shop");
+    expect(card?.claimCategory).toBe("travel_and_subsistence");
+    expect(card?.presentationCategory).toBe("subsistence");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.paymentSelectionConfirmed).toBe(false);
+  });
   it("always appends the optional Anything else? card, even with no spend", () => {
     const form = buildExpenseForm({
       proposals: [],
@@ -222,6 +258,46 @@ describe("buildExpenseForm", () => {
     expect(card?.fields.map((f) => f.questionId)).toContain(
       questionId("personal_spend", "tesco"),
     );
+  });
+
+  it("keeps the AI's clothing origin after the customer changes the cost group", () => {
+    const original = {
+      group: group("clothes", 9_500),
+      outcome: {
+        kind: "personal" as const,
+        confidence: "high" as const,
+        reason: "Ordinary clothing shop.",
+        personalReason: "ordinary_clothing" as const,
+      },
+    } as Proposal;
+    const unanswered = buildExpenseForm({
+      proposals: [original],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const corrected = buildExpenseForm({
+      proposals: [original],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "clothes"),
+          kind: "personal_spend",
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      unanswered.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+    expect(
+      corrected.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
   });
 
   // ⚠️ THE STRANDING PIN. An UNANSWERED `personal`/`unplaceable` group is in
@@ -535,6 +611,26 @@ describe("buildExpenseForm", () => {
     expect(card?.askedBelow).toBe(true);
   });
 
+  it("labels a van merchant's decision Van or Other", () => {
+    const vehicleId = "11111111-2222-3333-4444-555555555555";
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 8_000)],
+      answers: [],
+      knownVehicles: [{ id: vehicleId, kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const vanCard = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    const merchantChoice = vanCard?.fields.find((field) =>
+      field.id.startsWith("motor_confirm:"),
+    );
+    expect(merchantChoice?.options).toEqual([
+      { value: "yes", label: "Van" },
+      { value: "no", label: "Other" },
+    ]);
+  });
+
   // ⚠️ THE STRUCTURAL HALF OF THE SAME STUCK CASE. A phone card used to carry
   // ONE field, the work-use percentage, writing `apportionment:<key>` — while
   // the question actually holding it open is the group's CONFIRMATION, which
@@ -578,6 +674,40 @@ describe("buildExpenseForm", () => {
     expect(card?.status).toBe("ready_for_draft");
     // 60% of £456, the work share the subbie actually declared.
     expect(card?.claimablePence).toBe(27_360);
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "some",
+    });
+  });
+
+  it("reads a confirmed 100% phone share back as All work", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 0,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((candidate) => candidate.id === "vodafone");
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "all",
+    });
+    expect(card?.claimablePence).toBe(45_600);
   });
 
   it("marks a claimable card with no exclusion reason", () => {
@@ -1348,7 +1478,16 @@ describe("buildExpenseForm", () => {
         {
           questionId: "additional_expenses",
           kind: "additional_expenses",
-          items: [{ label: "Site radio", workPence: 4500 }],
+          items: [
+            {
+              id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+              label: "Site radio",
+              group: "tools_and_equipment",
+              category: "tools_and_equipment",
+              month: "2025-09",
+              workPence: 4500,
+            },
+          ],
         },
         {
           questionId: "use_of_home_hours",
@@ -1359,10 +1498,21 @@ describe("buildExpenseForm", () => {
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "additional_expenses");
+    expect(form.manualCosts).toHaveLength(1);
+    expect(form.draftTotalPence).toBe(4_500);
     const fields = card?.fields ?? [];
     expect(fields.find((f) => f.id === "items")?.answer).toEqual({
       kind: "items",
-      items: [{ label: "Site radio", pence: 4500 }],
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4500,
+        },
+      ],
     });
     expect(fields.find((f) => f.id === "works_from_home")?.answer).toEqual({
       kind: "choice",

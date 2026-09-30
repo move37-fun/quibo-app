@@ -85,8 +85,8 @@ export interface AppliedAnswers {
    * a figure is on screen, and a per-line edit would change the row and not the
    * total. That is the failure the ledger must decline rather than perform.
    *
-   * ⚠️ A RESCUED OR UNPLACEABLE GROUP IS NEVER IN THIS SET. Those are claimed
-   * group-wide by `claimRescuedGroup`, which never looks at a line.
+   * Rescued groups are included once their category answer makes their
+   * individual payment choices actionable.
    */
   lineEditableMerchantKeys: ReadonlySet<string>;
   /**
@@ -211,6 +211,7 @@ function claimFrom(
   declaredSpentPence: number | null,
   category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): { claimablePence: number; basis: ClaimBasis | null } {
   const basePence = declaredSpentPence ?? group.totalPence;
 
@@ -226,8 +227,9 @@ function claimFrom(
   // that is a presentation fact, not a guarantee this function could otherwise
   // rely on.
   const hasDeclaredWorkAmount =
+    !categoryChanged &&
     byId.get(questionId("group_work_amount", group.merchantKey))?.kind ===
-    "group_work_amount";
+      "group_work_amount";
   const apportion =
     !hasDeclaredWorkAmount &&
     expenseCategoryById(category)?.needsCustomerApportionment
@@ -266,8 +268,18 @@ function claimFrom(
  */
 function declaredWorkPence(
   group: MerchantGroup,
+  category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): number | null {
+  // A previous category's fixed work amount cannot replace the percentage or
+  // payment ticks required after a merchant is moved to Phone, Van, or Travel.
+  if (
+    categoryChanged &&
+    (requiresPaymentSelection(category) ||
+      expenseCategoryById(category)?.needsCustomerApportionment)
+  )
+    return null;
   const answer = byId.get(questionId("group_work_amount", group.merchantKey));
   return answer?.kind === "group_work_amount" ? answer.workPence : null;
 }
@@ -364,6 +376,7 @@ function groupWorkSharePercent(
   group: MerchantGroup,
   category: ExpenseCategoryId,
   byId: ReadonlyMap<string, Answer>,
+  categoryChanged = false,
 ): number | null {
   if (category === "motor_and_fuel") {
     const roster = byId.get(questionId("vehicle_roster"));
@@ -380,7 +393,12 @@ function groupWorkSharePercent(
   const workAmount = byId.get(
     questionId("group_work_amount", group.merchantKey),
   );
-  if (workAmount?.kind === "group_work_amount") {
+  if (
+    workAmount?.kind === "group_work_amount" &&
+    (!categoryChanged ||
+      (!requiresPaymentSelection(category) &&
+        !expenseCategoryById(category)?.needsCustomerApportionment))
+  ) {
     return workUsePercentFromAnswer(workAmount, group.totalPence);
   }
   if (!expenseCategoryById(category)?.needsCustomerApportionment) return null;
@@ -586,10 +604,13 @@ export function applyAnswers(
   const noteLineEditable = (
     group: MerchantGroup,
     category: ExpenseCategoryId | null,
+    categoryChanged = false,
   ) => {
     lineEditableMerchantKeys.add(group.merchantKey);
     const share =
-      category === null ? null : groupWorkSharePercent(group, category, byId);
+      category === null
+        ? null
+        : groupWorkSharePercent(group, category, byId, categoryChanged);
     if (share !== null)
       groupWorkShareByMerchantKey.set(group.merchantKey, share);
   };
@@ -637,12 +658,13 @@ export function applyAnswers(
 
   /**
    * The tail EVERY RESCUE SHARES: a group we proposed to leave out, which the
-   * customer has put back into a real category. Two kinds of answer reach it —
-   * `personal_spend` (they say our "private spending" reading was wrong) and
-   * `deny_list_correction` (they say the deny list's substring match was wrong).
+   * customer has put back into a real category. Three answers reach it:
+   * `personal_spend`, `deny_list_correction`, and `place_unknown` once the
+   * customer names a category.
    *
-   * ONE code path for both, deliberately. The guards below are the reason: a
-   * second copy would be free to drift past the mileage disposition or the
+   * ONE code path for all three, deliberately. The guards below are the reason: a
+   * second
+   * copy would be free to drift past the mileage disposition or the
    * use-of-home refusal, which is precisely the defect `effective-category.ts`'s
    * module doc records — guarding in one place and claiming in another. A
    * rescued group is an ORDINARY claim from here on and must meet every check
@@ -674,8 +696,31 @@ export function applyAnswers(
       return;
     }
 
+    noteLineEditable(group, category);
     if (requiresPaymentSelection(category)) {
-      noteLineEditable(group, category);
+      const lines = reconcileGroupLines(
+        resolveGroupLines(group, proposal, dispositions),
+        category,
+        groupWorkSharePercent(group, category, byId),
+        financeProvider,
+      );
+      const claims = claimsFromResolvedLines(group, proposal, answer, lines);
+      if (claims.length > 0) confirmed.push(...claims);
+      else
+        confirmed.push({
+          proposal: asConfirmed(proposal, answer),
+          category,
+          claimablePence: 0,
+          evidence: "customer_assertion",
+          basis: null,
+        });
+      return;
+    }
+
+    // A rescued merchant is answered as a whole until the customer corrects a
+    // payment. Once any line is corrected, honour its category or exclusion and
+    // let untouched siblings inherit the merchant's answer.
+    if (anyLineDecided(group, dispositions)) {
       const lines = reconcileGroupLines(
         resolveGroupLines(group, proposal, dispositions),
         category,
@@ -824,12 +869,15 @@ export function applyAnswers(
         continue;
       }
 
+      if (answer.kind === "place_unknown") {
+        claimRescuedGroup(proposal, category, answer);
+        continue;
+      }
+
       // Cash: only the part the customer says was business — which is also what
       // the basis records, so the screen can say why the claim sits below the
-      // withdrawal. An unplaceable merchant: the whole group (null), since they
-      // told us what the merchant was.
-      const declaredSpentPence =
-        answer.kind === "cash_withdrawal" ? answer.spentPence : null;
+      // withdrawal. Place-unknown merchants took the payment-aware path above.
+      const declaredSpentPence = answer.spentPence;
 
       const { claimablePence, basis } = claimFrom(
         group,
@@ -842,9 +890,8 @@ export function applyAnswers(
         proposal: asConfirmed(proposal, answer),
         category,
         claimablePence,
-        // Neither sub-kind has a document behind it. For cash the statement
-        // says CASH; for an unknown merchant the statement said nothing we
-        // could place. Both are the customer's own assertion.
+        // The statement says CASH; the business purpose is the customer's
+        // own assertion.
         evidence: "customer_assertion",
         basis,
       });
@@ -860,6 +907,8 @@ export function applyAnswers(
     // check below and the claim itself must read THIS value — never
     // `outcome.category`.
     const category = effectiveCategory(outcome, answer);
+    const categoryChanged =
+      outcome.kind === "proposed" && category !== outcome.category;
 
     // Runs whether or not the question was answered: an unanswered motor group
     // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
@@ -900,7 +949,7 @@ export function applyAnswers(
       // lands in (`excluded` rather than neither), which is claim behaviour and
       // is not what this is for. Only the `add()` is conditional.
       if (!declinedByCustomer(answer)) {
-        noteLineEditable(group, category);
+        noteLineEditable(group, category, categoryChanged);
       }
       continue;
     }
@@ -924,7 +973,7 @@ export function applyAnswers(
       !answer ||
       (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
     ) {
-      noteLineEditable(group, category);
+      noteLineEditable(group, category, categoryChanged);
       continue;
     }
     // ⚠️ THE SAME PREDICATE THE UNATTRIBUTED HOLD ABOVE CONSULTS. Identical
@@ -958,7 +1007,7 @@ export function applyAnswers(
     // "a per-line decision here would be read". Recorded HERE, immediately
     // above the disposition path, so the two can never come apart: this is the
     // same statement as the control flow, not a description of it.
-    noteLineEditable(group, category);
+    noteLineEditable(group, category, categoryChanged);
 
     // ── The per-line disposition path ────────────────────────────────────────
     // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
@@ -994,7 +1043,7 @@ export function applyAnswers(
         ? reconcileGroupLines(
             resolveGroupLines(group, proposal, dispositions),
             category,
-            groupWorkSharePercent(group, category, byId),
+            groupWorkSharePercent(group, category, byId, categoryChanged),
             financeProvider,
           )
         : null;
@@ -1105,9 +1154,10 @@ export function applyAnswers(
     // `claimFrom`'s own precedence stops the two ever stacking.
     const { claimablePence, basis } = claimFrom(
       group,
-      declaredWorkPence(group, byId),
+      declaredWorkPence(group, category, byId, categoryChanged),
       category,
       byId,
+      categoryChanged,
     );
 
     confirmed.push({

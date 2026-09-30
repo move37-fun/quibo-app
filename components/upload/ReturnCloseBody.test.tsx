@@ -41,6 +41,8 @@ const RESULT: RecomputeResult = {
   outstandingCount: 0,
   expenses: {
     confirmedClaimsPence: 500_000,
+    manualCostsPence: 0,
+    manualCosts: [],
     missingVehiclePence: 0,
     mileagePence: null,
     useOfHomePence: null,

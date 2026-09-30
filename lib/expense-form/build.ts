@@ -28,6 +28,7 @@ import {
   exclusionReasonFor,
 } from "./exclusion-reason";
 import { fieldsFor } from "./fields";
+import { manualCostsFromAnswers, manualCostTotal } from "./manual-costs";
 import { matchSubsistenceSuppression } from "./matchers";
 import {
   applyWorkUse,
@@ -159,19 +160,15 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
     some: "both",
     none: "personal_tax_return",
   },
-  // ⚠️ `some: null` LIKE ACCOMMODATION, and for a sharper reason: the phone
-  // card's partial state is the work-use PERCENTAGE, not a `group_work_amount`
-  // box, so there is no amount field for a "some" value to reveal and no
-  // amount ever recorded for this presentation. Giving it a `some` would make
-  // `priorAnswersForGroup` read an accepted-with-no-amount confirmation back
-  // as a partial one and `isChoiceSomeValue` start pairing saves that have no
-  // second half.
+  // Phone's partial state is an apportionment percentage, never a
+  // `group_work_amount`. `priorAnswersForGroup` reads its choice from that
+  // share separately; the null amount id prevents a double reduction.
   phone: {
     fieldId: "phone_business_use",
     amountFieldId: null,
-    all: "yes",
-    some: null,
-    none: "no",
+    all: "all",
+    some: "some",
+    none: "none",
   },
   accommodation: {
     fieldId: "overnight_work",
@@ -341,6 +338,11 @@ function priorAnswersForGroup(
   const confirm = byId.get(confirmQuestionId);
   const amount = byId.get(questionId("group_work_amount", merchantKey));
   const hasAmount = amount?.kind === "group_work_amount";
+  const share = byId.get(questionId("apportionment", merchantKey));
+  const privateShare =
+    share?.kind === "apportionment"
+      ? asPrivateUsePercent(share.privateUsePercent)
+      : null;
 
   // ONE `Answer` member covers both confirm kinds (`kind: "confirm_batch" |
   // "confirm_group"`, lib/live-questions/types.ts) and both carry `accepted`,
@@ -364,9 +366,13 @@ function priorAnswersForGroup(
     const isPartial = hasAmount && amount.workPence < statementTotalPence;
     const value = !confirm.accepted
       ? spec.none
-      : isPartial && spec.some !== null
-        ? spec.some
-        : spec.all;
+      : presentation === "phone"
+        ? privateShare === 0
+          ? spec.all
+          : (spec.some ?? spec.all)
+        : isPartial && spec.some !== null
+          ? spec.some
+          : spec.all;
     out.set(spec.fieldId, { kind: "choice", value });
   }
 
@@ -377,15 +383,11 @@ function priorAnswersForGroup(
   // ⚠️ Stored PRIVATE, rendered as the WORK share Rich asks for. The conversion
   // is the whole reason `percent.ts` exists; do not read `privateUsePercent`
   // straight into a field labelled "work use".
-  const share = byId.get(questionId("apportionment", merchantKey));
-  if (share?.kind === "apportionment") {
-    const priv = asPrivateUsePercent(share.privateUsePercent);
-    if (priv !== null) {
-      out.set("work_use_percent", {
-        kind: "work_use_percent",
-        percent: workUsePercentFromPrivate(priv),
-      });
-    }
+  if (privateShare !== null) {
+    out.set("work_use_percent", {
+      kind: "work_use_percent",
+      percent: workUsePercentFromPrivate(privateShare),
+    });
   }
 
   return out;
@@ -470,19 +472,32 @@ function withSuggestions(
  * The four rescue kinds all carry `category: ExpenseCategoryId | null`, and
  * `null` is a real answer on every one of them ("not for the business"), never
  * "unanswered" — which is why the presence of the ROW, not the value, is what
- * decides whether anything is set.
+ * decides whether anything is set. Cash also carries the declared work amount,
+ * so its composite control gets both values from that same row.
  */
 function withCategoryAnswers(
   fields: readonly CardField[],
   byId: ReadonlyMap<string, Answer>,
 ): readonly CardField[] {
   return fields.map((f) => {
-    if (f.control !== "category" || f.questionId === null) return f;
+    if (f.questionId === null) return f;
     const stored = byId.get(f.questionId);
+    if (f.control === "cash_withdrawal") {
+      return stored?.kind === "cash_withdrawal"
+        ? {
+            ...f,
+            answer: {
+              kind: "cash_withdrawal" as const,
+              category: stored.category,
+              spentPence: stored.spentPence,
+            },
+          }
+        : f;
+    }
+    if (f.control !== "category") return f;
     if (
       stored?.kind !== "personal_spend" &&
       stored?.kind !== "place_unknown" &&
-      stored?.kind !== "cash_withdrawal" &&
       stored?.kind !== "deny_list_correction"
     ) {
       return f;
@@ -541,6 +556,11 @@ function askedBelowFrom(
   // is answerable HERE, and every other card (materials, tools) still gets it,
   // because none of their fields can write to the roster question.
   if (status.outstandingQuestionIds.length === 0) {
+    // Cash's own question may be delayed by that roster gate, but its combined
+    // category-and-amount field is already usable on this card. Pointing the
+    // customer below would be false: there is no cash question there yet.
+    if (fields.some((field) => field.control === "cash_withdrawal"))
+      return false;
     for (const id of caseOutstandingQuestionIds) {
       if (answerableHere.has(id)) return false;
     }
@@ -611,8 +631,8 @@ function confirmQuestionIdForOutcome(
  * the rescued category, so naming it would say the opposite.) `fieldsFor`
  * now receives `reason` so a
  * `personal`/`never_allowable`/`place_unknown` card carries its own
- * correction control; `cash_withdrawal` deliberately returns no fields (see
- * that switch's own comment).
+ * correction control; `cash_withdrawal` carries its category and work amount
+ * in one field, matching its single saved answer.
  *
  * ⛔ THE STATUS IS DERIVED, NEVER `"excluded"` BY CONSTRUCTION. It used to be
  * hardcoded, and that was a stranding bug rather than a cosmetic one: an
@@ -683,11 +703,11 @@ function excludedCard(
     statementTotalPence: p.group.totalPence,
     amountMeaning: FORM_COPY.amountMeaning,
     status: status.status,
-    // A `cash_withdrawal` card carries no field at all, so its own question is
-    // always asked below; every other reason here has a category control and
-    // is answered on the card.
+    // Cash's category and work amount are answered together on this card;
+    // any other outstanding follow-up still appears below.
     askedBelow: askedBelowFrom(status, fields, caseOutstandingQuestionIds),
     exclusionReason: reason,
+    aiExclusionOrigin: aiExclusionOriginFor(p, isCashWithdrawal(p.group)),
     // Both null in every branch `cardStatusFor` can reach from here: this card
     // is only built when `reason !== null`, which requires either no effective
     // category (nothing to claim) or an exclusion, so `applied.confirmed` never
@@ -704,6 +724,25 @@ function excludedCard(
     matchedPhrase:
       p.outcome.kind === "never_allowable" ? p.outcome.matched : null,
   };
+}
+
+function aiExclusionOriginFor(
+  proposal: Proposal,
+  isCash: boolean,
+): ExpenseCard["aiExclusionOrigin"] {
+  const outcome = proposal.outcome;
+  if (outcome.kind === "personal") {
+    return {
+      kind: "personal",
+      ...(outcome.personalReason
+        ? { personalReason: outcome.personalReason }
+        : {}),
+    };
+  }
+  if (outcome.kind === "never_allowable") return { kind: "never_allowable" };
+  if (outcome.kind === "unplaceable")
+    return { kind: isCash ? "cash_withdrawal" : "place_unknown" };
+  return null;
 }
 
 /**
@@ -975,7 +1014,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       continue; // aggregated below
     }
 
-    const presentation = presentationCategoryFor(claimCategory, p.group);
+    const presentation = presentationCategoryFor(
+      claimCategory,
+      p.group,
+      deciding?.kind === "confirm_batch" || deciding?.kind === "confirm_group"
+        ? deciding.reviewGroup
+        : undefined,
+    );
     // Resolved ONCE and used by all three consumers below — the prefill, the
     // stale-answer suggestion, and the field the card writes to — so the id
     // read back can never drift from the id written. That drift is exactly
@@ -983,9 +1028,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     //
     // ⚠️ NULL FOR A RESCUED group (a `personal`/`unplaceable`/`never_allowable`
     // outcome the customer has put back into a category via its OWN answer —
-    // `personal_spend`, `place_unknown`, `cash_withdrawal` are already
-    // askable through the still-mounted question runner today, ahead of
-    // Task 5's card fields). There is no `confirm_batch`/`confirm_group`
+    // `personal_spend`, `place_unknown`, `cash_withdrawal` each have their
+    // own answer kind). There is no `confirm_batch`/`confirm_group`
     // question for such a group — the confirmation already happened through
     // that other answer — so it carries no prefill and no choice field here,
     // only the figure `cardStatusFor` derives from `applied.confirmed`.
@@ -1114,6 +1158,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: p.group.totalPence,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      paymentSelectionConfirmed:
+        deciding?.kind === "confirm_batch" || deciding?.kind === "confirm_group"
+          ? deciding.accepted && deciding.paymentsConfirmed !== false
+          : false,
       // True for a RESCUED group, whose `apportionment` question
       // `pushCategoryFollowUps` asks through the runner while this card
       // carries no field able to answer it.
@@ -1122,6 +1170,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // the guard's comment above the loop for the authoritative derivation
       // of that set (not repeated at each of its three use sites).
       exclusionReason: reason,
+      aiExclusionOrigin: aiExclusionOriginFor(p, isCash),
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       // Quantifiable only when a share is already known. Null otherwise —
@@ -1225,8 +1274,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           help: "Select each work payment below. Any payment you leave unticked stays out of your claim.",
           when: null,
           options: [
-            { value: "yes", label: "Yes" },
-            { value: "no", label: "No" },
+            { value: "yes", label: "Van" },
+            { value: "no", label: "Other" },
           ],
           answer:
             answer?.kind === "confirm_batch" || answer?.kind === "confirm_group"
@@ -1272,6 +1321,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // card via `vehicleCardExclusionReason`, across every group it
       // aggregates, rather than assumed from one cause.
       exclusionReason: vehicleExclusionReason,
+      aiExclusionOrigin: null,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:
@@ -1296,6 +1346,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   // `when` gate. An existing hours figure was therefore invisible and could
   // only be overwritten blind, on the one answer here that reaches the return.
   const additionalItems = byId.get(questionId("additional_expenses"));
+  const manualCosts = manualCostsFromAnswers(answers);
   const homeHours = byId.get(questionId("use_of_home_hours"));
   const hoursAnswered = homeHours?.kind === "use_of_home_hours";
   // ⚠️ ZERO HOURS IS A "NO", NOT AN UNANSWERED TOGGLE. `works_from_home` has no
@@ -1323,12 +1374,14 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     askedBelow: false,
     // Optional, never excluded — there is nothing here to have a reason.
     exclusionReason: null,
+    aiExclusionOrigin: null,
     matchedPhrase: null,
     possiblePence: null,
     claimablePence: null,
     fields: [
       {
         id: "items",
+        taxYear,
         questionId: questionId("additional_expenses"),
         label: "Item and work cost",
         control: "item_amount_rows",
@@ -1338,12 +1391,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           additionalItems?.kind === "additional_expenses"
             ? {
                 kind: "items",
-                // `Answer` stores `workPence`; the card renders `pence`. Mapped
-                // rather than spread, so the two shapes cannot silently merge.
-                items: additionalItems.items.map((i) => ({
-                  label: i.label,
-                  pence: i.workPence,
-                })),
+                items: additionalItems.items.map((item) => ({ ...item })),
               }
             : null,
         // Case-level (no merchant group), so never subject to the scope filter.
@@ -1395,11 +1443,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     lines: [],
   });
 
-  const draftTotalPence = cards.reduce(
-    (sum, c) =>
-      sum + (c.status === "ready_for_draft" ? (c.claimablePence ?? 0) : 0),
-    0,
-  );
+  const draftTotalPence =
+    manualCostTotal(manualCosts) +
+    cards.reduce(
+      (sum, c) =>
+        sum + (c.status === "ready_for_draft" ? (c.claimablePence ?? 0) : 0),
+      0,
+    );
   const heldTotalPence = cards.reduce(
     (sum, c) =>
       sum +
@@ -1429,6 +1479,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
     isSpecimen: input.isSpecimen ?? false,
     cards,
+    manualCosts,
     draftTotalPence,
     heldTotalPence,
     hasUnquantifiedHold,

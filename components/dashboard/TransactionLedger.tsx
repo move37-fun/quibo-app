@@ -8,6 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -135,6 +139,7 @@ export function TransactionLedger({
   initialFilter,
   ownership,
   ownerCardId,
+  merchantTable,
   onSave,
   onSaved,
   onUnsettledChange,
@@ -168,7 +173,9 @@ export function TransactionLedger({
    * resolves to nothing is worse than none (see `StatementCell` below).
    */
   ownerCardId?: string;
-  /** Test seam. Production callers leave this alone — see the module doc. */
+  /** Use the reference's six-column table inside a merchant disclosure. */
+  merchantTable?: { name: string; counted: boolean };
+  /** Test and development-preview seam. Production callers use the API. */
   onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
   /** Called after a deferred write lands, so figure summaries can recompute. */
   onSaved?: () => void;
@@ -542,7 +549,7 @@ export function TransactionLedger({
   };
 
   return (
-    <div>
+    <div className={merchantTable ? "mt-3" : undefined}>
       {/* ⚠️ AN UNDO BAR, NEVER A CONFIRM DIALOG. A dialog asks a subbie to
           commit before they can see what the change did; the bar lets the row
           change at once and offers a way back. It sits ABOVE the list so it is
@@ -669,100 +676,190 @@ export function TransactionLedger({
           ) : null}
         </div>
       ) : null}
-      <ul data-slot="transaction-ledger" className="text-sm">
-        {visibleRows.map((row) => (
-          <li
-            key={row.lineKey}
-            data-testid="ledger-row"
-            className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
-          >
-            {/* One checkbox per correctable row, feeding the "Set all" bar
-                above — never rendered for a row `notEditableReason` has
-                already declined, so a batch can never gather a line the route
-                would refuse (see the module doc's C2 note). */}
-            {editable && row.notEditableReason === null ? (
-              // No paired `<Label>`: the row's own description is already the
-              // accessible name via `aria-label`, and the visible text beside
-              // it is the payment itself, which must stay clickable as a
-              // disclosure rather than toggling the selection.
-              <Checkbox
-                data-testid={`ledger-select-${row.lineKey}`}
-                aria-label={`Select ${row.description}`}
-                checked={selected.has(row.lineKey)}
-                onCheckedChange={() => toggleSelected(row.lineKey)}
-                className="mt-1.5 shrink-0"
-              />
-            ) : null}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
-              `GroupLines`: five-plus columns do not fit a phone, and without
-              both the description is the only flexible column, so it absorbs
-              every pixel the others do not want and wraps character by
-              character into a ribbon (Gabriel, 10 Sep 2026). */}
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="text-muted-foreground">{row.date}</span>
-                {/* Raw bank narrative, rendered as text, never as markup.
-                `break-words` lets a long narrative wrap onto a second line
-                rather than being truncated with no way to read the tail;
-                `title` covers the pointer-device hover case. */}
+      {merchantTable ? (
+        <ExpenseTable caption={`Payments from ${merchantTable.name}`}>
+          {visibleRows.map((row) => (
+            <ExpenseTableRow
+              key={row.lineKey}
+              testId="ledger-row"
+              date={row.date}
+              amountPence={row.amountPence}
+              countedPence={
+                merchantTable.counted && row.category !== null
+                  ? Math.round((row.amountPence * row.workUsePercent) / 100)
+                  : 0
+              }
+              selection={
+                merchantTable && row.notEditableReason !== null ? (
+                  <Checkbox
+                    aria-label={`${row.description}, ${merchantTable.counted && row.category !== null && row.workUsePercent > 0 ? "counted" : "not counted"} as a work payment`}
+                    checked={
+                      merchantTable.counted &&
+                      row.category !== null &&
+                      row.workUsePercent > 0
+                    }
+                    disabled
+                  />
+                ) : editable && row.notEditableReason === null ? (
+                  <Checkbox
+                    data-testid={`ledger-select-${row.lineKey}`}
+                    aria-label={`Select ${row.description}`}
+                    checked={selected.has(row.lineKey)}
+                    onCheckedChange={() => toggleSelected(row.lineKey)}
+                  />
+                ) : null
+              }
+              description={
                 <span
                   data-testid="ledger-row-description"
-                  className="min-w-[12rem] flex-1 break-words"
                   title={row.description}
                 >
                   {row.description}
                 </span>
-                <span className="tabular-nums">
-                  {formatPence(row.amountPence)}
-                </span>
-                <span
-                  data-testid="ledger-row-category"
-                  className="shrink-0 text-muted-foreground"
-                >
-                  {row.category === null
-                    ? "Not yet classified"
-                    : (expenseCategoryById(row.category)?.label ??
-                      "Not yet classified")}
-                </span>
+              }
+              descriptionDetail={
+                // The merchant's category and answer are already above this
+                // table. A group-level refusal on every payment makes this
+                // read-only path look unlike the selectable payment tables.
+                merchantTable &&
+                row.notEditableReason === "decided_as_a_whole" ? null : (
+                  <div className="space-y-1 text-muted-foreground text-xs">
+                    <span data-testid="ledger-row-category" className="block">
+                      {row.category === null
+                        ? "Not yet classified"
+                        : (expenseCategoryById(row.category)?.label ??
+                          "Not yet classified")}
+                    </span>
+                    <span className="block">{provenanceLabel(row.source)}</span>
+                    {row.workUsePercent !== 100 ? (
+                      <span className="block">
+                        {row.workUsePercent}% for work
+                      </span>
+                    ) : null}
+                    <EditCell
+                      key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                      row={row}
+                      editable={editable}
+                      onSave={save}
+                      onApplyToMerchant={
+                        (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                          ? applyToMerchant
+                          : undefined
+                      }
+                      merchantPaymentCount={
+                        correctableByMerchant.get(row.merchantKey) ?? 0
+                      }
+                      ownerCardId={ownerCardId}
+                    />
+                  </div>
+                )
+              }
+              source={
                 <StatementCell
                   fileIndex={row.sourceFileIndex}
                   sourceBatchId={row.sourceBatchId}
                 />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-                <span>{provenanceLabel(row.source)}</span>
-                {/* Only shown away from 100%: "100% for work" explains nothing and
+              }
+            />
+          ))}
+        </ExpenseTable>
+      ) : (
+        <ul data-slot="transaction-ledger" className="text-sm">
+          {visibleRows.map((row) => (
+            <li
+              key={row.lineKey}
+              data-testid="ledger-row"
+              className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
+            >
+              {/* One checkbox per correctable row, feeding the "Set all" bar
+                above — never rendered for a row `notEditableReason` has
+                already declined, so a batch can never gather a line the route
+                would refuse (see the module doc's C2 note). */}
+              {editable && row.notEditableReason === null ? (
+                // No paired `<Label>`: the row's own description is already the
+                // accessible name via `aria-label`, and the visible text beside
+                // it is the payment itself, which must stay clickable as a
+                // disclosure rather than toggling the selection.
+                <Checkbox
+                  data-testid={`ledger-select-${row.lineKey}`}
+                  aria-label={`Select ${row.description}`}
+                  checked={selected.has(row.lineKey)}
+                  onCheckedChange={() => toggleSelected(row.lineKey)}
+                  className="mt-1.5 shrink-0"
+                />
+              ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
+              `GroupLines`: five-plus columns do not fit a phone, and without
+              both the description is the only flexible column, so it absorbs
+              every pixel the others do not want and wraps character by
+              character into a ribbon (Gabriel, 10 Sep 2026). */}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className="text-muted-foreground">{row.date}</span>
+                  {/* Raw bank narrative, rendered as text, never as markup.
+                `break-words` lets a long narrative wrap onto a second line
+                rather than being truncated with no way to read the tail;
+                `title` covers the pointer-device hover case. */}
+                  <span
+                    data-testid="ledger-row-description"
+                    className="min-w-[12rem] flex-1 break-words"
+                    title={row.description}
+                  >
+                    {row.description}
+                  </span>
+                  <span className="tabular-nums">
+                    {formatPence(row.amountPence)}
+                  </span>
+                  <span
+                    data-testid="ledger-row-category"
+                    className="shrink-0 text-muted-foreground"
+                  >
+                    {row.category === null
+                      ? "Not yet classified"
+                      : (expenseCategoryById(row.category)?.label ??
+                        "Not yet classified")}
+                  </span>
+                  <StatementCell
+                    fileIndex={row.sourceFileIndex}
+                    sourceBatchId={row.sourceBatchId}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                  <span>{provenanceLabel(row.source)}</span>
+                  {/* Only shown away from 100%: "100% for work" explains nothing and
+
                 is noise on every single row, since 100 is the default. */}
-                {row.workUsePercent !== 100 ? (
-                  <span>{row.workUsePercent}% for work</span>
-                ) : null}
-                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key,
+                  {row.workUsePercent !== 100 ? (
+                    <span>{row.workUsePercent}% for work</span>
+                  ) : null}
+                  {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key,
                   and MORE load-bearing now the controls never close.
                   `EditCell` seeds its draft from the row once, so without this
                   a row corrected by an "Apply to all" on a sibling, or put
                   back by Undo, would keep showing the draft it was seeded with
                   and disagree with the value printed beside it. Remounting on
                   a value change reseeds from what the row actually says. */}
-                <EditCell
-                  key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
-                  row={row}
-                  editable={editable}
-                  onSave={save}
-                  onApplyToMerchant={
-                    (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
-                      ? applyToMerchant
-                      : undefined
-                  }
-                  merchantPaymentCount={
-                    correctableByMerchant.get(row.merchantKey) ?? 0
-                  }
-                  ownerCardId={ownerCardId}
-                />
+                  <EditCell
+                    key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                    row={row}
+                    editable={editable}
+                    onSave={save}
+                    onApplyToMerchant={
+                      (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                        ? applyToMerchant
+                        : undefined
+                    }
+                    merchantPaymentCount={
+                      correctableByMerchant.get(row.merchantKey) ?? 0
+                    }
+                    ownerCardId={ownerCardId}
+                  />
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -1141,6 +1238,8 @@ function StatementCell({
         variant="subtle-link"
         size="xs"
         disabled={opening}
+        title={name ?? undefined}
+        className="max-w-full justify-start overflow-hidden"
         // The visible label is the file name, which says WHICH document but
         // not that pressing it opens one. The accessible name says both.
         aria-label={name ? `Open ${name}` : undefined}
@@ -1158,7 +1257,9 @@ function StatementCell({
             .finally(() => setOpening(false));
         }}
       >
-        {opening ? "Opening…" : (name ?? "Statement")}
+        <span className="block min-w-0 truncate font-mono underline decoration-solid underline-offset-2">
+          {opening ? "Opening…" : (name ?? "Statement")}
+        </span>
       </Button>
       {error ? (
         <span className="mt-0.5 block text-destructive text-xs">{error}</span>

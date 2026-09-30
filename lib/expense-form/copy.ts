@@ -39,31 +39,16 @@ export const FORM_COPY = {
   // comment argues against elsewhere on this regulated screen. See that
   // component's doc for why this carries no digit.
   allAnswered: "All answered",
-  // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
-  // is RECORD-ONLY in this release: the items are stored on the case and read by
-  // a human, and nothing wires them into `lib/recompute` — a free-text,
-  // customer-declared cost with no evidence and no categorisation is an
-  // allowability question for the accountant, and we do not have his sign-off.
-  // So the wording must not imply the amount is included. A card that collects a
-  // claim and silently drops it is worse than no card; if this is ever wired into
-  // a figure, this sentence changes in the same commit.
+  // Gabriel's approved HTML includes a saved, categorised work amount in the
+  // figure immediately. The amount is the customer's declared work share.
   anythingElseHelp:
-    "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
+    "Add a work cost missing from these statements. Once saved, it counts in your work-cost total. Leave this blank if there's nothing else.",
+  manualVanCorrection:
+    "Your added Van costs no longer match your saved vehicle and method answers. In Anything else?, remove those costs together, then check your vehicle answers before continuing.",
   addAnother: "+ Add another cost",
-  /**
-   * What qualifies as a work food cost, shown on the Food group's tooltip and
-   * again inside the panel where the payments are actually ticked.
-   *
-   * ⚠️ ONE CONSTANT, TWO SURFACES, DELIBERATELY. The two used to be separate
-   * literals in `CategoryCardGroup`, which is the drift this object's own
-   * `allAnswered` comment argues against: subsistence is the grey area Aaron
-   * flagged, so the sentence a subbie reads before opening the group and the
-   * one they read while selecting payments must not be able to disagree.
-   * The panel adds the instruction; the qualification itself stays here.
-   */
+  /** Subsistence guidance shown in the Food group's info popover. */
   foodQualifies:
     "Meals while working away from your normal area may qualify. Regular lunches and household shopping do not.",
-  foodSelectHint: "Select each eligible payment.",
   /**
    * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
    * cards by category rather than by status (`ExpenseFormPage`), which deleted
@@ -198,8 +183,6 @@ export const FORM_COPY = {
     "You told us what this payment really was. If that's not right, change it here, including putting it back to “not for the business”.",
   personalWarning:
     "This looked like personal or household spending, so we left it out.",
-  cashWithdrawalPointer:
-    "We've asked about this below, where you can tell us what the cash was spent on.",
   // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
   // `needs_answer` never meant "there is a control here". A card can be badged
   // "Needs your answer" and counted in "{n} questions still to answer — they're
@@ -282,28 +265,25 @@ export function vehicleCardTitle(kind: VehicleKind | null): string {
 }
 
 /**
- * Option values are Rich's reference code's (`not_sure`); the labels are his
- * demo's. His demo used `unknown` where the code used `not_sure` — the code is
- * the machine contract, so `not_sure` wins.
+ * The generic all/some/none labels and count match Rich's approved HTML.
+ * Stored values stay the same; distinct category questions keep their own
+ * answer shapes. The vehicle-arrangement fallback still has its own wording.
  */
 export const CHOICE_OPTIONS = {
   toolsBusinessUse: [
-    { value: "all", label: "All for work" },
-    { value: "some", label: "Some for work" },
-    { value: "none", label: "None for work" },
-    { value: "not_sure", label: "Not sure" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   qualifyingClothing: [
-    { value: "all", label: "All of them" },
-    { value: "some", label: "Some of them" },
-    { value: "none", label: "None of them" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   accountancyService: [
-    { value: "business_accounts", label: "Business accounts / bookkeeping" },
-    { value: "personal_tax_return", label: "Personal tax return" },
-    { value: "both", label: "Both" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "business_accounts", label: "All work" },
+    { value: "both", label: "Some work" },
+    { value: "personal_tax_return", label: "All personal" },
   ],
   /**
    * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
@@ -335,22 +315,15 @@ export const CHOICE_OPTIONS = {
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
-    { value: "not_sure", label: "Not sure yet" },
   ],
   paymentWorkUse: [
     { value: "yes", label: "Yes, some were for work" },
     { value: "no", label: "No, none were for work" },
   ],
-  /**
-   * The phone card's confirmation. Two states only, plus "not sure": the work
-   * SHARE is asked by the percentage field beside it, so there is no "some"
-   * here to duplicate it — unlike tools or clothing, where "some" is what
-   * reveals a work-amount box.
-   */
   phoneBusinessUse: [
-    { value: "yes", label: "Yes, I use this for work" },
-    { value: "no", label: "No, this is personal" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;
 

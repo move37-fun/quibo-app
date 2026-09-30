@@ -21,8 +21,16 @@ import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import type { ScopedAnswerList } from "@/lib/expense-form/answer-scope";
+import {
+  manualCostsFromAnswers,
+  manualVanEligible,
+} from "@/lib/expense-form/manual-costs";
 import { type AppliedAnswers, applyAnswers } from "@/lib/live-questions/apply";
-import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
+import {
+  type MethodLock,
+  methodsFromAnswers,
+  type Vehicle,
+} from "@/lib/live-questions/method-lock";
 import { recomputeInputFromAnswers } from "./from-answers";
 import { recompute } from "./recompute";
 import { runSecondCheck, type SecondCheckFlag } from "./second-check";
@@ -123,6 +131,17 @@ export type CaseFigureOutcome =
  * caller may want to say what is still open) and no result at all.
  */
 export function caseFigureFrom(input: CaseFigureInput): CaseFigureOutcome {
+  if (
+    manualCostsFromAnswers(input.scopedAnswers).some(
+      (item) => item.group === "van",
+    ) &&
+    !manualVanEligible(
+      input.knownVehicles,
+      methodsFromAnswers(input.scopedAnswers),
+    )
+  ) {
+    return { kind: "refused", refusal: "manual_van_cost_needs_correction" };
+  }
   const applied = applyAnswers(
     input.proposals,
     input.scopedAnswers,

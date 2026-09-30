@@ -8,8 +8,8 @@
  * cannot become the place a batch collapses back into one row.
  *
  * ⚠️ THE ONE EXCEPTION, AND IT IS NOT A BATCH ENDPOINT: `body.answers` takes a
- * two-element confirm+amount pair for ONE merchant group, so "Some for work"
- * lands atomically — see `parseAnswerPair` for why splitting it into two
+ * two-element confirm+amount or phone-share pair for ONE merchant group, so
+ * "Some work" lands atomically — see `parseAnswerPair` for why splitting it into two
  * requests over-claims in one order and is refused in the other. Every other
  * control on the page keeps using the single `body.answer` shape, unchanged.
  *
@@ -68,9 +68,13 @@ import {
   groupScopedMerchantKey,
   splitByScope,
 } from "@/lib/expense-form/answer-scope";
-import { buildExpenseForm } from "@/lib/expense-form/build";
+import {
+  buildExpenseForm,
+  canPostGroupWorkAmount,
+} from "@/lib/expense-form/build";
 import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { validateManualCostAnswer } from "@/lib/expense-form/manual-costs";
 import {
   asWorkUsePercent,
   privateUsePercentFromWorkUse,
@@ -102,6 +106,7 @@ import {
 import {
   isVehicleKind,
   lockFromAnswer,
+  methodsFromAnswers,
   type Vehicle,
   type VehicleKind,
 } from "@/lib/live-questions/method-lock";
@@ -238,7 +243,17 @@ function isValidAnswer(value: unknown): value is Answer {
       return false;
     case "confirm_batch":
     case "confirm_group":
-      return typeof v.accepted === "boolean" && isValidCategory(v.category);
+      return (
+        typeof v.accepted === "boolean" &&
+        isValidCategory(v.category) &&
+        (v.reviewGroup === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            (v.reviewGroup === "food" ||
+              v.reviewGroup === "travel_and_accommodation"))) &&
+        (v.paymentsConfirmed === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            typeof v.paymentsConfirmed === "boolean"))
+      );
     case "place_unknown":
       return isValidCategory(v.category);
     // `null` means "not a business cost" here, not "no override" — see the
@@ -368,8 +383,8 @@ function isValidAnswer(value: unknown): value is Answer {
       return (
         isNonEmptyString(v.merchantKey) && isNonNegativeInteger(v.workPence)
       );
-    // An EMPTY array is valid and is how the card is closed. Each row needs a
-    // non-blank label and whole pence — item and work cost are enough to save.
+    // An EMPTY array is valid and is how the card is closed. The full list is
+    // checked against the case tax year and vehicle method after ownership.
     case "additional_expenses":
       return (
         Array.isArray(v.items) &&
@@ -377,9 +392,11 @@ function isValidAnswer(value: unknown): value is Answer {
           (row: unknown) =>
             typeof row === "object" &&
             row !== null &&
+            typeof (row as Record<string, unknown>).id === "string" &&
             isNonEmptyString((row as Record<string, unknown>).label) &&
-            ((row as Record<string, unknown>).label as string).trim().length >
-              0 &&
+            typeof (row as Record<string, unknown>).group === "string" &&
+            typeof (row as Record<string, unknown>).category === "string" &&
+            typeof (row as Record<string, unknown>).month === "string" &&
             isNonNegativeInteger((row as Record<string, unknown>).workPence),
         )
       );
@@ -396,8 +413,8 @@ function isValidAnswer(value: unknown): value is Answer {
 }
 
 /**
- * THE ONE BATCH THIS ROUTE ACCEPTS: a merchant group's confirmation and its
- * work amount, for the SAME merchant, in that order. Anything else in
+ * THE ONE BATCH SHAPE THIS ROUTE ACCEPTS: a merchant group's confirmation and
+ * its work amount or phone work share, for the SAME merchant, in that order. Anything else in
  * `body.answers` is null here, which the caller turns into a 400.
  *
  * ⚠️ NARROW ON PURPOSE — NOT a general batch endpoint, and it must not grow
@@ -424,10 +441,19 @@ function isValidAnswer(value: unknown): value is Answer {
 function parseAnswerPair(value: unknown): readonly [Answer, Answer] | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [confirm, amount] = value;
-  if (!isValidAnswer(confirm) || !isValidAnswer(amount)) return null;
+  if (!isValidAnswer(confirm)) return null;
   if (confirm.kind !== "confirm_batch" && confirm.kind !== "confirm_group") {
     return null;
   }
+  if (isValidWorkUseDraft(amount) && amount.kind === "apportionment_work_use") {
+    if (!confirm.accepted || confirm.category !== "phone_and_internet")
+      return null;
+    if (!confirm.questionId.endsWith(`:${amount.merchantKey}`)) return null;
+    if (amount.questionId !== `apportionment:${amount.merchantKey}`)
+      return null;
+    return [confirm, answerFromWorkUseDraft(amount)];
+  }
+  if (!isValidAnswer(amount)) return null;
   if (amount.kind !== "group_work_amount") return null;
   // Same merchant, or the pair is not a pair. `questionId` is
   // `${kind}:${merchantKey}` (lib/live-questions/types.ts), so the
@@ -599,10 +625,9 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * the older per-vehicle QuestionRunner kinds (`motor_method`,
  * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
  * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
- * plus `place_unknown`, `cash_withdrawal` and `personal_spend` — these last
- * three are themselves the group's OWN rescue/confirm answer, not a field a
- * PRIOR one reveals, so they must stay answerable regardless of what a card
- * currently renders. Both cases are handled the same way by the caller:
+ * plus the group's OWN rescue/confirm answers, where a card may be absent or
+ * rebuilt after the answer was posted. These must stay answerable regardless
+ * of what a prior field revealed. Both cases are handled the same way by the caller:
  * allow rather than refuse, since refusing here would 400 a legitimate
  * answer this form was never built to gate.
  *
@@ -848,6 +873,7 @@ function answerScope(
   askable: (questionId: string) => boolean,
   proposals: readonly Proposal[],
   answer: Answer,
+  fullWorkCorrection: "none" | "paired" | "restoring" = "none",
 ): { ok: true; scope: AnswerScopeStamp | null } | { ok: false } {
   if (CASE_LEVEL_ANSWER_KINDS.has(answer.kind)) {
     // No group to be scoped to — null correctly means "scope unknown", per
@@ -878,6 +904,19 @@ function answerScope(
       merchantKey !== null
         ? (form.cards.find((c) => c.id === merchantKey) ?? null)
         : null;
+    // After All personal, old line exclusions can temporarily make the
+    // just-accepted group look excluded during this pre-save rebuild. Its
+    // ordinary fields disappear, but a paired full-amount correction must be
+    // allowed so the old partial amount can be replaced atomically.
+    if (
+      fullWorkCorrection === "restoring" &&
+      answer.kind === "group_work_amount" &&
+      card !== null &&
+      canPostGroupWorkAmount(card.presentationCategory) &&
+      answer.workPence === card.statementTotalPence
+    ) {
+      return { ok: true, scope: groupScope };
+    }
     if (card !== null && !askable(answer.questionId)) {
       return { ok: false };
     }
@@ -905,7 +944,15 @@ function answerScope(
   const visible = visibleCardFields(card.fields, priorFromCard(card)).some(
     (f) => f.id === field.id,
   );
-  if (!visible) return { ok: false };
+  if (
+    !visible &&
+    !(
+      fullWorkCorrection !== "none" &&
+      answer.kind === "group_work_amount" &&
+      answer.workPence === card.statementTotalPence
+    )
+  )
+    return { ok: false };
 
   // A work part cannot exceed what was actually spent — otherwise the stored
   // claim would not match the answer the subbie gave. `isValidAnswer` cannot
@@ -1346,6 +1393,37 @@ export async function POST(request: Request) {
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
+  const previousAnswersById = new Map<string, Answer>(
+    storedAnswers.map((answer) => [answer.questionId, answer]),
+  );
+  // A merchant-wide personal answer replaces payment-level choices. Its
+  // reversal must do the same, including for both passes of an answer pair.
+  const resetLineDecisionsFor = new Set<string>();
+  for (const answer of answers) {
+    if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+      continue;
+    const previous = previousAnswersById.get(answer.questionId);
+    const wasPersonal =
+      (previous?.kind === "confirm_batch" ||
+        previous?.kind === "confirm_group") &&
+      !previous.accepted;
+    if (answer.accepted && !wasPersonal) continue;
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    if (merchantKey !== null) resetLineDecisionsFor.add(merchantKey);
+  }
+  for (const answer of answers) {
+    if (
+      answer.kind === "additional_expenses" &&
+      !validateManualCostAnswer(
+        answer,
+        taxYear,
+        ownedVehicles,
+        methodsFromAnswers(storedAnswers),
+      )
+    ) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+  }
   const proposalsResult = await loadCaseProposals(leadId, {
     allowIncompleteForQuestions: true,
   });
@@ -1434,7 +1512,24 @@ export async function POST(request: Request) {
   // total from a customer who declared part of it.
   const saveInputs: SaveAnswerInput[] = [];
   for (const answer of answers) {
-    const answerability = answerScope(form, askableQuestion, proposals, answer);
+    const pairedFullWorkCorrection =
+      answerPair !== null &&
+      answer === answerPair[1] &&
+      answer.kind === "group_work_amount" &&
+      (answerPair[0].kind === "confirm_batch" ||
+        answerPair[0].kind === "confirm_group") &&
+      answerPair[0].accepted;
+    const answerability = answerScope(
+      form,
+      askableQuestion,
+      proposals,
+      answer,
+      pairedFullWorkCorrection
+        ? resetLineDecisionsFor.has(answer.merchantKey)
+          ? "restoring"
+          : "paired"
+        : "none",
+    );
     if (!answerability.ok) {
       // ⚠️ THE SINGLE-`answer` BODY'S 400 STAYS EXACTLY
       // `{error:"not_answerable"}` — that is this route's published contract
@@ -1513,7 +1608,9 @@ export async function POST(request: Request) {
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
   );
 
-  // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
+  // ⛔ READ BEFORE WRITING. An ordinary group re-answer must not overwrite a
+  // per-line choice. An explicit All personal answer, or a return from it to
+  // work, is the exception: those choices replace the earlier line decisions.
   //
   // Re-answering a merchant's confirmation is a supported gesture
   // (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out below writes one
@@ -1557,6 +1654,28 @@ export async function POST(request: Request) {
     // disagree before that module existed.
     const decided = decidingAnswer(proposal, answersById);
     const effective = effectiveCategory(proposal.outcome, decided);
+    const previousCategory = effectiveCategory(
+      proposal.outcome,
+      decidingAnswer(proposal, previousAnswersById),
+    );
+    // A confirm+amount pair is one request. Both fan-out passes must use the
+    // new merchant category; the second must not restore a line's old one.
+    const merchantCategoryChanged =
+      effective !== previousCategory &&
+      answers.some(
+        (candidate) =>
+          (candidate.kind === "confirm_batch" ||
+            candidate.kind === "confirm_group") &&
+          groupScopedMerchantKey(candidate.questionId) === merchantKey,
+      );
+    // Reclassifying into Food or Travel starts with no payments ticked. The
+    // old category's bulk rows cannot silently become work trips or meals.
+    // Individual inclusion decisions stay editable, but old categories cannot
+    // survive a merchant-wide category change.
+    const movedToPaymentSelection =
+      merchantCategoryChanged &&
+      effective === "travel_and_subsistence" &&
+      previousCategory !== "travel_and_subsistence";
     // Named directly off THIS answer's own kind and value — never
     // re-derived from `apply.ts`'s downstream double-claim refusals (the
     // mileage lock, the use-of-home flat rate), which need vehicle/lock
@@ -1571,7 +1690,8 @@ export async function POST(request: Request) {
         : answer.kind === "deny_list_correction" && answer.category === null
           ? "never_allowable"
           : null;
-    const category = exclusionReason ? null : effective;
+    const category =
+      exclusionReason || movedToPaymentSelection ? null : effective;
     // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
     // why `apportionment` must be inverted (private use stored, work use
     // wanted) and `group_work_amount` must NOT be (already a work figure).
@@ -1623,17 +1743,31 @@ export async function POST(request: Request) {
       // group's share is the narrower statement and must survive: a subbie who
       // said one payment was 40% work keeps 40 when the group answer says 60.
       // Only a row ABOVE it moves, which is the stale direction.
-      if (existing?.decidedBy === "line") {
-        const capped = Math.min(existing.workUsePercent, workUsePercent);
+      if (
+        existing?.decidedBy === "line" &&
+        !resetLineDecisionsFor.has(merchantKey)
+      ) {
+        const capped = movedToPaymentSelection
+          ? 100
+          : Math.min(existing.workUsePercent, workUsePercent);
+        const lineCategory = movedToPaymentSelection
+          ? null
+          : merchantCategoryChanged && existing.category !== null
+            ? effective
+            : existing.category;
         // Nothing to say: the group answer does not reduce this line. Skipping
         // keeps a re-answer over an untouched group a genuine no-op rather than
         // appending a row per line per answer to an append-only table.
-        if (capped === existing.workUsePercent) continue;
+        if (
+          capped === existing.workUsePercent &&
+          lineCategory === existing.category
+        )
+          continue;
         dispositionInputs.push({
           ...base,
-          // ⛔ THEIRS, BOTH OF THEM. Only the share moves.
-          category: existing.category,
-          exclusionReason: existing.exclusionReason,
+          category: lineCategory,
+          exclusionReason:
+            lineCategory === null ? existing.exclusionReason : null,
           workUsePercent: capped,
           // ⚠️ `"line"`, NOT `"bulk"`, AND THE CHOICE IS THE CATEGORY'S. This
           // row still carries a category the customer picked payment by

@@ -40,7 +40,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "28 August 2026";
+const LAST_UPDATED = "29 September 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
