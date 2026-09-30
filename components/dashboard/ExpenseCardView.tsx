@@ -2847,16 +2847,17 @@ export function ExpenseCardView({
         </div>
         {compact && paymentCount > 0 ? (
           <>
-            {/* Keep answers visible; this shadcn trigger controls only the
-                payment list immediately below it. */}
+            {/* Keep answers visible and the button text short; its accessible
+                name includes the merchant when heard outside the card. */}
             <CollapsibleTrigger
               render={<Button variant="outline" size="lg" />}
               className="group h-auto min-h-9 w-full justify-between py-2 text-left whitespace-normal"
               data-merchant-trigger={card.id}
+              aria-label={`${paymentDisclosureOpen ? "Hide" : "View"} ${paymentCount} payment${paymentCount === 1 ? "" : "s"} from ${merchantName}`}
             >
               <span>
                 {paymentDisclosureOpen ? "Hide" : "View"} {paymentCount} payment
-                {paymentCount === 1 ? "" : "s"} from {merchantName}
+                {paymentCount === 1 ? "" : "s"}
               </span>
               <ChevronDown
                 aria-hidden

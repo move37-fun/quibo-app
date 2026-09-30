@@ -280,6 +280,7 @@ describe("CategoryCardGroup", () => {
     const payments = screen.getByRole("button", {
       name: "View 1 payment from TRAVIS PERKINS",
     });
+    expect(payments.textContent).toBe("View 1 payment");
     const merchantHeader = document.querySelector(
       '[data-merchant-focus="travis-perkins"]',
     );
@@ -321,7 +322,8 @@ describe("CategoryCardGroup", () => {
 
     await userEvent.click(payments);
     expect(payments.getAttribute("aria-expanded")).toBe("true");
-    expect(payments.textContent).toContain(
+    expect(payments.textContent).toBe("Hide 1 payment");
+    expect(payments.getAttribute("aria-label")).toBe(
       "Hide 1 payment from TRAVIS PERKINS",
     );
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
@@ -331,9 +333,7 @@ describe("CategoryCardGroup", () => {
     ).toBeNull();
 
     await userEvent.click(payments);
-    expect(payments.textContent).toContain(
-      "View 1 payment from TRAVIS PERKINS",
-    );
+    expect(payments.textContent).toBe("View 1 payment");
     expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     expect(screen.queryByTestId("ledger-row")).toBeNull();
   });
