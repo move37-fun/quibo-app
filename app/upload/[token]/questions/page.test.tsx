@@ -354,6 +354,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       batchId: "batch-1",
       fileNames: ["march.pdf"],
       fileFamilies: ["bank"],
+      coverageFiles: [],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -395,6 +396,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       batchId: "batch-1",
       fileNames: ["march.pdf"],
       fileFamilies: ["bank"],
+      coverageFiles: [],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -718,6 +720,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       batchId: "batch-1",
       fileNames: ["march.pdf"],
       fileFamilies: ["bank"],
+      coverageFiles: [],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -750,6 +753,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       batchId: "batch-1",
       fileNames: ["march.pdf"],
       fileFamilies: ["bank"],
+      coverageFiles: [],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });
@@ -792,6 +796,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       batchId: "batch-1",
       fileNames: ["march.pdf"],
       fileFamilies: ["bank"],
+      coverageFiles: [],
       fileCount: 6,
       uploadedAt: "2026-09-01T10:00:00.000Z",
     });

@@ -222,6 +222,16 @@ describe("loadCaseProposals", () => {
       batchId: "batch-1",
       fileNames: ["file-0"],
       fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -453,6 +463,24 @@ describe("loadCaseProposals", () => {
       batchId: "batch-1",
       fileNames: ["file-0", "file-1"],
       fileFamilies: [null, null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+        {
+          name: "file-1",
+          family: "credit_card",
+          state: "unreadable",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 1 },
+        },
+      ],
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Carried straight off the verdict, never re-derived — see the module
@@ -700,6 +728,16 @@ describe("loadCaseProposals", () => {
       batchId: "batch-1",
       fileNames: ["file-0"],
       fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Nothing was blocked in this fixture — `readyVerdict`'s default.
@@ -861,7 +899,14 @@ describe("loadCaseProposals", () => {
         attempted: true,
       });
 
-      await loadCaseProposals("lead-1");
+      const result = await loadCaseProposals("lead-1");
+      expect(result.kind).toBe("ready");
+      if (result.kind === "ready") {
+        expect(result.coverageFiles.map((file) => file.address)).toEqual([
+          { kind: "batch_index", groupId: "b2", index: 0 },
+          { kind: "batch_index", groupId: "b1", index: 0 },
+        ]);
+      }
 
       // BOTH batches were read — the whole point of this task: a subbie who
       // sent two accounts must have both looked at, not just the newest.

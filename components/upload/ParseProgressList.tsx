@@ -1756,9 +1756,18 @@ export function ParseProgressList(
           `DocumentFamilyGroups`. */}
       {taxYear && (
         <StatementCoverage
-          files={progress.files}
+          files={progress.files.map((file) => ({
+            name: file.name,
+            family: file.family,
+            state: file.state,
+            periodStart: file.periodStart,
+            periodEnd: file.periodEnd,
+            address: file.fileRef
+              ? { kind: "token_ref" as const, fileRef: file.fileRef }
+              : null,
+          }))}
           taxYear={taxYear}
-          token={props.token}
+          ownership={{ kind: "token", token: props.token }}
         />
       )}
 

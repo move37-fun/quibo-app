@@ -661,6 +661,16 @@ describe("/dashboard/questions", () => {
   it("asks a real per-merchant question when proposals are ready", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [
+        {
+          name: "bank.pdf",
+          family: "bank",
+          state: "read",
+          periodStart: "2025-04-06",
+          periodEnd: "2025-05-05",
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -672,6 +682,12 @@ describe("/dashboard/questions", () => {
     // A real card for the merchant group, keyed on its merchantKey — the
     // card-based page's equivalent of the old per-merchant Question.
     expect(screen.getByText("screwfix")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Statement coverage for/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /April bank statements: covered/ }),
+    ).toBeTruthy();
     // Plus the "Anything else?" card, always present.
     expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
@@ -686,6 +702,7 @@ describe("/dashboard/questions", () => {
   it("tells the subbie a document family was blocked, on the same screen that asks them to confirm figures", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [{ source: "credit_card", reason: "unreadable" }],
@@ -701,7 +718,7 @@ describe("/dashboard/questions", () => {
     expect(
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
-    expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    expect(screen.getByText(/^We could not use your credit card statements/i)).toBeTruthy();
     // Links back to the overview, where the re-upload form lives.
     expect(
       screen.getByRole("link", { name: /send them to us again/i }),
@@ -711,6 +728,7 @@ describe("/dashboard/questions", () => {
   it("renders no blocked-documents notice when nothing was blocked", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -739,6 +757,7 @@ describe("/dashboard/questions", () => {
   it("keeps a high-confidence merchant out of the runner remainder once the card's questionId matches", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: [],
       blockedFamilies: [],
@@ -765,6 +784,7 @@ describe("/dashboard/questions", () => {
     // here proposals ARE non-empty, so the notice must appear alongside them.
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [proposal],
       missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
       blockedFamilies: [],
@@ -1101,6 +1121,7 @@ describe("/dashboard/questions", () => {
 
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [],
       missingMerchantKeys: ["some-unusable-row"],
       blockedFamilies: [],
@@ -1190,6 +1211,7 @@ describe("an answer a later upload has outgrown", () => {
     listAnswers.mockResolvedValue(everythingAnswered());
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
+      coverageFiles: [],
       proposals: [widenedProposal],
       missingMerchantKeys: [],
       blockedFamilies: [],

@@ -6,6 +6,7 @@ import {
   type StatementOpener,
   StatementSourceProvider,
 } from "@/components/dashboard/StatementOpener";
+import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import type { Disposition, DispositionEdit } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
@@ -140,6 +141,36 @@ export function QuestionsPreview({
           reset them.
         </p>
       </div>
+      <StatementCoverage
+        taxYear="2025/26"
+        ownership={{ kind: "token", token: "preview-only" }}
+        files={[
+          {
+            name: "bank-April.pdf",
+            family: "bank",
+            state: "read",
+            periodStart: "2025-04-06",
+            periodEnd: "2025-05-05",
+            address: null,
+          },
+          {
+            name: "card-April.pdf",
+            family: "credit_card",
+            state: "read",
+            periodStart: "2025-04-06",
+            periodEnd: "2025-05-05",
+            address: null,
+          },
+          {
+            name: "bank-May-unreadable.pdf",
+            family: "bank",
+            state: "unreadable",
+            periodStart: null,
+            periodEnd: null,
+            address: null,
+          },
+        ]}
+      />
       <StatementSourceProvider
         opener={openSourceFile}
         fileNames={fileNames}

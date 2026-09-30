@@ -53,6 +53,7 @@ import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { VanSetup } from "@/components/upload/VanSetup";
 import { isBillingEligible } from "@/config/billing";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
@@ -501,6 +502,13 @@ export default async function QuestionsPage({
             taxYear={selectedCase.taxYear}
           />
         ) : null}
+        {loaded.kind === "ready" ? (
+          <StatementCoverage
+            files={loaded.coverageFiles}
+            taxYear={selectedCase.taxYear ?? ""}
+            ownership={sessionOwnership}
+          />
+        ) : null}
         <ExpenseFormPage
           ownership={sessionOwnership}
           form={expenseForm}
@@ -782,6 +790,13 @@ export default async function QuestionsPage({
             privateUsePercent={vanSetup.privateUsePercent}
             details={vanSetup.details}
             taxYear={selectedCase.taxYear}
+          />
+        ) : null}
+        {loaded.kind === "ready" ? (
+          <StatementCoverage
+            files={loaded.coverageFiles}
+            taxYear={selectedCase.taxYear ?? ""}
+            ownership={sessionOwnership}
           />
         ) : null}
         <ExpenseFormPage
