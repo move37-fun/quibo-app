@@ -103,10 +103,59 @@ describe("CisTaxReview — the materials declaration", () => {
     ).toBeTruthy();
     const confirm = screen.getByRole("button", { name: "Confirm CIS figures" });
     expect(confirm.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(screen.getByLabelText("Gross income (pence)"), {
-      target: { value: "500000" },
+    fireEvent.change(screen.getByLabelText("Gross income"), {
+      target: { value: "5,000.00" },
     });
     expect(confirm.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("shows pounds and pence but saves exact integer pence for every CIS figure", async () => {
+    answerDraftThenSave(
+      draft({
+        grossPence: 4_200_000,
+        deductedPence: 840_000,
+        materialsPence: 12_345,
+      }),
+    );
+    render(<CisTaxReview token="tok" />);
+
+    const gross = (await screen.findByLabelText(
+      "Gross income",
+    )) as HTMLInputElement;
+    const deducted = screen.getByLabelText("CIS deducted") as HTMLInputElement;
+    const materials = screen.getByLabelText(
+      "Materials shown",
+    ) as HTMLInputElement;
+    expect(gross.value).toBe("42,000.00");
+    expect(deducted.value).toBe("8,400.00");
+    expect(materials.value).toBe("123.45");
+
+    fireEvent.change(gross, { target: { value: "42,000.07" } });
+    fireEvent.change(deducted, { target: { value: "8,400.12" } });
+    fireEvent.change(materials, { target: { value: "123.49" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm CIS figures" }),
+    );
+
+    const save = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    expect(JSON.parse(String(save[1].body))).toMatchObject({
+      grossPence: 4_200_007,
+      deductedPence: 840_012,
+      materialsPence: 12_349,
+    });
+  });
+
+  it("does not round malformed or sub-penny input", async () => {
+    answerDraftThenSave(draft());
+    render(<CisTaxReview token="tok" />);
+    const gross = (await screen.findByLabelText(
+      "Gross income",
+    )) as HTMLInputElement;
+    const confirm = screen.getByRole("button", { name: "Confirm CIS figures" });
+    fireEvent.change(gross, { target: { value: "5,000.001" } });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(gross, { target: { value: "-5,000.00" } });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
   });
   it("starts unticked and unlocked, so nothing is claimed by default", async () => {
     answerDraftThenSave(draft());
