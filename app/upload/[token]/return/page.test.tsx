@@ -151,6 +151,9 @@ vi.mock("@/config/token-journey", async (importOriginal) => ({
     return state.stepped;
   },
 }));
+vi.mock("@/lib/billing/return-entitlement", () => ({
+  returnEntitlement: async () => ({ kind: "ready" }),
+}));
 vi.mock("@/config/paper-post", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/config/paper-post")>()),
   get PAPER_POST_FLOW_ENABLED() {
@@ -379,7 +382,7 @@ describe("/upload/[token]/return — the rail", () => {
 });
 
 describe("/upload/[token]/return — what the close renders", () => {
-  it("asks for a card, and offers no authorise control until one is saved", async () => {
+  it("asks for declaration and identity before offering a card", async () => {
     // Billing eligible with no mandate. Card first: the charge fires when they
     // authorise, so the mandate has to exist by then.
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
@@ -389,11 +392,16 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     // `findBy`, because nothing that takes money renders until the preview has
     // arrived — see `canClose` in ReturnCloseBody.
-    expect(await within(ui).findByTestId("card-form")).toBeTruthy();
+    expect(
+      await within(ui).findByRole("heading", {
+        name: /before we prepare your return/i,
+      }),
+    ).toBeTruthy();
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
   });
 
-  it("names the fee from the SAVED MANDATE, never a re-derived one", async () => {
+  it("does not take a stored-mandate fee before filing details are checked", async () => {
     // £10 on the mandate against a £2,768.20 claim, which the £49/£99 bands
     // would never produce. A re-derived price would read £99 here, and the
     // stored amount is the one `chargeFilingFee` actually bills.
@@ -405,12 +413,10 @@ describe("/upload/[token]/return — what the close renders", () => {
     state.mandate = { amountPence: 1_000 };
 
     const ui = await renderPage("tok");
-    const button = await within(ui).findByRole("button", { name: /pay/i });
-
-    expect(button.textContent).toContain("£10.00");
-    expect(ui.querySelector('[data-slot="filing-fee"]')?.textContent).toContain(
-      "£10.00",
-    );
+    await within(ui).findByRole("heading", {
+      name: /before we prepare your return/i,
+    });
+    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
     expect(ui.textContent).not.toContain("£99");
     // One price on the screen, not two: the old line must not come back beside
     // the priced button.
@@ -428,7 +434,9 @@ describe("/upload/[token]/return — what the close renders", () => {
     const ui = await renderPage("tok");
     // Waited for, so the absence below is a real absence rather than a screen
     // that had not rendered its money controls yet.
-    await within(ui).findByRole("button", { name: /authorise/i });
+    await within(ui).findByRole("heading", {
+      name: /before we prepare your return/i,
+    });
 
     expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
     expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
@@ -444,7 +452,11 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     const ui = await renderPage("tok");
 
-    expect(ui.querySelector('[data-slot="authorised-notice"]')).not.toBeNull();
+    expect(
+      within(ui).getByRole("heading", {
+        name: /before we prepare your return/i,
+      }),
+    ).toBeTruthy();
     expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
     expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
@@ -497,7 +509,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeNull();
   });
 
-  it("shows neither the declaration nor the identity form until they authorise", async () => {
+  it("shows the declaration before authorization and asks for identity after it", async () => {
     // Nothing declared and nothing authorised: both must be absent, and the
     // gate's absence here is the AUTHORISATION's doing — `declarationCount` is
     // zero, so nothing else could be hiding it.
@@ -506,13 +518,15 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     const ui = await renderPage("tok");
     // Waited for, so these are real absences and not an unpainted screen.
-    await within(ui).findByRole("button", { name: /authorise|pay/i });
+    await within(ui).findByRole("heading", {
+      name: /before we prepare your return/i,
+    });
 
     expect(
       within(ui).queryByRole("heading", {
         name: /before we prepare your return/i,
       }),
-    ).toBeNull();
+    ).toBeTruthy();
     expect(
       within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
         selector: "label",
@@ -520,20 +534,22 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeNull();
   });
 
-  it("does not mount the identity form on a declaration alone", async () => {
+  it("mounts the identity form on a recorded declaration before payment", async () => {
     // A declaration on record is not a payment. The two gates hold
     // independently, so a subbie who declared earlier cannot skip authorising.
     state.authorization = null;
     state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
 
     const ui = await renderPage("tok");
-    await within(ui).findByRole("button", { name: /authorise|pay/i });
+    await within(ui).findByText("Unique Taxpayer Reference (UTR)", {
+      selector: "label",
+    });
 
     expect(
       within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
         selector: "label",
       }),
-    ).toBeNull();
+    ).toBeTruthy();
   });
 
   it("does not price a lead whose figure is not finished", async () => {
@@ -588,8 +604,12 @@ describe("/upload/[token]/return — the states with no figure", () => {
     const ui = await renderPage("tok");
 
     expect(redirectMock).not.toHaveBeenCalled();
-    const contact = within(ui).getByRole("link", { name: /get in touch/i });
-    expect(contact.getAttribute("href")).toBe("/contact");
+    const guidance = within(ui).getByRole("link", {
+      name: /see hmrc filing guidance/i,
+    });
+    expect(guidance.getAttribute("href")).toBe(
+      "https://www.gov.uk/self-assessment-tax-returns",
+    );
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 });

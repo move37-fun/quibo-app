@@ -126,6 +126,8 @@ export interface FillPdfOptions {
    * here: an option is something a caller can pass `false` to.
    */
   coverVariant?: "standard" | "preview";
+  /** Additional customer record pages after the official return. */
+  calculationLines?: readonly string[];
 }
 
 /** Cover-sheet body text metrics — shared by the drawing code and the fit assertion. */
@@ -751,6 +753,33 @@ export async function fillPreparedReturnPdf(
       ? [sa100Bytes, sa103sBytes, sa110Bytes]
       : [sa100Bytes, sa103sBytes],
   );
+  if (options.calculationLines?.length) {
+    let page = combined.addPage({ size: "a4" });
+    let y = page.height - 52;
+    page.drawText("Calculation and answers record - keep this section", {
+      x: 46,
+      y,
+      size: 14,
+      font: StandardFonts.HelveticaBold,
+    });
+    y -= 32;
+    for (const line of options.calculationLines) {
+      const lineCount = wrappedLineCount(line, 9, 500);
+      if (y - lineCount * 14 < 45) {
+        page = combined.addPage({ size: "a4" });
+        y = page.height - 52;
+      }
+      page.drawText(line, {
+        x: 46,
+        y,
+        size: 9,
+        font: StandardFonts.Helvetica,
+        maxWidth: 500,
+        lineHeight: 14,
+      });
+      y -= lineCount * 14 + 7;
+    }
+  }
   // Copy into a fresh ArrayBuffer-backed Uint8Array so the result is a well-typed BodyInit
   // (LibPDF's save() is typed Uint8Array<ArrayBufferLike>, which the Response/Blob types
   // reject over the SharedArrayBuffer possibility).

@@ -779,15 +779,16 @@ function listBatchIdsFakeClient(opts: {
     from: () => ({
       select: () => ({
         eq: () => ({
-          order: (_column: string, orderOpts: { ascending: boolean }) => {
-            if (opts.error) return { data: null, error: opts.error };
-            // Sort ourselves so the test proves the METHOD requested descending
-            // order, rather than merely echoing back whatever the fake already
-            // held in newest-first order.
-            const sorted = [...(opts.rows ?? [])];
-            if (!orderOpts.ascending) sorted.reverse();
-            return { data: sorted, error: null };
-          },
+          is: (column: string, value: null) => ({
+            order: (_column: string, orderOpts: { ascending: boolean }) => {
+              expect([column, value]).toEqual(["superseded_at", null]);
+              if (opts.error) return { data: null, error: opts.error };
+              // The fake holds rows oldest first; the method must request descending.
+              const sorted = [...(opts.rows ?? [])];
+              if (!orderOpts.ascending) sorted.reverse();
+              return { data: sorted, error: null };
+            },
+          }),
         }),
       }),
     }),
@@ -837,9 +838,11 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => {
-              throw new Error("network unreachable");
-            },
+            is: () => ({
+              maybeSingle: async () => {
+                throw new Error("network unreachable");
+              },
+            }),
           }),
         }),
       }),
@@ -854,9 +857,11 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: null,
-              error: { message: "boom" },
+            is: () => ({
+              maybeSingle: async () => ({
+                data: null,
+                error: { message: "boom" },
+              }),
             }),
           }),
         }),
@@ -875,14 +880,16 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: {
-                id: "batch-1",
-                lead_id: "lead-1",
-                uploaded_at: "2026-09-09T10:00:00.000Z",
-                files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
-              },
-              error: null,
+            is: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "batch-1",
+                  lead_id: "lead-1",
+                  uploaded_at: "2026-09-09T10:00:00.000Z",
+                  files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
+                },
+                error: null,
+              }),
             }),
           }),
         }),
@@ -908,7 +915,7 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
     ({
       from: () => ({
         select: () => ({
-          eq: () => ({ maybeSingle: async () => result }),
+          eq: () => ({ is: () => ({ maybeSingle: async () => result }) }),
         }),
       }),
     }) as unknown as SupabaseClient;
@@ -931,9 +938,11 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => {
-              throw new Error("network unreachable");
-            },
+            is: () => ({
+              maybeSingle: async () => {
+                throw new Error("network unreachable");
+              },
+            }),
           }),
         }),
       }),

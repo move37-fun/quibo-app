@@ -33,6 +33,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "auth.users",
   "parsed_statements",
   "parsed_cis_statements",
+  "customer_document_removals",
   "categorize_proposals",
   "live_question_answers",
   "transaction_dispositions",

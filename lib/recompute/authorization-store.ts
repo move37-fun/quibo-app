@@ -51,6 +51,10 @@ export interface SaveAuthorizationInput {
   acknowledgedFlagCodes: readonly string[];
   /** Latest transaction_dispositions.seq included in this snapshot, or zero. */
   dispositionRevision: number;
+  /** Removal count read before assembling the figure, checked again at insert. */
+  documentRemovalRevision: number;
+  /** Answer record frozen at the same moment as the money. */
+  answerSummary?: readonly string[];
 }
 
 /**
@@ -69,6 +73,8 @@ export interface AuthorizedFigures {
   taxRegion: TaxRegion;
   /** Box 9 — turnover. */
   box9: number;
+  /** Box 10 — proceeds from previously expensed kit, separate from turnover. */
+  box10: number;
   /** Box 20 — total allowable expenses. */
   box20: number;
   /** Box 38 — CIS deducted. */
@@ -93,10 +99,17 @@ export interface AuthorizedFigures {
    * while box 28 still reconciled against box 21.
    */
   box24_1: number | null;
+  answerSummary?: readonly string[];
+  taxDuePence?: number;
+  overpaidPence?: number;
 }
 
 export interface AuthorizationStore {
-  saveAuthorization(input: SaveAuthorizationInput): Promise<boolean>;
+  saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents">;
+  /** Null means the revision could not be read, so authorization must stop. */
+  documentRemovalRevision(leadId: string): Promise<number | null>;
   /**
    * The LATEST authorisation for a lead, or null when they have never
    * authorised one.
@@ -142,6 +155,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     tax_year: input.taxYear,
     tax_region: input.taxRegion,
     box9: result.boxes.box9,
+    // A blank box 10 is a real nil amount in the snapshot; legacy rows are backfilled
+    // from box 21 by the migration before this column is read by the PDF route.
+    box10: result.boxes.box10 ?? 0,
     box20: result.boxes.box20,
     box21: result.boxes.box21,
     // Null means no car (or a nil allowance nobody asserted) and must reach the
@@ -164,6 +180,8 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     expenses: result.expenses,
     claim_count: input.claimCount,
     disposition_revision: input.dispositionRevision,
+    document_removal_revision: input.documentRemovalRevision,
+    answer_summary: input.answerSummary ?? [],
   };
 }
 
@@ -178,12 +196,14 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
 function toAuthorizedFigures(
   row: Record<string, unknown>,
 ): AuthorizedFigures | null {
-  const { tax_year, tax_region, box9, box20, box38, box25, box24_1 } = row;
+  const { tax_year, tax_region, box9, box10, box20, box38, box25, box24_1 } =
+    row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
     return null;
   }
   if (
     typeof box9 !== "number" ||
+    typeof box10 !== "number" ||
     typeof box20 !== "number" ||
     typeof box38 !== "number"
   ) {
@@ -210,10 +230,20 @@ function toAuthorizedFigures(
     // wrote itself.
     taxRegion: tax_region as TaxRegion,
     box9,
+    box10,
     box25,
     box24_1,
     box20,
     box38,
+    answerSummary:
+      Array.isArray(row.answer_summary) &&
+      row.answer_summary.every((item) => typeof item === "string")
+        ? (row.answer_summary as string[])
+        : [],
+    taxDuePence:
+      typeof row.tax_due_pence === "number" ? row.tax_due_pence : undefined,
+    overpaidPence:
+      typeof row.overpaid_pence === "number" ? row.overpaid_pence : undefined,
   };
 }
 
@@ -224,6 +254,10 @@ class MemoryAuthorizationStore implements AuthorizationStore {
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
     this.rows.push(toRow(input));
     return true;
+  }
+
+  async documentRemovalRevision(): Promise<number> {
+    return 0;
   }
 
   /**
@@ -255,12 +289,33 @@ class MemoryAuthorizationStore implements AuthorizationStore {
 export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
+  async documentRemovalRevision(leadId: string): Promise<number | null> {
+    const { count, error } = await this.client
+      .from("customer_document_removals")
+      .select("id", { count: "exact", head: true })
+      .eq("lead_id", leadId);
+    if (error || count === null) {
+      console.error("[recompute] document removal revision read failed");
+      return null;
+    }
+    return count;
+  }
+
+  async saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents"> {
     const { error } = await this.client
       .from("return_authorizations")
       .insert(toRow(input));
 
     if (error) {
+      if (
+        error.code === "P0001" &&
+        error.message.includes(
+          "return authorization document revision is stale",
+        )
+      )
+        return "stale_documents";
       // Message only — never the row, which carries a customer's figures.
       console.error("[recompute] saveAuthorization failed", error.message);
       return false;
@@ -281,7 +336,9 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
     const { data, error } = await this.client
       .from("return_authorizations")
-      .select("tax_year, tax_region, box9, box20, box38, box25, box24_1")
+      .select(
+        "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence",
+      )
       .eq("lead_id", leadId)
       .order("authorised_at", { ascending: false })
       .order("seq", { ascending: false })

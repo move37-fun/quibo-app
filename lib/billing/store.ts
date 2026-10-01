@@ -90,6 +90,8 @@ export interface PaymentStore {
    * `/api/dashboard/authorize` recomputing the figure rather than trusting it.
    */
   latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
+  /** Any confirmed charge for this lead. Read errors must fail closed. */
+  successfulPaymentForLead(leadId: string): Promise<PaymentRecord | null>;
   /**
    * The most recent Stripe Customer id for a PERSON, or null when they have none.
    *
@@ -159,6 +161,15 @@ export class MemoryPaymentStore implements PaymentStore {
       if (row.leadId === leadId) found = row;
     }
     return found;
+  }
+
+  async successfulPaymentForLead(
+    leadId: string,
+  ): Promise<PaymentRecord | null> {
+    for (const row of this.rows.values()) {
+      if (row.leadId === leadId && row.status === "succeeded") return row;
+    }
+    return null;
   }
 
   async customerForProfile(profileId: string): Promise<string | null> {
@@ -301,6 +312,29 @@ export class SupabasePaymentStore implements PaymentStore {
     if (error) {
       console.error("[billing] supabase mandate lookup failed", error.message);
       return null;
+    }
+    return data ? rowToRecord(data) : null;
+  }
+
+  async successfulPaymentForLead(
+    leadId: string,
+  ): Promise<PaymentRecord | null> {
+    const { data, error } = await this.client
+      .from("payments")
+      .select(
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+      )
+      .eq("lead_id", leadId)
+      .eq("status", "succeeded")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error(
+        "[billing] successful payment lookup failed",
+        error.message,
+      );
+      throw new Error("Could not verify payment status.");
     }
     return data ? rowToRecord(data) : null;
   }

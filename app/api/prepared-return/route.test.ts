@@ -50,6 +50,7 @@ const authState = vi.hoisted(() => ({
     taxYear: string;
     taxRegion: string;
     box9: number;
+    box10: number;
     box20: number;
     box38: number;
     box25: number | null;
@@ -79,6 +80,36 @@ vi.mock("@/lib/recompute/authorization-store", () => ({
         ? authState.authorised
         : null,
   }),
+}));
+const entitlementState = vi.hoisted(() => ({ kind: "ready" }));
+vi.mock("@/lib/billing/return-entitlement", () => ({
+  returnEntitlement: async () => entitlementState,
+}));
+const liveFigure = vi.hoisted(() =>
+  vi.fn(async () => ({
+    kind: "figure",
+    taxYear: "2025/26",
+    figure: {
+      kind: "ready",
+      region: "rest_of_uk",
+      result: {
+        boxes: {
+          box9: 31_000,
+          box10: 750,
+          box20: 7_250,
+          box38: 6_200,
+          box25: null,
+          box24_1: null,
+        },
+        expenses: { withheld: [] },
+        withheldDisposalPence: null,
+        capitalAllowances: [],
+      },
+    },
+  })),
+);
+vi.mock("@/lib/recompute/load-case-figure", () => ({
+  loadCaseFigure: liveFigure,
 }));
 
 /**
@@ -903,6 +934,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   beforeEach(() => {
     authState.authorizedForLeadId = null;
+    entitlementState.kind = "ready";
     tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
   });
 
@@ -927,6 +959,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",
       box9: 31_000,
+      box10: 0,
       box20: 7_250,
       box38: 6_200,
       // No car by default — most snapshots have none. Individual tests
@@ -950,6 +983,29 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     expect(res.status).toBe(200);
     expect((await boxValues(res))["20"]).toBe("7250");
   });
+
+  it.each(["card_required", "payment_pending", "payment_failed"])(
+    "refuses clean boxes and PDF while the payment is %s",
+    async (kind) => {
+      state.flag = true;
+      signedInWithAuthorization();
+      entitlementState.kind = kind;
+      for (const format of ["boxes", "pdf"]) {
+        const res = await POST(
+          new Request(`http://localhost/api/prepared-return?format=${format}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...validBody(),
+              authorizedCase: { leadId: LEAD },
+            }),
+          }),
+        );
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe(kind);
+      }
+    },
+  );
 
   // COMPATIBILITY SHIM coverage: a tab open before this rename deploys still
   // POSTs the old body key. Without the route's fallback this would fall
@@ -979,6 +1035,18 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     const boxes = await boxValues(res);
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
+  });
+
+  it("prints disposal proceeds from the snapshot in box 10 and profit", async () => {
+    state.flag = true;
+    signedInWithAuthorization({ box10: 750 });
+    const res = await POST(
+      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(200);
+    const boxes = await boxValues(res);
+    expect(boxes["10"]).toBe("750");
+    expect(boxes["21"]).toBe("24500");
   });
 
   // Box 25 must feed box 28's subtraction AND appear as its own row: the
@@ -1199,6 +1267,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",
       box9: 31_000,
+      box10: 0,
       box20: 7_250,
       box38: 6_200,
       box25: null,
@@ -1217,6 +1286,43 @@ describe("POST /api/prepared-return — the token figure source", () => {
     authState.authorised = null;
     authState.authorizedForLeadId = null;
     tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
+  });
+
+  it("validates filing details before authorization without disclosing clean figures", async () => {
+    const body = {
+      ...validBody(),
+      ownership: { kind: "token", token: "tok_live" },
+    };
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(liveFigure).toHaveBeenCalledWith({
+      kind: "lead",
+      leadId: TOKEN_LEAD,
+    });
+    expect(authState.authorised).toBeNull();
+  });
+
+  it("stops an unsupported supplementary page before authorization and payment", async () => {
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages({ ukProperty: true });
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...body,
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
   });
 
   afterEach(() => {

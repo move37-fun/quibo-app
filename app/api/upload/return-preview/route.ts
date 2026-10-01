@@ -36,8 +36,10 @@ import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { calculationReportLines } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { fillPreviewReturnPdf } from "@/lib/filing/preview-return";
+import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import {
   type FilingFigures,
   type FilingPersonalDetails,
@@ -45,6 +47,7 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
@@ -223,6 +226,13 @@ export async function POST(request: Request) {
   }
 
   const boxes = figure.result.boxes;
+  const omitted = incompleteReturnReason(figure.result);
+  if (omitted) {
+    return NextResponse.json(
+      { error: "return_incomplete", reason: omitted },
+      { status: 409 },
+    );
+  }
 
   // FAIL CLOSED above the short form's own turnover ceiling, exactly as the paid route does.
   // SA103S is the SHORT page and HMRC sized box 9's comb to suit (five whole-pound cells), so
@@ -237,7 +247,7 @@ export async function POST(request: Request) {
   // FAIL CLOSED on a net loss, for the reason the paid route gives: box 21 is derived with no
   // clamp, and a negative figure's "-" would be drawn into a whole-pound comb cell as though it
   // were a digit. A loss belongs in box 22, which this flow does not model.
-  if (boxes.box20 > boxes.box9) {
+  if (boxes.box20 > boxes.box9 + (boxes.box10 ?? 0)) {
     return NextResponse.json({ error: "net_loss" }, { status: 409 });
   }
   // FAIL CLOSED on the form year. We hold exactly ONE year of templates and one signed-off box
@@ -276,11 +286,8 @@ export async function POST(request: Request) {
     cisDeducted: boxes.box38,
     capitalAllowances: boxes.box25 ?? 0,
     zeroEmissionCarAllowance: boxes.box24_1 ?? 0,
-    // ⚠️ ZERO, MATCHING THE PAID PACK, NOT `boxes.box10`. `return_authorizations` has no box 10
-    // column, so `/api/prepared-return` prints none — and a preview showing a figure the paid
-    // document then omits would promise a different return from the one bought. The underlying
-    // gap is that column, not this line; fixing it here would only make the two disagree.
-    otherBusinessIncome: 0,
+    // Box 10 is part of the same figure the customer will authorize and receive.
+    otherBusinessIncome: boxes.box10 ?? 0,
   };
 
   // Typed over ArrayBuffer (not ArrayBufferLike) so the bytes are a well-formed BlobPart:
@@ -289,7 +296,21 @@ export async function POST(request: Request) {
   try {
     const prepared = prepareSa103sReturn({ personal, figures });
     const templates = await loadFilingTemplates(request);
-    pdf = await fillPreviewReturnPdf(prepared, templates);
+    pdf = await fillPreviewReturnPdf(
+      prepared,
+      templates,
+      calculationReportLines(
+        prepared,
+        scopedAnswers.map(
+          (answer) =>
+            `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
+        ),
+        {
+          taxDuePence: figure.result.taxDuePence,
+          overpaidPence: figure.result.overpaidPence,
+        },
+      ),
+    );
   } catch {
     // Never leak internals, and never the token. A generic 500 is enough to retry on.
     return NextResponse.json({ error: "preview_failed" }, { status: 500 });

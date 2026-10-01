@@ -91,6 +91,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { feeToShowPence } from "@/lib/billing/fee-to-show";
+import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -306,21 +307,23 @@ export default async function ReturnStepPage({
   } else if (load.figure.kind !== "ready") {
     // `refused` — an unsupported tax year or region, which is a legitimate
     // state for a case to be in and one nothing on the questions step can fix.
-    // So this branch offers the only thing that can: a person.
+    // This branch explains the supported boundary before payment.
     body = (
       <Card className="rounded-3xl p-8 text-center">
         <h2 className="text-xl font-bold">
           We can&apos;t finish this one automatically
         </h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Your return needs one of us to look at it before it can be finished.
-          Nothing you&apos;ve answered has been lost.
+          This case is outside the 2025/26 returns this service can prepare. You
+          will not be charged.
         </p>
         <p className="mt-4 text-sm">
-          <a href="/contact" className="underline">
-            Get in touch
-          </a>{" "}
-          and we will pick it up with you.
+          <a
+            href="https://www.gov.uk/self-assessment-tax-returns"
+            className="underline"
+          >
+            See HMRC filing guidance
+          </a>
         </p>
       </Card>
     );
@@ -351,6 +354,9 @@ export default async function ReturnStepPage({
     // rules and says why: the stored value is what `chargeFilingFee` bills, and
     // an ineligible cohort shows nothing even holding a mandate.
     const feePence = feeToShowPence(cohort, mandate?.amountPence);
+    const initialPaymentState = alreadyAuthorized
+      ? (await returnEntitlement(leadId)).kind
+      : "card_required";
 
     // ⛔ PLAIN DATA ONLY ACROSS THIS BOUNDARY. A function passed from a Server
     // Component to a Client Component throws the masked React error #441, and a
@@ -369,6 +375,7 @@ export default async function ReturnStepPage({
         ledgerRows={load.ledgerRows}
         needsCard={needsCard}
         feePence={feePence}
+        initialPaymentState={initialPaymentState}
         alreadyAuthorized={alreadyAuthorized}
         // ⛔ DERIVED FROM `return_declarations`, NEVER FROM CLIENT STATE. The
         // whole stage of this page has to survive a reload: a subbie who
@@ -393,9 +400,8 @@ export default async function ReturnStepPage({
           cisDeducted: boxes.box38,
           capitalAllowances: boxes.box25 ?? 0,
           zeroEmissionCarAllowance: boxes.box24_1 ?? 0,
-          // Zero, matching both the paid pack and the preview:
-          // `return_authorizations` has no box 10 column, so nothing prints one.
-          otherBusinessIncome: 0,
+          // Display the same disposal income that the preview and authorization carry.
+          otherBusinessIncome: boxes.box10 ?? 0,
         }}
         taxYear={load.taxYear}
         // The region the figure was ACTUALLY computed under, carried out of

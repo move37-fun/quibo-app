@@ -73,8 +73,8 @@ describe("CisTaxReview — the materials declaration", () => {
         await Promise.resolve();
       });
       expect(
-        screen.getAllByText(/We’re checking your CIS statements/),
-      ).toHaveLength(1);
+        screen.queryByRole("heading", { name: "Review your CIS figures" }),
+      ).toBeNull();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000);
       });

@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/tooltip";
 import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
+import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { parseTimeEstimateCopy } from "@/lib/journey/parse-estimate";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
@@ -454,11 +455,13 @@ function FileRow({
   file,
   token,
   holdToken,
+  removeToken,
   onRestart,
 }: {
   file: KeyedFile;
   token?: string;
   holdToken?: string;
+  removeToken?: string;
   onRestart?: () => void;
 }) {
   const evidence = fileEvidenceCopy(file);
@@ -633,6 +636,14 @@ function FileRow({
           )}
         </div>
       )}
+      {removeToken && file.removeRef && (
+        <RemoveUploadedStatement
+          token={removeToken}
+          fileRef={file.removeRef}
+          name={file.name}
+          onRemoved={() => onRestart?.()}
+        />
+      )}
     </li>
   );
 }
@@ -640,6 +651,7 @@ function FileRow({
 function UploadBatchFiles({
   groups,
   holdToken,
+  removeToken,
   family,
   showAddMore,
   token,
@@ -647,6 +659,7 @@ function UploadBatchFiles({
 }: {
   groups: readonly KeyedAccountGroup[];
   holdToken?: string;
+  removeToken?: string;
   family: "bank" | "credit_card";
   showAddMore: boolean;
   token: string;
@@ -686,6 +699,7 @@ function UploadBatchFiles({
                         file={file}
                         token={token}
                         holdToken={holdToken}
+                        removeToken={removeToken}
                         onRestart={onRestart}
                       />
                     ))}
@@ -767,7 +781,17 @@ const CIS_STATE_COPY: Record<NonNullable<CisFileView["state"]>, string> = {
  * statements are not in a batch, so there is nothing for that route to resolve;
  * offering the button would be offering an action that cannot be carried out.
  */
-function CisFileRow({ file, token }: { file: KeyedCisFile; token?: string }) {
+function CisFileRow({
+  file,
+  token,
+  removeToken,
+  onRestart,
+}: {
+  file: KeyedCisFile;
+  token?: string;
+  removeToken?: string;
+  onRestart?: () => void;
+}) {
   const state = file.state ?? "waiting";
   const [openError, setOpenError] = useState(false);
   const openFile = async () => {
@@ -809,6 +833,14 @@ function CisFileRow({ file, token }: { file: KeyedCisFile; token?: string }) {
       >
         {CIS_STATE_COPY[state]}
       </span>
+      {removeToken && file.removeRef && (
+        <RemoveUploadedStatement
+          token={removeToken}
+          fileRef={file.removeRef}
+          name={file.name}
+          onRemoved={() => onRestart?.()}
+        />
+      )}
     </li>
   );
 }
@@ -829,6 +861,7 @@ function DocumentFamilyGroups({
   emptyUploadersOpen = false,
   onRestart,
   holdToken,
+  allowRemoval = false,
 }: {
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
@@ -841,6 +874,8 @@ function DocumentFamilyGroups({
   onRestart: () => void;
   /** Present only where the hold action is wanted — the review step. */
   holdToken?: string;
+  /** Only the Documents step permits corrections before authorisation. */
+  allowRemoval?: boolean;
 }) {
   const bankUploads = uploads
     .map((upload) => ({
@@ -895,6 +930,7 @@ function DocumentFamilyGroups({
           <UploadBatchFiles
             groups={bankGroups}
             holdToken={holdToken}
+            removeToken={allowRemoval ? token : undefined}
             family="bank"
             showAddMore={showAddMore}
             token={token}
@@ -956,6 +992,8 @@ function DocumentFamilyGroups({
                         key={file.openRef ?? file.name}
                         file={{ ...file, key: file.openRef ?? file.name }}
                         token={token}
+                        removeToken={allowRemoval ? token : undefined}
+                        onRestart={onRestart}
                       />
                     ))}
                   </ul>
@@ -1002,6 +1040,7 @@ function DocumentFamilyGroups({
           <UploadBatchFiles
             groups={cardGroups}
             holdToken={holdToken}
+            removeToken={allowRemoval ? token : undefined}
             family="credit_card"
             showAddMore={showAddMore}
             token={token}
@@ -1354,6 +1393,7 @@ function ReviewDestination({
           showAddMore={showAddMore}
           familiesDefaultOpen={familiesDefaultOpen}
           emptyUploadersOpen={documentsStep}
+          allowRemoval={documentsStep}
           onRestart={onRestart}
           // The review step is where the hold action belongs: it is the screen
           // that shows a subbie a file we could not read.

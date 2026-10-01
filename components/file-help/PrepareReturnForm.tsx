@@ -36,7 +36,7 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -315,6 +315,9 @@ export function PrepareReturnForm({
   onPane,
   onDirtyChange,
   onRouteChosen,
+  preflightOnly = false,
+  onPreflight,
+  autoDownloadWhenReady = false,
 }: {
   /**
    * The filing figures to SHOW. From the calculator's estimate on the calculator
@@ -392,6 +395,11 @@ export function PrepareReturnForm({
    * works without a listener.
    */
   onRouteChosen?: (route: "online" | "post") => void;
+  /** Validate every PDF field before the token journey can take payment. */
+  preflightOnly?: boolean;
+  onPreflight?: (body: Record<string, unknown> | null) => void;
+  /** Paid token cases receive the PDF as soon as preparation succeeds. */
+  autoDownloadWhenReady?: boolean;
 }) {
   const form = useForm<PrepareValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -439,6 +447,8 @@ export function PrepareReturnForm({
   // The paper route's own in-flight + error state, separate from the form's submit state.
   const [downloading, setDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [preflightSubmitted, setPreflightSubmitted] = useState(false);
+  const formElement = useRef<HTMLFormElement>(null);
 
   const { isDirty } = form.formState;
 
@@ -593,6 +603,30 @@ export function PrepareReturnForm({
     // reappears under a Download button nobody has pressed this time.
     setPdfError(null);
 
+    if (preflightOnly) {
+      try {
+        const response = await fetch("/api/prepared-return?format=preflight", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody(values)),
+        });
+        const outcome = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        if (!response.ok) {
+          setServerError(
+            outcome?.error ?? "Please check your details and try again.",
+          );
+          return;
+        }
+        setPreflightSubmitted(true);
+        onPreflight?.(requestBody(values));
+      } catch {
+        setServerError("Network error. Please try again.");
+      }
+      return;
+    }
+
     // `?format=boxes` — the server validates EVERYTHING and prepares the return, then hands
     // back the box rows. Asking for these first (rather than the PDF) is what lets the choice
     // screen appear only after a return the server accepted: every refusal — wrong tax year,
@@ -625,7 +659,17 @@ export function PrepareReturnForm({
     // Its own history entry, so Back from the finished return returns HERE — to the
     // form, with every typed value intact — instead of unmounting the step.
     onPane("ready");
+    if (autoDownloadWhenReady) void downloadPdf();
   }
+
+  // After a successful charge, finish with the same in-memory answers that
+  // passed preflight. A failed or pending charge never reaches this branch.
+  useEffect(() => {
+    if (!preflightOnly && preflightSubmitted) {
+      setPreflightSubmitted(false);
+      formElement.current?.requestSubmit();
+    }
+  }, [preflightOnly, preflightSubmitted]);
 
   /**
    * The paper route: re-POST for the PDF and download it.
@@ -736,9 +780,31 @@ export function PrepareReturnForm({
     );
   }
 
+  if (preflightOnly && preflightSubmitted) {
+    return (
+      <div
+        className="rounded-2xl border p-5 text-sm"
+        data-slot="filing-details-checked"
+      >
+        Your filing details are complete. Review the figures and complete
+        payment below.
+        <Button
+          type="button"
+          variant="subtle-link"
+          onClick={() => {
+            setPreflightSubmitted(false);
+            onPreflight?.(null);
+          }}
+        >
+          Edit these details
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
+      <form ref={formElement} onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
 
         {/* Route-neutral: the subbie hasn't picked a way to file yet — both are offered

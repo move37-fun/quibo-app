@@ -37,6 +37,22 @@ vi.mock("@/lib/admin/files", () => ({
     return state.files;
   },
 }));
+vi.mock("@/lib/cis-documents/parse-target", () => ({
+  getCisParseTarget: async () => ({
+    ok: true,
+    target: { files: state.files },
+  }),
+}));
+vi.mock("@/lib/cis-documents/parsed-store", () => ({
+  getParsedCisStatementsForDocument: async () => [],
+}));
+vi.mock("@/lib/cis-documents/pipeline-lease", () => ({
+  readCisPipelineActivity: async () => ({ liveClaim: null }),
+}));
+vi.mock("@/lib/cis-documents/pipeline-status", () => ({
+  summarizeCisFiles: (files: { name: string; path: string }[]) =>
+    files.map((file) => ({ ...file, state: "waiting" })),
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => {
@@ -65,6 +81,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { loadCisArrival } from "./cis-arrival";
+import { documentRemovalReference } from "./document-removal-reference";
 
 const LEAD = "lead-1";
 
@@ -88,8 +105,34 @@ beforeEach(() => {
 });
 
 describe("loadCisArrival", () => {
+  it("mints removable legacy CIS files against the viewer's current token", async () => {
+    state.files = [
+      { name: "statement.pdf", path: "lead-1/old-token/statement.pdf" },
+    ];
+    state.rows = {
+      data: [
+        {
+          id: "doc-1",
+          upload_token: "old-token",
+          submitted_at: "2026-08-19T09:00:00Z",
+          statements_received_at: null,
+          files: [],
+          manifest_locked: false,
+        },
+      ],
+      error: null,
+    };
+    const arrival = await loadCisArrival(LEAD, "viewer-token");
+    expect(arrival?.uploads?.[0]?.files[0]?.removeRef).toBe(
+      documentRemovalReference(
+        "viewer-token",
+        "doc-1",
+        "lead-1/old-token/statement.pdf",
+      ),
+    );
+  });
   it("names the statements we hold and reports when they arrived", async () => {
-    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toMatchObject({
       files: [
         { name: "statement.pdf", path: "lead-1/tok-secret/statement.pdf" },
       ],
@@ -109,14 +152,14 @@ describe("loadCisArrival", () => {
       error: null,
     };
 
-    const arrival = await loadCisArrival(LEAD);
+    const arrival = await loadCisArrival(LEAD, "viewer-token");
 
     expect(arrival?.receivedAt).toBe("2026-09-10T09:00:00Z");
     expect(arrival?.files).toHaveLength(1);
   });
 
   it("asks the database for either marker", async () => {
-    await loadCisArrival(LEAD);
+    await loadCisArrival(LEAD, "viewer-token");
 
     // Hand-written PostgREST strings `tsc` cannot check, so they are asserted.
     const or = state.calls.find((call) => call.name === "or");
@@ -146,7 +189,7 @@ describe("loadCisArrival", () => {
       error: null,
     };
 
-    const arrival = await loadCisArrival(LEAD);
+    const arrival = await loadCisArrival(LEAD, "viewer-token");
 
     expect(arrival?.receivedAt).toBe("2026-09-10T09:00:00Z");
     // Every arrived row's files, not just the newest one's: a subbie who sent
@@ -157,25 +200,25 @@ describe("loadCisArrival", () => {
   it("says nothing when no statements have arrived", async () => {
     state.rows = { data: [], error: null };
 
-    await expect(loadCisArrival(LEAD)).resolves.toBeNull();
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
   });
 
   it("says nothing when the row could not be read", async () => {
     state.rows = { data: null, error: { message: "boom" } };
 
-    await expect(loadCisArrival(LEAD)).resolves.toBeNull();
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
   });
 
   it("says nothing when Supabase is not configured", async () => {
     state.configured = false;
 
-    await expect(loadCisArrival(LEAD)).resolves.toBeNull();
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
   });
 
   it("still reports the arrival when the files cannot be listed", async () => {
     state.filesThrow = true;
 
-    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toMatchObject({
       files: [],
       receivedAt: "2026-08-19T09:00:00Z",
     });
@@ -193,7 +236,7 @@ describe("loadCisArrival", () => {
       error: null,
     };
 
-    await expect(loadCisArrival(LEAD)).resolves.toMatchObject({
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toMatchObject({
       files: [],
       receivedAt: "2026-08-19T09:00:00Z",
     });

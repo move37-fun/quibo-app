@@ -39,6 +39,7 @@ import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import { POST } from "./route";
 
 const mockCis = vi.mocked(getCisDocumentStore);
@@ -144,6 +145,11 @@ describe("POST /api/upload/parse-status", () => {
             name: "march.pdf",
             fileRef: holdReference(TOKEN, NEWEST, 0),
             openRef: holdReference(TOKEN, NEWEST, 0),
+            removeRef: documentRemovalReference(
+              TOKEN,
+              NEWEST,
+              `${NEWEST}/march.pdf`,
+            ),
             state: "waiting",
             reason: null,
             family: "bank",
@@ -169,6 +175,11 @@ describe("POST /api/upload/parse-status", () => {
                 name: "march.pdf",
                 fileRef: holdReference(TOKEN, NEWEST, 0),
                 openRef: holdReference(TOKEN, NEWEST, 0),
+                removeRef: documentRemovalReference(
+                  TOKEN,
+                  NEWEST,
+                  `${NEWEST}/march.pdf`,
+                ),
                 state: "waiting",
                 reason: null,
                 family: "bank",
@@ -407,6 +418,11 @@ describe("POST /api/upload/parse-status", () => {
           name: "march.pdf",
           fileRef: holdReference(TOKEN, NEWEST, 0),
           openRef: holdReference(TOKEN, NEWEST, 0),
+          removeRef: documentRemovalReference(
+            TOKEN,
+            NEWEST,
+            `${NEWEST}/march.pdf`,
+          ),
           state: "waiting",
           reason: null,
           family: "bank",

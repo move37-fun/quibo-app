@@ -78,6 +78,7 @@ function save(leadId: string, box20: number) {
     claimCount: 3,
     acknowledgedFlagCodes: [],
     dispositionRevision: 0,
+    documentRemovalRevision: 0,
   });
 }
 
@@ -110,6 +111,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
       dispositionRevision: 0,
+      documentRemovalRevision: 0,
     });
     expect(row.expenses).toMatchObject({
       manualCostsPence: 12_000,
@@ -128,6 +130,10 @@ describe("latestForLead", () => {
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",
       box9: 30_000,
+      box10: 0,
+      answerSummary: [],
+      taxDuePence: 100_000,
+      overpaidPence: 500_000,
       box20: 5_000,
       // No car in this fixture — null, not 0. See the box25 tests below.
       box25: null,
@@ -149,6 +155,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
       dispositionRevision: 0,
+      documentRemovalRevision: 0,
     });
     expect(row.box25).toBe(1_200);
 
@@ -161,9 +168,37 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
       dispositionRevision: 0,
+      documentRemovalRevision: 0,
     });
     const latest = await getAuthorizationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
+  });
+
+  it("preserves disposal income in box 10 for the final return", async () => {
+    const base = result(5_000);
+    const withDisposal: RecomputeResult = {
+      ...base,
+      boxes: {
+        ...base.boxes,
+        box10: 750,
+        box21: 25_750,
+        box28: 25_750,
+        box31: 25_750,
+      },
+    };
+    const input = {
+      ...baseInput,
+      leadId: "lead-disposal",
+      result: withDisposal,
+    };
+
+    expect(toRow(input)).toHaveProperty("box10", 750);
+    await getAuthorizationStore().saveAuthorization(input);
+    expect(
+      await getAuthorizationStore().latestForLead("lead-disposal"),
+    ).toMatchObject({
+      box10: 750,
+    });
   });
 
   it("carries a null box 25 through as null, never as zero", async () => {
@@ -176,6 +211,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
       dispositionRevision: 0,
+      documentRemovalRevision: 0,
     });
     expect(row.box25).toBeNull();
 
@@ -188,6 +224,7 @@ describe("latestForLead", () => {
       claimCount: 3,
       acknowledgedFlagCodes: [],
       dispositionRevision: 0,
+      documentRemovalRevision: 0,
     });
     const latest = await getAuthorizationStore().latestForLead("lead-6");
     expect(latest?.box25).toBeNull();
@@ -229,6 +266,7 @@ const baseInput: SaveAuthorizationInput = {
   claimCount: 3,
   acknowledgedFlagCodes: [],
   dispositionRevision: 0,
+  documentRemovalRevision: 0,
 };
 
 /**
@@ -265,6 +303,48 @@ describe("SupabaseAuthorizationStore.saveAuthorization", () => {
     // Explicitly null, not absent: an absent key would take the column's
     // default, and there is none.
     expect(inserted[0]).toHaveProperty("profile_id", null);
+    expect(inserted[0]).toHaveProperty("document_removal_revision", 0);
+  });
+
+  it("reports a document revision conflict separately from a storage failure", async () => {
+    const client = {
+      from: () => ({
+        insert: async () => ({
+          error: {
+            code: "P0001",
+            message: "return authorization document revision is stale",
+          },
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseAuthorizationStore(client);
+    await expect(store.saveAuthorization(baseInput)).resolves.toBe(
+      "stale_documents",
+    );
+  });
+});
+
+describe("SupabaseAuthorizationStore.documentRemovalRevision", () => {
+  it("counts the lead's removals before figure assembly", async () => {
+    const client = {
+      from: (table: string) => {
+        expect(table).toBe("customer_document_removals");
+        return {
+          select: (_columns: string, options: unknown) => {
+            expect(options).toEqual({ count: "exact", head: true });
+            return {
+              eq: async (column: string, leadId: string) => {
+                expect([column, leadId]).toEqual(["lead_id", "lead-1"]);
+                return { count: 2, error: null };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+    await expect(
+      new SupabaseAuthorizationStore(client).documentRemovalRevision("lead-1"),
+    ).resolves.toBe(2);
   });
 });
 

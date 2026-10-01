@@ -73,13 +73,13 @@ export async function prepareUniqueFiles(
         table: "bank_statement_uploads",
         bucket: "bank-statements",
         columns:
-          "id,files,account_label,uploaded_at,bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(label),cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(label)",
+          "id,files,account_label,uploaded_at,superseded_at,bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(label),cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(label)",
       },
       {
         table: "cis_documents",
         bucket: "cis-statements",
         columns:
-          "id,files,upload_token,created_at,submitted_at,statements_received_at",
+          "id,files,upload_token,created_at,submitted_at,statements_received_at,manifest_locked",
       },
     ];
     for (const source of sources) {
@@ -106,14 +106,18 @@ export async function prepareUniqueFiles(
         statements_received_at?: string;
         created_at?: string;
         upload_token?: string;
+        superseded_at?: string | null;
+        manifest_locked?: boolean;
       }[];
       for (const row of rows) {
+        if (row.superseded_at) continue;
         let storedFiles = row.files ?? [];
         // Very old CIS records relied on bucket listing instead of a manifest.
         if (
           !storedFiles.length &&
           source.bucket === "cis-statements" &&
-          row.upload_token
+          row.upload_token &&
+          !row.manifest_locked
         ) {
           const prefix = `${leadId}/${row.upload_token}`;
           storedFiles = [];
