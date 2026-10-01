@@ -82,28 +82,8 @@ export function CisTaxReview({ token }: { token: string }) {
     };
   }, [token]);
 
-  if (!draft || draft.status === "not_required") return null;
-  if (draft.status === "waiting") {
-    return (
-      <p
-        className="border-border bg-card rounded-xl border p-5 text-sm"
-        role="status"
-      >
-        We’re checking your CIS statements. Your tax figures will appear here
-        when every statement has been checked.
-      </p>
-    );
-  }
-  if (draft.status === "unavailable") {
-    return (
-      <p
-        className="border-border bg-card rounded-xl border p-5 text-sm"
-        role="status"
-      >
-        We can’t load the CIS figures right now. Please refresh in a moment.
-      </p>
-    );
-  }
+  // CisFiguresSummary owns the waiting and unavailable notices on this page.
+  if (draft?.status !== "ready") return null;
   const grossPence = parseAmountToPence(gross);
   const deductedPence = parseAmountToPence(deducted);
   const materialsPence = parseAmountToPence(materials);
