@@ -1132,6 +1132,92 @@ describe("CategoryCardGroup", () => {
     return card;
   }
 
+  it("keeps each van merchant's question, choices, and payment table in its own card", async () => {
+    const van = multiMerchantVehicleCard();
+    const onSave = vi.fn();
+    const rows = van.groups.map((group) => ({
+      lineKey: group.merchantKey,
+      merchantKey: group.merchantKey,
+      date: group.lines[0].date,
+      description: group.exampleDescription,
+      amountPence: group.totalPence,
+      category: "motor_and_fuel" as const,
+      workUsePercent: 100,
+      source: "suggested" as const,
+      sourceFileIndex: null,
+      notEditableReason: null,
+    }));
+    render(
+      <CategoryCardGroup
+        title="Vehicle costs"
+        cards={[van]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={onSave}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={rows}
+        paymentSelection
+      />,
+    );
+
+    const sections = document.querySelectorAll(
+      '[data-slot="vehicle-merchant-section"]',
+    );
+    expect(sections).toHaveLength(3);
+    for (const group of van.groups) {
+      const section = [...sections].find(
+        (node) => node.getAttribute("data-merchant-key") === group.merchantKey,
+      ) as HTMLElement | undefined;
+      expect(section).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByText(group.exampleDescription),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByText(
+          `Were any ${group.exampleDescription} payments for your van?`,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByText(
+          /Select each work payment below/,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByRole("radio", { name: "Van" }),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByRole("radio", { name: "Other" }),
+      ).toBeTruthy();
+    }
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /View 3 payments from Van costs/ }),
+    );
+    for (const group of van.groups) {
+      const section = document.querySelector(
+        `[data-slot="vehicle-merchant-section"][data-merchant-key="${group.merchantKey}"]`,
+      ) as HTMLElement;
+      expect(
+        within(section).getByRole("table", {
+          name: `Payments from ${group.exampleDescription}`,
+        }),
+      ).toBeTruthy();
+    }
+    const shell = document.querySelector(
+      '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
+    ) as HTMLElement;
+    await userEvent.click(within(shell).getByRole("radio", { name: "Van" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questionId: "confirm_batch:shell",
+        kind: "confirm_batch",
+        accepted: true,
+      }),
+    );
+  });
+
   it("counts the merchants a vehicle card aggregates, not the one card", () => {
     const van = multiMerchantVehicleCard();
     // The premise: ONE card, several merchant groups. Without this the test
