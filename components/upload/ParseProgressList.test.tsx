@@ -1349,7 +1349,9 @@ describe("the Next gate (nextHref)", () => {
       />,
     );
 
-    const next = await screen.findByRole("link", { name: "Answer questions" });
+    const next = await screen.findByRole("link", {
+      name: "Answer available questions",
+    });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
@@ -1382,7 +1384,9 @@ describe("the Next gate (nextHref)", () => {
       />,
     );
 
-    const next = await screen.findByRole("link", { name: "Answer questions" });
+    const next = await screen.findByRole("link", {
+      name: "Answer available questions",
+    });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
   });
 
