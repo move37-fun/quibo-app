@@ -2698,6 +2698,18 @@ export function ExpenseCardView({
     (sum, group) => sum + group.lines.length,
     0,
   );
+  // A vehicle card combines several merchant groups, so pair each group's
+  // own confirmation field with its payment table inside one review surface.
+  const vehicleMerchantReview =
+    compact &&
+    card.presentationCategory === "vehicle" &&
+    card.title === "Van costs" &&
+    card.groups.length > 0;
+  const sharedAnswerFields = vehicleMerchantReview
+    ? answerFields.filter(
+        (_, index) => !visible[index].id.startsWith("motor_confirm:"),
+      )
+    : answerFields;
   const merchantName =
     card.merchants.length === 1 ? card.merchants[0] : card.title;
 
@@ -2756,9 +2768,9 @@ export function ExpenseCardView({
           <div className="flex min-w-0 flex-col gap-4">
             {canChangeMerchantCategory && confirmField ? (
               <div className="flex min-w-0 flex-col gap-4">
-                {answerFields.length > 0 ? (
+                {sharedAnswerFields.length > 0 ? (
                   <div className="flex min-w-0 flex-col gap-4">
-                    {answerFields}
+                    {sharedAnswerFields}
                   </div>
                 ) : null}
                 <Field>
@@ -2891,7 +2903,7 @@ export function ExpenseCardView({
                 </Field>
               </div>
             ) : (
-              answerFields
+              sharedAnswerFields
             )}
           </div>
         </div>
@@ -2915,10 +2927,47 @@ export function ExpenseCardView({
               />
             </CollapsibleTrigger>
             {/* Payment controls already set their own top spacing. */}
-            <CollapsibleContent className="border-border border-t">
-              <div className="flex flex-col gap-4">{paymentDetails}</div>
-            </CollapsibleContent>
+            {vehicleMerchantReview ? null : (
+              <CollapsibleContent className="border-border border-t">
+                <div className="flex flex-col gap-4">{paymentDetails}</div>
+              </CollapsibleContent>
+            )}
           </>
+        ) : null}
+        {vehicleMerchantReview ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {card.groups.map((group, index) => {
+              const fieldIndex = visible.findIndex(
+                (field) => field.id === `motor_confirm:${group.merchantKey}`,
+              );
+              return (
+                <section
+                  key={group.merchantKey}
+                  data-slot="vehicle-merchant-section"
+                  data-merchant-key={group.merchantKey}
+                  aria-label={`${group.exampleDescription} van costs`}
+                  className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
+                >
+                  <div className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="min-w-0 text-base font-semibold leading-snug break-words">
+                        {group.exampleDescription}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {group.lines.length} payment
+                        {group.lines.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <span className="text-muted-foreground shrink-0 text-sm font-medium tabular-nums">
+                      {formatPence(group.totalPence)} found
+                    </span>
+                  </div>
+                  {fieldIndex >= 0 ? answerFields[fieldIndex] : null}
+                  {paymentDisclosureOpen ? paymentDetails[index] : null}
+                </section>
+              );
+            })}
+          </div>
         ) : null}
       </CardContent>
       {compact ? null : (
