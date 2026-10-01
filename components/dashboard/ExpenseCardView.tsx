@@ -15,7 +15,7 @@
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
  * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import { ChevronDown, InfoIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -91,6 +91,11 @@ import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { CurrencyInput } from "./CurrencyInput";
+import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import {
+  MerchantPaymentButton,
+  VehicleMerchantPayments,
+} from "./MerchantPaymentDisclosure";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
@@ -217,6 +222,7 @@ function GroupLedgerDisclosure({
   confirmationAnswered,
   onConfirm,
   inline = false,
+  showSelectionInstruction = true,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
@@ -249,6 +255,7 @@ function GroupLedgerDisclosure({
   onConfirm?: () => Promise<boolean>;
   /** The merchant row itself owns the payment disclosure in review mode. */
   inline?: boolean;
+  showSelectionInstruction?: boolean;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -268,6 +275,7 @@ function GroupLedgerDisclosure({
         financeProvider={financeProvider}
         ownership={ownership}
         onSave={onSaveDispositions}
+        showInstruction={showSelectionInstruction}
       />
     );
   }
@@ -2116,8 +2124,10 @@ function FieldRow({
   // omits these repeated sentences beside the same merchant summary.
   const hideMerchantHelp =
     percentageOnly &&
-    ((card.presentationCategory === "tools_materials" &&
-      field.id === "business_use") ||
+    ((card.presentationCategory === "vehicle" &&
+      field.id.startsWith("motor_confirm:")) ||
+      (card.presentationCategory === "tools_materials" &&
+        field.id === "business_use") ||
       (card.presentationCategory === "phone" &&
         field.id === "phone_business_use") ||
       (card.presentationCategory === "clothing" &&
@@ -2713,6 +2723,7 @@ export function ExpenseCardView({
           : undefined
       }
       inline={compact}
+      showSelectionInstruction={!vehicleMerchantReview}
       paymentCategory={
         paymentSelection &&
         requiresPaymentSelection(card.claimCategory) &&
@@ -2947,31 +2958,17 @@ export function ExpenseCardView({
             )}
           </div>
         </div>
-        {compact && paymentCount > 0 ? (
+        {compact && paymentCount > 0 && !vehicleMerchantReview ? (
           <>
-            {/* Keep answers visible and the button text short; its accessible
-                name includes the merchant when heard outside the card. */}
-            <CollapsibleTrigger
-              render={<Button variant="outline" size="lg" />}
-              className="group h-auto min-h-9 w-full justify-between py-2 text-left whitespace-normal"
-              data-merchant-trigger={card.id}
-              aria-label={`${paymentDisclosureOpen ? "Hide" : "View"} ${paymentCount} payment${paymentCount === 1 ? "" : "s"} from ${merchantName}`}
-            >
-              <span>
-                {paymentDisclosureOpen ? "Hide" : "View"} {paymentCount} payment
-                {paymentCount === 1 ? "" : "s"}
-              </span>
-              <ChevronDown
-                aria-hidden
-                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
-              />
-            </CollapsibleTrigger>
-            {/* Payment controls already set their own top spacing. */}
-            {vehicleMerchantReview ? null : (
-              <CollapsibleContent className="border-border border-t">
-                <div className="flex flex-col gap-4">{paymentDetails}</div>
-              </CollapsibleContent>
-            )}
+            <MerchantPaymentButton
+              open={paymentDisclosureOpen}
+              count={paymentCount}
+              merchantName={merchantName}
+              id={card.id}
+            />
+            <CollapsibleContent className="border-border border-t">
+              <div className="flex flex-col gap-4">{paymentDetails}</div>
+            </CollapsibleContent>
           </>
         ) : null}
         {vehicleMerchantReview ? (
@@ -2998,9 +2995,12 @@ export function ExpenseCardView({
                         {group.lines.length === 1 ? "" : "s"}
                       </span>
                     </div>
-                    <span className="text-muted-foreground shrink-0 text-sm font-medium tabular-nums">
-                      {formatPence(group.totalPence)} found
-                    </span>
+                    <MerchantAmountSummary
+                      foundPence={group.totalPence}
+                      countedPence={
+                        card.countedPenceByMerchantKey?.[group.merchantKey] ?? 0
+                      }
+                    />
                   </div>
                   {fieldIndex >= 0 ? answerFields[fieldIndex] : null}
                   {fieldIndex >= 0 ? (
@@ -3069,7 +3069,13 @@ export function ExpenseCardView({
                       ) : null}
                     </Field>
                   ) : null}
-                  {paymentDisclosureOpen ? paymentDetails[index] : null}
+                  <VehicleMerchantPayments
+                    merchantKey={group.merchantKey}
+                    merchantName={group.exampleDescription}
+                    count={group.lines.length}
+                  >
+                    {paymentDetails[index]}
+                  </VehicleMerchantPayments>
                 </section>
               );
             })}

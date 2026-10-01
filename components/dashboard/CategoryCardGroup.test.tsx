@@ -1148,7 +1148,8 @@ describe("CategoryCardGroup", () => {
       workUsePercent: 100,
       source: "suggested" as const,
       sourceFileIndex: null,
-      notEditableReason: null,
+      notEditableReason:
+        group.merchantKey === "shell" ? null : ("decided_as_a_whole" as const),
     }));
     render(
       <CategoryCardGroup
@@ -1184,10 +1185,10 @@ describe("CategoryCardGroup", () => {
         ),
       ).toBeTruthy();
       expect(
-        within(section as HTMLElement).getByText(
+        within(section as HTMLElement).queryByText(
           /Select each work payment below/,
         ),
-      ).toBeTruthy();
+      ).toBeNull();
       expect(
         within(section as HTMLElement).getByRole("radio", { name: "Van" }),
       ).toBeTruthy();
@@ -1196,19 +1197,52 @@ describe("CategoryCardGroup", () => {
       ).toBeTruthy();
     }
 
+    expect(
+      screen.queryByRole("button", { name: /View 3 payments from Van costs/ }),
+    ).toBeNull();
+    const shellSection = sections[0] as HTMLElement;
+    const kwikFitSection = sections[1] as HTMLElement;
+    const dvlaSection = sections[2] as HTMLElement;
+    expect(within(shellSection).getByText("£300.00 found")).toBeTruthy();
+    expect(within(shellSection).getByText("£0.00 counted")).toBeTruthy();
     await userEvent.click(
-      screen.getByRole("button", { name: /View 3 payments from Van costs/ }),
+      within(shellSection).getByRole("button", {
+        name: "View 1 payment from SHELL",
+      }),
     );
-    for (const group of van.groups) {
-      const section = document.querySelector(
-        `[data-slot="vehicle-merchant-section"][data-merchant-key="${group.merchantKey}"]`,
-      ) as HTMLElement;
-      expect(
-        within(section).getByRole("table", {
-          name: `Payments from ${group.exampleDescription}`,
-        }),
-      ).toBeTruthy();
-    }
+    expect(
+      within(shellSection).getByRole("table", {
+        name: "Payments from SHELL",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(shellSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
+    expect(within(kwikFitSection).queryByRole("table")).toBeNull();
+    expect(within(dvlaSection).queryByRole("table")).toBeNull();
+    await userEvent.click(
+      within(kwikFitSection).getByRole("button", {
+        name: "View 1 payment from KWIK FIT",
+      }),
+    );
+    expect(
+      within(kwikFitSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
+    expect(within(dvlaSection).queryByRole("table")).toBeNull();
+    await userEvent.click(
+      within(dvlaSection).getByRole("button", {
+        name: "View 1 payment from DVLA",
+      }),
+    );
+    expect(
+      within(dvlaSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
     const shell = document.querySelector(
       '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
     ) as HTMLElement;

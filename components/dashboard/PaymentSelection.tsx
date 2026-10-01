@@ -19,6 +19,9 @@ import {
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
 
+export const PAYMENT_SELECTION_INSTRUCTION =
+  "Tick only the individual payments that were for work.";
+
 function selected(
   row: LedgerRow,
   category: ExpenseCategoryId,
@@ -46,6 +49,7 @@ export function PaymentSelection({
   confirmationAnswered = false,
   onConfirm,
   onSave,
+  showInstruction = true,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
@@ -56,6 +60,7 @@ export function PaymentSelection({
   confirmationAnswered?: boolean;
   onConfirm?: () => Promise<boolean>;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
+  showInstruction?: boolean;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -226,9 +231,11 @@ export function PaymentSelection({
   return (
     <div className="mt-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground text-sm">
-          Tick only the individual payments that were for work.
-        </p>
+        {showInstruction ? (
+          <p className="text-muted-foreground text-sm">
+            {PAYMENT_SELECTION_INSTRUCTION}
+          </p>
+        ) : null}
         {correctable.length > 1 ? (
           <div className="flex shrink-0 gap-2">
             <Button
