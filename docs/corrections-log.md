@@ -195,3 +195,7 @@ Gabriel noticed that the new bordered merchant cards inside Van costs still lack
 ## 1 Oct 2026: Van merchant cards still shared one payment disclosure
 
 Gabriel found that the new Van merchant cards still relied on the aggregate vehicle card's “View 25 payments” control. Opening it expanded every merchant's payments at once, and the card headers showed found amounts without each merchant's counted amount. The repeated Van/Other instruction also crowded every card; the payment table instruction appeared only where the merchant had an editable payment selection component. The review now gives each merchant its own payment disclosure, shows the table instruction for both selectable and read-only payment tables, and uses the ordinary merchant amount layout with each merchant's confirmed claim. The existing effective-category form builder already moves a corrected merchant out of Van costs and builds its new category card; a regression test now checks that route in both directions. A live browser check confirmed separate Shell, BP and Halfords disclosures and one table instruction in each.
+
+## 1 Oct 2026: Van payment disclosure divider touched its button
+
+Gabriel pointed out that opening a Van merchant's payment list put the panel's top border directly against the “Hide payments” button. The panel had padding below its border but no outside gap, so the measured gap was zero. An 8px top margin on the panel separates the button and divider without changing the payment controls.

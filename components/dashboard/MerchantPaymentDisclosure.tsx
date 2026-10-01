@@ -63,7 +63,7 @@ export function VehicleMerchantPayments({
         merchantName={merchantName}
         id={merchantKey}
       />
-      <CollapsibleContent className="border-border space-y-2 border-t pt-3">
+      <CollapsibleContent className="border-border mt-2 space-y-2 border-t pt-3">
         <p className="text-muted-foreground text-sm">
           {PAYMENT_SELECTION_INSTRUCTION}
         </p>
