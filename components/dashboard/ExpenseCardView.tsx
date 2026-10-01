@@ -2437,10 +2437,46 @@ export function ExpenseCardView({
     confirmField !== undefined &&
     card.groups.length === 1 &&
     card.merchants.length === 1;
+  const vehicleMerchantReview =
+    compact &&
+    card.presentationCategory === "vehicle" &&
+    card.title === "Van costs" &&
+    card.groups.length > 0;
   const cardReviewGroup = reviewGroupForCard(card);
   const [selectedCategory, setSelectedCategory] =
     useState<ReviewCostGroupId>(cardReviewGroup);
+  const [vanCategories, setVanCategories] = useState<
+    ReadonlyMap<string, ReviewCostGroupId>
+  >(() => new Map());
   useEffect(() => setSelectedCategory(cardReviewGroup), [cardReviewGroup]);
+  const saveVanMerchantCategory = (
+    draft: AnswerDraft,
+    selected: ReviewCostGroupId,
+  ) => {
+    if (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
+      return onSave(draft);
+    const merchantKey = keyFromQuestionId(draft.questionId);
+    const targetCategory = categoryForReviewGroup(selected);
+    const answer = {
+      ...draft,
+      category: targetCategory,
+      reviewGroup: reviewGroupOnAnswer(selected),
+      paymentsConfirmed:
+        targetCategory === "travel_and_subsistence" ? false : undefined,
+    };
+    // Moving a confirmed van merchant to phone needs the same full-work
+    // apportionment the ordinary merchant category control writes atomically.
+    if (targetCategory === "phone_and_internet" && draft.accepted) {
+      onSavePair(answer, {
+        questionId: questionId("apportionment", merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey,
+        workUsePercent: 100,
+      });
+      return;
+    }
+    return onSave(answer);
+  };
   const saveWithCategory = (draft: AnswerDraft) => {
     if (
       !canChangeMerchantCategory ||
@@ -2558,7 +2594,16 @@ export function ExpenseCardView({
             ? (value) => onChange("work_use_percent", value)
             : undefined
         }
-        onSave={saveWithCategory}
+        onSave={
+          vehicleMerchantReview && field.id.startsWith("motor_confirm:")
+            ? (draft) =>
+                saveVanMerchantCategory(
+                  draft,
+                  vanCategories.get(keyFromQuestionId(draft.questionId)) ??
+                    "van",
+                )
+            : saveWithCategory
+        }
         onSavePair={savePairWithCategory}
         onSelectSomeWork={
           compact && canChangeMerchantCategory && field.control === "choice"
@@ -2700,11 +2745,6 @@ export function ExpenseCardView({
   );
   // A vehicle card combines several merchant groups, so pair each group's
   // own confirmation field with its payment table inside one review surface.
-  const vehicleMerchantReview =
-    compact &&
-    card.presentationCategory === "vehicle" &&
-    card.title === "Van costs" &&
-    card.groups.length > 0;
   const sharedAnswerFields = vehicleMerchantReview
     ? answerFields.filter(
         (_, index) => !visible[index].id.startsWith("motor_confirm:"),
@@ -2963,6 +3003,72 @@ export function ExpenseCardView({
                     </span>
                   </div>
                   {fieldIndex >= 0 ? answerFields[fieldIndex] : null}
+                  {fieldIndex >= 0 ? (
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${card.id}-${group.merchantKey}-merchant-category`}
+                      >
+                        Category
+                      </FieldLabel>
+                      <Select
+                        value={vanCategories.get(group.merchantKey) ?? "van"}
+                        items={REVIEW_COST_GROUPS.map((category) => ({
+                          value: category.id,
+                          label: category.label,
+                        }))}
+                        onValueChange={(raw) => {
+                          if (raw === null) return;
+                          const category = raw as ReviewCostGroupId;
+                          setVanCategories((previous) =>
+                            new Map(previous).set(group.merchantKey, category),
+                          );
+                          const field = visible[fieldIndex];
+                          const saved = field.answer;
+                          const local = values.get(field.id);
+                          if (
+                            field.questionId === null ||
+                            saved?.kind !== "choice" ||
+                            (local?.kind === "choice" &&
+                              local.value !== saved.value)
+                          )
+                            return;
+                          saveVanMerchantCategory(
+                            confirmAnswerDraft(
+                              card,
+                              field.questionId,
+                              saved.value,
+                            ),
+                            category,
+                          );
+                        }}
+                      >
+                        <SelectTrigger
+                          id={`${card.id}-${group.merchantKey}-merchant-category`}
+                          aria-label={`Category for ${group.exampleDescription}`}
+                          className="w-full"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {REVIEW_COST_GROUPS.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              {category.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {vanCategories.get(group.merchantKey) !== undefined &&
+                      vanCategories.get(group.merchantKey) !== "van" &&
+                      visible[fieldIndex].answer === null ? (
+                        <p
+                          className="text-muted-foreground text-xs"
+                          role="status"
+                        >
+                          Choose a work option to save this category.
+                        </p>
+                      ) : null}
+                    </Field>
+                  ) : null}
                   {paymentDisclosureOpen ? paymentDetails[index] : null}
                 </section>
               );

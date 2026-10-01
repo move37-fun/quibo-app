@@ -35,6 +35,8 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Treating Van costs' inner merchant cards as visual wrappers only** — the vehicle card aggregates several merchants, so the ordinary one-merchant Category selector never renders for them. A mislabeled fuel or garage merchant then has no route to its correct cost group. **Do instead:** keep a Category selector keyed to each merchant's confirmation alongside its Van/Other answer and payment table; a correction must save that merchant's category without changing its neighbors.
+
 - **Keeping a two-column merchant layout when there are no answer fields** — an empty first column leaves the Category selector squeezed into a narrow rail. **Do instead:** render the two-column grid only when answer fields exist; otherwise let the Category field fill the merchant card.
 
 - **Hand-picking generic categories for the Questions merchant dropdown** — the menu omits Phone, Van, Food and Travel even though the review page offers them, and a category switch can carry an old work amount into the wrong calculation. **Do instead:** derive merchant choices from `REVIEW_COST_GROUPS`, store Food/Travel's presentation choice on the confirmation, and keep percentage and per-payment decisions tied to the effective tax category. Never offer hours-based Use of home as a transaction category.

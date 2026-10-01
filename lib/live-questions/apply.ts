@@ -22,6 +22,7 @@ import {
 } from "@/config/expense-categories";
 import { claimsFromResolvedLines } from "@/lib/dispositions/claims";
 import {
+  categoryAfterMerchantCorrection,
   type ResolvedLine,
   reconciledWorkUsePercent,
   resolveGroupLines,
@@ -109,6 +110,8 @@ export interface AppliedAnswers {
    * (`noteLineEditable`) rather than by two statements that could come apart.
    */
   groupWorkShareByMerchantKey: ReadonlyMap<string, number>;
+  /** Merchant corrections used by both the claim and the visible ledger. */
+  correctedCategoryByMerchantKey?: ReadonlyMap<string, ExpenseCategoryId>;
 }
 
 /**
@@ -473,10 +476,20 @@ function groupWorkSharePercent(
 function reconcileGroupLines(
   lines: readonly ResolvedLine[],
   groupCategory: ExpenseCategoryId,
+  proposedCategory: ExpenseCategoryId | null,
   expected: number | null,
   financeProvider: string | null,
 ): readonly ResolvedLine[] {
-  return lines.map((line) => {
+  return lines.map((resolved) => {
+    const correctedCategory = categoryAfterMerchantCorrection(
+      resolved.category,
+      proposedCategory,
+      groupCategory,
+    );
+    const line =
+      correctedCategory === resolved.category
+        ? resolved
+        : { ...resolved, category: correctedCategory };
     if (requiresPaymentSelection(groupCategory)) {
       if (line.source !== "line") {
         if (
@@ -584,6 +597,7 @@ export function applyAnswers(
   const lineEditableMerchantKeys = new Set<string>();
   /** See `AppliedAnswers.groupWorkShareByMerchantKey`. */
   const groupWorkShareByMerchantKey = new Map<string, number>();
+  const correctedCategoryByMerchantKey = new Map<string, ExpenseCategoryId>();
 
   /**
    * Record a group whose per-line decisions would actually be read, TOGETHER
@@ -701,6 +715,7 @@ export function applyAnswers(
       const lines = reconcileGroupLines(
         resolveGroupLines(group, proposal, dispositions),
         category,
+        null,
         groupWorkSharePercent(group, category, byId),
         financeProvider,
       );
@@ -724,6 +739,7 @@ export function applyAnswers(
       const lines = reconcileGroupLines(
         resolveGroupLines(group, proposal, dispositions),
         category,
+        null,
         groupWorkSharePercent(group, category, byId),
         financeProvider,
       );
@@ -909,6 +925,8 @@ export function applyAnswers(
     const category = effectiveCategory(outcome, answer);
     const categoryChanged =
       outcome.kind === "proposed" && category !== outcome.category;
+    if (categoryChanged && category !== null)
+      correctedCategoryByMerchantKey.set(group.merchantKey, category);
 
     // Runs whether or not the question was answered: an unanswered motor group
     // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
@@ -1043,6 +1061,7 @@ export function applyAnswers(
         ? reconcileGroupLines(
             resolveGroupLines(group, proposal, dispositions),
             category,
+            outcome.kind === "proposed" ? outcome.category : null,
             groupWorkSharePercent(group, category, byId, categoryChanged),
             financeProvider,
           )
@@ -1174,6 +1193,7 @@ export function applyAnswers(
     excluded,
     lineEditableMerchantKeys,
     groupWorkShareByMerchantKey,
+    correctedCategoryByMerchantKey,
     // ⚠️ THE SAME MAP THE CLAIM PATH ABOVE READ. `buildQuestions` needs it to
     // ask `vehicle_attribution` for a group whose LINES are motor spend even
     // though its own category is not — without it, that line is claimed by

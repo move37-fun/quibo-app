@@ -10,6 +10,20 @@ import type { Disposition } from "./store";
 
 export type LineSource = "suggested" | "bulk" | "line";
 
+/** A merchant correction replaces the old default on selected payments. */
+export function categoryAfterMerchantCorrection(
+  lineCategory: ExpenseCategoryId | null,
+  proposedCategory: ExpenseCategoryId | null,
+  correctedCategory: ExpenseCategoryId | null | undefined,
+): ExpenseCategoryId | null {
+  return correctedCategory !== undefined &&
+    correctedCategory !== null &&
+    proposedCategory !== null &&
+    lineCategory === proposedCategory
+    ? correctedCategory
+    : lineCategory;
+}
+
 /**
  * Why one payment cannot be corrected on its own, or `null` when it can.
  *

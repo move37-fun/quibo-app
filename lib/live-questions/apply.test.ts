@@ -725,6 +725,86 @@ describe("applyAnswers", () => {
     expect(applied.confirmed[0]?.category).toBe("materials");
   });
 
+  it("moves selected van payments with a corrected merchant category while leaving unticked payments out", () => {
+    const lines = [
+      line("2025-04-12", "SHELL FUEL", 4_000),
+      line("2025-05-12", "SHELL PERSONAL", 2_000),
+      line("2025-06-12", "SHELL TOOLS", 1_000),
+    ];
+    const group: MerchantGroup = {
+      merchantKey: "shell-fuel",
+      exampleDescription: "SHELL FUEL",
+      lines,
+      totalPence: 7_000,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "motor_and_fuel",
+        confidence: "high",
+        reason: "Fuel.",
+      },
+    });
+    const [selected, unticked, differentCategory] = dispositionKeys(lines);
+    const dispositions = new Map([
+      [
+        selected,
+        disposition({
+          lineKey: selected,
+          merchantKey: group.merchantKey,
+          category: "motor_and_fuel",
+          decidedBy: "line",
+        }),
+      ],
+      [
+        unticked,
+        disposition({
+          lineKey: unticked,
+          merchantKey: group.merchantKey,
+          category: null,
+          decidedBy: "line",
+        }),
+      ],
+      [
+        differentCategory,
+        disposition({
+          lineKey: differentCategory,
+          merchantKey: group.merchantKey,
+          category: "tools_and_equipment",
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const applied = applyAnswers(
+      [proposal],
+      [
+        {
+          questionId: "confirm_batch:shell-fuel",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      [],
+      [],
+      dispositions,
+    );
+    expect(applied.confirmed).toHaveLength(2);
+    expect(
+      applied.confirmed.find((claim) => claim.category === "materials")
+        ?.claimablePence,
+    ).toBe(4_000);
+    expect(
+      applied.confirmed.find(
+        (claim) => claim.category === "tools_and_equipment",
+      )?.claimablePence,
+    ).toBe(1_000);
+    expect(
+      applied.confirmed.some((claim) => claim.category === "motor_and_fuel"),
+    ).toBe(false);
+  });
+
   it("excludes a cash withdrawal answered 'fuel' under a mileage lock", () => {
     // Review-caught double-claim leak: the unplaceable branch pushed straight
     // to confirmed with no mileage check at all. A subbie on mileage paying
