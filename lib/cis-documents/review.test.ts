@@ -2,6 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   parsedAt: "v1",
+  rows: [
+    {
+      id: "doc-1",
+      files: [{ path: "private/cis.pdf" }],
+      manifest_locked: false,
+      removal_version: 0,
+    },
+  ],
   confirmation: {
     evidence_version: "v1",
     gross_pence: 4_200_000,
@@ -18,7 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
         ? {
             select: () => ({
               eq: () => ({
-                or: async () => ({ data: [{ id: "doc-1" }], error: null }),
+                or: async () => ({ data: state.rows, error: null }),
               }),
             }),
           }
@@ -69,6 +77,15 @@ import { getCisReviewDraft } from "./review";
 
 beforeEach(() => {
   state.parsedAt = "v1";
+  state.confirmation.evidence_version = "v1";
+  state.rows = [
+    {
+      id: "doc-1",
+      files: [{ path: "private/cis.pdf" }],
+      manifest_locked: false,
+      removal_version: 0,
+    },
+  ];
 });
 
 describe("getCisReviewDraft", () => {
@@ -94,6 +111,38 @@ describe("getCisReviewDraft", () => {
       deductedPence: 1_000_000,
       materialsPence: 20_000,
       claimMaterials: false,
+    });
+  });
+
+  it("keeps existing timestamp confirmations valid after the text migration", async () => {
+    state.parsedAt = "2026-09-29T12:00:00.000Z";
+    state.confirmation.evidence_version = "2026-09-29 12:00:00+00";
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      status: "ready",
+      confirmed: true,
+    });
+  });
+
+  it("invalidates a prior confirmation when a CIS file is removed", async () => {
+    state.rows[0].removal_version = 1;
+    const draft = await getCisReviewDraft("lead-1");
+    expect(draft).toMatchObject({
+      status: "ready",
+      confirmed: false,
+      evidenceVersion: "v1:removed:doc-1:1",
+      grossPence: 5_000_000,
+      claimMaterials: false,
+    });
+  });
+
+  it("requires no CIS confirmation after the final active file is removed", async () => {
+    state.rows[0].files = [];
+    state.rows[0].manifest_locked = true;
+    state.rows[0].removal_version = 1;
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      status: "not_required",
+      confirmed: false,
+      reconciledFiles: 0,
     });
   });
 });

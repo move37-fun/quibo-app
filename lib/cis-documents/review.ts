@@ -46,7 +46,7 @@ export async function getCisReviewDraft(
     };
   const { data, error } = await svc
     .from("cis_documents")
-    .select("id")
+    .select("id, files, manifest_locked, removal_version")
     .eq("lead_id", leadId)
     .or("submitted_at.not.is.null,statements_received_at.not.is.null");
   if (error)
@@ -61,7 +61,14 @@ export async function getCisReviewDraft(
       confirmed: false,
       claimMaterials: false,
     };
-  if (!data?.length)
+  // Once the final file is removed, the old arrival timestamp is history,
+  // not evidence that this return still has CIS statements to review.
+  const activeRows = (data ?? []).filter(
+    (row) =>
+      !row.manifest_locked ||
+      (Array.isArray(row.files) && row.files.length > 0),
+  );
+  if (!activeRows.length)
     return {
       status: "not_required",
       grossPence: 0,
@@ -82,7 +89,7 @@ export async function getCisReviewDraft(
   let waiting = false;
   let evidenceVersion: string | null = null;
 
-  for (const row of data) {
+  for (const row of activeRows) {
     const target = await getCisParseTarget(String(row.id));
     const parsed = await getParsedCisStatementsForDocument(String(row.id));
     const activity = await readCisPipelineActivity(String(row.id));
@@ -128,6 +135,13 @@ export async function getCisReviewDraft(
       reconciledFiles += 1;
     }
   }
+  const removalVersions = activeRows
+    .filter((row) => Number(row.removal_version) > 0)
+    .map((row) => `${row.id}:${row.removal_version}`)
+    .sort()
+    .join(",");
+  if (evidenceVersion && removalVersions)
+    evidenceVersion = `${evidenceVersion}:removed:${removalVersions}`;
   let confirmed = false;
   let claimMaterials = false;
   let confirmedFigures: {
@@ -157,7 +171,17 @@ export async function getCisReviewDraft(
         claimMaterials: false,
         confirmed: false,
       };
-    confirmed = confirmation?.evidence_version === evidenceVersion;
+    // The confirmation column was originally timestamptz. Its existing values
+    // become PostgreSQL-formatted text when migrated, while parsedAt arrives as
+    // ISO text. Compare those unchanged timestamps by instant; a removal
+    // version contains a suffix and must match exactly.
+    const savedVersion = confirmation?.evidence_version;
+    confirmed =
+      savedVersion === evidenceVersion ||
+      (typeof savedVersion === "string" &&
+        !evidenceVersion.includes(":removed:") &&
+        Number.isFinite(Date.parse(savedVersion)) &&
+        Date.parse(savedVersion) === Date.parse(evidenceVersion));
     // ⛔ GATED ON `confirmed`, never read on its own. A stored tick against a
     // SUPERSEDED evidence version is a claim about figures the subbie has not
     // seen, and surfacing it would re-assert their declaration on their

@@ -74,6 +74,8 @@ export interface CustomerFileView {
   name: string;
   /** Opaque token-scoped file reference, resolved only by an ownership-checked route. */
   fileRef?: string;
+  /** Opaque, path-stable handle for removing this active file. */
+  removeRef?: string;
   state: CustomerFileState;
   /** Opaque action handle; contains neither a storage path nor a batch id. */
   holdRef?: string;
@@ -190,6 +192,7 @@ export interface CisArrivalInput {
       name: string;
       path?: string;
       openRef?: string;
+      removeRef?: string;
       state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
@@ -208,6 +211,7 @@ export interface CisArrivalView {
   files: readonly {
     name: string;
     openRef?: string;
+    removeRef?: string;
     state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
   }[];
@@ -217,6 +221,7 @@ export interface CisArrivalView {
     files: readonly {
       name: string;
       openRef?: string;
+      removeRef?: string;
       state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
@@ -376,6 +381,7 @@ export interface ParseProgressBatch {
     sourceType?: StatementSourceType;
     holdRef?: string;
     fileRef?: string;
+    removeRef?: string;
     openRef?: string;
     retryRef?: string;
     retryRequested?: boolean;
@@ -536,6 +542,7 @@ export function buildMergedParseProgress(
       return {
         name: file.name ?? `File ${i + 1}`,
         ...(file.fileRef ? { fileRef: file.fileRef } : {}),
+        ...(file.removeRef ? { removeRef: file.removeRef } : {}),
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
         state: file.retryRequested
@@ -658,9 +665,10 @@ export function buildMergedParseProgress(
                 uploads: cis.uploads.map((upload) => ({
                   receivedAt: upload.receivedAt,
                   files: upload.files.map(
-                    ({ name, state, reason, openRef }) => ({
+                    ({ name, state, reason, openRef, removeRef }) => ({
                       name,
                       ...(openRef ? { openRef } : {}),
+                      ...(removeRef ? { removeRef } : {}),
                       ...(state ? { state } : {}),
                       ...(reason ? { reason } : {}),
                     }),

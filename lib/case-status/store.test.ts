@@ -110,6 +110,12 @@ describe("loadCaseArtefacts", () => {
     expect(orCall?.args[0]).toBe(
       "submitted_at.not.is.null,statements_received_at.not.is.null",
     );
+    expect(
+      cisCall.methods.filter((method) => method.name === "or")[1]?.args[0],
+    ).toBe("manifest_locked.eq.false,files.neq.[]");
+    expect(
+      calls[1].methods.find((method) => method.name === "is")?.args,
+    ).toEqual(["superseded_at", null]);
   });
 
   it("reports zero counts as false/0, not null, when every read succeeds", async () => {

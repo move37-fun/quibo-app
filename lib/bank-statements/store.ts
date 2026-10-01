@@ -841,6 +841,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
           "id, lead_id, uploaded_at, account_label, files, bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(id,label), cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(id,label)",
         )
         .eq("id", uploadId)
+        .is("superseded_at", null)
         .maybeSingle();
       if (error) {
         // Message only — never the row.
@@ -943,6 +944,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from("bank_statement_uploads")
         .select("id")
         .eq("lead_id", leadId)
+        .is("superseded_at", null)
         .order("uploaded_at", { ascending: false });
       if (error) {
         // Message only — never the row.

@@ -150,6 +150,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "EVERY FIGURE OFF THEIR CIS STATEMENTS: gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
   },
   {
+    name: "customer_document_removals",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Customer document-correction history includes private Storage paths and survives deletion of the lead unless erased explicitly.",
+  },
+  {
     name: "cis_statement_pipeline_steps",
     kind: "table",
     linkedBy: "lead_id (no FK)",

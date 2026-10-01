@@ -30,6 +30,7 @@ import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-st
 import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
 import { summarizeCisFiles } from "@/lib/cis-documents/pipeline-status";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import type { CisArrivalInput } from "@/lib/upload/parse-progress";
 
 /** The later of two nullable timestamps, as the string it was stored as. */
@@ -52,6 +53,7 @@ function newer(a: string | null, b: string | null): string | null {
  */
 export async function loadCisArrival(
   leadId: string,
+  viewerToken: string,
 ): Promise<CisArrivalInput | null> {
   const client = getServiceSupabase();
   if (!client) return null;
@@ -66,19 +68,27 @@ export async function loadCisArrival(
   // cannot coalesce two columns in `order`. The same call `loadCaseDocuments` makes.
   const { data, error } = await client
     .from("cis_documents")
-    .select("id, upload_token, submitted_at, statements_received_at")
+    .select(
+      "id, upload_token, submitted_at, statements_received_at, files, manifest_locked",
+    )
     .eq("lead_id", leadId)
     .or("submitted_at.not.is.null,statements_received_at.not.is.null")
     .order("created_at", { ascending: false });
 
   if (error || !data || data.length === 0) return null;
+  const activeRows = data.filter(
+    (row) =>
+      !row.manifest_locked ||
+      (Array.isArray(row.files) && row.files.length > 0),
+  );
+  if (activeRows.length === 0) return null;
 
   const files: CisArrivalInput["files"][number][] = [];
   const uploads: NonNullable<CisArrivalInput["uploads"]>[number][] = [];
   let stateReadFailed = false;
   let receivedAt: string | null = null;
 
-  for (const row of data) {
+  for (const row of activeRows) {
     receivedAt = newer(
       receivedAt,
       newer(
@@ -91,6 +101,15 @@ export async function loadCisArrival(
     // reading: a bare lead prefix would enumerate every token's folder at once.
     const token = row.upload_token ? String(row.upload_token) : "";
     if (!token) continue;
+    const removeRefFor = (path: string | undefined) =>
+      path &&
+      ((Array.isArray(row.files) &&
+        row.files.some((entry: { path?: string }) => entry.path === path)) ||
+        (!row.manifest_locked &&
+          Array.isArray(row.files) &&
+          row.files.length === 0))
+        ? documentRemovalReference(viewerToken, String(row.id), path)
+        : undefined;
     // Older test doubles and pre-pipeline deployments may not return the id
     // column. Preserve the receipt projection in that compatibility window.
     if (!row.id) {
@@ -131,6 +150,7 @@ export async function loadCisArrival(
             name: file.name,
             path: file.path,
             openRef: holdReference(token, String(row.id), index),
+            removeRef: removeRefFor(file.path),
           })),
         });
         continue;
@@ -150,6 +170,7 @@ export async function loadCisArrival(
             name: file.name,
             path: file.path,
             openRef: holdReference(token, String(row.id), index),
+            removeRef: removeRefFor(file.path),
           })),
         });
         continue;
@@ -182,6 +203,7 @@ export async function loadCisArrival(
           name: file.name,
           path: file.path ?? undefined,
           openRef: holdReference(token, String(row.id), index),
+          removeRef: removeRefFor(file.path ?? undefined),
           state: file.state,
           ...(file.reason ? { reason: file.reason } : {}),
         })),

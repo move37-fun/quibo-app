@@ -51,6 +51,8 @@ export interface SaveAuthorizationInput {
   acknowledgedFlagCodes: readonly string[];
   /** Latest transaction_dispositions.seq included in this snapshot, or zero. */
   dispositionRevision: number;
+  /** Removal count read before assembling the figure, checked again at insert. */
+  documentRemovalRevision: number;
   /** Answer record frozen at the same moment as the money. */
   answerSummary?: readonly string[];
 }
@@ -103,7 +105,11 @@ export interface AuthorizedFigures {
 }
 
 export interface AuthorizationStore {
-  saveAuthorization(input: SaveAuthorizationInput): Promise<boolean>;
+  saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents">;
+  /** Null means the revision could not be read, so authorization must stop. */
+  documentRemovalRevision(leadId: string): Promise<number | null>;
   /**
    * The LATEST authorisation for a lead, or null when they have never
    * authorised one.
@@ -174,6 +180,7 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     expenses: result.expenses,
     claim_count: input.claimCount,
     disposition_revision: input.dispositionRevision,
+    document_removal_revision: input.documentRemovalRevision,
     answer_summary: input.answerSummary ?? [],
   };
 }
@@ -249,6 +256,10 @@ class MemoryAuthorizationStore implements AuthorizationStore {
     return true;
   }
 
+  async documentRemovalRevision(): Promise<number> {
+    return 0;
+  }
+
   /**
    * Insertion order stands in for `authorised_at desc, seq desc`. Scanned
    * backwards rather than with `findLast`, which this tsconfig's lib target
@@ -278,12 +289,33 @@ class MemoryAuthorizationStore implements AuthorizationStore {
 export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
+  async documentRemovalRevision(leadId: string): Promise<number | null> {
+    const { count, error } = await this.client
+      .from("customer_document_removals")
+      .select("id", { count: "exact", head: true })
+      .eq("lead_id", leadId);
+    if (error || count === null) {
+      console.error("[recompute] document removal revision read failed");
+      return null;
+    }
+    return count;
+  }
+
+  async saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents"> {
     const { error } = await this.client
       .from("return_authorizations")
       .insert(toRow(input));
 
     if (error) {
+      if (
+        error.code === "P0001" &&
+        error.message.includes(
+          "return authorization document revision is stale",
+        )
+      )
+        return "stale_documents";
       // Message only — never the row, which carries a customer's figures.
       console.error("[recompute] saveAuthorization failed", error.message);
       return false;

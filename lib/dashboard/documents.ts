@@ -98,6 +98,7 @@ export async function loadCaseDocuments(
           "id, account_label, period_start, period_end, files, uploaded_at",
         )
         .eq("lead_id", leadId)
+        .is("superseded_at", null)
         .order("uploaded_at", { ascending: false }),
       // Rows where documents have actually ARRIVED, matching loadCaseArtefacts: a
       // minted-but-unused row is a link we sent, not a document they returned —

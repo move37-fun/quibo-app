@@ -50,12 +50,15 @@ export async function listCisFiles(
   // them; bucket-only listing remains the fallback for historical flat uploads.
   const { data: row, error: manifestError } = await getAdminSupabase()
     .from("cis_documents")
-    .select("files")
+    .select("files, manifest_locked")
     .eq("lead_id", leadId)
     .eq("upload_token", token)
     .maybeSingle();
   if (manifestError) return [];
-  if (Array.isArray(row?.files) && row.files.length > 0) {
+  if (
+    Array.isArray(row?.files) &&
+    (row.files.length > 0 || row.manifest_locked)
+  ) {
     return row.files
       .filter(
         (file: StoredFile) =>

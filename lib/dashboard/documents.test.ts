@@ -77,6 +77,10 @@ vi.mock("@/lib/supabase/server", () => ({
             record("eq", args);
             return chain;
           },
+          is: (...args: unknown[]) => {
+            record("is", args);
+            return chain;
+          },
           not: (...args: unknown[]) => {
             record("not", args);
             return chain;

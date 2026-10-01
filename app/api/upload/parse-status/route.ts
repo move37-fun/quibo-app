@@ -89,6 +89,7 @@ import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
   buildMergedParseProgress,
   type ParseProgressBatch,
@@ -139,7 +140,7 @@ export async function POST(request: Request) {
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId),
+    loadCisArrival(leadId, token),
   ]);
 
   /**
@@ -243,6 +244,9 @@ export async function POST(request: Request) {
         ...file,
         fileRef: holdReference(token, batchId, fileIndex),
         openRef: holdReference(token, batchId, fileIndex),
+        removeRef: file.path
+          ? documentRemovalReference(token, batchId, file.path)
+          : undefined,
         retryRequested: processing?.retries.some(
           (retry) =>
             retry.file_index === fileIndex &&

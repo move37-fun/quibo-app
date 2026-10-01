@@ -55,8 +55,11 @@ async function readCaseArtefacts(
     // query has checked both since it was written, so that never actually shipped.
     counted("cis_documents")
       .eq("lead_id", leadId)
-      .or("submitted_at.not.is.null,statements_received_at.not.is.null"),
-    counted("bank_statement_uploads").eq("lead_id", leadId),
+      .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+      .or("manifest_locked.eq.false,files.neq.[]"),
+    counted("bank_statement_uploads")
+      .eq("lead_id", leadId)
+      .is("superseded_at", null),
     // ⛔ NOT `parsed_statements`. That table carries a row for a FAILED parse
     // too, so counting it advanced the `ai_review` station the moment a
     // document could not be read — reporting a subbie as past AI review while

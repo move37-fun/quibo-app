@@ -165,7 +165,7 @@ const state = vi.hoisted(() => ({
   // `runSecondCheck` is MOCKED in this file, so these are not the live thresholds —
   // the gate opening on 2026-08-19 does not change what these fixtures mean.
   secondCheckFlags: [] as unknown[],
-  saveResult: true,
+  saveResult: true as boolean | "stale_documents",
 }));
 
 /**
@@ -303,11 +303,13 @@ const authorizationStatus = vi.fn(
   async (_leadId: string): Promise<"present" | "absent" | "unavailable"> =>
     latestForLead(_leadId).then((row) => (row ? "present" : "absent")),
 );
+const documentRemovalRevision = vi.fn(async (_leadId: string) => 0);
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
     saveAuthorization: (i: unknown) => saveAuthorization(i),
     latestForLead: (id: string) => latestForLead(id),
     authorizationStatus: (id: string) => authorizationStatus(id),
+    documentRemovalRevision: (id: string) => documentRemovalRevision(id),
   }),
 }));
 
@@ -407,6 +409,8 @@ beforeEach(() => {
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
   authorizationStatus.mockClear();
+  documentRemovalRevision.mockReset();
+  documentRemovalRevision.mockResolvedValue(0);
   tokenState.leadFromToken = "lead-from-token";
   tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
   findLeadForUnexpiredToken.mockClear();
@@ -554,6 +558,21 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     state.saveResult = false;
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses and does not charge when a document changed during recompute", async () => {
+    state.mandate = { id: "pay_1", amountPence: 1000 };
+    documentRemovalRevision.mockResolvedValue(2);
+    state.saveResult = "stale_documents";
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "documents_changed",
+    });
+    expect(saveAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({ documentRemovalRevision: 2 }),
+    );
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 });

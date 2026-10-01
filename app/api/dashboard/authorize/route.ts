@@ -380,6 +380,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "already_authorised" }, { status: 409 });
   }
 
+  // Read before every figure input. The insert trigger compares this count
+  // under the same lead lock as removal, so a file removed while this request
+  // recomputes cannot be charged from a stale snapshot.
+  const documentRemovalRevision =
+    await getAuthorizationStore().documentRemovalRevision(leadId);
+  if (documentRemovalRevision === null)
+    return NextResponse.json(
+      { error: "documents_unavailable" },
+      { status: 503 },
+    );
+
   // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
   // across tax years); answers are per lead. Both are passed to `caseFigureFrom`
   // only so its `applyAnswers` call can re-derive the OUTSTANDING set the same
@@ -654,12 +665,16 @@ export async function POST(request: Request) {
     claimCount: figure.applied.confirmed.length,
     acknowledgedFlagCodes: flags.map((f) => f.code),
     dispositionRevision,
+    documentRemovalRevision,
     answerSummary: scopedAnswers.map(
       (answer) =>
         `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
     ),
   });
 
+  if (saved === "stale_documents") {
+    return NextResponse.json({ error: "documents_changed" }, { status: 409 });
+  }
   if (!saved) {
     return NextResponse.json({ error: "not_saved" }, { status: 500 });
   }

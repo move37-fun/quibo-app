@@ -57,7 +57,7 @@ export async function getCisParseTarget(
   try {
     const { data, error } = await getAdminSupabase()
       .from("cis_documents")
-      .select("id, lead_id, upload_token, files")
+      .select("id, lead_id, upload_token, files, manifest_locked")
       .eq("id", documentId)
       .maybeSingle();
     if (error) {
@@ -81,7 +81,7 @@ export async function getCisParseTarget(
     ? (row.files as StoredFileEntry[])
     : [];
 
-  if (stored.length > 0) {
+  if (stored.length > 0 || row.manifest_locked === true) {
     return {
       ok: true,
       target: {
