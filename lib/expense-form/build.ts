@@ -1324,6 +1324,16 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       aiExclusionOrigin: null,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
+      countedPenceByMerchantKey: Object.fromEntries(
+        groups.map((group) => [
+          group.merchantKey,
+          applied.confirmed
+            .filter(
+              (claim) => claim.proposal.group.merchantKey === group.merchantKey,
+            )
+            .reduce((sum, claim) => sum + claim.claimablePence, 0),
+        ]),
+      ),
       possiblePence:
         status.status === "ready_for_draft" ||
         workShare?.kind !== "work_use_percent"

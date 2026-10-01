@@ -263,6 +263,8 @@ export interface ExpenseCard {
   possiblePence: Pence | null;
   /** What it DOES claim. Non-null only when `ready_for_draft`. */
   claimablePence: Pence | null;
+  /** Vehicle cards alone: each merchant's confirmed claim, including partial selections. */
+  countedPenceByMerchantKey?: Readonly<Record<string, Pence>>;
   fields: readonly CardField[];
   /** For `GroupLines` expansion — an Aaron sign-off condition (7 Aug 2026). */
   lines: readonly CandidateLine[];

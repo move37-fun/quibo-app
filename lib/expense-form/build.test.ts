@@ -3,6 +3,7 @@ import {
   EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
 } from "@/config/expense-categories";
+import { disposition } from "@/lib/dispositions/test-fixtures";
 import {
   asProposal,
   type CandidateLine,
@@ -18,7 +19,8 @@ import { buildExpenseForm, canPostGroupWorkAmount } from "./build";
 import { CARD_TITLES } from "./copy";
 import { visibleCardFields } from "./fields";
 import { presentationCategoryFor } from "./presentation-category";
-import { lineKeys, scopeDigest } from "./scope";
+import { reviewGroups } from "./review-groups";
+import { dispositionKeys, lineKeys, scopeDigest } from "./scope";
 
 /**
  * ⚠️ HIGH confidence by default, because that is what the categoriser produces
@@ -887,6 +889,126 @@ describe("buildExpenseForm", () => {
     expect(vehicle?.statementTotalPence).toBe(50_00);
     expect(vehicle?.status).toBe("ready_for_draft");
     expect(vehicle?.claimablePence).toBe(0);
+  });
+
+  it("routes each merchant by its corrected category in both directions", () => {
+    const proposals = [
+      proposalWithLines("shell", "motor_and_fuel", [
+        line("2025-05-01", "SHELL FUEL", 5_000),
+      ]),
+      proposalWithLines("bp", "motor_and_fuel", [
+        line("2025-05-02", "BP FUEL", 4_000),
+      ]),
+      proposalWithLines("screwfix", "materials", [
+        line("2025-05-03", "SCREWFIX", 3_000),
+      ]),
+    ];
+    const form = buildExpenseForm({
+      proposals,
+      answers: [
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.groups.map((group) => group.merchantKey)).toEqual([
+      "bp",
+      "screwfix",
+    ]);
+    expect(form.cards.find((card) => card.id === "shell")?.claimCategory).toBe(
+      "materials",
+    );
+    expect(form.cards.some((card) => card.id === "screwfix")).toBe(false);
+    expect(
+      reviewGroups(form)
+        .find((group) => group.id === "materials")
+        ?.cards.map((card) => card.id),
+    ).toContain("shell");
+    expect(
+      reviewGroups(form)
+        .find((group) => group.id === "van")
+        ?.cards.flatMap((card) => card.groups.map((item) => item.merchantKey)),
+    ).toEqual(["bp", "screwfix"]);
+  });
+
+  it("shows each van merchant's own selected claim even while another merchant is unanswered", () => {
+    const shellLines = [
+      line("2025-05-01", "SHELL WORK", 5_000),
+      line("2025-05-02", "SHELL PERSONAL", 2_000),
+    ];
+    const bpLines = [line("2025-05-03", "BP FUEL", 4_000)];
+    const [selected, unticked] = dispositionKeys(shellLines);
+    const form = buildExpenseForm({
+      proposals: [
+        proposalWithLines("shell", "motor_and_fuel", shellLines),
+        proposalWithLines("bp", "motor_and_fuel", bpLines),
+      ],
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: "vehicle_private_use:veh-van",
+          kind: "vehicle_private_use",
+          vehicleId: "veh-van",
+          privateUsePercent: 0,
+        },
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+      dispositions: new Map([
+        [
+          selected,
+          disposition({
+            lineKey: selected,
+            merchantKey: "shell",
+            category: "motor_and_fuel",
+          }),
+        ],
+        [
+          unticked,
+          disposition({
+            lineKey: unticked,
+            merchantKey: "shell",
+            category: null,
+          }),
+        ],
+      ]),
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.status).toBe("needs_answer");
+    expect(van?.countedPenceByMerchantKey).toEqual({ shell: 5_000, bp: 0 });
   });
 
   // ⚠️ THE CRITICAL FIX'S SECOND INSTANCE: suppression must never apply to a
