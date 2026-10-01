@@ -37,6 +37,12 @@ vi.mock("@/config/billing", async (importOriginal) => {
       billing.enabled &&
       typeof cohort === "string" &&
       billing.chargeable.includes(cohort),
+    isFreeFilingCohort: (cohort: string | null) =>
+      cohort === "internal" ||
+      cohort === "first-20-free" ||
+      (!billing.enabled &&
+        cohort !== null &&
+        billing.chargeable.includes(cohort)),
   };
 });
 const resolveCohortForLead = vi.hoisted(() =>
@@ -329,21 +335,42 @@ const latestMandateForLead = vi.fn(
 );
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
-    latestMandateForLead: (id: string) => latestMandateForLead(id),
+    latestMandateForLead: async (id: string) => {
+      const mandate = await latestMandateForLead(id);
+      return mandate ? { ...mandate, status: "mandate_saved" } : null;
+    },
   }),
 }));
+
+const preflight = vi.hoisted(() =>
+  vi.fn(
+    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  ),
+);
+vi.mock("@/app/api/prepared-return/route", () => ({ POST: preflight }));
 
 import { POST } from "./route";
 
 function post(body: unknown): Request {
+  const payload =
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   return new Request("http://localhost/api/dashboard/authorize", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(
+      payload.ownership &&
+        (payload.ownership as { kind?: string }).kind === "token"
+        ? { filingDetails: { personal: { fullName: "Test" } }, ...payload }
+        : body,
+    ),
   });
 }
 
 beforeEach(() => {
+  preflight.mockReset();
+  preflight.mockImplementation(
+    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  );
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   flags.tokenJourneyStepped = true;
@@ -957,6 +984,21 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
+  it("refuses unsupported filing details before authorization or charge", async () => {
+    preflight.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({ error: "This answer needs another HMRC page." }),
+          { status: 400 },
+        ),
+    );
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("filing_details_invalid");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
   // The two "armed" tests below re-import the route under a `vi.doMock`
   // override of `AUTHORIZE_CODE_REQUIRED`. Cleaning up in `afterEach` rather
   // than at the tail of each test body means the unmock still runs if an
@@ -1565,7 +1607,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
-  it("still authorises a lead with NO cohort at all, which `isBillingEligible` refuses", async () => {
+  it("stops when the price cannot be determined, before writing an authorization", async () => {
     // `resolveCohortForLead` fails closed to null on a read outage. That must
     // not become a wall in front of an authorisation.
     billing.enabled = true;
@@ -1574,7 +1616,17 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
 
     const res = await POST(post({ leadId: "lead-1" }));
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unrecognised cohort before authorization or payment", async () => {
+    billing.enabled = true;
+    billing.cohort = "unknown";
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("authorises and charges a chargeable cohort that DOES hold a mandate", async () => {

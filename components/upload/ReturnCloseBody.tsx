@@ -1,20 +1,12 @@
 "use client";
 
 /**
- * The close, as the subbie sees it: the return we prepared, then the card, then
- * the authorisation, then the declaration, then their tax identity, and finally
- * the clean return with no stamp on it.
+ * The close, as the subbie sees it: preview, declaration, validated tax identity,
+ * card and payment, then an automatic clean-return download.
  *
- * ⛔ THE FIVE STAGES ARE GATES, NOT LAYOUT, and the last two are the ones that
- * bite. Nobody who has not authorised (and so not paid) is shown the
- * declaration; nobody without a RECORDED declaration is shown the form that
- * collects a UTR, a National Insurance number, a date of birth, an address and
- * bank details. `PrepareReturnForm` hard-codes all four declaration
- * confirmations to `true` on the strength of being reachable only through
- * `DeclarationGate`, and `/api/prepared-return` cannot catch a breach because it
- * re-validates version and completeness, which a hard-coded `true` satisfies. So
- * mounting the form early does not fail loudly: it produces a signed-looking
- * return whose declaration nobody made.
+ * The declaration is recorded before the identity form mounts. Its details are
+ * validated by the prepared-return preflight before a payment control appears.
+ * Clean boxes and PDF output are server-gated on confirmed payment.
  *
  * ⛔ DELIBERATELY THIN. Everything about deciding WHO may authorise, WHAT the
  * figure is, WHETHER a card is needed and HOW FAR this case has already got
@@ -37,9 +29,11 @@
  */
 
 import { useEffect, useState } from "react";
+import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { PreparePane } from "@/lib/calculator/steps";
@@ -56,12 +50,13 @@ import type { RecomputeResult } from "@/lib/recompute/types";
  * is the route's own 409: the figures are readable but this return cannot be
  * produced (turnover above the short form's ceiling, a net loss, a tax year we
  * hold no template for). Reloading will never change that, so the honest offer
- * is a person. `failed` is anything else, which a retry can genuinely fix.
+ * is an actionable refusal before payment. `failed` is anything else, which a
+ * retry can genuinely fix.
  */
 type PreviewState =
   | { kind: "loading" }
   | { kind: "ready"; url: string }
-  | { kind: "refused" }
+  | { kind: "refused"; reason: string }
   | { kind: "failed" };
 
 /**
@@ -89,7 +84,17 @@ function useReturnPreview(token: string): PreviewState {
         });
         if (!res.ok) {
           if (!canceled) {
-            setState({ kind: res.status === 409 ? "refused" : "failed" });
+            const refusal = (await res.json().catch(() => null)) as {
+              error?: string;
+            } | null;
+            setState(
+              res.status === 409
+                ? {
+                    kind: "refused",
+                    reason: refusal?.error ?? "return_unavailable",
+                  }
+                : { kind: "failed" },
+            );
           }
           return;
         }
@@ -118,7 +123,13 @@ function useReturnPreview(token: string): PreviewState {
  * branch claims the figures are wrong, because they are not: the document could
  * not be produced, the case is fine.
  */
-function ReturnPreview({ preview }: { preview: PreviewState }) {
+function ReturnPreview({
+  preview,
+  token,
+}: {
+  preview: PreviewState;
+  token: string;
+}) {
   return (
     <Card className="rounded-3xl p-5 sm:p-6" data-slot="return-preview">
       <h2 className="text-2xl font-bold">Your return, ready to check</h2>
@@ -146,18 +157,31 @@ function ReturnPreview({ preview }: { preview: PreviewState }) {
       {preview.kind === "refused" && (
         <div data-slot="preview-refused" className="mt-4 text-sm">
           <p>
-            Your return needs one of us to look at it before it can be finished.
-            Nothing you&apos;ve answered has been lost.
+            {preview.reason === "questions_outstanding" ||
+            preview.reason === "turnover_declared"
+              ? "Some questions still need answers before we can prepare your return."
+              : preview.reason === "return_incomplete"
+                ? "A claim detail is still unresolved. Review your answers before continuing."
+                : preview.reason === "unsupported_form_year" ||
+                    preview.reason === "unsupported_tax_year"
+                  ? "We can prepare this return only for the 2025/26 tax year."
+                  : preview.reason === "turnover_above_short_form_limit"
+                    ? "Your turnover needs the full self-employment form, which this service cannot prepare."
+                    : preview.reason === "net_loss"
+                      ? "This return includes a loss, which this service cannot prepare."
+                      : "We cannot prepare this case with the supported 2025/26 rules."}{" "}
+            You will not be charged.
           </p>
-          <p className="mt-2">
-            {/* A real control. Telling someone to get in touch with nothing to
-                press is the defect this journey removed from four screens on 15
-                Sep 2026. */}
-            <a href="/contact" className="underline">
-              Get in touch
-            </a>{" "}
-            and we will pick it up with you.
-          </p>
+          {(preview.reason === "questions_outstanding" ||
+            preview.reason === "turnover_declared" ||
+            preview.reason === "return_incomplete") && (
+            <a
+              href={`/upload/${encodeURIComponent(token)}/questions`}
+              className="mt-2 inline-block underline"
+            >
+              Review your answers
+            </a>
+          )}
         </div>
       )}
 
@@ -226,6 +250,7 @@ export function ReturnCloseBody({
   region,
   businessDescription,
   ledgerRows = [],
+  initialPaymentState = "card_required",
 }: {
   token: string;
   result: RecomputeResult;
@@ -269,11 +294,16 @@ export function ReturnCloseBody({
   region: TaxRegion;
   businessDescription: string;
   ledgerRows?: readonly LedgerRow[];
+  initialPaymentState?:
+    | "ready"
+    | "card_required"
+    | "payment_failed"
+    | "payment_pending";
 }) {
   const preview = useReturnPreview(token);
   /**
    * The two facts that decide the stage, each seeded from the server and only
-   * ever moved FORWARD by this session's own success.
+   * ever moved forward by this session's own success.
    *
    * ⛔ `justDeclared` IS THE ONLY THING THAT MOUNTS THE IDENTITY FORM, alongside
    * the server's own count. `PrepareReturnForm` hard-codes all four declaration
@@ -290,9 +320,39 @@ export function ReturnCloseBody({
   // this page is a station reached by its own URL, not a step in a client-side
   // wizard, so there is no step token for a pane to hang off.
   const [pane, setPane] = useState<PreparePane | null>(null);
+  const [filingDetails, setFilingDetails] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
+  const [paymentState, setPaymentState] = useState(initialPaymentState);
+  const [retrying, setRetrying] = useState(false);
 
   const authorized = alreadyAuthorized || justAuthorized;
   const declared = declarationRecorded || justDeclared;
+  const paid = paymentState === "ready";
+
+  async function retryPayment() {
+    setRetrying(true);
+    try {
+      const response = await fetch("/api/billing/retry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const body = (await response.json()) as { charge?: string };
+      setPaymentState(
+        response.ok && body.charge === "succeeded"
+          ? "ready"
+          : body.charge === "failed"
+            ? "payment_failed"
+            : "payment_pending",
+      );
+    } catch {
+      setPaymentState("payment_failed");
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   /**
    * ⛔ NOTHING THAT TAKES MONEY RENDERS UNTIL THE RETURN IS ON SCREEN.
@@ -314,97 +374,119 @@ export function ReturnCloseBody({
 
   return (
     <div className="flex flex-col gap-6">
-      <ReturnPreview preview={preview} />
+      <ReturnPreview preview={preview} token={token} />
 
       {canClose && (
         <>
-          <AuthorizationFlow
-            // The token is the whole proof. The route resolves the lead from it
-            // server-side, so nothing here names a case.
-            ownership={{ kind: "token", token }}
-            result={result}
-            applied={applied}
-            flags={flags}
-            ledgerRows={ledgerRows}
-            reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
-            needsCard={needsCard}
-            alreadyAuthorized={alreadyAuthorized}
-            // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
-            //
-            // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
-            // the reason it did is now gone. The priced button reads "Pay £X and
-            // see my form", which was FALSE here while authorising led only to
-            // "we'll be in touch" — an instruction the screen gave no way to
-            // follow. The declaration and identity steps below make it true, so
-            // the substitute line is deleted rather than kept: two places naming
-            // one price is exactly how a screen ends up quoting two.
-            savedFeePence={feePence}
-            // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
-            // and it is what makes the done sentence honest here. The dashboard
-            // hands the case back to us and says so; this page hands the return
-            // over on the spot, so "we'll be in touch" would be a promise of the
-            // wrong thing to somebody who has just paid to see their form.
-            onwardStepFollows
-            // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
-            // to a separate page, and there is no separate page here: the onward
-            // step renders below, on this one. A href pointing anywhere would
-            // either leave the journey or reload the screen they are already on.
-            preparedReturnHref={null}
-            // Reveals the declaration below without a round trip. The same fact
-            // is read from `return_authorizations` on every load, so a reload
-            // lands in the same place rather than back at the button.
-            onAuthorized={() => setJustAuthorized(true)}
-          />
-
-          {/*
-            ⛔ THE ORDER IS AUTHORISE → DECLARE → IDENTITY, and every step of it
-            is a gate rather than a layout. Nobody who has not authorised (and so
-            not paid) reaches the declaration, and nobody without a recorded
-            declaration reaches the form that collects a UTR, a National
-            Insurance number, a date of birth, an address and bank details.
-
-            `AuthorizationFlow` stays mounted above rather than being swapped
-            out: its done branch is the ONLY place a customer whose card was
-            declined is ever told, and the only place the receipt appears.
-          */}
-          {authorized && !declared && (
+          {!declared && (
             <DeclarationGate
               heading="Before we prepare your return"
               intro="Please confirm each of these. All four are required before we prepare your return."
               ctaLabel="Confirm and continue"
-              // The token is the proof here too. The route resolves the lead
-              // from it and records the declaration against that case.
               ownership={{ kind: "token", token }}
               source="upload_token_return"
               onConfirmed={() => setJustDeclared(true)}
             />
           )}
 
-          {authorized && declared && (
+          {declared && (
             <PrepareReturnForm
               figures={figures}
-              // What makes this return's box 20 evidence-backed rather than
-              // self-reported: the route re-reads the snapshot for the lead the
-              // token resolves to and ignores the figures above.
               ownership={{ kind: "token", token }}
               taxYear={taxYear}
               region={region}
               businessDescription={businessDescription}
               pane={pane}
               onPane={setPane}
-              // ⛔ BACK GOES TO THE QUESTIONS STATION, never to /dashboard: this
-              // subbie has no session and would land on a sign-in wall.
-              //
-              // A document navigation rather than a router push, matching
-              // `CisSkipButton`: every station on this journey is its own
-              // server-rendered page whose stage is derived on the server, so a
-              // client-side push would carry stale state across.
-              onBack={() => {
+              preflightOnly={!paid}
+              onPreflight={setFilingDetails}
+              autoDownloadWhenReady
+              onBack={() =>
                 window.location.assign(
                   `/upload/${encodeURIComponent(token)}/questions`,
-                );
-              }}
+                )
+              }
             />
+          )}
+
+          {declared && filingDetails && !authorized && (
+            <AuthorizationFlow
+              // The token is the whole proof. The route resolves the lead from it
+              // server-side, so nothing here names a case.
+              ownership={{ kind: "token", token }}
+              result={result}
+              applied={applied}
+              flags={flags}
+              ledgerRows={ledgerRows}
+              reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
+              needsCard={needsCard}
+              alreadyAuthorized={alreadyAuthorized}
+              // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
+              //
+              // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
+              // the reason it did is now gone. The priced button reads "Pay £X and
+              // see my form", which was FALSE here while authorising led only to
+              // "we'll be in touch" — an instruction the screen gave no way to
+              // follow. The declaration and identity steps below make it true, so
+              // the substitute line is deleted rather than kept: two places naming
+              // one price is exactly how a screen ends up quoting two.
+              savedFeePence={feePence}
+              // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
+              // and it is what makes the done sentence honest here. The dashboard
+              // hands the case back to us and says so; this page hands the return
+              // over on the spot, so "we'll be in touch" would be a promise of the
+              // wrong thing to somebody who has just paid to see their form.
+              onwardStepFollows
+              // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
+              // to a separate page, and there is no separate page here: the onward
+              // step renders below, on this one. A href pointing anywhere would
+              // either leave the journey or reload the screen they are already on.
+              preparedReturnHref={null}
+              // Reveals the declaration below without a round trip. The same fact
+              // is read from `return_authorizations` on every load, so a reload
+              // lands in the same place rather than back at the button.
+              onAuthorized={() => setJustAuthorized(true)}
+              filingDetails={filingDetails}
+              onCharge={(charge) =>
+                setPaymentState(
+                  charge === "succeeded" || charge === "none"
+                    ? "ready"
+                    : charge === "failed"
+                      ? "payment_failed"
+                      : "payment_pending",
+                )
+              }
+            />
+          )}
+
+          {/* A failed charge leaves the authorization intact. A replacement card
+              can be saved and charged without creating a second authorization. */}
+          {authorized && !paid && (
+            <Card className="rounded-3xl p-5" data-slot="payment-recovery">
+              <h2 className="text-xl font-bold">
+                Finish payment to get your return
+              </h2>
+              {paymentState === "payment_failed" ? (
+                <CardMandateForm
+                  ownership={{ kind: "token", token }}
+                  claimPence={result.overpaidPence}
+                  onSaved={() => void retryPayment()}
+                />
+              ) : (
+                <p className="mt-2 text-sm">
+                  Your bank is confirming the payment. Your return will be
+                  available once it succeeds.
+                </p>
+              )}
+              {retrying && <p className="text-sm">Checking payment…</p>}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => window.location.reload()}
+              >
+                Refresh payment status
+              </Button>
+            </Card>
           )}
         </>
       )}

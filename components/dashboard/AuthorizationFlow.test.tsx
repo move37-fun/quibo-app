@@ -234,10 +234,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
     ).toBeNull();
   });
 
-  it("keeps the decline notice's own 'be in touch', which is about PAYMENT either way", () => {
-    // A separate sentence with a separate subject: a failed card genuinely is
-    // something we follow up out of band, on both mounts. Conditioning it on
-    // `onwardStepFollows` would leave a declined token customer told nothing.
+  it("directs a declined token payment to save another card", () => {
     stubAuthorize({ ok: true, charge: "failed", feePence: 4900 });
     const { container } = renderFlow({ onwardStepFollows: true });
 
@@ -245,7 +242,9 @@ describe("AuthorizationFlow — what the done branch promises", () => {
 
     return waitFor(() => {
       const declined = container.querySelector('[data-slot="charge-failed"]');
-      expect(declined?.textContent).toMatch(/we'll be in touch about payment/i);
+      expect(declined?.textContent).toMatch(
+        /save a new card below and retry payment/i,
+      );
     });
   });
 });

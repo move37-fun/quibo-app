@@ -88,6 +88,21 @@ const templates: FilingTemplates = {
 
 const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
 
+it("appends an extractable calculation record after the official forms", async () => {
+  const bytes = await fillPreparedReturnPdf(prepared, templates, {
+    overlayCoordinates: true,
+    calculationLines: [
+      "Box 21 profit is turnover plus other income less expenses",
+      "Confirmed answer: nothing sold",
+    ],
+  });
+  const doc = await PDF.load(bytes);
+  expect(doc.getPages()).toHaveLength(12);
+  const report = await pageText(bytes, 11);
+  expect(report).toContain("Box 21 profit");
+  expect(report).toContain("Confirmed answer: nothing sold");
+});
+
 /** The same sample with no bank details — the supported "leave boxes 4–7 blank" case. */
 const preparedNoBank = prepareSa103sReturn({
   ...SAMPLE_RETURN_INPUT,

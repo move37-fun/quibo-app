@@ -60,11 +60,14 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import { calculationReportLines } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { getRefusalStore } from "@/lib/filing/refusal-store";
+import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
@@ -83,6 +86,7 @@ import {
   type AuthorizedFigures,
   getAuthorizationStore,
 } from "@/lib/recompute/authorization-store";
+import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -200,6 +204,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const format = new URL(request.url).searchParams.get("format");
 
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
@@ -328,13 +333,77 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    authorized = await getAuthorizationStore().latestForLead(authorizedLeadId);
+    if (format === "preflight") {
+      // The token close asks for all filing details before taking a fee. The
+      // figure is computed from the live case, never accepted from the browser.
+      if (ownership.kind !== "token") {
+        return NextResponse.json(
+          { ok: false, error: "Not found." },
+          { status: 404 },
+        );
+      }
+      const loaded = await loadCaseFigure({
+        kind: "lead",
+        leadId: authorizedLeadId,
+      });
+      if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Complete your questions and document review before continuing.",
+          },
+          { status: 409 },
+        );
+      }
+      const omitted = incompleteReturnReason(loaded.figure.result);
+      if (omitted) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Some claim details are unresolved. Please review your answers before payment.",
+            code: omitted,
+          },
+          { status: 409 },
+        );
+      }
+      const boxes = loaded.figure.result.boxes;
+      authorized = {
+        taxYear: loaded.taxYear,
+        taxRegion: loaded.figure.region,
+        box9: boxes.box9,
+        box10: boxes.box10 ?? 0,
+        box20: boxes.box20,
+        box38: boxes.box38,
+        box25: boxes.box25,
+        box24_1: boxes.box24_1,
+      };
+    } else {
+      authorized =
+        await getAuthorizationStore().latestForLead(authorizedLeadId);
+    }
     if (!authorized) {
       return NextResponse.json(
         {
           ok: false,
           error:
             "We can't find a figure you've authorised for this case. Please authorise your figure first.",
+        },
+        { status: 409 },
+      );
+    }
+    const entitlement =
+      format === "preflight"
+        ? { kind: "ready" }
+        : await returnEntitlement(authorizedLeadId);
+    if (entitlement.kind !== "ready") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Payment must be confirmed before your completed return is available.",
+          code: entitlement.kind,
         },
         { status: 409 },
       );
@@ -726,7 +795,8 @@ export async function POST(request: Request) {
   // has a "-" that would be drawn into a whole-pound comb cell as if it were a digit. A loss
   // belongs in SA103S box 22, which this simplified flow does not model at all, so refuse
   // rather than print a nonsense figure in the profit box.
-  if (totalAllowableExpenses > turnover) {
+  const otherBusinessIncome = authorized ? authorized.box10 : 0;
+  if (totalAllowableExpenses > turnover + otherBusinessIncome) {
     return NextResponse.json(
       {
         ok: false,
@@ -825,10 +895,9 @@ export async function POST(request: Request) {
     cisDeducted,
     capitalAllowances,
     zeroEmissionCarAllowance,
-    // Box 10 is NOT part of an authorised snapshot yet, so the paper return carries
-    // none. A snapshot predating the column reads the same way, and 0 is right for
-    // the calculator path, which never asks about selling kit.
-    otherBusinessIncome: 0,
+    // The authorized snapshot is the source for box 10 as well as turnover and
+    // expenses; recomputing it from a later answer would change a paid return.
+    otherBusinessIncome: authorized ? authorized.box10 : 0,
   };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the
@@ -836,7 +905,11 @@ export async function POST(request: Request) {
   const prepared = prepareSa103sReturn({ personal, figures });
 
   // One parse of the URL, shared by both format branches below.
-  const format = new URL(request.url).searchParams.get("format");
+  // Preflight runs every PDF validation above, but discloses neither completed
+  // fields nor a clean return. It is safe to call before authorisation/payment.
+  if (format === "preflight") {
+    return NextResponse.json({ ok: true }, { status: 200 });
+  }
 
   // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`
   // (below) returns the online handover; anything else keeps the existing HTML preparation aid
@@ -850,6 +923,13 @@ export async function POST(request: Request) {
       // HMRC's own named fields filled, and complete the rest from the on-screen box guide.
       pdf = await fillPreparedReturnPdf(prepared, templates, {
         overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
+        calculationLines: authorized
+          ? calculationReportLines(
+              prepared,
+              authorized.answerSummary,
+              authorized,
+            )
+          : undefined,
       });
     } catch {
       // Never leak internals (or PII); a generic 500 is enough for the client to retry.

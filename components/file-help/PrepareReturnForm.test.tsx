@@ -121,7 +121,7 @@ function answer(question: string, choice: "Yes" | "No") {
 async function fillAndSubmit(
   props?: Partial<ComponentProps<typeof PrepareReturnForm>>,
 ) {
-  renderForm(props);
+  const view = renderForm(props);
 
   for (const [label, value] of [
     ["Full name", "Dave Smith"],
@@ -160,6 +160,7 @@ async function fillAndSubmit(
   // The submit is async — the zod resolver runs, then the request. Waiting for the fetch
   // means a missed field fails here (nothing was requested) rather than in the assertion.
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+  return view;
 }
 
 afterEach(() => {
@@ -168,6 +169,34 @@ afterEach(() => {
   // restoreAllMocks does NOT undo vi.stubGlobal, so a stubbed fetch would leak into the
   // next test and answer a request it never made.
   vi.unstubAllGlobals();
+});
+
+it("preflights all filing details before offering the paid return", async () => {
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
+    ok: true,
+    json: async () => ({ ok: true }),
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const onPreflight = vi.fn();
+  await fillAndSubmit({
+    ownership: { kind: "token", token: "tok_live" },
+    preflightOnly: true,
+    onPreflight,
+  });
+  await screen.findByText(/filing details are complete/i);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0]?.[0]).toBe(
+    "/api/prepared-return?format=preflight",
+  );
+  const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(body.personal.supplementaryPages.selfEmployment).toBe(true);
+  expect(body.personal.supplementaryPages.ukProperty).toBe(false);
+  expect(onPreflight).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownership: { kind: "token", token: "tok_live" },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
 });
 
 describe("PrepareReturnForm — the nine TR2 questions", () => {
@@ -449,6 +478,30 @@ describe("PrepareReturnForm — the finished return", () => {
       status: 200,
       headers: { "content-type": "application/pdf" },
     });
+
+  it("automatically requests the paid boxes and PDF after preflight and payment", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(pdfResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const props = {
+      ownership: { kind: "token" as const, token: "tok_live" },
+      autoDownloadWhenReady: true,
+    };
+    const view = await fillAndSubmit({ ...props, preflightOnly: true });
+    await screen.findByText(/filing details are complete/i);
+
+    view.rerender(<PaneHost {...props} preflightOnly={false} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/prepared-return?format=preflight",
+      "/api/prepared-return?format=boxes",
+      "/api/prepared-return?format=pdf",
+    ]);
+    expect(screen.getByRole("button", { name: /download/i })).toBeTruthy();
+  });
 
   /**
    * A fetch that always prepares successfully. `mockImplementation`, not

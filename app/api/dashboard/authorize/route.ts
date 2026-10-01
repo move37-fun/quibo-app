@@ -22,8 +22,9 @@
  * region is a legitimate state for a case to be in, not a fault.
  */
 import { NextResponse } from "next/server";
+import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
-import { isBillingEligible } from "@/config/billing";
+import { isBillingEligible, isFreeFilingCohort } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -36,9 +37,11 @@ import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -99,6 +102,7 @@ export async function POST(request: Request) {
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
     code?: unknown;
+    filingDetails?: unknown;
   };
   try {
     body = await request.json();
@@ -529,6 +533,48 @@ export async function POST(request: Request) {
     // a fault — so 409 rather than 500, and the reason is passed through.
     return NextResponse.json({ error: figure.refusal }, { status: 409 });
   }
+  const omitted = incompleteReturnReason(figure.result);
+  if (omitted) {
+    return NextResponse.json(
+      { error: "return_incomplete", reason: omitted },
+      { status: 409 },
+    );
+  }
+
+  if (ownership.kind === "token") {
+    // The same server validation that fills the official PDF must succeed
+    // before an authorization row or charge is created. The supplied figures
+    // are ignored by preflight; it reloads this token's live case.
+    const details = body.filingDetails;
+    if (typeof details !== "object" || details === null) {
+      return NextResponse.json(
+        { error: "filing_details_required" },
+        { status: 409 },
+      );
+    }
+    const preflight = await prepareReturn(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...(details as Record<string, unknown>),
+          ownership,
+        }),
+      }),
+    );
+    if (!preflight.ok) {
+      const refusal = (await preflight.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      return NextResponse.json(
+        {
+          error: "filing_details_invalid",
+          message: refusal?.error ?? "Check your return details.",
+        },
+        { status: 409 },
+      );
+    }
+  }
 
   // ── A CHARGEABLE CASE MUST HOLD A MANDATE ──────────────────────────────────
   // ⛔ THE SERVER-SIDE HALF OF THE SCREEN'S OWN `needsCard`, and it was missing
@@ -557,9 +603,18 @@ export async function POST(request: Request) {
   // row twice would let the guard and the charge disagree about the same person
   // in the same request.
   const cohort = await resolveCohortForLead(leadId);
+  if (cohort === null) {
+    return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
+  }
+  if (!isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
+    return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
+  }
   const payment = await getPaymentStore().latestMandateForLead(leadId);
   if (isBillingEligible(cohort) && payment === null) {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
+  }
+  if (isBillingEligible(cohort) && payment?.status !== "mandate_saved") {
+    return NextResponse.json({ error: "card_not_ready" }, { status: 409 });
   }
 
   // The auto second check GATES the authorisation rather than annotating it — but
@@ -599,6 +654,10 @@ export async function POST(request: Request) {
     claimCount: figure.applied.confirmed.length,
     acknowledgedFlagCodes: flags.map((f) => f.code),
     dispositionRevision,
+    answerSummary: scopedAnswers.map(
+      (answer) =>
+        `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
+    ),
   });
 
   if (!saved) {

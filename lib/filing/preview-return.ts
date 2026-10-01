@@ -79,6 +79,7 @@ function withoutIdentifiers(prepared: PreparedReturn): PreparedReturn {
 export async function fillPreviewReturnPdf(
   prepared: PreparedReturn,
   templates: FilingTemplates,
+  calculationLines: readonly string[] = [],
 ): Promise<Uint8Array<ArrayBuffer>> {
   const clean = await fillPreparedReturnPdf(
     withoutIdentifiers(prepared),
@@ -86,6 +87,7 @@ export async function fillPreviewReturnPdf(
     {
       overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
       coverVariant: "preview",
+      calculationLines,
     },
   );
 

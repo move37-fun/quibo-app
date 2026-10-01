@@ -114,7 +114,7 @@ export default async function PreparedReturnPage({
           // wired yet".
           capitalAllowances: authorized.box25 ?? 0,
           zeroEmissionCarAllowance: authorized.box24_1 ?? 0,
-          otherBusinessIncome: 0,
+          otherBusinessIncome: authorized.box10,
         }}
         taxYear={authorized.taxYear}
         region={authorized.taxRegion}

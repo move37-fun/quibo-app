@@ -128,6 +128,10 @@ describe("latestForLead", () => {
       taxYear: "2025/26",
       taxRegion: "rest_of_uk",
       box9: 30_000,
+      box10: 0,
+      answerSummary: [],
+      taxDuePence: 100_000,
+      overpaidPence: 500_000,
       box20: 5_000,
       // No car in this fixture — null, not 0. See the box25 tests below.
       box25: null,
@@ -164,6 +168,33 @@ describe("latestForLead", () => {
     });
     const latest = await getAuthorizationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
+  });
+
+  it("preserves disposal income in box 10 for the final return", async () => {
+    const base = result(5_000);
+    const withDisposal: RecomputeResult = {
+      ...base,
+      boxes: {
+        ...base.boxes,
+        box10: 750,
+        box21: 25_750,
+        box28: 25_750,
+        box31: 25_750,
+      },
+    };
+    const input = {
+      ...baseInput,
+      leadId: "lead-disposal",
+      result: withDisposal,
+    };
+
+    expect(toRow(input)).toHaveProperty("box10", 750);
+    await getAuthorizationStore().saveAuthorization(input);
+    expect(
+      await getAuthorizationStore().latestForLead("lead-disposal"),
+    ).toMatchObject({
+      box10: 750,
+    });
   });
 
   it("carries a null box 25 through as null, never as zero", async () => {

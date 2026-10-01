@@ -84,3 +84,30 @@ describe("customerForProfile", () => {
     expect(await store.customerForProfile("profile-2")).toBeNull();
   });
 });
+
+it("finds a confirmed charge even after a newer mandate exists", async () => {
+  const store = new MemoryPaymentStore();
+  const first = await store.createMandate({
+    leadId: "lead-1",
+    cohort: "paid",
+    stripeCustomerId: "cus_1",
+    stripeSetupIntentId: "seti_1",
+    amountPence: 1_000,
+    currency: "gbp",
+  });
+  await store.recordChargeAttempt(String(first.id), "pi_1");
+  await store.updateChargeStatus("pi_1", "succeeded");
+  await store.createMandate({
+    leadId: "lead-1",
+    cohort: "paid",
+    stripeCustomerId: "cus_1",
+    stripeSetupIntentId: "seti_2",
+    amountPence: 1_000,
+    currency: "gbp",
+  });
+  expect((await store.latestMandateForLead("lead-1"))?.status).toBe(
+    "mandate_pending",
+  );
+  expect((await store.successfulPaymentForLead("lead-1"))?.id).toBe(first.id);
+  expect(await store.successfulPaymentForLead("lead-2")).toBeNull();
+});

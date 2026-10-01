@@ -84,6 +84,8 @@ export function AuthorizationFlow({
   ledgerRows = [],
   reviewHref,
   onAuthorized,
+  filingDetails,
+  onCharge,
 }: {
   /**
    * How the caller proves it may authorise this case: a signed-in customer's
@@ -184,6 +186,9 @@ export function AuthorizationFlow({
    * derives the same fact from `return_authorizations` and only ORs this in.
    */
   onAuthorized?: () => void;
+  /** Checked PDF details for the token close; never logged or persisted. */
+  filingDetails?: Record<string, unknown>;
+  onCharge?: (charge: AuthorizeOutcome["charge"]) => void;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "code" | "done" | "failed"
@@ -237,6 +242,7 @@ export function AuthorizationFlow({
           ownership,
           acknowledgedFlagCodes,
           code: presentedCode,
+          ...(filingDetails ? { filingDetails } : {}),
         }),
       });
       if (!res.ok) {
@@ -281,9 +287,11 @@ export function AuthorizationFlow({
       // Read the fee outcome before settling on "done". A parse failure leaves
       // `outcome` null and shows the plain acknowledgement rather than claiming
       // anything about a card.
-      setOutcome(
-        (await res.json().catch(() => null)) as AuthorizeOutcome | null,
-      );
+      const result = (await res
+        .json()
+        .catch(() => null)) as AuthorizeOutcome | null;
+      setOutcome(result);
+      if (result) onCharge?.(result.charge);
       setState("done");
       // The authorisation is committed server-side by now, so a parent may
       // safely reveal whatever comes next. Called AFTER the state move, so a
@@ -355,7 +363,11 @@ export function AuthorizationFlow({
         <p data-slot="authorised-notice" className="text-sm">
           Thanks. We&apos;ve recorded that you&apos;re happy with this figure.{" "}
           {onwardStepFollows
-            ? "Carry on below to finish your return."
+            ? outcome?.charge === "failed"
+              ? "Save a different card below to finish payment."
+              : outcome?.charge === "processing"
+                ? "Your bank is confirming the payment. Your return will be available once it succeeds."
+                : "Carry on below to finish your return."
             : "We'll check it over and be in touch about signing and posting your return."}
         </p>
 
@@ -368,11 +380,9 @@ export function AuthorizationFlow({
           outcome?.charge === "processing") &&
           outcome.feePence !== null && (
             <p data-slot="charge-receipt" className="text-sm">
-              We&apos;ve taken the {formatPence(outcome.feePence)} filing fee
-              from your saved card
               {outcome.charge === "processing"
-                ? ", and your bank is still confirming it"
-                : ""}
+                ? `Your bank is still confirming the ${formatPence(outcome.feePence)} filing fee on your saved card`
+                : `We've taken the ${formatPence(outcome.feePence)} filing fee from your saved card`}
               . It shows on your statement as{" "}
               {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
               {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}. The account name is our
@@ -387,8 +397,10 @@ export function AuthorizationFlow({
         {outcome?.charge === "failed" && (
           <p data-slot="charge-failed" className="text-sm text-destructive">
             We couldn&apos;t take the filing fee from your card, so nothing has
-            been charged. Your figure is authorised either way. We&apos;ll be in
-            touch about payment.
+            been charged. Your figure is authorised either way.{" "}
+            {onwardStepFollows
+              ? "Save a new card below and retry payment."
+              : "We'll be in touch about payment."}
           </p>
         )}
 
