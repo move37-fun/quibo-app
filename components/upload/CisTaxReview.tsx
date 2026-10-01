@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { CurrencyInput } from "@/components/dashboard/CurrencyInput";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
+import { parseAmountToPence } from "@/lib/statement-parse/money";
 
 type Draft = {
   status: "not_required" | "waiting" | "ready" | "unavailable";
@@ -18,6 +19,9 @@ type Draft = {
   confirmed: boolean;
   claimMaterials: boolean;
 };
+
+/** The pound sign is rendered beside the input by CurrencyInput. */
+const poundsText = (pence: number) => formatPence(pence).slice(1);
 
 export function CisTaxReview({ token }: { token: string }) {
   const router = useRouter();
@@ -60,9 +64,9 @@ export function CisTaxReview({ token }: { token: string }) {
         timer = setTimeout(load, 5_000);
       }
       if (body.draft.status === "ready") {
-        setGross(String(body.draft.grossPence));
-        setDeducted(String(body.draft.deductedPence));
-        setMaterials(String(body.draft.materialsPence));
+        setGross(poundsText(body.draft.grossPence));
+        setDeducted(poundsText(body.draft.deductedPence));
+        setMaterials(poundsText(body.draft.materialsPence));
         setSaved(body.draft.confirmed);
         // ⛔ SEEDED FROM THE SERVER, not left false. Without this the lock
         // below would last until the page was reloaded and no longer: a
@@ -100,16 +104,28 @@ export function CisTaxReview({ token }: { token: string }) {
       </p>
     );
   }
+  const grossPence = parseAmountToPence(gross);
+  const deductedPence = parseAmountToPence(deducted);
+  const materialsPence = parseAmountToPence(materials);
+  const validFigures =
+    grossPence !== null &&
+    grossPence > 0 &&
+    deductedPence !== null &&
+    deductedPence >= 0 &&
+    deductedPence <= grossPence &&
+    materialsPence !== null &&
+    materialsPence >= 0;
   const submit = async () => {
+    if (!validFigures) return;
     setError(null);
     const response = await fetch("/api/upload/cis-review", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         token,
-        grossPence: Number(gross),
-        deductedPence: Number(deducted),
-        materialsPence: Number(materials),
+        grossPence,
+        deductedPence,
+        materialsPence,
         claimMaterials,
       }),
     });
@@ -120,16 +136,6 @@ export function CisTaxReview({ token }: { token: string }) {
     setSaved(true);
     router.refresh();
   };
-  const validFigures =
-    [gross, deducted, materials].every(
-      (value) =>
-        value.trim() !== "" &&
-        Number.isInteger(Number(value)) &&
-        Number(value) >= 0,
-    ) &&
-    Number(gross) > 0 &&
-    Number(deducted) <= Number(gross);
-
   return (
     <section
       className="border-border bg-card rounded-xl border p-5"
@@ -150,34 +156,37 @@ export function CisTaxReview({ token }: { token: string }) {
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <div className="text-sm">
-          <label htmlFor="cis-gross-pence">Gross income (pence)</label>
-          <Input
-            id="cis-gross-pence"
-            className="mt-1"
-            inputMode="numeric"
-            value={gross}
-            onChange={(event) => setGross(event.target.value)}
-          />
+          <label htmlFor="cis-gross-pence">Gross income</label>
+          <div className="mt-1">
+            <CurrencyInput
+              id="cis-gross-pence"
+              inputMode="decimal"
+              value={gross}
+              onChange={(event) => setGross(event.target.value)}
+            />
+          </div>
         </div>
         <div className="text-sm">
-          <label htmlFor="cis-deducted-pence">CIS deducted (pence)</label>
-          <Input
-            id="cis-deducted-pence"
-            className="mt-1"
-            inputMode="numeric"
-            value={deducted}
-            onChange={(event) => setDeducted(event.target.value)}
-          />
+          <label htmlFor="cis-deducted-pence">CIS deducted</label>
+          <div className="mt-1">
+            <CurrencyInput
+              id="cis-deducted-pence"
+              inputMode="decimal"
+              value={deducted}
+              onChange={(event) => setDeducted(event.target.value)}
+            />
+          </div>
         </div>
         <div className="text-sm">
-          <label htmlFor="cis-materials-pence">Materials shown (pence)</label>
-          <Input
-            id="cis-materials-pence"
-            className="mt-1"
-            inputMode="numeric"
-            value={materials}
-            onChange={(event) => setMaterials(event.target.value)}
-          />
+          <label htmlFor="cis-materials-pence">Materials shown</label>
+          <div className="mt-1">
+            <CurrencyInput
+              id="cis-materials-pence"
+              inputMode="decimal"
+              value={materials}
+              onChange={(event) => setMaterials(event.target.value)}
+            />
+          </div>
         </div>
       </div>
       {/* htmlFor rather than a wrapping `<label>`: Base UI's Checkbox renders

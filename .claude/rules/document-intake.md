@@ -26,6 +26,8 @@ paths:
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 
+- **Seeding CIS review inputs with raw pence** — `4200000` looks like £4,200,000 beside tax figures that correctly say £42,000.00, and typing a pound amount into the old form saved it as pence. **Do instead:** display sterling in `CisTaxReview`, parse edits into exact integer pence, and keep the API's `grossPence`/`deductedPence`/`materialsPence` contract unchanged.
+
 Beyond lead capture, two upload paths let a subcontractor hand over source documents, and they store **files + metadata only** at the point of upload. Parsing and categorisation are separate, flag-gated steps downstream of that upload (see the pipeline table in [CLAUDE.md](../../CLAUDE.md) and the two sections below) — neither feeds back into the calculator estimate, which is computed in one pass before any document is read. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
 
 - **Bank-statement upload** — **THREE doors, one store** (corrected 2026-09-04: this used
