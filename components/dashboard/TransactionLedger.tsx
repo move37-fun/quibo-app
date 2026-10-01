@@ -754,7 +754,12 @@ export function TransactionLedger({
                   </div>
                 )
               }
-              source={<StatementCell fileIndex={row.sourceFileIndex} />}
+              source={
+                <StatementCell
+                  fileIndex={row.sourceFileIndex}
+                  sourceBatchId={row.sourceBatchId}
+                />
+              }
             />
           ))}
         </ExpenseTable>
@@ -814,11 +819,15 @@ export function TransactionLedger({
                       : (expenseCategoryById(row.category)?.label ??
                         "Not yet classified")}
                   </span>
-                  <StatementCell fileIndex={row.sourceFileIndex} />
+                  <StatementCell
+                    fileIndex={row.sourceFileIndex}
+                    sourceBatchId={row.sourceBatchId}
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
                   <span>{provenanceLabel(row.source)}</span>
                   {/* Only shown away from 100%: "100% for work" explains nothing and
+
                 is noise on every single row, since 100 is the default. */}
                   {row.workUsePercent !== 100 ? (
                     <span>{row.workUsePercent}% for work</span>
@@ -1203,11 +1212,17 @@ function provenanceLabel(source: LedgerRow["source"]): string {
  * audited disclosure — a link would mean minting one per row on every page
  * load.
  */
-function StatementCell({ fileIndex }: { fileIndex: number | null }) {
+function StatementCell({
+  fileIndex,
+  sourceBatchId,
+}: {
+  fileIndex: number | null;
+  sourceBatchId?: string | null;
+}) {
   const openStatement = useStatementOpener();
   // Same fallback and the same reasoning as `GroupLines`' own link: these two
   // controls must never disagree about what they offer.
-  const name = useStatementName(fileIndex);
+  const name = useStatementName(fileIndex, sourceBatchId);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1231,7 +1246,7 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
         onClick={() => {
           setError(null);
           setOpening(true);
-          openStatement(fileIndex)
+          openStatement(fileIndex, sourceBatchId)
             .catch((cause: unknown) => {
               setError(
                 cause instanceof Error && cause.message

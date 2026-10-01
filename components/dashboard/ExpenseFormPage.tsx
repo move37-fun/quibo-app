@@ -1059,6 +1059,7 @@ export function ExpenseFormPage({
             and post your finished return.
           </p>
         </div>
+
         <ReviewSummaryRail
           totals={totals}
           groups={allReviewGroups}

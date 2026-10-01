@@ -1099,7 +1099,9 @@ describe("CategoryCardGroup", () => {
    * and naming the row `merchants[0]` labelled the whole set "Shell".
    */
   /** One vehicle card aggregating THREE motor groups, as a real case does. */
-  function multiMerchantVehicleCard(): ExpenseCard {
+  function multiMerchantVehicleCard(
+    answers: readonly Answer[] = [],
+  ): ExpenseCard {
     const motor = (key: string, name: string, pence: number) =>
       asProposal({
         group: {
@@ -1123,7 +1125,7 @@ describe("CategoryCardGroup", () => {
         motor("kwik-fit", "KWIK FIT", 18_000),
         motor("dvla", "DVLA", 12_000),
       ],
-      answers: [],
+      answers,
       knownVehicles: [SPECIMEN_VAN],
       taxYear: "2025/26",
     });
@@ -1131,6 +1133,281 @@ describe("CategoryCardGroup", () => {
     if (!card) throw new Error("fixture produced no vehicle card");
     return card;
   }
+
+  it("keeps each van merchant's question, choices, and payment table in its own card", async () => {
+    const van = multiMerchantVehicleCard();
+    const onSave = vi.fn();
+    const onSaveDispositions = vi.fn(async () => true);
+    const rows = van.groups.map((group) => ({
+      lineKey: group.merchantKey,
+      merchantKey: group.merchantKey,
+      date: group.lines[0].date,
+      description: group.exampleDescription,
+      amountPence: group.totalPence,
+      category: "motor_and_fuel" as const,
+      workUsePercent: 100,
+      source: "suggested" as const,
+      sourceFileIndex: null,
+      notEditableReason:
+        group.merchantKey === "shell" ? null : ("decided_as_a_whole" as const),
+    }));
+    render(
+      <CategoryCardGroup
+        title="Vehicle costs"
+        cards={[van]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={onSave}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+        ledgerRows={rows}
+        onSaveDispositions={onSaveDispositions}
+        paymentSelection
+      />,
+    );
+
+    const sections = document.querySelectorAll(
+      '[data-slot="vehicle-merchant-section"]',
+    );
+    expect(sections).toHaveLength(3);
+    for (const group of van.groups) {
+      const section = [...sections].find(
+        (node) => node.getAttribute("data-merchant-key") === group.merchantKey,
+      ) as HTMLElement | undefined;
+      expect(section).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByText(group.exampleDescription),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByText(
+          `Were any ${group.exampleDescription} payments for your van?`,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).queryByText(
+          /Select each work payment below/,
+        ),
+      ).toBeNull();
+      expect(
+        within(section as HTMLElement).getByRole("radio", { name: "Van" }),
+      ).toBeTruthy();
+      expect(
+        within(section as HTMLElement).getByRole("radio", { name: "Other" }),
+      ).toBeTruthy();
+    }
+
+    expect(
+      screen.queryByRole("button", { name: /View 3 payments from Van costs/ }),
+    ).toBeNull();
+    const shellSection = sections[0] as HTMLElement;
+    const kwikFitSection = sections[1] as HTMLElement;
+    const dvlaSection = sections[2] as HTMLElement;
+    expect(within(shellSection).getByText("£300.00 found")).toBeTruthy();
+    expect(within(shellSection).getByText("£0.00 counted")).toBeTruthy();
+    await userEvent.click(
+      within(shellSection).getByRole("button", {
+        name: "View 1 payment from SHELL",
+      }),
+    );
+    expect(
+      within(shellSection).getByRole("table", {
+        name: "Payments from SHELL",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(shellSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
+    expect(within(kwikFitSection).queryByRole("table")).toBeNull();
+    expect(within(dvlaSection).queryByRole("table")).toBeNull();
+    await userEvent.click(
+      within(kwikFitSection).getByRole("button", {
+        name: "View 1 payment from KWIK FIT",
+      }),
+    );
+    expect(
+      within(kwikFitSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
+    expect(within(dvlaSection).queryByRole("table")).toBeNull();
+    await userEvent.click(
+      within(dvlaSection).getByRole("button", {
+        name: "View 1 payment from DVLA",
+      }),
+    );
+    expect(
+      within(dvlaSection).getByText(
+        "Tick only the individual payments that were for work.",
+      ),
+    ).toBeTruthy();
+    const shell = document.querySelector(
+      '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
+    ) as HTMLElement;
+    await userEvent.click(
+      within(shell).getByRole("checkbox", {
+        name: "SHELL",
+      }),
+    );
+    expect(onSaveDispositions).toHaveBeenCalledWith([
+      expect.objectContaining({
+        lineKey: "shell",
+        merchantKey: "shell",
+        category: "motor_and_fuel",
+      }),
+    ]);
+    await userEvent.click(within(shell).getByRole("radio", { name: "Van" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questionId: "confirm_batch:shell",
+        kind: "confirm_batch",
+        accepted: true,
+      }),
+    );
+  });
+
+  it("lets a van merchant change category without changing another merchant's Van/Other answer", async () => {
+    const van = multiMerchantVehicleCard();
+    const save = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Vehicle costs"
+        cards={[van]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    const shell = document.querySelector(
+      '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
+    ) as HTMLElement;
+    const kwikFit = document.querySelector(
+      '[data-slot="vehicle-merchant-section"][data-merchant-key="kwik-fit"]',
+    ) as HTMLElement;
+    chooseSelectOption(
+      within(shell).getByRole("combobox", { name: "Category for SHELL" }),
+      "Materials",
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(
+      within(kwikFit).getByRole("combobox", { name: "Category for KWIK FIT" })
+        .textContent,
+    ).toContain("Van costs");
+
+    await userEvent.click(within(shell).getByRole("radio", { name: "Van" }));
+    expect(save).toHaveBeenCalledWith({
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+      reviewGroup: undefined,
+      paymentsConfirmed: undefined,
+    });
+    expect(
+      within(kwikFit)
+        .getByRole("radio", { name: "Van" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("saves a category correction for a previously confirmed van merchant", () => {
+    const van = multiMerchantVehicleCard([
+      {
+        questionId: "confirm_batch:shell",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "motor_and_fuel",
+      },
+    ]);
+    const save = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Vehicle costs"
+        cards={[van]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for SHELL" }),
+      "Tools & equipment",
+    );
+    expect(save).toHaveBeenCalledWith({
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "tools_and_equipment",
+      reviewGroup: undefined,
+      paymentsConfirmed: undefined,
+    });
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for SHELL" }),
+      "Van costs",
+    );
+    expect(save).toHaveBeenLastCalledWith({
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "motor_and_fuel",
+      reviewGroup: undefined,
+      paymentsConfirmed: undefined,
+    });
+  });
+
+  it("pairs a van merchant's move to Phone & internet with the required work share", () => {
+    const van = multiMerchantVehicleCard([
+      {
+        questionId: "confirm_batch:shell",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "motor_and_fuel",
+      },
+    ]);
+    const save = vi.fn();
+    const savePair = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Vehicle costs"
+        cards={[van]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={savePair}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for SHELL" }),
+      "Phone & internet",
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(savePair).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questionId: "confirm_batch:shell",
+        accepted: true,
+        category: "phone_and_internet",
+      }),
+      {
+        questionId: "apportionment:shell",
+        kind: "apportionment_work_use",
+        merchantKey: "shell",
+        workUsePercent: 100,
+      },
+    );
+  });
 
   it("counts the merchants a vehicle card aggregates, not the one card", () => {
     const van = multiMerchantVehicleCard();

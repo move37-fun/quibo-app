@@ -31,7 +31,11 @@ import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
-import { useStatementFileFamilies } from "./StatementOpener";
+import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import {
+  useStatementFileFamilies,
+  useStatementFileFamiliesByBatch,
+} from "./StatementOpener";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -517,7 +521,12 @@ function MerchantSection({
   ) => React.ReactNode;
 }) {
   const fileFamilies = useStatementFileFamilies();
-  const sourceFamilies = sourceFamiliesForCard(card, fileFamilies);
+  const familiesByBatch = useStatementFileFamiliesByBatch();
+  const sourceFamilies = sourceFamiliesForCard(
+    card,
+    fileFamilies,
+    familiesByBatch,
+  );
   const [open, setOpen] = useState(
     () => flatten || (!review && card.status === "needs_answer"),
   );
@@ -591,15 +600,16 @@ function MerchantSection({
             </Badge>
           </span>
         </div>
-        <span className="min-w-0 tabular-nums sm:text-right">
-          <span className="text-muted-foreground block text-sm font-medium">
-            {formatPence(card.statementTotalPence)} found
-          </span>
-          <span className="text-foreground block text-base font-semibold leading-snug">
-            {excluded
-              ? `${formatPence(excludedSummary?.leftOutPence ?? card.statementTotalPence)} left out`
-              : `${formatPence(card.claimablePence ?? 0)} counted`}
-          </span>
+        <span className="flex min-w-0 flex-col items-end">
+          <MerchantAmountSummary
+            foundPence={card.statementTotalPence}
+            countedPence={card.claimablePence ?? 0}
+            leftOutPence={
+              excluded
+                ? (excludedSummary?.leftOutPence ?? card.statementTotalPence)
+                : undefined
+            }
+          />
           {excludedSummary?.destinationGroupIds.map((groupId) => (
             <a
               key={groupId}

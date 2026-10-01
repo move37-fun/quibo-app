@@ -275,6 +275,8 @@ export function withinCisPipelineCaps(input: {
     input.stepsForSubmission < MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION &&
     input.stepsForLeadToday < MAX_CIS_PIPELINE_STEPS_PER_LEAD_DAY &&
     input.stepsToday < MAX_CIS_PIPELINE_STEPS_PER_DAY &&
-    input.hop < MAX_CIS_PIPELINE_CHAIN_DEPTH
+    // Hop counts all claims in this submission. Chain depth is checked by the
+    // runner separately and resets when the sweep starts a new invocation.
+    input.hop < MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION
   );
 }

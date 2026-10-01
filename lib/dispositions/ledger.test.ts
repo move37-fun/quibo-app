@@ -37,6 +37,77 @@ const COSTA = {
 };
 
 describe("buildLedger", () => {
+  it("shows a corrected merchant category on selected payments without reselecting unticked ones", () => {
+    const merchant = {
+      ...group([
+        line("2025-04-12", "SHELL FUEL", 4_000),
+        line("2025-05-12", "SHELL PERSONAL", 2_000),
+        line("2025-06-12", "SHELL TOOLS", 1_000),
+      ]),
+      merchantKey: "shell-corrected",
+    };
+    const [selected, unticked, differentCategory] = dispositionKeys(
+      merchant.lines,
+    );
+    const rows = buildLedger(
+      [merchant],
+      new Map([
+        [
+          merchant.merchantKey,
+          asProposal({
+            group: merchant,
+            outcome: {
+              kind: "proposed",
+              category: "motor_and_fuel",
+              confidence: "high",
+              reason: "Fuel.",
+            },
+          }),
+        ],
+      ]),
+      new Map([
+        [
+          selected,
+          disposition({
+            lineKey: selected,
+            merchantKey: merchant.merchantKey,
+            category: "motor_and_fuel",
+          }),
+        ],
+        [
+          unticked,
+          disposition({
+            lineKey: unticked,
+            merchantKey: merchant.merchantKey,
+            category: null,
+          }),
+        ],
+        [
+          differentCategory,
+          disposition({
+            lineKey: differentCategory,
+            merchantKey: merchant.merchantKey,
+            category: "tools_and_equipment",
+          }),
+        ],
+      ]),
+      {
+        lineEditableMerchantKeys: new Set([merchant.merchantKey]),
+        groupWorkShareByMerchantKey: new Map(),
+        correctedCategoryByMerchantKey: new Map([
+          [merchant.merchantKey, "materials"],
+        ]),
+      },
+    );
+    expect(rows.find((row) => row.lineKey === selected)?.category).toBe(
+      "materials",
+    );
+    expect(rows.find((row) => row.lineKey === unticked)?.category).toBeNull();
+    expect(
+      rows.find((row) => row.lineKey === differentCategory)?.category,
+    ).toBe("tools_and_equipment");
+  });
+
   it("flattens every group into one list, newest payment first", () => {
     const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
     expect(rows.map((r) => r.date)).toEqual([

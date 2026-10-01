@@ -15,7 +15,7 @@
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
  * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import { ChevronDown, InfoIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -91,6 +91,11 @@ import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { CurrencyInput } from "./CurrencyInput";
+import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import {
+  MerchantPaymentButton,
+  VehicleMerchantPayments,
+} from "./MerchantPaymentDisclosure";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
 import { TransactionLedger } from "./TransactionLedger";
@@ -217,6 +222,7 @@ function GroupLedgerDisclosure({
   confirmationAnswered,
   onConfirm,
   inline = false,
+  showSelectionInstruction = true,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
@@ -249,6 +255,7 @@ function GroupLedgerDisclosure({
   onConfirm?: () => Promise<boolean>;
   /** The merchant row itself owns the payment disclosure in review mode. */
   inline?: boolean;
+  showSelectionInstruction?: boolean;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -268,6 +275,7 @@ function GroupLedgerDisclosure({
         financeProvider={financeProvider}
         ownership={ownership}
         onSave={onSaveDispositions}
+        showInstruction={showSelectionInstruction}
       />
     );
   }
@@ -2116,8 +2124,10 @@ function FieldRow({
   // omits these repeated sentences beside the same merchant summary.
   const hideMerchantHelp =
     percentageOnly &&
-    ((card.presentationCategory === "tools_materials" &&
-      field.id === "business_use") ||
+    ((card.presentationCategory === "vehicle" &&
+      field.id.startsWith("motor_confirm:")) ||
+      (card.presentationCategory === "tools_materials" &&
+        field.id === "business_use") ||
       (card.presentationCategory === "phone" &&
         field.id === "phone_business_use") ||
       (card.presentationCategory === "clothing" &&
@@ -2437,10 +2447,46 @@ export function ExpenseCardView({
     confirmField !== undefined &&
     card.groups.length === 1 &&
     card.merchants.length === 1;
+  const vehicleMerchantReview =
+    compact &&
+    card.presentationCategory === "vehicle" &&
+    card.title === "Van costs" &&
+    card.groups.length > 0;
   const cardReviewGroup = reviewGroupForCard(card);
   const [selectedCategory, setSelectedCategory] =
     useState<ReviewCostGroupId>(cardReviewGroup);
+  const [vanCategories, setVanCategories] = useState<
+    ReadonlyMap<string, ReviewCostGroupId>
+  >(() => new Map());
   useEffect(() => setSelectedCategory(cardReviewGroup), [cardReviewGroup]);
+  const saveVanMerchantCategory = (
+    draft: AnswerDraft,
+    selected: ReviewCostGroupId,
+  ) => {
+    if (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
+      return onSave(draft);
+    const merchantKey = keyFromQuestionId(draft.questionId);
+    const targetCategory = categoryForReviewGroup(selected);
+    const answer = {
+      ...draft,
+      category: targetCategory,
+      reviewGroup: reviewGroupOnAnswer(selected),
+      paymentsConfirmed:
+        targetCategory === "travel_and_subsistence" ? false : undefined,
+    };
+    // Moving a confirmed van merchant to phone needs the same full-work
+    // apportionment the ordinary merchant category control writes atomically.
+    if (targetCategory === "phone_and_internet" && draft.accepted) {
+      onSavePair(answer, {
+        questionId: questionId("apportionment", merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey,
+        workUsePercent: 100,
+      });
+      return;
+    }
+    return onSave(answer);
+  };
   const saveWithCategory = (draft: AnswerDraft) => {
     if (
       !canChangeMerchantCategory ||
@@ -2558,7 +2604,16 @@ export function ExpenseCardView({
             ? (value) => onChange("work_use_percent", value)
             : undefined
         }
-        onSave={saveWithCategory}
+        onSave={
+          vehicleMerchantReview && field.id.startsWith("motor_confirm:")
+            ? (draft) =>
+                saveVanMerchantCategory(
+                  draft,
+                  vanCategories.get(keyFromQuestionId(draft.questionId)) ??
+                    "van",
+                )
+            : saveWithCategory
+        }
         onSavePair={savePairWithCategory}
         onSelectSomeWork={
           compact && canChangeMerchantCategory && field.control === "choice"
@@ -2668,6 +2723,7 @@ export function ExpenseCardView({
           : undefined
       }
       inline={compact}
+      showSelectionInstruction={!vehicleMerchantReview}
       paymentCategory={
         paymentSelection &&
         requiresPaymentSelection(card.claimCategory) &&
@@ -2698,6 +2754,13 @@ export function ExpenseCardView({
     (sum, group) => sum + group.lines.length,
     0,
   );
+  // A vehicle card combines several merchant groups, so pair each group's
+  // own confirmation field with its payment table inside one review surface.
+  const sharedAnswerFields = vehicleMerchantReview
+    ? answerFields.filter(
+        (_, index) => !visible[index].id.startsWith("motor_confirm:"),
+      )
+    : answerFields;
   const merchantName =
     card.merchants.length === 1 ? card.merchants[0] : card.title;
 
@@ -2756,9 +2819,9 @@ export function ExpenseCardView({
           <div className="flex min-w-0 flex-col gap-4">
             {canChangeMerchantCategory && confirmField ? (
               <div className="flex min-w-0 flex-col gap-4">
-                {answerFields.length > 0 ? (
+                {sharedAnswerFields.length > 0 ? (
                   <div className="flex min-w-0 flex-col gap-4">
-                    {answerFields}
+                    {sharedAnswerFields}
                   </div>
                 ) : null}
                 <Field>
@@ -2891,34 +2954,132 @@ export function ExpenseCardView({
                 </Field>
               </div>
             ) : (
-              answerFields
+              sharedAnswerFields
             )}
           </div>
         </div>
-        {compact && paymentCount > 0 ? (
+        {compact && paymentCount > 0 && !vehicleMerchantReview ? (
           <>
-            {/* Keep answers visible and the button text short; its accessible
-                name includes the merchant when heard outside the card. */}
-            <CollapsibleTrigger
-              render={<Button variant="outline" size="lg" />}
-              className="group h-auto min-h-9 w-full justify-between py-2 text-left whitespace-normal"
-              data-merchant-trigger={card.id}
-              aria-label={`${paymentDisclosureOpen ? "Hide" : "View"} ${paymentCount} payment${paymentCount === 1 ? "" : "s"} from ${merchantName}`}
-            >
-              <span>
-                {paymentDisclosureOpen ? "Hide" : "View"} {paymentCount} payment
-                {paymentCount === 1 ? "" : "s"}
-              </span>
-              <ChevronDown
-                aria-hidden
-                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
-              />
-            </CollapsibleTrigger>
-            {/* Payment controls already set their own top spacing. */}
+            <MerchantPaymentButton
+              open={paymentDisclosureOpen}
+              count={paymentCount}
+              merchantName={merchantName}
+              id={card.id}
+            />
             <CollapsibleContent className="border-border border-t">
               <div className="flex flex-col gap-4">{paymentDetails}</div>
             </CollapsibleContent>
           </>
+        ) : null}
+        {vehicleMerchantReview ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {card.groups.map((group, index) => {
+              const fieldIndex = visible.findIndex(
+                (field) => field.id === `motor_confirm:${group.merchantKey}`,
+              );
+              return (
+                <section
+                  key={group.merchantKey}
+                  data-slot="vehicle-merchant-section"
+                  data-merchant-key={group.merchantKey}
+                  aria-label={`${group.exampleDescription} van costs`}
+                  className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
+                >
+                  <div className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="min-w-0 text-base font-semibold leading-snug break-words">
+                        {group.exampleDescription}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {group.lines.length} payment
+                        {group.lines.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <MerchantAmountSummary
+                      foundPence={group.totalPence}
+                      countedPence={
+                        card.countedPenceByMerchantKey?.[group.merchantKey] ?? 0
+                      }
+                    />
+                  </div>
+                  {fieldIndex >= 0 ? answerFields[fieldIndex] : null}
+                  {fieldIndex >= 0 ? (
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${card.id}-${group.merchantKey}-merchant-category`}
+                      >
+                        Category
+                      </FieldLabel>
+                      <Select
+                        value={vanCategories.get(group.merchantKey) ?? "van"}
+                        items={REVIEW_COST_GROUPS.map((category) => ({
+                          value: category.id,
+                          label: category.label,
+                        }))}
+                        onValueChange={(raw) => {
+                          if (raw === null) return;
+                          const category = raw as ReviewCostGroupId;
+                          setVanCategories((previous) =>
+                            new Map(previous).set(group.merchantKey, category),
+                          );
+                          const field = visible[fieldIndex];
+                          const saved = field.answer;
+                          const local = values.get(field.id);
+                          if (
+                            field.questionId === null ||
+                            saved?.kind !== "choice" ||
+                            (local?.kind === "choice" &&
+                              local.value !== saved.value)
+                          )
+                            return;
+                          saveVanMerchantCategory(
+                            confirmAnswerDraft(
+                              card,
+                              field.questionId,
+                              saved.value,
+                            ),
+                            category,
+                          );
+                        }}
+                      >
+                        <SelectTrigger
+                          id={`${card.id}-${group.merchantKey}-merchant-category`}
+                          aria-label={`Category for ${group.exampleDescription}`}
+                          className="w-full"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {REVIEW_COST_GROUPS.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              {category.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {vanCategories.get(group.merchantKey) !== undefined &&
+                      vanCategories.get(group.merchantKey) !== "van" &&
+                      visible[fieldIndex].answer === null ? (
+                        <p
+                          className="text-muted-foreground text-xs"
+                          role="status"
+                        >
+                          Choose a work option to save this category.
+                        </p>
+                      ) : null}
+                    </Field>
+                  ) : null}
+                  <VehicleMerchantPayments
+                    merchantKey={group.merchantKey}
+                    merchantName={group.exampleDescription}
+                    count={group.lines.length}
+                  >
+                    {paymentDetails[index]}
+                  </VehicleMerchantPayments>
+                </section>
+              );
+            })}
+          </div>
         ) : null}
       </CardContent>
       {compact ? null : (

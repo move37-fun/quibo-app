@@ -18,6 +18,7 @@ import type {
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import type { Pence } from "@/lib/statement-parse/money";
 import {
+  categoryAfterMerchantCorrection,
   type LineSource,
   type NotEditableReason,
   notEditableReasonFor,
@@ -38,6 +39,7 @@ export interface LedgerRow {
   workUsePercent: number;
   source: LineSource;
   sourceFileIndex: number | null;
+  sourceBatchId?: string | null;
   /**
    * What the merchant GROUP's own current answer implies for work-use share —
    * `expected ?? 100`, the same figure `reconciledWorkUsePercent` uses to seed
@@ -134,6 +136,8 @@ export interface LedgerEditability {
   lineEditableMerchantKeys: ReadonlySet<string>;
   /** `applyAnswers(...).groupWorkShareByMerchantKey`. */
   groupWorkShareByMerchantKey: ReadonlyMap<string, number>;
+  /** Same corrected category that `applyAnswers` uses for selected lines. */
+  correctedCategoryByMerchantKey?: ReadonlyMap<string, ExpenseCategoryId>;
 }
 
 /**
@@ -143,6 +147,7 @@ export interface LedgerEditability {
 export const NO_LINE_EDITING: LedgerEditability = {
   lineEditableMerchantKeys: new Set(),
   groupWorkShareByMerchantKey: new Map(),
+  correctedCategoryByMerchantKey: new Map(),
 };
 
 export function buildLedger(
@@ -169,7 +174,11 @@ export function buildLedger(
    */
   editability: LedgerEditability = NO_LINE_EDITING,
 ): readonly LedgerRow[] {
-  const { lineEditableMerchantKeys, groupWorkShareByMerchantKey } = editability;
+  const {
+    lineEditableMerchantKeys,
+    groupWorkShareByMerchantKey,
+    correctedCategoryByMerchantKey,
+  } = editability;
   const rows: LedgerRow[] = [];
   for (const group of groups) {
     const proposal = proposalsByMerchantKey.get(group.merchantKey);
@@ -199,7 +208,13 @@ export function buildLedger(
         date: r.line.date,
         description: r.line.description,
         amountPence: r.line.moneyOutPence,
-        category: r.category,
+        category: categoryAfterMerchantCorrection(
+          r.category,
+          proposal?.outcome.kind === "proposed"
+            ? proposal.outcome.category
+            : null,
+          correctedCategoryByMerchantKey?.get(group.merchantKey),
+        ),
         // ⛔ THE RECONCILED SHARE, NOT THE RAW ONE. `r.workUsePercent` is what
         // the row literally stores (or an invented 100 when it stores nothing),
         // and showing that is what let a no-change Save over-claim. `source`
@@ -219,6 +234,7 @@ export function buildLedger(
         // a `StatementLink` tests `=== null` rather than falsiness, because 0
         // is the FIRST file of a batch and therefore the commonest value.
         sourceFileIndex: r.line.sourceFileIndex ?? null,
+        sourceBatchId: r.line.sourceBatchId ?? null,
         notEditableReason,
       });
     }
