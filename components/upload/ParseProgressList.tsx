@@ -1445,7 +1445,7 @@ function ReviewDestination({
                 >
                   {progress.categorised === "done"
                     ? "Start reviewing"
-                    : "Answer questions"}
+                    : "Answer available questions"}
                 </Button>
               )}
               {outstanding(progress) && (
