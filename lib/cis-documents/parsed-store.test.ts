@@ -76,6 +76,24 @@ describe("recordParsedCisStatement", () => {
     state.client = { from: () => ({ insert: async () => ({ error: null }) }) };
     expect(await recordParsedCisStatement(ROW)).toBe(true);
   });
+
+  it("retries without review metadata on the previous schema", async () => {
+    const insert = vi
+      .fn()
+      .mockResolvedValueOnce({
+        error: {
+          code: "PGRST204",
+          message:
+            "Could not find the 'prompt_sha256' column in the schema cache",
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+    state.client = { from: () => ({ insert }) };
+    expect(await recordParsedCisStatement(ROW)).toBe(true);
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert.mock.calls[1]?.[0]?.prompt_sha256).toBeUndefined();
+    expect(insert.mock.calls[1]?.[0]?.document_id).toBe("doc-1");
+  });
 });
 
 describe("getParsedCisStatementsForDocument", () => {

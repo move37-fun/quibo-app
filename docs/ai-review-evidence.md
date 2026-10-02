@@ -15,3 +15,5 @@ The admin-only `/api/admin/ai-review/export?kind=fields` and `?kind=merchants` e
 Prompt and schema hashes identify a request contract but cannot reproduce it alone. Keep the corresponding code revision available when analysing old runs. Bump `PARSE_RULE_VERSION` or `CATEGORIZE_RULE_VERSION` in `lib/ai/evidence.ts` when deterministic processing rules change. The categorisation rule version also carries a hash of the category registry and deny list.
 
 The `ai_review_labels` table blocks edits to existing rows. Privacy erasure may explicitly delete a lead's labels; there is no cascading lead foreign key. Existing parsed and proposal tables have their own append-only restrictions, so the broader erasure process still needs a reviewed implementation.
+
+While a feature branch runs against a database that has not yet received this migration, customer-facing parse and categorization writes retry without the new evidence columns, and proposal reads use the previous column set. This keeps the calculator and return available. Admin review writes require the new schema and remain unavailable until the migration deploys.

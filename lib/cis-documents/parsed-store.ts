@@ -15,6 +15,10 @@
  */
 
 import { aiEvidenceFor } from "@/lib/ai/evidence";
+import {
+  missingAiReviewColumn,
+  withoutAiReviewColumns,
+} from "@/lib/ai/schema-compat";
 import type { ParsedCisStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -79,9 +83,20 @@ export async function recordParsedCisStatement(
       return false;
     }
 
-    const { error } = await svc
-      .from("parsed_cis_statements")
-      .insert(buildParsedCisStatementInsert(row));
+    const insert = buildParsedCisStatementInsert(row);
+    const { error } = await svc.from("parsed_cis_statements").insert(insert);
+
+    if (missingAiReviewColumn(error)) {
+      const legacy = await svc
+        .from("parsed_cis_statements")
+        .insert(withoutAiReviewColumns(insert));
+      if (!legacy.error) return true;
+      console.error(
+        "[cis-parse] legacy parsed_cis_statements insert failed",
+        legacy.error.message,
+      );
+      return false;
+    }
 
     if (error) {
       // Message only — never the row, which holds transcribed figures.

@@ -169,6 +169,55 @@ describe("recordProposals", () => {
     await expect(recordProposals([])).resolves.toBe(true);
     expect(mockGetClient).not.toHaveBeenCalled();
   });
+
+  it("keeps model proposals writable before the review migration", async () => {
+    const insert = vi
+      .fn()
+      .mockResolvedValueOnce({
+        error: {
+          code: "PGRST204",
+          message:
+            "Could not find the 'prompt_sha256' column in the schema cache",
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+    mockGetClient.mockReturnValue({
+      from: () => ({ insert }),
+    } as unknown as SupabaseClient);
+
+    await expect(recordProposals([base])).resolves.toBe(true);
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert.mock.calls[0]?.[0]?.[0].prompt_sha256).toBeDefined();
+    expect(insert.mock.calls[1]?.[0]?.[0].prompt_sha256).toBeUndefined();
+    expect(insert.mock.calls[1]?.[0]?.[0].merchant_key).toBe("screwfix");
+  });
+
+  it("does not discard a human correction's provenance on an old schema", async () => {
+    const insert = vi.fn().mockResolvedValue({
+      error: {
+        code: "PGRST204",
+        message:
+          "Could not find the 'source_proposal_id' column in the schema cache",
+      },
+    });
+    mockGetClient.mockReturnValue({
+      from: () => ({ insert }),
+    } as unknown as SupabaseClient);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    await expect(
+      recordProposals([
+        {
+          ...base,
+          proposedBy: "admin@example.test",
+          sourceProposalId: "source-1",
+        },
+      ]),
+    ).resolves.toBe(false);
+    expect(insert).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
 });
 
 describe("getProposalsForBatch", () => {
@@ -201,6 +250,43 @@ describe("getProposalsForBatch", () => {
 
     expect(rows).not.toBeNull();
     expect(rows).toEqual([]);
+  });
+
+  it("reads the existing proposal schema when review columns are absent", async () => {
+    const select = vi.fn();
+    const chain = {
+      eq: () => chain,
+      order: async () =>
+        select.mock.calls.length === 1
+          ? {
+              data: null,
+              error: {
+                code: "42703",
+                message: "column categorize_proposals.seq does not exist",
+              },
+            }
+          : {
+              data: [
+                {
+                  id: "model-1",
+                  batch_id: "b1",
+                  merchant_key: "screwfix",
+                  proposed_at: "2026-01-01T00:00:00Z",
+                  proposed_by: null,
+                },
+              ],
+              error: null,
+            },
+    };
+    select.mockImplementation(() => chain);
+    mockGetClient.mockReturnValue({
+      from: () => ({ select }),
+    } as unknown as SupabaseClient);
+
+    const rows = await getProposalsForBatch("b1");
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(rows?.[0]?.id).toBe("model-1");
+    expect(rows?.[0]?.seq).toBeUndefined();
   });
 
   it("maps snake_case columns to the domain shape, including proposed_at → proposedAt", async () => {
