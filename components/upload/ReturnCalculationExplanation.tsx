@@ -17,7 +17,120 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { EXPENSE_CATEGORIES } from "@/config/expense-categories";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
+
+const pounds = (pence: number) =>
+  (pence / 100).toLocaleString("en-GB", {
+    style: "currency",
+    currency: "GBP",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+function SupportingExpenseTable({ row }: { row: FormCalculationRow }) {
+  const details = row.expenseDetails ?? [];
+  const categories = [
+    ...EXPENSE_CATEGORIES.map(({ id, label }) => ({ id, label })),
+    { id: "not_claimed", label: "Not claimed" },
+  ].filter(({ id }) => details.some((detail) => detail.category === id));
+  const overallPence =
+    row.expenseTotalPence ??
+    details.reduce((sum, detail) => sum + detail.claimedPence, 0);
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <Table>
+        <TableCaption className="sr-only">
+          Supporting expense calculations
+        </TableCaption>
+        <TableHeader className="hidden bg-muted/50 sm:table-header-group">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[36%] px-3 text-xs uppercase tracking-wide text-muted-foreground">
+              Source
+            </TableHead>
+            <TableHead className="px-3 text-xs uppercase tracking-wide text-muted-foreground">
+              Calculation and decision
+            </TableHead>
+            <TableHead className="px-3 text-right text-xs uppercase tracking-wide text-muted-foreground">
+              Claimed
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        {categories.map(({ id, label }) => {
+          const items = details.filter((detail) => detail.category === id);
+          const subtotal = items.reduce(
+            (sum, detail) => sum + detail.claimedPence,
+            0,
+          );
+          return (
+            <TableBody key={id}>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead
+                  scope="rowgroup"
+                  colSpan={3}
+                  className="px-3 py-2 text-sm font-semibold text-foreground"
+                >
+                  {label}
+                </TableHead>
+              </TableRow>
+              {items.map((detail) => (
+                <TableRow
+                  key={detail.id}
+                  className="block p-3 sm:table-row sm:p-0"
+                >
+                  <TableCell className="block whitespace-normal break-words p-0 font-medium text-foreground sm:table-cell sm:px-3 sm:py-3 sm:align-top">
+                    {detail.source}
+                  </TableCell>
+                  <TableCell className="mt-1 block whitespace-normal break-words p-0 leading-relaxed text-muted-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:align-top">
+                    <span>{detail.working}</span>
+                    {detail.claimedPence === 0 && (
+                      <span className="mt-1 block font-medium text-foreground">
+                        Why £0.00:{" "}
+                        {detail.reason ??
+                          "No amount was confirmed as a business expense for this item."}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="mt-2 block whitespace-normal p-0 font-semibold tabular-nums text-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:text-right sm:align-top">
+                    <span className="font-normal text-muted-foreground sm:sr-only">
+                      Claimed:{" "}
+                    </span>
+                    {pounds(detail.claimedPence)}
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow className="bg-muted/20 hover:bg-muted/20">
+                <TableCell
+                  colSpan={2}
+                  className="px-3 py-2 text-sm font-medium text-foreground"
+                >
+                  {label} subtotal
+                </TableCell>
+                <TableCell className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">
+                  {pounds(subtotal)}
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          );
+        })}
+        <TableFooter>
+          <TableRow className="hover:bg-transparent">
+            <TableCell
+              colSpan={2}
+              className="px-3 py-3 font-semibold text-foreground"
+            >
+              Overall claimed total
+            </TableCell>
+            <TableCell className="px-3 py-3 text-right font-semibold tabular-nums text-foreground">
+              {pounds(overallPence)}
+            </TableCell>
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </div>
+  );
+}
 
 function ExpenseBreakdown({ row }: { row: FormCalculationRow }) {
   return (
@@ -78,47 +191,11 @@ function ExpenseBreakdown({ row }: { row: FormCalculationRow }) {
           <h5 className="mb-2 text-sm font-semibold text-foreground">
             Supporting calculations
           </h5>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableCaption className="sr-only">
-                Supporting expense calculations
-              </TableCaption>
-              <TableHeader className="hidden bg-muted/50 sm:table-header-group">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[36%] px-3 text-xs uppercase tracking-wide text-muted-foreground">
-                    Source
-                  </TableHead>
-                  <TableHead className="px-3 text-xs uppercase tracking-wide text-muted-foreground">
-                    Calculation
-                  </TableHead>
-                  <TableHead className="px-3 text-right text-xs uppercase tracking-wide text-muted-foreground">
-                    Claimed
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {row.expenseDetails?.map((detail) => (
-                  <TableRow
-                    key={detail.id}
-                    className="block p-3 sm:table-row sm:p-0"
-                  >
-                    <TableCell className="block whitespace-normal break-words p-0 font-medium text-foreground sm:table-cell sm:px-3 sm:py-3 sm:align-top">
-                      {detail.source}
-                    </TableCell>
-                    <TableCell className="mt-1 block whitespace-normal break-words p-0 leading-relaxed text-muted-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:align-top">
-                      {detail.working}
-                    </TableCell>
-                    <TableCell className="mt-2 block whitespace-normal p-0 font-semibold tabular-nums text-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:text-right sm:align-top">
-                      <span className="font-normal text-muted-foreground sm:sr-only">
-                        Claimed:{" "}
-                      </span>
-                      {detail.claimed ?? "See total above"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <SupportingExpenseTable row={row} />
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+            The overall total includes pence. SA103S box 20 shows the same costs
+            rounded up to a whole pound: {row.result}.
+          </p>
         </div>
       )}
     </section>

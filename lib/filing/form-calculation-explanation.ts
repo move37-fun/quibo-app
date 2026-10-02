@@ -1,5 +1,8 @@
 import { CAPITAL_ALLOWANCE_RATES_BY_TAX_YEAR } from "@/config/capital-allowances";
-import { USE_OF_HOME_FLAT_RATE_BANDS } from "@/config/expense-categories";
+import {
+  type ExpenseCategoryId,
+  USE_OF_HOME_FLAT_RATE_BANDS,
+} from "@/config/expense-categories";
 import { mileageRateTiersFor } from "@/config/live-questions";
 import {
   CLASS4_NIC_BANDS,
@@ -17,7 +20,9 @@ export interface ExpenseCalculationDetail {
   id: string;
   source: string;
   working: string;
-  claimed: string | null;
+  category: ExpenseCategoryId | "not_claimed";
+  claimedPence: number;
+  reason: string | null;
 }
 
 export interface FormCalculationRow {
@@ -33,6 +38,8 @@ export interface FormCalculationRow {
   expenseBreakdown?: readonly { label: string; amount: string }[];
   /** Source-level working behind those components, without double counting them. */
   expenseDetails?: readonly ExpenseCalculationDetail[];
+  /** Exact pre-rounding sum behind SA103S box 20. */
+  expenseTotalPence?: number;
 }
 
 const money = (pounds: number, decimals = 0) =>
@@ -114,12 +121,26 @@ export function formCalculationExplanation(
     id: string,
     source: string,
     working: string,
-    claimed: string | null,
+    category: ExpenseCalculationDetail["category"],
+    claimedPence: number,
+    reason: string | null = null,
     suffix = "",
   ) => {
-    expenseDetails.push({ id, source, working, claimed });
+    const explanation =
+      claimedPence === 0
+        ? (reason ??
+          "No amount was confirmed as a business expense for this item.")
+        : reason;
+    expenseDetails.push({
+      id,
+      source,
+      working,
+      category,
+      claimedPence,
+      reason: explanation,
+    });
     expenseInputs.push(
-      `${source}: ${working}${claimed === null ? "" : ` = ${claimed}`}${suffix}`,
+      `${source}: ${working} = ${fromPence(claimedPence)}${suffix}${explanation ? ` (${explanation})` : ""}`,
     );
   };
   const vehicleRoster = answers.find(
@@ -157,7 +178,8 @@ export function formCalculationExplanation(
       "mileage",
       "Mileage",
       `${firstMiles.toLocaleString("en-GB")} miles × ${mileageTiers[0]?.pencePerMile}p + ${laterMiles.toLocaleString("en-GB")} miles × ${mileageTiers[1]?.pencePerMile}p`,
-      fromPence(e.mileagePence),
+      "motor_and_fuel",
+      e.mileagePence,
     );
   }
   const homeHours = answers.find(
@@ -182,7 +204,11 @@ export function formCalculationExplanation(
         "home",
         "Working from home",
         `${homeHours.hoursPerMonth} hours/month selects ${money(band.monthlyRate)}/month × ${homeMonths.monthsWorkedFromHome} months`,
-        fromPence(e.useOfHomePence),
+        "use_of_home",
+        e.useOfHomePence,
+        e.useOfHomePence === 0
+          ? "You entered no qualifying months worked from home."
+          : null,
       );
     }
   }
@@ -208,7 +234,13 @@ export function formCalculationExplanation(
         `additional-vehicle-${answer.vehicleId}`,
         "Additional vehicle cost",
         `${fromPence(answer.additionalPence)} × ${100 - privateUse.privateUsePercent}% business use`,
-        null,
+        "motor_and_fuel",
+        Math.round(
+          (answer.additionalPence * (100 - privateUse.privateUsePercent)) / 100,
+        ),
+        privateUse.privateUsePercent === 100
+          ? "You marked this cost as 100% private use, so none is claimable."
+          : null,
       );
     }
   }
@@ -224,16 +256,37 @@ export function formCalculationExplanation(
         `van-purchase-${vanDetails.vehicleId}`,
         "Eligible van purchase",
         `${fromPence(vanDetails.purchasePence ?? 0)} × ${100 - privateUse.privateUsePercent}% business use`,
-        fromPence(e.vanPurchasePence),
+        "motor_and_fuel",
+        e.vanPurchasePence,
       );
     }
+  }
+  const exclusionsByMerchant = new Map<
+    string,
+    { group: AppliedAnswers["excluded"][number]["group"]; reasons: Set<string> }
+  >();
+  for (const { group, reason } of applied?.excluded ?? []) {
+    const existing = exclusionsByMerchant.get(group.merchantKey);
+    if (existing) existing.reasons.add(reason);
+    else
+      exclusionsByMerchant.set(group.merchantKey, {
+        group,
+        reasons: new Set([reason]),
+      });
+  }
+  const claimCountByMerchant = new Map<string, number>();
+  for (const claim of applied?.confirmed ?? []) {
+    const key = claim.proposal.group.merchantKey;
+    claimCountByMerchant.set(key, (claimCountByMerchant.get(key) ?? 0) + 1);
   }
   for (const claim of applied?.confirmed ?? []) {
     const basis = claim.basis;
     const base =
       basis?.declaredSpentPence ??
       basis?.grossPence ??
-      claim.proposal.group.totalPence;
+      ((claimCountByMerchant.get(claim.proposal.group.merchantKey) ?? 0) > 1
+        ? claim.claimablePence
+        : claim.proposal.group.totalPence);
     const adjustment =
       basis?.privateUsePercent == null
         ? ""
@@ -242,12 +295,46 @@ export function formCalculationExplanation(
       basis?.declaredSpentPence == null
         ? ""
         : `${fromPence(basis.grossPence)} withdrawn; ${fromPence(basis.declaredSpentPence)} declared for work`;
+    let zeroReason: string | null = null;
+    if (claim.claimablePence === 0) {
+      if (basis?.privateUsePercent === 100) {
+        zeroReason =
+          "You marked this cost as 100% private use, so none is claimable.";
+      } else if (basis?.declaredSpentPence === 0) {
+        zeroReason = "You confirmed that none of this spending was for work.";
+      } else {
+        const exclusion = exclusionsByMerchant.get(
+          claim.proposal.group.merchantKey,
+        );
+        zeroReason =
+          (exclusion ? [...exclusion.reasons].join(" ") : null) ??
+          (claim.proposal.group.totalPence === 0
+            ? "The statements contain no outgoing amount for this merchant."
+            : "No payments from this merchant were selected as work expenses.");
+      }
+    }
     addExpenseDetail(
       `merchant-${claim.proposal.group.merchantKey}-${expenseDetails.length}`,
       claim.proposal.group.exampleDescription,
       `${withdrawal || fromPence(base)}${adjustment}`,
-      fromPence(claim.claimablePence),
+      claim.category,
+      claim.claimablePence,
+      zeroReason,
       " claimed",
+    );
+  }
+  const claimedMerchantKeys = new Set(
+    (applied?.confirmed ?? []).map((claim) => claim.proposal.group.merchantKey),
+  );
+  for (const { group, reasons } of exclusionsByMerchant.values()) {
+    if (claimedMerchantKeys.has(group.merchantKey)) continue;
+    addExpenseDetail(
+      `excluded-${group.merchantKey}`,
+      group.exampleDescription,
+      fromPence(group.totalPence),
+      "not_claimed",
+      0,
+      [...reasons].join(" "),
     );
   }
   for (const cost of e.manualCosts ?? []) {
@@ -255,7 +342,36 @@ export function formCalculationExplanation(
       `manual-${cost.id}`,
       cost.label,
       "Work cost",
-      fromPence(cost.workPence),
+      cost.category,
+      cost.workPence,
+      cost.workPence === 0
+        ? "You entered £0.00 as the work cost for this item."
+        : null,
+    );
+  }
+  if (cisMaterialsPence > 0) {
+    addExpenseDetail(
+      "cis-materials",
+      "Materials deducted by CIS contractors",
+      "Confirmed materials cost on CIS statements",
+      "materials",
+      cisMaterialsPence,
+    );
+  }
+  // Older snapshots and incomplete explanation inputs may lack item-level
+  // evidence. Keep the recap reconciled to recompute without assigning an
+  // invented category or reason to money whose source is not available here.
+  const itemizedPence = expenseDetails.reduce(
+    (sum, detail) => sum + detail.claimedPence,
+    0,
+  );
+  if (itemizedPence < e.totalPence) {
+    addExpenseDetail(
+      "other-confirmed-costs",
+      "Other confirmed costs",
+      "Included in the confirmed box 20 expense total",
+      "other",
+      e.totalPence - itemizedPence,
     );
   }
 
@@ -366,6 +482,7 @@ export function formCalculationExplanation(
           amount: fromPence(component.pence),
         })),
       expenseDetails,
+      expenseTotalPence: e.totalPence,
       formula: `${fromPence(e.totalPence)} in confirmed costs, rounded up to ${money(b.box20)}`,
       result: money(b.box20),
       destination: "SA103S box 20",

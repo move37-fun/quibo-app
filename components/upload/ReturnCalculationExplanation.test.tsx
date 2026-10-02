@@ -18,29 +18,41 @@ const rows: FormCalculationRow[] = [
   {
     id: "expenses",
     label: "Allowable expenses",
-    result: "£5,000",
+    result: "£1,015",
     destination: "SA103S box 20",
-    inputs: ["Confirmed statement costs £4,000", "Manual costs £1,000"],
-    formula: "£4,000 + £1,000 = £5,000",
+    inputs: ["Confirmed statement costs £1,014.50"],
+    formula: "£1,014.50 rounded up to £1,015",
     reason: "Box 20 holds actual allowable costs.",
     expenseBreakdown: [
-      { label: "Confirmed statement costs", amount: "£4,000" },
-      { label: "Manual costs", amount: "£1,000" },
+      { label: "Confirmed statement costs", amount: "£1,014.50" },
     ],
     expenseDetails: [
       {
         id: "screwfix",
         source: "SCREWFIX DIRECT LTD",
         working: "£1,829.00 × 50% business use",
-        claimed: "£914.50",
+        claimedPence: 91_450,
+        category: "tools_and_equipment",
+        reason: null,
+      },
+      {
+        id: "travis",
+        source: "TRAVIS PERKINS",
+        working: "£100.00",
+        claimedPence: 10_000,
+        category: "materials",
+        reason: null,
       },
       {
         id: "premier-inn",
         source: "PREMIER INN BIRMINGHAM",
         working: "£82.00",
-        claimed: "£0.00",
+        claimedPence: 0,
+        category: "not_claimed",
+        reason: "You told us this was personal spending.",
       },
     ],
+    expenseTotalPence: 101_450,
   },
 ];
 
@@ -53,7 +65,7 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
   ).toBeTruthy();
   const turnover = screen.getByRole("button", { name: /Turnover.*£42,000/ });
   const expenses = screen.getByRole("button", {
-    name: /Allowable expenses.*£5,000/,
+    name: /Allowable expenses.*£1,015/,
   });
   expect(turnover.getAttribute("aria-expanded")).toBe("false");
   expect(expenses.getAttribute("aria-expanded")).toBe("false");
@@ -65,19 +77,36 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
     screen.getByRole("table", { name: "Allowable expense inputs" }),
   ).toBeTruthy();
   expect(screen.getByText("Confirmed statement costs")).toBeTruthy();
-  expect(screen.getByText("£4,000")).toBeTruthy();
+  expect(screen.getAllByText("£1,014.50").length).toBeGreaterThan(0);
   const details = screen.getByRole("table", {
     name: "Supporting expense calculations",
   });
   expect(details).toBeTruthy();
   expect(
-    screen.getByRole("columnheader", { name: "Calculation" }),
+    screen.getByRole("columnheader", { name: "Calculation and decision" }),
   ).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "Claimed" })).toBeTruthy();
   expect(screen.getByText("SCREWFIX DIRECT LTD")).toBeTruthy();
   expect(screen.getByText("£1,829.00 × 50% business use")).toBeTruthy();
-  expect(screen.getByText("£914.50")).toBeTruthy();
-  expect(screen.getByText("£0.00")).toBeTruthy();
+  expect(screen.getAllByText("£914.50").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("£0.00").length).toBeGreaterThan(0);
+  expect(screen.getByText("Tools & equipment")).toBeTruthy();
+  expect(screen.getByText("Not claimed")).toBeTruthy();
+  expect(
+    screen.getByText(/Why £0\.00: You told us this was personal spending/),
+  ).toBeTruthy();
+  expect(screen.getByText("Tools & equipment subtotal")).toBeTruthy();
+  expect(screen.getByText("Materials subtotal")).toBeTruthy();
+  expect(screen.getByText("Overall claimed total")).toBeTruthy();
+  expect(
+    screen.getByText("Tools & equipment subtotal").closest("tr")?.textContent,
+  ).toContain("£914.50");
+  expect(
+    screen.getByText("Materials subtotal").closest("tr")?.textContent,
+  ).toContain("£100.00");
+  expect(
+    screen.getByText("Overall claimed total").closest("tr")?.textContent,
+  ).toContain("£1,014.50");
 
   fireEvent.click(turnover);
   expect(turnover.getAttribute("aria-expanded")).toBe("true");

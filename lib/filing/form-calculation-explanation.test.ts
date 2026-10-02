@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaxRegion } from "@/config/tax-rates";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formCalculationExplanation } from "./form-calculation-explanation";
@@ -31,6 +32,126 @@ const result = {
 } as unknown as RecomputeResult;
 
 describe("formCalculationExplanation", () => {
+  it("explains zero claims from confirmed decisions and excluded groups", () => {
+    const applied = {
+      confirmed: [
+        {
+          proposal: {
+            group: {
+              merchantKey: "travelodge",
+              exampleDescription: "TRAVELODGE MANCHESTER",
+              totalPence: 6_900,
+            },
+          },
+          category: "travel_and_subsistence",
+          claimablePence: 0,
+          basis: null,
+        },
+        {
+          proposal: {
+            group: {
+              merchantKey: "fuel",
+              exampleDescription: "BP FUEL",
+              totalPence: 2_000,
+            },
+          },
+          category: "motor_and_fuel",
+          claimablePence: 0,
+          basis: {
+            grossPence: 2_000,
+            declaredSpentPence: null,
+            privateUsePercent: 100,
+          },
+        },
+        {
+          proposal: {
+            group: {
+              merchantKey: "supplies",
+              exampleDescription: "SUPPLIES SHOP",
+              totalPence: 3_000,
+            },
+          },
+          category: "materials",
+          claimablePence: 0,
+          basis: {
+            grossPence: 3_000,
+            declaredSpentPence: 0,
+            privateUsePercent: null,
+          },
+        },
+      ],
+      excluded: [
+        {
+          group: {
+            merchantKey: "subway",
+            exampleDescription: "SUBWAY BRISTOL",
+            totalPence: 4_100,
+          },
+          reason: "You told us this was personal spending.",
+        },
+        {
+          group: {
+            merchantKey: "gift",
+            exampleDescription: "CLIENT GIFT",
+            totalPence: 2_500,
+          },
+          reason: "Never allowable (client entertaining).",
+        },
+      ],
+    } as unknown as AppliedAnswers;
+    const report = formCalculationExplanation(
+      {
+        ...result,
+        expenses: {
+          ...result.expenses,
+          confirmedClaimsPence: 0,
+          totalPence: 2_000,
+        },
+      },
+      "rest_of_uk",
+      "2025/26",
+      [],
+      applied,
+    );
+    const details =
+      report.find((row) => row.box === "20")?.expenseDetails ?? [];
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        source: "TRAVELODGE MANCHESTER",
+        claimedPence: 0,
+        category: "travel_and_subsistence",
+        reason: expect.stringMatching(/no payments.*selected.*work/i),
+      }),
+    );
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        source: "BP FUEL",
+        claimedPence: 0,
+        reason: expect.stringMatching(/100% private use/i),
+      }),
+    );
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        source: "SUBWAY BRISTOL",
+        claimedPence: 0,
+        category: "not_claimed",
+        reason: "You told us this was personal spending.",
+      }),
+    );
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        source: "SUPPLIES SHOP",
+        reason: "You confirmed that none of this spending was for work.",
+      }),
+    );
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        source: "CLIENT GIFT",
+        category: "not_claimed",
+        reason: "Never allowable (client entertaining).",
+      }),
+    );
+  });
   it("traces the actual rounded PDF box values back to their inputs", () => {
     const report = formCalculationExplanation(
       result,
@@ -171,8 +292,17 @@ describe("formCalculationExplanation", () => {
       id: "home",
       source: "Working from home",
       working: "60 hours/month selects £18/month × 10 months",
-      claimed: "£180.00",
+      category: "use_of_home",
+      claimedPence: 18_000,
+      reason: null,
     });
+    const expenseRow = report.find((row) => row.box === "20");
+    expect(
+      expenseRow?.expenseDetails?.reduce(
+        (sum, detail) => sum + detail.claimedPence,
+        0,
+      ),
+    ).toBe(expenseRow?.expenseTotalPence);
     expect(
       expenseInputs.some((input) =>
         input.startsWith("Additional vehicle cost:"),

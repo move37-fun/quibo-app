@@ -219,3 +219,7 @@ Gabriel could see the preview PDF and calculation explanation but could not tell
 ## 2 Oct 2026: Supporting expense calculations were hard to scan
 
 Gabriel pointed out that the Allowable expenses card showed each merchant and adjustment as a long bordered sentence. The source, calculation, and amount claimed had no shared alignment, so a user had to read every line to find partial and zero claims. The explanation builder now supplies these as structured fields, and the card uses a shadcn table on desktop with stacked rows on narrow screens. The underlying expense totals and PDF figures are unchanged; focused tests cover the structured values and the table, and the affected live return was inspected at desktop and phone widths.
+
+## 2 Oct 2026: Zero expense claims lacked a reason and a category recap
+
+Gabriel found that the Form explanation showed TRAVELODGE MANCHESTER as £69.00 spent and £0.00 claimed without saying why. A zero can result from several distinct confirmed decisions, so the amount alone cannot justify calling it personal or ineligible. The table now uses confirmed basis and exclusion reasons where available, states when no work payment was selected, groups expenses by their effective category, and shows category subtotals plus the exact pre-rounding total. Box 20's whole-pound amount remains separate.
