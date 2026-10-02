@@ -207,3 +207,7 @@ Gabriel found that answering no van changed the vehicle card title to “Vehicle
 ## 2 Oct 2026: AI review columns broke the return page before migration
 
 Gabriel found that the Form step logged `column categorize_proposals.seq does not exist`. The AI review feature branch added a `seq` select to the customer-facing proposal reader, but the shared test database had not received the branch migration. The same schema gap would reject new parse and model-proposal inserts because they carried new metadata columns. The proposal reader now retries its previous column set only for a missing AI review column. Model proposal and parsed-result writers retry without the new metadata only for that schema error; human corrections remain closed because stripping their provenance would lose review evidence. Tests cover both reads and writes against the older schema, and the migration was verified separately on an isolated local Supabase database.
+
+## 2 Oct 2026: Local Form preview failed while public PDF templates were available
+
+Gabriel's token return page showed “We couldn't produce your return just now.” The preview POST returned 500 while the official template files were present and directly served with 200. The OpenNext Cloudflare `ASSETS` binding returned 500 for the template request under `next dev`. The template loader now fetches public files through the local Next server for loopback development requests and retains the deployed `ASSETS` path elsewhere. A direct preview POST for the affected journey produced a PDF, and loader tests cover both paths.
