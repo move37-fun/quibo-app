@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import type { CaseDocuments as CaseDocumentsData } from "@/lib/dashboard/documents";
 
 /**
@@ -29,9 +30,11 @@ import type { CaseDocuments as CaseDocumentsData } from "@/lib/dashboard/documen
 export function CaseDocuments({
   leadId,
   documents,
+  allowRemoval = false,
 }: {
   leadId: string;
   documents: CaseDocumentsData;
+  allowRemoval?: boolean;
 }) {
   const { statements, cis, readFailed } = documents;
   const hasAny = statements.length > 0 || cis.length > 0;
@@ -69,6 +72,7 @@ export function CaseDocuments({
                 groupId={group.id}
                 meta={formatDate(group.receivedAt)}
                 files={group.files}
+                allowRemoval={allowRemoval}
               />
             ))}
           </section>
@@ -85,6 +89,7 @@ export function CaseDocuments({
                 groupId={group.id}
                 meta={statementMeta(group)}
                 files={group.files}
+                allowRemoval={allowRemoval}
               />
             ))}
           </section>
@@ -101,12 +106,14 @@ function DocumentGroup({
   groupId,
   meta,
   files,
+  allowRemoval,
 }: {
   leadId: string;
   kind: "statement" | "cis";
   groupId: string;
   meta: string | null;
   files: CaseDocumentsData["statements"][number]["files"];
+  allowRemoval: boolean;
 }) {
   return (
     <div className="rounded-lg border bg-muted/30 p-3">
@@ -131,6 +138,14 @@ function DocumentGroup({
                 name={file.name}
                 sizeBytes={file.sizeBytes}
               />
+              {allowRemoval && file.removeRef && (
+                <RemoveUploadedStatement
+                  ownership={{ kind: "session", leadId }}
+                  fileRef={file.removeRef}
+                  name={file.name}
+                  onRemoved={() => window.location.reload()}
+                />
+              )}
             </li>
           ))}
         </ul>

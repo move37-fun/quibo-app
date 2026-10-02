@@ -53,6 +53,10 @@ vi.mock("@/lib/auth/customer-session", () => ({
 }));
 
 const findAdoptableCases = vi.hoisted(() => vi.fn());
+const latestAuthorization = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({ latestForLead: latestAuthorization }),
+}));
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: (email: string) => findAdoptableCases(email),
 }));
@@ -60,16 +64,23 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 // The parameter type is declared so vitest infers a non-empty tuple for
 // `mock.calls[0][0]`, and carries consentAt because a test asserts on it.
 const submitStatementsForVerifiedCase = vi.hoisted(() =>
-  vi.fn(async (_input: { leadId: string; consentAt: string }) => ({
-    ok: true,
-    id: "bsu_1",
-  })),
+  vi.fn(
+    async (_input: {
+      leadId: string;
+      consentAt: string;
+      files?: { sourceType?: string }[];
+    }) => ({
+      ok: true,
+      id: "bsu_1",
+    }),
+  ),
 );
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({
     submitStatementsForVerifiedCase: (input: {
       leadId: string;
       consentAt: string;
+      files?: { sourceType?: string }[];
     }) => submitStatementsForVerifiedCase(input),
   }),
 }));
@@ -103,9 +114,38 @@ beforeEach(() => {
   state.cases = [{ leadId: "lead-1" }];
   findAdoptableCases.mockImplementation(async () => state.cases);
   submitStatementsForVerifiedCase.mockClear();
+  latestAuthorization.mockReset().mockResolvedValue(null);
 });
 
 describe("POST /api/dashboard/bank-statements/submit", () => {
+  it("refuses a new batch after the return has been authorised", async () => {
+    latestAuthorization.mockResolvedValue({ id: "authorised" });
+    const response = await POST(post("lead-1"));
+    expect(response.status).toBe(409);
+    expect(submitStatementsForVerifiedCase).not.toHaveBeenCalled();
+  });
+  it("accepts credit card statements without bank files and tags their source", async () => {
+    const body = new FormData();
+    body.set("leadId", "lead-1");
+    body.set("consent", "true");
+    body.append(
+      "cardFiles",
+      new File([new Uint8Array([1, 2, 3])], "card.pdf", {
+        type: "application/pdf",
+      }),
+    );
+    const response = await POST(
+      new Request("http://localhost/api/dashboard/bank-statements/submit", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.status).toBe(201);
+    const input = submitStatementsForVerifiedCase.mock.calls[0][0];
+    expect(input.files?.map((file) => file.sourceType)).toEqual([
+      "credit_card",
+    ]);
+  });
   it("accepts a batch for a case this session actually owns", async () => {
     const res = await POST(post("lead-1"));
     expect(res.status).toBe(201);

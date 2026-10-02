@@ -131,9 +131,20 @@ describe("loadCaseDocuments", () => {
       periodEnd: "2025-11-30",
     });
     expect(docs.statements[0]?.files).toEqual([
-      { name: "oct.pdf", sizeBytes: 2048, index: 0 },
-      { name: "nov.pdf", sizeBytes: 4096, index: 1 },
+      {
+        name: "oct.pdf",
+        sizeBytes: 2048,
+        index: 0,
+        removeRef: expect.any(String),
+      },
+      {
+        name: "nov.pdf",
+        sizeBytes: 4096,
+        index: 1,
+        removeRef: expect.any(String),
+      },
     ]);
+    expect(docs.cis[0]?.files[0]?.removeRef).toEqual(expect.any(String));
   });
 
   it("never returns a storage path or a CIS upload token", async () => {

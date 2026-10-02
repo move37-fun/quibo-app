@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { listCisFiles } from "@/lib/admin/files";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { kickOffStatementPipeline } from "@/lib/bank-statements/pipeline-kickoff";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 
 export const runtime = "nodejs";
@@ -17,18 +20,31 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
     fileRef?: unknown;
+    ownership?: unknown;
   } | null;
-  if (
-    !body ||
-    typeof body.token !== "string" ||
-    !body.token.trim() ||
-    typeof body.fileRef !== "string" ||
-    !body.fileRef.trim()
-  )
+  if (!body || typeof body.fileRef !== "string" || !body.fileRef.trim())
     return refused();
 
-  const token = body.token.trim();
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  let leadId: string | null;
+  let referenceScope: string;
+  if (body.ownership !== undefined) {
+    const ownership = parseCaseOwnership(body.ownership);
+    if (ownership?.kind !== "session") return refused();
+    const gate = await requireCustomerApiSession();
+    if (gate.status === "mfa-required") return gate.response;
+    const email = gate.status === "ok" ? gate.profile.email : null;
+    if (!email) return refused();
+    const cases = await findAdoptableCases(email);
+    if (!cases.some((entry) => entry.leadId === ownership.leadId))
+      return refused();
+    leadId = ownership.leadId;
+    referenceScope = ownership.leadId;
+  } else {
+    if (typeof body.token !== "string" || !body.token.trim()) return refused();
+    const token = body.token.trim();
+    leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+    referenceScope = token;
+  }
   const client = getServiceSupabase();
   if (!leadId || !client) return refused();
 
@@ -58,8 +74,11 @@ export async function POST(request: Request) {
     const index = files.findIndex(
       (file) =>
         Boolean(file.path) &&
-        documentRemovalReference(token, String(row.id), file.path as string) ===
-          body.fileRef,
+        documentRemovalReference(
+          referenceScope,
+          String(row.id),
+          file.path as string,
+        ) === body.fileRef,
     );
     if (index >= 0 && files[index]?.path) {
       target = {
@@ -81,7 +100,8 @@ export async function POST(request: Request) {
       const index = batch.files.findIndex(
         (file) =>
           Boolean(file.path) &&
-          documentRemovalReference(token, id, file.path) === body.fileRef,
+          documentRemovalReference(referenceScope, id, file.path) ===
+            body.fileRef,
       );
       if (index >= 0 && batch.files[index]?.path) {
         target = {

@@ -306,6 +306,28 @@ describe("stepPathFor", () => {
 });
 
 describe("journey navigation", () => {
+  it("uses dashboard URLs for a signed-in case without exposing an upload token", () => {
+    const rail = journeyStationsFrom(
+      known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
+      "form",
+      {
+        formReachable: true,
+        formReady: true,
+        stepped: true,
+        here: "questions",
+        nav: { kind: "session", leadId: "case/1", here: "questions" },
+      },
+    );
+    expect(rail?.find((item) => item.station === "documents")?.nav?.href).toBe(
+      "/dashboard/documents?case=case%2F1",
+    );
+    expect(
+      rail?.find((item) => item.station === "questions")?.nav,
+    ).toBeUndefined();
+    expect(rail?.find((item) => item.station === "form")?.nav?.href).toBe(
+      "/dashboard/return?case=case%2F1",
+    );
+  });
   it("withholds Form while answers remain even if one saved answer moved the position to Form", () => {
     const rail = journeyStationsFrom(
       known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
