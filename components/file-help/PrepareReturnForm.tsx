@@ -328,6 +328,7 @@ export function PrepareReturnForm({
   taxYear,
   region,
   businessDescription,
+  initialFullName,
   onBack,
   pane,
   onPane,
@@ -392,6 +393,8 @@ export function PrepareReturnForm({
   region?: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
+  /** Captured lead name when available. A starting value only; the customer can correct it. */
+  initialFullName?: string | null;
   /** Go back a step. The only current caller, PreparedReturnFlow, returns to the dashboard case page. */
   onBack: () => void;
   /**
@@ -429,7 +432,7 @@ export function PrepareReturnForm({
       // UNANSWERED — never rest-of-UK. Reusing CHOICE_UNANSWERED rather than "" so the
       // sentinel has one definition across every unanswered question on this form.
       region: region ?? CHOICE_UNANSWERED,
-      fullName: "",
+      fullName: initialFullName?.trim() ?? "",
       utr: "",
       nino: "",
       dateOfBirth: "",

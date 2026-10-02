@@ -25,6 +25,8 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 
 ## Traps
 
+- **Leaving SA100 Full name blank after the calculator captured `leads.name`** — the token Form page already resolves the lead, but `PrepareReturnForm` used an empty default and made the customer repeat the same answer. Read the name through `LeadStore.nameFor` only for the token-proved ready case, pass it as an editable form default, and keep the stamped preview identity-free. A missing name leaves the field blank.
+
 - **Putting the Form page's payment link above a separate declaration card** — the prominent link stays actionable while all four required boxes are unticked, and its label suggests payment is the next screen even though filing details come first. Keep the offer and declaration in one plain card; use the declaration's disabled submit control as the sole primary action, and name the filing-details step it actually opens.
 
 - **Showing an expense as £0.00 beside only its original statement amount** — that shows arithmetic without the decision, so a customer cannot tell whether they marked it personal, selected no work payments, supplied 100% private use, or hit a specific exclusion. Use the confirmed claim basis or `AppliedAnswers.excluded.reason` for the explanation; never infer a personal or ineligible classification from a zero amount alone. Group the displayed claims by their effective category, sum in pence, and distinguish the exact total from box 20's whole-pound rounding.

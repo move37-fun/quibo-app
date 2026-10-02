@@ -105,6 +105,7 @@ import {
   positionFromArtifacts,
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
+import { getLeadStore } from "@/lib/leads/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 
@@ -330,6 +331,12 @@ export default async function ReturnStepPage({
     );
   } else {
     const figure = load.figure;
+    // The calculator captured the full name on the lead. Read only that column
+    // for this token-proved case; the greeting above uses only the first name,
+    // and the stamped preview remains identity-free.
+    const initialFullName = await getLeadStore()
+      .nameFor(leadId)
+      .catch(() => null);
 
     // Has this lead already authorised? Read server-side and passed in: the
     // "done" state otherwise lives only in client memory, so a reload would
@@ -367,6 +374,7 @@ export default async function ReturnStepPage({
     body = (
       <ReturnCloseBody
         token={token}
+        initialFullName={initialFullName}
         result={figure.result}
         applied={figure.applied}
         // Run inside `caseFigureFrom`, so this screen and the authorise route

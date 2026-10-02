@@ -227,3 +227,7 @@ Gabriel found that the Form explanation showed TRAVELODGE MANCHESTER as £69.00 
 ## 2 Oct 2026: The Form offer duplicated the declaration card
 
 Gabriel asked for the offer and four required confirmations to be one plain card. The earlier offer linked to a separate declaration card and used a payment label even though filing details still had to be entered. The merged card now presents the PDF review link, the four confirmations, and one primary action that remains disabled until all four are checked. Its label names the filing-details step reached after saving the declaration.
+
+## 2 Oct 2026: The SA100 name field repeated the calculator question
+
+Gabriel asked for Full name to carry forward from the calculator. Capture had already saved the answer in `leads.name`, but the filing form always initialized the field to empty. The token Form page now reads that saved name for the resolved case and passes it as an editable default. An absent name leaves the field blank; the stamped preview still contains no identity.

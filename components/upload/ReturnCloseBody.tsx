@@ -366,6 +366,7 @@ export function ReturnCloseBody({
   taxYear,
   region,
   businessDescription,
+  initialFullName,
   ledgerRows = [],
   calculationRows,
   initialPaymentState = "card_required",
@@ -411,6 +412,8 @@ export function ReturnCloseBody({
    */
   region: TaxRegion;
   businessDescription: string;
+  /** The calculator name saved on this lead, for the editable SA100 name field. */
+  initialFullName: string | null;
   ledgerRows?: readonly LedgerRow[];
   /** Server-built explanation of the exact figure sent to PDF preparation. */
   calculationRows: readonly FormCalculationRow[];
@@ -544,6 +547,7 @@ export function ReturnCloseBody({
               taxYear={taxYear}
               region={region}
               businessDescription={businessDescription}
+              initialFullName={initialFullName}
               pane={pane}
               onPane={setPane}
               preflightOnly={!paid}

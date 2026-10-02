@@ -126,6 +126,7 @@ function renderBody(
   return render(
     <ReturnCloseBody
       token="tok_live"
+      initialFullName="Jane Smith"
       result={RESULT}
       applied={APPLIED}
       flags={[]}

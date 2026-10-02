@@ -299,6 +299,20 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
 });
 
 describe("PrepareReturnForm — the personal details", () => {
+  it("prefills the captured full name and lets the customer correct it", () => {
+    renderForm({ initialFullName: "  Jane Smith  " });
+    const name = labeled("Full name") as HTMLInputElement;
+    expect(name.value).toBe("Jane Smith");
+
+    fireEvent.change(name, { target: { value: "Jane A. Smith" } });
+    expect(name.value).toBe("Jane A. Smith");
+  });
+
+  it("leaves the full name blank when the captured name is unavailable", () => {
+    renderForm({ initialFullName: null });
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("");
+  });
+
   it("groups the fields under named sections", () => {
     renderForm();
     for (const legend of [
