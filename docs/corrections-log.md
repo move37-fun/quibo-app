@@ -223,3 +223,7 @@ Gabriel pointed out that the Allowable expenses card showed each merchant and ad
 ## 2 Oct 2026: Zero expense claims lacked a reason and a category recap
 
 Gabriel found that the Form explanation showed TRAVELODGE MANCHESTER as £69.00 spent and £0.00 claimed without saying why. A zero can result from several distinct confirmed decisions, so the amount alone cannot justify calling it personal or ineligible. The table now uses confirmed basis and exclusion reasons where available, states when no work payment was selected, groups expenses by their effective category, and shows category subtotals plus the exact pre-rounding total. Box 20's whole-pound amount remains separate.
+
+## 2 Oct 2026: The Form offer duplicated the declaration card
+
+Gabriel asked for the offer and four required confirmations to be one plain card. The earlier offer linked to a separate declaration card and used a payment label even though filing details still had to be entered. The merged card now presents the PDF review link, the four confirmations, and one primary action that remains disabled until all four are checked. Its label names the filing-details step reached after saving the declaration.

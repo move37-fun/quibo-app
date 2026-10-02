@@ -66,11 +66,15 @@ type PreviewState =
   | { kind: "failed" };
 
 function ReturnOffer({
+  token,
   paymentRequired,
   feePence,
   paymentState,
   authorized,
+  declared,
+  onDeclared,
 }: {
+  token: string;
   paymentRequired: boolean;
   feePence: number | null;
   paymentState:
@@ -79,6 +83,8 @@ function ReturnOffer({
     | "payment_failed"
     | "payment_pending";
   authorized: boolean;
+  declared: boolean;
+  onDeclared: () => void;
 }) {
   const paid = paymentState === "ready";
   const paymentInProgress = authorized && !paid;
@@ -88,14 +94,12 @@ function ReturnOffer({
       ? paymentState === "payment_pending"
         ? "Check payment status"
         : "Finish payment"
-      : paymentRequired
-        ? "Continue to payment"
-        : "Complete your return";
+      : "Continue to filing details";
 
   return (
     <Card
       data-slot="return-offer"
-      className="rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card p-6 ring-0 sm:p-8"
+      className="rounded-3xl border border-border bg-card p-6 ring-0 sm:p-8"
     >
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant={paid ? "success" : "warning"}>
@@ -114,27 +118,15 @@ function ReturnOffer({
         )}
       </div>
       <h2 className="font-heading max-w-2xl text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
-        {paid
-          ? "Your completed return is ready"
-          : paymentInProgress
-            ? "One last step to get your return"
-            : "Your return is prepared. Get the finished PDF."}
+        {!declared
+          ? "Your return is prepared"
+          : paid
+            ? "Your completed return is ready"
+            : paymentInProgress
+              ? "One last step to get your return"
+              : "Continue to your filing details"}
       </h2>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Button size="lg" render={<a href="#complete-return" />}>
-          {action}
-          <ArrowRight data-icon="inline-end" aria-hidden="true" />
-        </Button>
-        {!paid && !paymentInProgress && (
-          <a
-            href="#return-preview"
-            className="text-sm font-medium text-foreground underline underline-offset-4"
-          >
-            Check the preview first
-          </a>
-        )}
-      </div>
-      <p className="max-w-2xl text-base leading-relaxed text-foreground/80">
+      <p className="text-sm leading-relaxed text-muted-foreground">
         {paid
           ? "Your completed PDF is available below. Check it, then file it with HMRC yourself."
           : paymentInProgress
@@ -142,25 +134,31 @@ function ReturnOffer({
               ? "Your bank is confirming payment. Your completed PDF will be available once it succeeds."
               : "Your details are saved. Finish payment to unlock the completed PDF."
             : paymentRequired
-              ? "Check the stamped preview, confirm your details, and pay the one-off fee. Your completed PDF downloads automatically after payment. You can then file it with HMRC yourself."
-              : "Check the stamped preview and confirm your details. Your completed PDF will download automatically when you finish. You can then file it with HMRC yourself."}
+              ? "Confirm your declaration and filing details. Your completed PDF downloads automatically after payment; you then file it with HMRC yourself."
+              : "Your completed PDF is free and downloads automatically when you finish; you then file it with HMRC yourself."}
       </p>
-      {!paid && !paymentInProgress && paymentRequired && (
-        <p className="text-xs text-muted-foreground">
-          Confirm your declaration and filing details first. You will see the
-          fee before any charge.
-        </p>
+      {!paid && (
+        <Button variant="outline" render={<a href="#return-preview" />}>
+          Review preview PDF
+        </Button>
       )}
-      {!paid && !paymentInProgress && (
-        <div className="grid gap-3 border-t border-border/70 pt-4 text-sm sm:grid-cols-3">
-          <span>Official SA100 and SA103S forms</span>
-          <span>Your confirmed figures and calculations</span>
-          <span>
-            {paymentRequired
-              ? "Clean PDF after payment"
-              : "Clean PDF when you finish"}
-          </span>
+      {!declared ? (
+        <div className="border-t border-border pt-4">
+          <DeclarationGate
+            heading="Confirm your declaration"
+            intro="Confirm all four statements to continue."
+            ctaLabel="Continue to filing details"
+            ownership={{ kind: "token", token }}
+            source="upload_token_return"
+            onConfirmed={onDeclared}
+            framed={false}
+          />
         </div>
+      ) : (
+        <Button size="lg" render={<a href="#complete-return" />}>
+          {action}
+          <ArrowRight data-icon="inline-end" aria-hidden="true" />
+        </Button>
       )}
     </Card>
   );
@@ -514,10 +512,18 @@ export function ReturnCloseBody({
     <div className="flex flex-col gap-6">
       {canClose && (
         <ReturnOffer
+          token={token}
           paymentRequired={paymentRequired}
           feePence={feePence}
           paymentState={paymentState}
           authorized={authorized}
+          declared={declared}
+          onDeclared={() => {
+            setJustDeclared(true);
+            document.getElementById("complete-return")?.scrollIntoView?.({
+              behavior: "smooth",
+            });
+          }}
         />
       )}
       <ReturnPreview preview={preview} token={token} />
@@ -528,21 +534,6 @@ export function ReturnCloseBody({
           className="scroll-mt-6 space-y-6"
           aria-label="Complete your return"
         >
-          {!declared && (
-            <DeclarationGate
-              heading="Confirm your declaration"
-              intro={
-                paymentRequired
-                  ? "Confirm these statements before you enter your filing details and pay."
-                  : "Confirm these statements before you enter your filing details."
-              }
-              ctaLabel="Confirm and continue"
-              ownership={{ kind: "token", token }}
-              source="upload_token_return"
-              onConfirmed={() => setJustDeclared(true)}
-            />
-          )}
-
           {declared && (
             <PrepareReturnForm
               figures={figures}

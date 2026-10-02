@@ -13,13 +13,6 @@ import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { RecomputeResult } from "@/lib/recompute/types";
 
-vi.mock("@/components/declaration/DeclarationGate", () => ({
-  DeclarationGate: ({ onConfirmed }: { onConfirmed: () => void }) => (
-    <button type="button" onClick={onConfirmed}>
-      Confirm declaration
-    </button>
-  ),
-}));
 vi.mock("@/components/file-help/PrepareReturnForm", () => ({
   PrepareReturnForm: ({
     preflightOnly,
@@ -156,10 +149,19 @@ function renderBody(
 
 beforeEach(() => {
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue({
-    ok: true,
-    status: 200,
-    blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === "/api/return-declaration") {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ ok: true, id: "decl_1" }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+    };
   });
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("URL", {
@@ -204,16 +206,11 @@ it("explains the route from confirmed figures to PDF boxes beside the preview", 
   ).toHaveLength(2);
 });
 
-it("puts the payment offer before the preview and links to the next required step", async () => {
+it("combines the offer and all four declarations in a plain card before the preview", async () => {
   const { container } = renderBody();
-  const link = await screen.findByRole("link", { name: "Continue to payment" });
-  expect(link.getAttribute("href")).toBe("#complete-return");
-  expect(
-    screen.getByText(/confirm your declaration and filing details first/i),
-  ).toBeTruthy();
-  expect(
-    screen.getByText(/completed PDF downloads automatically after payment/i),
-  ).toBeTruthy();
+  const button = (await screen.findByRole("button", {
+    name: "Continue to filing details",
+  })) as HTMLButtonElement;
   const offer = container.querySelector("[data-slot=return-offer]");
   const preview = container.querySelector("[data-slot=return-preview]");
   const nextStep = container.querySelector("#complete-return");
@@ -224,6 +221,21 @@ it("puts the payment offer before the preview and links to the next required ste
   expect(offer.compareDocumentPosition(preview)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
+  expect(offer.contains(button)).toBe(true);
+  expect(offer.querySelectorAll('[role="checkbox"]')).toHaveLength(4);
+  expect(offer.className).toContain("bg-card");
+  expect(offer.className).not.toContain("gradient");
+  expect(
+    screen
+      .getByRole("link", { name: "Review preview PDF" })
+      .getAttribute("href"),
+  ).toBe("#return-preview");
+  expect(button.disabled).toBe(true);
+  const boxes = screen.getAllByRole("checkbox");
+  for (const box of boxes.slice(0, 3)) fireEvent.click(box);
+  expect(button.disabled).toBe(true);
+  fireEvent.click(boxes[3]);
+  expect(button.disabled).toBe(false);
   expect(nextStep.compareDocumentPosition(explanation)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
@@ -239,20 +251,16 @@ it("stops payment and explains an unsupported preview", async () => {
   await screen.findByText(/only for the 2025\/26 tax year/i);
   expect(screen.queryByTestId("payment-control")).toBeNull();
   expect(
-    screen.queryByRole("link", { name: "Continue to payment" }),
+    screen.queryByRole("button", { name: "Continue to filing details" }),
   ).toBeNull();
   expect(screen.getByText(/you will not be charged/i)).toBeTruthy();
 });
 
 it("does not promise a charge for a return with no fee", async () => {
   renderBody({ needsCard: false, feePence: null });
-  await screen.findByRole("link", { name: "Complete your return" });
+  await screen.findByRole("button", { name: "Continue to filing details" });
   expect(screen.queryByText(/one-off fee shown before payment/i)).toBeNull();
-  expect(
-    screen.getByText(
-      /completed PDF will download automatically when you finish/i,
-    ),
-  ).toBeTruthy();
+  expect(screen.getByText(/completed PDF is free/i)).toBeTruthy();
 });
 
 it("offers the completed return after a confirmed payment", async () => {
@@ -264,18 +272,24 @@ it("offers the completed return after a confirmed payment", async () => {
   await screen.findByRole("link", { name: "View and download your return" });
   expect(screen.getByText("Payment complete")).toBeTruthy();
   expect(
-    screen.queryByRole("link", { name: "Continue to payment" }),
+    screen.queryByRole("button", { name: "Continue to filing details" }),
   ).toBeNull();
 });
 
 it("requires declaration and filing details before offering payment, then reveals the paid download", async () => {
   renderBody();
-  await screen.findByText("Confirm declaration");
+  const continueButton = (await screen.findByRole("button", {
+    name: "Continue to filing details",
+  })) as HTMLButtonElement;
   expect(screen.queryByTestId("identity-form")).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
 
-  fireEvent.click(screen.getByText("Confirm declaration"));
-  expect(screen.getByText("Before payment")).toBeTruthy();
+  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+  fireEvent.click(continueButton);
+  await waitFor(() => expect(screen.getByText("Before payment")).toBeTruthy());
+  expect(
+    fetchMock.mock.calls.some(([url]) => url === "/api/return-declaration"),
+  ).toBe(true);
   expect(screen.queryByTestId("payment-control")).toBeNull();
 
   fireEvent.click(screen.getByText("Check details"));
