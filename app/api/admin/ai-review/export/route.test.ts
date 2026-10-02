@@ -97,3 +97,84 @@ it("withholds a bulk export when its audit record cannot be written", async () =
   );
   expect(response.status).toBe(503);
 });
+
+it("loads merchant baselines in bounded batches", async () => {
+  const corrections = Array.from({ length: 51 }, (_, index) => ({
+    id: `review-${index}`,
+    model_proposal_id: `model-${index}`,
+  }));
+  const modelLookup = vi.fn(async (_column: string, ids: string[]) => ({
+    data: ids.map((id) => ({ id, outcome: "proposed", category: "materials" })),
+    error: null,
+  }));
+  mocks.getServiceSupabase.mockReturnValue({
+    from: (table: string) => ({
+      select: (columns: string) =>
+        table === "categorize_proposals" && columns.startsWith("id, batch_id")
+          ? {
+              not: () => ({
+                order: () => ({
+                  range: async () => ({ data: corrections, error: null }),
+                }),
+              }),
+            }
+          : table === "categorize_proposals"
+            ? { in: modelLookup }
+            : {
+                eq: () => ({
+                  eq: () => ({
+                    order: () => ({
+                      range: async () => ({ data: [], error: null }),
+                    }),
+                  }),
+                }),
+              },
+    }),
+  });
+
+  const response = await GET(
+    new Request("http://localhost/api/admin/ai-review/export?kind=merchants"),
+  );
+  expect(response.status).toBe(200);
+  expect(modelLookup).toHaveBeenCalledTimes(2);
+  expect(modelLookup.mock.calls[0]?.[1]).toHaveLength(50);
+  expect(modelLookup.mock.calls[1]?.[1]).toHaveLength(1);
+  const output = await response.json();
+  expect(output.records).toHaveLength(51);
+  expect(output.records[50].originalModelProposal.id).toBe("model-50");
+});
+
+it("does not export a correction without its model baseline", async () => {
+  mocks.getServiceSupabase.mockReturnValue({
+    from: (table: string) => ({
+      select: (columns: string) =>
+        table === "categorize_proposals" && columns.startsWith("id, batch_id")
+          ? {
+              not: () => ({
+                order: () => ({
+                  range: async () => ({
+                    data: [{ id: "review-1", model_proposal_id: "model-1" }],
+                    error: null,
+                  }),
+                }),
+              }),
+            }
+          : table === "categorize_proposals"
+            ? { in: async () => ({ data: [], error: null }) }
+            : {
+                eq: () => ({
+                  eq: () => ({
+                    order: () => ({
+                      range: async () => ({ data: [], error: null }),
+                    }),
+                  }),
+                }),
+              },
+    }),
+  });
+  const response = await GET(
+    new Request("http://localhost/api/admin/ai-review/export?kind=merchants"),
+  );
+  expect(response.status).toBe(503);
+  expect(mocks.logAdminAction).not.toHaveBeenCalled();
+});

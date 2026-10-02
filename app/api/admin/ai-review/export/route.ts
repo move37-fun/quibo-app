@@ -111,17 +111,24 @@ export async function GET(request: Request) {
       ].filter((id): id is string => typeof id === "string"),
     ),
   ];
-  const { data: models, error: modelError } = ids.length
-    ? await svc
-        .from("categorize_proposals")
-        .select(
-          "id, outcome, category, confidence, reason, model, prompt_sha256, schema_sha256, rule_version",
-        )
-        .in("id", ids)
-    : { data: [], error: null };
-  if (modelError)
-    return NextResponse.json({ error: "read_failed" }, { status: 503 });
-  const byId = new Map((models ?? []).map((row) => [row.id, row]));
+  const byId = new Map<string, Record<string, unknown>>();
+  // Keep PostgREST URLs bounded even when both review streams fill a page.
+  for (let index = 0; index < ids.length; index += 50) {
+    const { data: models, error: modelError } = await svc
+      .from("categorize_proposals")
+      .select(
+        "id, outcome, category, confidence, reason, model, prompt_sha256, schema_sha256, rule_version",
+      )
+      .in("id", ids.slice(index, index + 50));
+    if (modelError)
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    for (const row of models ?? []) byId.set(row.id, row);
+  }
+  if (ids.some((id) => !byId.has(id)))
+    return NextResponse.json(
+      { error: "missing_model_baseline" },
+      { status: 503 },
+    );
   const records = [
     ...corrections.map((row) => ({
       kind: "correction",

@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     const { data: proposal, error: proposalError } = await svc
       .from("categorize_proposals")
       .select(
-        "id, lead_id, proposed_by, category, outcome, model, prompt_sha256, schema_sha256, rule_version",
+        "id, batch_id, merchant_key, lead_id, proposed_by, category, outcome, model, prompt_sha256, schema_sha256, rule_version",
       )
       .eq("id", sourceRowId)
       .maybeSingle();
@@ -78,10 +78,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "read_failed" }, { status: 503 });
     if (
       !proposal?.lead_id ||
+      !proposal.batch_id ||
+      !proposal.merchant_key ||
       proposal.proposed_by !== null ||
       proposal.outcome === "never_allowable"
     )
       return NextResponse.json({ error: "source_not_found" }, { status: 404 });
+    const { data: latest, error: latestError } = await svc
+      .from("categorize_proposals")
+      .select("id")
+      .eq("batch_id", proposal.batch_id)
+      .eq("merchant_key", proposal.merchant_key)
+      .order("seq", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestError)
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    if (latest?.id !== proposal.id)
+      return NextResponse.json({ error: "stale_proposal" }, { status: 409 });
     const value = proposal.category ?? proposal.outcome;
     if (correctValue !== value)
       return NextResponse.json(
