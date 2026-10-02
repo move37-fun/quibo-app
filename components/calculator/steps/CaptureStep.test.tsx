@@ -37,6 +37,9 @@ function renderStep(
   over: {
     trade?: Trade;
     monthlyPay?: string;
+    cisDeducted?: number;
+    materials?: number;
+    expenses?: number;
     onCaptured?: (outcome: CaptureOutcome) => void;
   } = {},
 ) {
@@ -47,6 +50,9 @@ function renderStep(
         taxYear="2025/26"
         region="rest_of_uk"
         monthlyPay={over.monthlyPay ?? ""}
+        cisDeducted={over.cisDeducted}
+        materials={over.materials}
+        expenses={over.expenses}
         onBack={() => {}}
         onCaptured={over.onCaptured ?? (() => {})}
       />
@@ -377,6 +383,26 @@ describe("CaptureStep", () => {
    * actually saw.
    */
   describe("the monthly figure", () => {
+    it("sends entered advanced figures so they survive beyond analytics", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      renderStep({ cisDeducted: 0, materials: 120, expenses: 500 });
+      fillTheForm();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const [, init] = fetchSpy.mock.calls[0];
+      expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({
+        cisDeducted: 0,
+        materials: 120,
+        expenses: 500,
+      });
+    });
+
     it("sends the monthlyPay prop verbatim in the capture request", async () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(JSON.stringify({ ok: true, id: "lead-1" }), {

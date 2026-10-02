@@ -53,7 +53,7 @@ interface LedgerEdit {
  * How long a correction sits on screen before it is actually sent.
  *
  * ⛔ THE WRITE IS DEFERRED, AND THAT IS WHAT MAKES "UNDO" HONEST.
- * `transaction_dispositions` is append-only by database trigger, so a row
+ * `question_submissions` is append-only by database trigger, so a decision
  * cannot be un-written: an undo that posted the PREVIOUS values back would have
  * to stamp them `decidedBy: "line"`, and that tag means "an explicit, later,
  * narrower statement by the customer about this one payment". It is what

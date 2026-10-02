@@ -42,7 +42,6 @@ export interface LeadHit {
   name: string | null;
   email: string | null;
   mobile: string | null;
-  status: string | null;
   created_at: string | null;
 }
 
@@ -69,7 +68,7 @@ export interface SearchResults {
   conversations: ConversationHit[];
 }
 
-const LEAD_SELECT = "id, name, email, mobile, status, created_at";
+const LEAD_SELECT = "id, name, email, mobile, created_at";
 const ENQUIRY_SELECT = "id, name, email, phone, created_at";
 const MESSAGE_SELECT =
   "lead_id, direction, from_number, to_number, body, sent_at";

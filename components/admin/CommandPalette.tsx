@@ -43,7 +43,6 @@ import type {
   LeadHit,
   SearchResults,
 } from "@/lib/admin/search";
-import { statusStyle } from "@/lib/admin/status";
 
 /**
  * Minimum characters before a request goes out.
@@ -313,7 +312,6 @@ function SubLine({ parts }: { parts: (string | null | undefined)[] }) {
 }
 
 function LeadRow({ lead, onSelect }: { lead: LeadHit; onSelect: () => void }) {
-  const status = statusStyle(lead.status);
   return (
     <CommandItem value={`lead:${lead.id}`} onSelect={onSelect}>
       <UserRound />
@@ -321,10 +319,6 @@ function LeadRow({ lead, onSelect }: { lead: LeadHit; onSelect: () => void }) {
         <span className="truncate">{lead.name || "Unnamed lead"}</span>
         <SubLine parts={[lead.email, lead.mobile]} />
       </span>
-      <Badge variant={status.variant} className="ml-auto shrink-0">
-        <status.icon />
-        {status.label}
-      </Badge>
     </CommandItem>
   );
 }

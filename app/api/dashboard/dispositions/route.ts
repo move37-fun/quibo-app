@@ -4,7 +4,7 @@
  * THE POINT OF THE WHOLE PLAN. Until now a subbie could answer a merchant group
  * ("all of Screwfix was materials") and nothing narrower. This route is how they
  * say "that one £310 payment was a fridge for the house", and it writes the
- * per-line `transaction_dispositions` rows `applyAnswers` now reads.
+ * per-line decisions in `question_submissions` that `applyAnswers` reads.
  *
  * ⚠️ TWO OWNERSHIP PROOFS, ONE WRITE PATH, mirroring
  * `POST /api/dashboard/answers` exactly — the same `CaseOwnership` discriminant,

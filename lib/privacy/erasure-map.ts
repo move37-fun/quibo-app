@@ -171,18 +171,11 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Merchant narratives and proposed categories, derived from their statements.",
   },
   {
-    name: "live_question_answers",
+    name: "question_submissions",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "What the customer told us about their own spending and circumstances.",
-  },
-  {
-    name: "transaction_dispositions",
-    kind: "table",
-    linkedBy: "lead_id (no FK)",
-    disposition: "explicit",
-    why: "One row per payment the customer decided about. `line_key` holds the date, the merchant narrative and the amount IN CLEAR (it is a JSON tuple, not a hash), so a row is a readable line of their bank statement whether or not the statement itself survives. Append-only, so erasure needs the trigger bypassed - the same design decision return_authorizations already carries.",
+    why: "Append-only JSON history of capture answers, tax and expense answers, vehicle choices and transaction decisions. Payment line keys may contain clear merchant narratives and amounts. Erasure requires an explicit trigger-bypass procedure.",
   },
   {
     name: "statement_file_decisions",

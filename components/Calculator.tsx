@@ -165,6 +165,16 @@ export function Calculator({
   const assetDisposals = submitted
     ? (parseMoney(submitted.assetDisposals) ?? undefined)
     : undefined;
+  // Keep entered advanced figures distinct from the engine's defaulted figures.
+  const cisDeducted = submitted
+    ? (parseMoney(submitted.cis) ?? undefined)
+    : undefined;
+  const materials = submitted
+    ? (parseMoney(submitted.materials) ?? undefined)
+    : undefined;
+  const expenses = submitted
+    ? (parseMoney(submitted.expenses) ?? undefined)
+    : undefined;
 
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
@@ -495,6 +505,9 @@ export function Calculator({
             // The same figure ResultStep displays — the estimate's own source of
             // truth (see the monthlyPay="" fallback below it, mirrored here).
             monthlyPay={submitted?.monthlyPay ?? ""}
+            cisDeducted={cisDeducted}
+            materials={materials}
+            expenses={expenses}
             // Capture-only capital items, remembered from the input step (undefined
             // if not entered) — sent with the lead, never used in the estimate.
             assetPurchases={assetPurchases}

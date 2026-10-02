@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  row: null as { declared_monthly_pay: unknown } | null,
+  value: null as unknown,
   error: null as { message: string } | null,
   client: true,
 }));
@@ -10,13 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () =>
     h.client
       ? {
-          from: () => ({
-            select: () => ({
-              eq: () => ({
-                maybeSingle: async () => ({ data: h.row, error: h.error }),
-              }),
-            }),
-          }),
+          rpc: async () => ({ data: h.value, error: h.error }),
         }
       : null,
 }));
@@ -25,7 +19,7 @@ import { loadDeclaredMonthlyPay } from "@/lib/estimate/store";
 
 describe("loadDeclaredMonthlyPay", () => {
   beforeEach(() => {
-    h.row = { declared_monthly_pay: 3000 };
+    h.value = 3000;
     h.error = null;
     h.client = true;
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -40,17 +34,17 @@ describe("loadDeclaredMonthlyPay", () => {
     // and the column type decide which of these two a caller gets. Trusting the value
     // as a number would hand "3000" to the estimate as a string and produce NaN — a
     // page that renders "£NaN" to someone we invited by WhatsApp.
-    h.row = { declared_monthly_pay: "3000.00" };
+    h.value = "3000.00";
     expect(await loadDeclaredMonthlyPay("lead-1")).toBe(3000);
   });
 
   it("reports a missing figure as null, never as zero", async () => {
     // The form never asked. Zero would render as a confident £0 refund.
     for (const value of [null, undefined]) {
-      h.row = { declared_monthly_pay: value };
+      h.value = value;
       expect(await loadDeclaredMonthlyPay("lead-1")).toBeNull();
     }
-    h.row = null;
+    h.value = null;
     expect(await loadDeclaredMonthlyPay("lead-1")).toBeNull();
   });
 
@@ -58,7 +52,7 @@ describe("loadDeclaredMonthlyPay", () => {
     // The one thing worse than no figure on this page is a wrong one — it is the
     // figure we advertised at this person.
     for (const value of ["not a number", 0, -500, ""]) {
-      h.row = { declared_monthly_pay: value };
+      h.value = value;
       expect(await loadDeclaredMonthlyPay("lead-1")).toBeNull();
     }
   });

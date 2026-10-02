@@ -180,7 +180,7 @@ describe("loadCaseArtefacts", () => {
     // every value assertion above: a subbie with four answers and no
     // declaration would report `declarationCount: 4`, which lights the Form
     // station as done and captions the rail "your return is ready to print".
-    expect(calls[3].table).toBe("live_question_answers");
+    expect(calls[3].table).toBe("question_submissions");
     expect(calls[4].table).toBe("return_declarations");
   });
 

@@ -143,8 +143,8 @@ export default function Privacy() {
             form's own privacy link — so it has to name every field that form asks
             for, not just the ones the calculator asks for.
 
-            "the rough monthly pay you tell us" is `leads.declared_monthly_pay`,
-            written only by the lead-form intake path (lib/lead-form/intake.ts), and
+            "the rough monthly pay you tell us" is recorded in an append-only
+            question submission by the lead-form intake path, and
             it lands here DELIBERATELY AHEAD OF COLLECTION: the campaign 3 form gains
             its fourth question next, and you disclose before you collect, never
             after. This is the opposite case from the built-but-dark VENDOR trap in

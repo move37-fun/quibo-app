@@ -43,7 +43,6 @@ const RESULTS: SearchResults = {
       name: "Joan Smith",
       email: "joan@example.com",
       mobile: "07911 123456",
-      status: "contacted",
       created_at: "2026-07-01T10:00:00.000Z",
     },
   ],

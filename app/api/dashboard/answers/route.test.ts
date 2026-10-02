@@ -595,6 +595,9 @@ describe("POST /api/dashboard/answers", () => {
       profileId: "profile-1",
       taxYear: "2025/26",
       answer: VALID_ANSWER,
+      prompt: "Roughly how many hours a month?",
+      questionVersion: "3.3",
+      choices: null,
     });
   });
 

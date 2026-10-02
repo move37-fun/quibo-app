@@ -179,26 +179,35 @@ Why the 400 matters more than it looks: without it a missing year would reach th
 - **Known limit, deliberately recorded rather than papered over:** the First-20 batch is `not_captured`. The export has no consent column at all, and the form is already named `-updated` with no version history, so the wording those leads saw isn't recoverable.
 - **Not built:** consent **withdrawal**. The privacy page promises "withdraw your consent at any time" and there is no mechanism — see [docs/consent-withdrawal.md](docs/consent-withdrawal.md).
 
-### The declared monthly figure, and why it is the one lead-form answer that matters (3 Sep 2026)
+### Declared monthly pay
 
 `leads.declared_monthly_pay` ([20260903120000](../../supabase/migrations/20260903120000_leads_declared_monthly_pay.sql))
-holds the monthly pay a subbie declares on the Facebook lead form. `POST /api/leads/from-lead-form`
-accepts it as `monthlyPay`, and `runLeadFormIntake` both stores it and uses it to decide
+holds monthly pay declared through the calculator or the newer Meta lead-form intake.
+Both `/api/leads` and `/api/leads/from-lead-form` accept it as `monthlyPay` and store it.
+`runLeadFormIntake` also uses it to decide
 **which page the WhatsApp link points at** — `/estimate/<token>` when there is a figure,
 `/upload/<token>` when there is not. Gated on the figure rather than a flag, so every lead
 captured before the form asks the question keeps its old behaviour and new ones move over
 on their own. Campaign-3 design, decision 3.
 
-**It is NOT follow-up metadata, and it is the only lead-form answer that isn't.**
-`cis_status`, `income_band` and `already_filed` all carry a comment saying they are never
-used in the refund calculation. This one drives a customer-facing estimate, so it is the
-single field on this table where a bad value becomes **a number we advertised at
-somebody**.
+**This is a figure, not follow-up metadata.** The admin lead detail shows the
+declared monthly pay when available. The unused `cis_status`, `already_filed`, and
+`income_band` columns were retired by
+`20261002150000_remove_unused_lead_form_answers.sql`.
+
+`leads.capture_answers` is a JSONB snapshot of responses supplied on the initial
+calculator or Meta lead form. The save path builds it from validated fields, including
+the calculator's optional CIS, materials, expense, and asset amounts. Assumed tax
+values and attribution are not represented as customer answers. Existing rows get an
+empty object because a complete original submission cannot be reconstructed. The
+admin Answers tab shows known lead columns for those rows and labels the result
+incomplete. Later Questions answers remain in append-only `live_question_answers`;
+the admin tab reads them directly rather than copying mutable summaries into the lead.
 
 **AS RECEIVED — NET OF CIS, FOR ONE MONTH.** `annualGrossFromMonthlyNet` multiplies it by
-12 and by `1 + DEFAULT_CIS_RATE`. A gross figure stored here is grossed up twice (~20% too
-big); an annual one is multiplied by 12 again (~14x too big). Both look plausible on screen
-and neither errors — which is why the calculator's own storage key was renamed **and**
+12 and divides by `1 - DEFAULT_CIS_RATE`. A gross monthly figure stored here is grossed
+up twice (~25% too big); an annual one is multiplied by 12 again (~15x too big) —
+which is why the calculator's own storage key was renamed **and**
 version-bumped (`qb_calc_v1` → `v2`) on the same day rather than reused.
 
 **The estimate page reads it server-side and no figure ever enters a URL.** The Meta Pixel
@@ -254,8 +263,8 @@ Consent *provenance* is recorded too, because `consent = true` alone can't be de
 through a script that **refuses to run without the provenance arguments**.
 
 **One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
-2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
-`already_filed`) carries a comment saying it never touches the refund calculation; this one
+2026). The old Facebook-form answers (`cis_status`, `income_band`,
+`already_filed`) were removed; this one
 drives a customer-facing estimate, so it is the single field on the table where a bad value
 becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
 month** — `annualGrossFromMonthlyNet` multiplies it by 12 and divides by 0.8 (Aaron's
@@ -343,4 +352,3 @@ six carry `lead_id` with **no FK at all** (including `parsed_statements`, the fu
 set, and `parsed_cis_statements`, the same position for a CIS submission's figures), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
 statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
 `payments` **must survive** under Art. 17(3)(b)/(e).
-

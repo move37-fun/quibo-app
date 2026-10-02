@@ -103,7 +103,7 @@ export interface CardField {
   /** Case tax year for the temporary item-row editor's paid-month default. */
   taxYear?: string;
   /**
-   * The `live_question_answers` question id this field writes to, or null for a
+   * The `question_submissions` question id this field writes to, or null for a
    * display-only field. The save route REFUSES a null-questionId field.
    */
   questionId: string | null;

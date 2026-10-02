@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   getParsedStatementsForBatch: vi.fn(),
 }));
+const readSubmissions = vi.fn(
+  async (_client: unknown, _leadId: string): Promise<unknown[]> => [],
+);
+vi.mock("@/lib/question-submissions/store", () => ({
+  readSubmissions: (...args: [unknown, string]) => readSubmissions(...args),
+}));
 // assessBatchForGrouping feeds `chain`. Mocked alongside summarizeParsedFiles for
 // the same reason: its own gap/overlap behaviour is unit-tested next to
 // reconcileBankBatch (lib/bank-statements/parsed-status.test.ts), so what is under
@@ -568,6 +574,7 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     loadCisDocumentParse.mockReset().mockResolvedValue(CIS_PARSE_FIXTURE);
     fetchById.mockClear();
     fetchWhere.mockClear();
+    readSubmissions.mockClear().mockResolvedValue([]);
     listCisFiles.mockClear();
     listProfiles.mockClear();
     listLeadNotes.mockClear();
@@ -589,6 +596,37 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
       "unparsed",
     ]);
     expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
+  });
+
+  it("loads the lead's submission history for the admin page", async () => {
+    const history = [
+      {
+        id: "s-1",
+        seq: 1,
+        leadId: "lead-1",
+        profileId: null,
+        taxYear: "2025/26",
+        source: "questions",
+        submittedAt: "2026-10-01T10:00:00.000Z",
+        entries: [
+          {
+            type: "answer",
+            questionId: "turnover_declared",
+            answer: {
+              questionId: "turnover_declared",
+              kind: "turnover_declared",
+              turnoverPence: 100,
+            },
+          },
+        ],
+      },
+    ];
+    readSubmissions.mockResolvedValueOnce(history);
+
+    const result = await getLeadDetail("lead-1");
+
+    expect(readSubmissions).toHaveBeenCalledWith(expect.anything(), "lead-1");
+    expect(result?.submissions).toEqual(history);
   });
 
   it("leaves parse null, and never calls the resolver, when the transport flag is off", async () => {

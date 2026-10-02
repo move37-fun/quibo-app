@@ -7,12 +7,12 @@
  * is why logAdminAction tolerates an unconfigured environment rather than throwing.
  */
 
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { logAdminAction } from "@/lib/admin/audit";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   const auth = await createAuthServerClient();
 
   // Resolve who is leaving BEFORE destroying the session — after signOut() there is no
@@ -31,6 +31,9 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 303 so the POST becomes a GET on /login.
-  return NextResponse.redirect(new URL("/login", request.url), { status: 303 });
+  // 303 turns the POST into a GET; a relative Location preserves the cookie host.
+  return new NextResponse(null, {
+    status: 303,
+    headers: { Location: "/login" },
+  });
 }
