@@ -23,6 +23,18 @@ vi.mock("@/lib/cis-documents/store", () => ({
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
     authorizationStatus: async () => state.authorization,
+    latestForLead: async () => ({ taxYear: "2025/26" }),
+    latestPreparedArtifactId: async () => "artifact-1",
+  }),
+}));
+vi.mock("@/lib/filing/prepared-artifact-digest", () => ({
+  preparedArtifactDigest: async () => "figure-digest",
+}));
+const artifact = vi.hoisted(() => ({ ready: true }));
+vi.mock("@/lib/filing/prepared-artifact-store", () => ({
+  getPreparedArtifactStore: () => ({
+    latestReady: async () => (artifact.ready ? { id: "artifact-1" } : null),
+    readyById: async () => (artifact.ready ? { id: "artifact-1" } : null),
   }),
 }));
 vi.mock("@/lib/leads/store", () => ({
@@ -52,7 +64,14 @@ beforeEach(() => {
   state.cohort = "paid";
   state.previousSuccess = false;
   state.mandate = { id: "pay-2", status: "mandate_saved" };
+  artifact.ready = true;
   charge.mockClear();
+});
+
+it("refuses a retry when the prepared PDF has disappeared", async () => {
+  artifact.ready = false;
+  expect((await POST(request())).status).toBe(409);
+  expect(charge).not.toHaveBeenCalled();
 });
 
 it("never charges another card after any prior successful payment", async () => {

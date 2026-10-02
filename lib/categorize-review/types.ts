@@ -111,6 +111,8 @@ export interface ReviewGroup {
    * override of something) but not worth asserting away.
    */
   modelStatus: LineStatus | null;
+  /** Stored model row to attach a positive review label to; absent on legacy fixtures. */
+  modelProposalId?: string | null;
 }
 
 /**

@@ -293,9 +293,12 @@ export async function POST(request: Request) {
   // Typed over ArrayBuffer (not ArrayBufferLike) so the bytes are a well-formed BlobPart:
   // the Blob types reject a buffer that might be shared. Same narrowing the paid route does.
   let pdf: Uint8Array<ArrayBuffer>;
+  let stage = "prepare";
   try {
     const prepared = prepareSa103sReturn({ personal, figures });
+    stage = "templates";
     const templates = await loadFilingTemplates(request);
+    stage = "fill";
     pdf = await fillPreviewReturnPdf(
       prepared,
       templates,
@@ -311,7 +314,12 @@ export async function POST(request: Request) {
         },
       ),
     );
-  } catch {
+  } catch (error) {
+    console.error(
+      "[return-preview] generation failed",
+      stage,
+      error instanceof Error ? error.name : "unknown",
+    );
     // Never leak internals, and never the token. A generic 500 is enough to retry on.
     return NextResponse.json({ error: "preview_failed" }, { status: 500 });
   }

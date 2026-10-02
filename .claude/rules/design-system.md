@@ -13,6 +13,7 @@ paths:
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 
+
 The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui/react`; migrated from Radix/new-york) + Tailwind v4, themed to the Quibo brand (colours derived from the logo via Material Theme Builder). Components are owned in-repo under [components/ui/](../../components/ui/); add more with `npx shadcn add <component>` (config in [components.json](../../components.json), `style: base-nova`). **Base UI note:** polymorphism uses the **`render` prop**, not Radix's `asChild` (e.g. `<Button render={<Link … />}>`); Accordion uses `multiple={false}` not `type`/`collapsible`. A `Button` rendered as an anchor **announces as a link**, not a button — [button.tsx](../../components/ui/button.tsx) resolves the role from the render element's `href`, undoing a Base UI default that is right for a `<div>` and wrong for an `<a>`; see the trap below before changing it. Style with shadcn's semantic tokens (`bg-primary`, `text-muted-foreground`, `border-border`, …) and the `cn()` helper in [lib/utils.ts](../../lib/utils.ts) — avoid raw hex and bespoke CSS. **Dark mode is admin-only** (a `.dark` wrapper in the admin shell); the marketing site is light-only.
 
 **Premium content (Shadcn Studio Pro).** Beyond the stock `@shadcn` registry, [components.json](../../components.json) registers three **Shadcn Studio** registries — `@ss-components`, `@ss-blocks`, `@ss-themes` — for premium components, page blocks, and themes. Pull them the same way (the `shadcn` MCP server can also add/inspect them).
@@ -34,6 +35,8 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 - **Brand gradient and completion cue:** the logo is an amber→pink swirl, so that gradient is the one irreducibly custom flourish — `--brand-gradient` plus the `.tb-mark` (gradient brandmark chip) and `.tb-glow` (hero glow) utilities at the bottom of `globals.css`. Pink (`#D40D55`) stays in the gradient; tertiary green (`#1D9E75`) also provides a light `bg-success/20` backdrop for completed cost-group checks. Amber remains the primary action colour.
 
 ## Traps
+
+- **Rendering expense calculations as sentence-length list items** — sources, adjustments, and claimed amounts merge into one dense line, making £0 claims hard to spot. **Do instead:** keep the values structured, use the shadcn Table with distinct source, calculation, and claimed columns, and stack each row on narrow screens.
 
 - **Disabling a Base UI RadioGroup without styling its adjacent labels** — the radio receives `aria-disabled`, but a separate `Label` keeps its normal text color and can look actionable. **Do instead:** use shadcn's `Field orientation="horizontal" data-disabled`, `RadioGroupItem disabled`, and `FieldLabel` for each option; verify the DOM state and rendered label opacity in a browser.
 

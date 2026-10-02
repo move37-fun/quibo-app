@@ -15,6 +15,7 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  ScanText,
   ScrollText,
   ShieldCheck,
   UserRound,
@@ -52,6 +53,7 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
   label: "Records",
   icon: FolderOpen,
   items: [
+    { label: "AI review", href: "/admin/ai-review", icon: ScanText },
     { label: "CIS documents", href: "/admin/cis-documents", icon: FileText },
     {
       label: "Bank statements",

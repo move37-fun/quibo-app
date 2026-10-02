@@ -20,6 +20,11 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { aiEvidenceFor } from "@/lib/ai/evidence";
+import {
+  missingAiReviewColumn,
+  withoutAiReviewColumns,
+} from "@/lib/ai/schema-compat";
 import type {
   ConfidenceBand,
   ProposalOutcome,
@@ -57,10 +62,16 @@ export interface ProposalRow {
    * unconfirmed. Optional here so the categorise route's own inserts are unchanged.
    */
   proposedBy?: string | null;
+  /** Exact row replaced by a human correction, plus the model's own baseline. */
+  sourceProposalId?: string | null;
+  modelProposalId?: string | null;
+  reviewErrorType?: string | null;
+  reviewNote?: string | null;
 }
 
 /** Map the domain shape to the table's columns. Pure, so the mapping is testable. */
 export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
+  const evidence = row.proposedBy ? null : aiEvidenceFor("categorize");
   return {
     batch_id: row.batchId,
     lead_id: row.leadId,
@@ -77,6 +88,13 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     // Undefined and null both mean "the model proposed this", and both must land as
     // NULL: the column's whole point is that a human edit is distinguishable.
     proposed_by: row.proposedBy ?? null,
+    prompt_sha256: evidence?.promptSha256 ?? null,
+    schema_sha256: evidence?.schemaSha256 ?? null,
+    rule_version: evidence?.ruleVersion ?? null,
+    source_proposal_id: row.sourceProposalId ?? null,
+    model_proposal_id: row.modelProposalId ?? null,
+    review_error_type: row.reviewErrorType ?? null,
+    review_note: row.reviewNote ?? null,
   };
 }
 
@@ -104,9 +122,23 @@ export async function recordProposals(
       return false;
     }
 
-    const { error } = await svc
-      .from("categorize_proposals")
-      .insert(rows.map(buildProposalInsert));
+    const inserts = rows.map(buildProposalInsert);
+    const { error } = await svc.from("categorize_proposals").insert(inserts);
+
+    if (missingAiReviewColumn(error) && rows.every((row) => !row.proposedBy)) {
+      // A feature branch can run before its migration reaches the shared DB.
+      // Preserve model proposals needed by the customer's return. Human edits
+      // require their new provenance fields and must stay closed until migration.
+      const legacy = await svc
+        .from("categorize_proposals")
+        .insert(inserts.map(withoutAiReviewColumns));
+      if (!legacy.error) return true;
+      console.error(
+        "[categorise] legacy proposal insert failed",
+        legacy.error.message,
+      );
+      return false;
+    }
 
     if (error) {
       // Message only — never the rows, which hold transcribed narrative.
@@ -128,6 +160,8 @@ export async function recordProposals(
 
 /** One row read back, plus when it was written. */
 export interface ProposalRecord extends ProposalRow {
+  id?: string;
+  seq?: number;
   /** Needed to pick the LATEST row per merchant when a re-run has appended. */
   proposedAt: string;
   /** Always present on a read, unlike the write shape. Null = the model. */
@@ -163,13 +197,23 @@ export async function getProposalsForBatch(
       return null;
     }
 
-    const { data, error } = await svc
+    const current = await svc
       .from("categorize_proposals")
       .select(
-        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by",
+        "id, seq, batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by, prompt_sha256, schema_sha256, rule_version, source_proposal_id, model_proposal_id, review_error_type, review_note",
       )
       .eq("batch_id", batchId)
       .order("proposed_at", { ascending: true });
+    const legacy = missingAiReviewColumn(current.error)
+      ? await svc
+          .from("categorize_proposals")
+          .select(
+            "id, batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by",
+          )
+          .eq("batch_id", batchId)
+          .order("proposed_at", { ascending: true })
+      : null;
+    const { data, error } = legacy ?? current;
 
     if (error) {
       console.error(
@@ -179,23 +223,42 @@ export async function getProposalsForBatch(
       return null;
     }
 
-    return (data ?? []).map((row) => ({
-      batchId: row.batch_id,
-      leadId: row.lead_id,
-      taxYear: row.tax_year,
-      merchantKey: row.merchant_key,
-      outcome: row.outcome as ProposalRow["outcome"],
-      category: row.category as ExpenseCategoryId | null,
-      confidence: row.confidence as ConfidenceBand | null,
-      reason: row.reason,
-      personalReason: row.personal_reason ?? null,
-      matched: row.matched,
-      model: row.model,
-      usage: row.usage as { inputTokens: number; outputTokens: number } | null,
-      proposedAt: row.proposed_at,
-      // Null = the model proposed it. An email = that admin overrode it.
-      proposedBy: row.proposed_by ?? null,
-    }));
+    return (data ?? []).map((row) => {
+      const evidence = row as typeof row &
+        Partial<{
+          seq: number;
+          source_proposal_id: string;
+          model_proposal_id: string;
+          review_error_type: string;
+          review_note: string;
+        }>;
+      return {
+        id: row.id,
+        seq: evidence.seq,
+        batchId: row.batch_id,
+        leadId: row.lead_id,
+        taxYear: row.tax_year,
+        merchantKey: row.merchant_key,
+        outcome: row.outcome as ProposalRow["outcome"],
+        category: row.category as ExpenseCategoryId | null,
+        confidence: row.confidence as ConfidenceBand | null,
+        reason: row.reason,
+        personalReason: row.personal_reason ?? null,
+        matched: row.matched,
+        model: row.model,
+        usage: row.usage as {
+          inputTokens: number;
+          outputTokens: number;
+        } | null,
+        proposedAt: row.proposed_at,
+        // Null = the model proposed it. An email = that admin overrode it.
+        proposedBy: row.proposed_by ?? null,
+        sourceProposalId: evidence.source_proposal_id ?? null,
+        modelProposalId: evidence.model_proposal_id ?? null,
+        reviewErrorType: evidence.review_error_type ?? null,
+        reviewNote: evidence.review_note ?? null,
+      };
+    });
   } catch (err) {
     console.error(
       "[categorise] unexpected failure reading categorize_proposals",

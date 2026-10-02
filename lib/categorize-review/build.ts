@@ -145,8 +145,9 @@ export function buildCategorizeReview(input: {
   // Newest row per merchant, for the "edited by a human" marker. Same
   // latest-wins ordering summarizeProposals applies, for the same reason.
   const newest = new Map<string, ProposalRecord>();
-  for (const row of [...proposalRows].sort((a, b) =>
-    a.proposedAt.localeCompare(b.proposedAt),
+  for (const row of [...proposalRows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
   )) {
     newest.set(row.merchantKey, row);
   }
@@ -162,6 +163,12 @@ export function buildCategorizeReview(input: {
   // the model has been re-run, this is its LATEST opinion, not its first; that is the
   // one worth reverting to, and it is also what the customer would be asked today.
   const modelRows = proposalRows.filter((row) => row.proposedBy === null);
+  const latestModelRows = new Map<string, ProposalRecord>();
+  for (const row of [...modelRows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
+  ))
+    latestModelRows.set(row.merchantKey, row);
   const modelByKey = new Map<string, Proposal>(
     summarizeProposals(groups, modelRows).proposals.map((p) => [
       p.group.merchantKey,
@@ -185,6 +192,7 @@ export function buildCategorizeReview(input: {
       totalPence: group.totalPence,
       status,
       modelStatus,
+      modelProposalId: latestModelRows.get(group.merchantKey)?.id ?? null,
       provenance:
         by === null
           ? { kind: "model" }

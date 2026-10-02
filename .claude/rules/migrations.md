@@ -16,13 +16,15 @@ Migrations are the one place where a green PR still breaks production: nothing i
 **before** the worker ships, so a failure there leaves the environment serving stale
 code with every later migration skipped.
 
-Both traps below are now caught at CI time by
+The duplicate-version and function-grant traps below are caught at CI time by
 [test/migrations.test.ts](../../test/migrations.test.ts) — it fails a duplicate version
 prefix, and fails any SECURITY DEFINER function whose newest api-role revoke predates
 its newest `create`. Read them anyway: the test tells you *that* something is wrong,
 these entries tell you *why* the obvious fix is not the right one.
 
 ## Traps
+
+- **Adding a migration and immediately selecting its columns in customer routes while developing against shared quibo-test** — the feature branch's migration is not applied there until the develop deploy job runs. The Form page failed reading `categorize_proposals.seq`; model parse and proposal inserts would also fail on new metadata columns. **Do instead:** keep customer-facing reads and writes compatible with the previous schema until the migration deploys, while leaving admin evidence writes closed. Test both schema states, and exercise the migration in an isolated local database.
 
 - **Giving two migrations the same 14-digit version prefix** — the filenames differ, the SQL is valid, and nothing in `npm test`/`typecheck`/`lint`/`build` reads `supabase/migrations/`, so the PR goes green and merges. It breaks at *deploy* time, in the bookkeeping insert the CLI runs **after** a migration's statements (`INSERT INTO supabase_migrations.schema_migrations(version, name, statements)`), because `version` is that table's **PRIMARY KEY** — so the error names the history table, not your migration, and reads like a CLI bug. Each file is one transaction, so the DDL rolls back cleanly (no partial schema to repair), but `db push` aborts on the first failure and **migrations run before the worker ships** — so every later migration is skipped *and* the environment keeps serving stale code. This is how Deploy #159 (develop → quibo-test) and #160 (main → quibo-live) both died on `20260730120000`, owned by both `audit_login_link_vocabulary` and `split_lead_campaign_from_source`. Rename the **unapplied** file (never one already recorded in a project) to a free version — `--include-all` already tolerates the out-of-order insert. [test/migrations.test.ts](test/migrations.test.ts) now fails a duplicate at CI time.
 

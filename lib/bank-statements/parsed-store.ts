@@ -21,6 +21,11 @@
  * nowhere wider.
  */
 
+import { aiEvidenceFor } from "@/lib/ai/evidence";
+import {
+  missingAiReviewColumn,
+  withoutAiReviewColumns,
+} from "@/lib/ai/schema-compat";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -78,6 +83,9 @@ export interface ParsedStatementRow {
 export function buildParsedStatementInsert(
   row: ParsedStatementRow,
 ): Record<string, unknown> {
+  const evidence = aiEvidenceFor(
+    row.sourceType === "bank" ? "bank_parse" : "card_parse",
+  );
   return {
     batch_id: row.batchId,
     lead_id: row.leadId,
@@ -89,6 +97,9 @@ export function buildParsedStatementInsert(
     parsed: row.parsed,
     model: row.model,
     usage: row.usage,
+    prompt_sha256: evidence.promptSha256,
+    schema_sha256: evidence.schemaSha256,
+    rule_version: evidence.ruleVersion,
   };
 }
 
@@ -111,9 +122,20 @@ export async function recordParsedStatement(
       return false;
     }
 
-    const { error } = await svc
-      .from("parsed_statements")
-      .insert(buildParsedStatementInsert(row));
+    const insert = buildParsedStatementInsert(row);
+    const { error } = await svc.from("parsed_statements").insert(insert);
+
+    if (missingAiReviewColumn(error)) {
+      const legacy = await svc
+        .from("parsed_statements")
+        .insert(withoutAiReviewColumns(insert));
+      if (!legacy.error) return true;
+      console.error(
+        "[parse] legacy parsed_statements insert failed",
+        legacy.error.message,
+      );
+      return false;
+    }
 
     if (error) {
       // Message only — never the row, which holds transcribed figures.

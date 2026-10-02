@@ -23,6 +23,7 @@ import {
  * places, and the second one fails loudly if they don't.
  */
 const KNOWN_LEAD_LINKED_STORES = [
+  "ai_review_labels",
   "cis_documents",
   "bank_statement_uploads",
   "return_declarations",
@@ -48,6 +49,8 @@ const KNOWN_LEAD_LINKED_STORES = [
   "whatsapp_consent_events",
   "cis_statement_pipeline_steps",
   "cis_review_confirmations",
+  "prepared_return_artifacts",
+  "prepared-returns",
 ] as const;
 
 describe("the erasure map", () => {

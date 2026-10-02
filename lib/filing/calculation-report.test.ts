@@ -21,3 +21,17 @@ it("explains box arithmetic and includes every confirmed answer", () => {
     lines.some((line) => line.includes("Indicative CIS overpayment")),
   ).toBe(true);
 });
+
+it("labels a negative CIS balance as tax due instead of an overpayment", () => {
+  const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
+  const lines = calculationReportLines(prepared, [], {
+    taxDuePence: 700_000,
+    overpaidPence: -100_000,
+  });
+  expect(lines.some((line) => line.includes("Indicative balance due"))).toBe(
+    true,
+  );
+  expect(
+    lines.some((line) => line.includes("Indicative CIS overpayment")),
+  ).toBe(false);
+});

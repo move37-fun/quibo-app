@@ -183,7 +183,11 @@ it("preflights all filing details before offering the paid return", async () => 
     preflightOnly: true,
     onPreflight,
   });
-  await screen.findByText(/filing details are complete/i);
+  await screen.findByText(/check the details on your return/i);
+  expect(onPreflight).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: /these details are correct/i }),
+  );
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0]?.[0]).toBe(
     "/api/prepared-return?format=preflight",
@@ -396,7 +400,7 @@ describe("PrepareReturnForm — the retention notice", () => {
     expect(noticeText()).toContain(
       "We need your UTR, National Insurance number, date of birth and address",
     );
-    expect(noticeText()).toContain("We can't file without them");
+    expect(noticeText()).toContain("We can't prepare the return without them");
   });
 
   it("gives our workings the enquiry-window period, from config", () => {
@@ -491,7 +495,10 @@ describe("PrepareReturnForm — the finished return", () => {
       autoDownloadWhenReady: true,
     };
     const view = await fillAndSubmit({ ...props, preflightOnly: true });
-    await screen.findByText(/filing details are complete/i);
+    await screen.findByText(/check the details on your return/i);
+    fireEvent.click(
+      screen.getByRole("button", { name: /these details are correct/i }),
+    );
 
     view.rerender(<PaneHost {...props} preflightOnly={false} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));

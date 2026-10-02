@@ -350,6 +350,18 @@ const preflight = vi.hoisted(() =>
   ),
 );
 vi.mock("@/app/api/prepared-return/route", () => ({ POST: preflight }));
+vi.mock("@/lib/filing/prepared-artifact-digest", () => ({
+  preparedArtifactDigest: async () => "figure-digest",
+}));
+const artifactStore = vi.hoisted(() => ({
+  markReady: vi.fn(async () => true),
+  readyById: vi.fn(
+    async (): Promise<{ id: string } | null> => ({ id: "artifact-1" }),
+  ),
+}));
+vi.mock("@/lib/filing/prepared-artifact-store", () => ({
+  getPreparedArtifactStore: () => artifactStore,
+}));
 
 import { POST } from "./route";
 
@@ -371,8 +383,18 @@ function post(body: unknown): Request {
 beforeEach(() => {
   preflight.mockReset();
   preflight.mockImplementation(
-    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: "figure-digest",
+        }),
+        { status: 200 },
+      ),
   );
+  artifactStore.markReady.mockClear();
+  artifactStore.readyById.mockClear();
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   flags.tokenJourneyStepped = true;
@@ -1014,6 +1036,34 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     const response = await POST(post({ ownership: TOKEN }));
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe("filing_details_invalid");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a prepared PDF for stale figures before authorization or charge", async () => {
+    preflight.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            artifactId: "artifact-1",
+            figureDigest: "stale-figure",
+          }),
+          { status: 200 },
+        ),
+    );
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("figure_changed");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses to charge when the prepared PDF cannot be retrieved", async () => {
+    artifactStore.readyById.mockResolvedValueOnce(null);
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toBe("pdf_unavailable");
     expect(saveAuthorization).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });

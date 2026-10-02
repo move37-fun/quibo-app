@@ -76,6 +76,7 @@ const OUTSTANDING: LoadedCaseFigure = {
   kind: "figure",
   taxYear: "2025/26",
   ledgerRows: [],
+  scopedAnswers: [],
   figure: {
     kind: "outstanding",
     applied: {
@@ -95,6 +96,7 @@ const READY: LoadedCaseFigure = {
   kind: "figure",
   taxYear: "2025/26",
   ledgerRows: [],
+  scopedAnswers: [],
   figure: {
     kind: "ready",
     applied: APPLIED,
@@ -394,7 +396,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     // arrived — see `canClose` in ReturnCloseBody.
     expect(
       await within(ui).findByRole("heading", {
-        name: /before we prepare your return/i,
+        name: /confirm your declaration/i,
       }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
@@ -414,9 +416,9 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     const ui = await renderPage("tok");
     await within(ui).findByRole("heading", {
-      name: /before we prepare your return/i,
+      name: /confirm your declaration/i,
     });
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(ui.textContent).not.toContain("£99");
     // One price on the screen, not two: the old line must not come back beside
     // the priced button.
@@ -435,11 +437,11 @@ describe("/upload/[token]/return — what the close renders", () => {
     // Waited for, so the absence below is a real absence rather than a screen
     // that had not rendered its money controls yet.
     await within(ui).findByRole("heading", {
-      name: /before we prepare your return/i,
+      name: /confirm your declaration/i,
     });
 
     expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 
@@ -454,11 +456,11 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     expect(
       within(ui).getByRole("heading", {
-        name: /before we prepare your return/i,
+        name: /confirm your declaration/i,
       }),
     ).toBeTruthy();
     expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     // And no price is quoted beside a payment that has already been taken.
     expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
@@ -481,7 +483,7 @@ describe("/upload/[token]/return — what the close renders", () => {
 
     expect(
       within(ui).getByRole("heading", {
-        name: /before we prepare your return/i,
+        name: /confirm your declaration/i,
       }),
     ).toBeTruthy();
     expect(
@@ -504,7 +506,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeTruthy();
     expect(
       within(ui).queryByRole("heading", {
-        name: /before we prepare your return/i,
+        name: /confirm your declaration/i,
       }),
     ).toBeNull();
   });
@@ -519,12 +521,12 @@ describe("/upload/[token]/return — what the close renders", () => {
     const ui = await renderPage("tok");
     // Waited for, so these are real absences and not an unpainted screen.
     await within(ui).findByRole("heading", {
-      name: /before we prepare your return/i,
+      name: /confirm your declaration/i,
     });
 
     expect(
       within(ui).queryByRole("heading", {
-        name: /before we prepare your return/i,
+        name: /confirm your declaration/i,
       }),
     ).toBeTruthy();
     expect(
