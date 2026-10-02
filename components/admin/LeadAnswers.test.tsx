@@ -35,6 +35,14 @@ describe("LeadAnswers", () => {
               prompt: "What's your average monthly pay?",
               questionVersion: "1",
             },
+            {
+              type: "capture",
+              questionId: "capture.materials",
+              value: 5000,
+              unit: "GBP_per_year",
+              prompt: "Materials shown on your CIS statements",
+              questionVersion: "1",
+            },
           ]),
           submission(2, [
             {
@@ -51,6 +59,7 @@ describe("LeadAnswers", () => {
     );
     expect(screen.getAllByText(/£3,200.00/)).toHaveLength(2);
     expect(screen.getByText(/£3,000.00/)).toBeTruthy();
+    expect(screen.getAllByText(/£5,000.00 per year/)).toHaveLength(2);
     expect(screen.getByText("Submission history")).toBeTruthy();
   });
 

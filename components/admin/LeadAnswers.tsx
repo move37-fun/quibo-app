@@ -38,7 +38,7 @@ function describeEntry(entry: SubmissionEntry): {
         label: entry.prompt ?? humanize(entry.questionId),
         value:
           typeof entry.value === "number" && entry.unit?.startsWith("GBP")
-            ? `${money.format(entry.value)}${entry.unit === "GBP_per_month_net_of_CIS" ? " per month, net of CIS" : ""}`
+            ? `${money.format(entry.value)}${entry.unit === "GBP_per_month_net_of_CIS" ? " per month, net of CIS" : entry.unit === "GBP_per_year" ? " per year" : ""}`
             : String(entry.value),
       };
     case "answer":

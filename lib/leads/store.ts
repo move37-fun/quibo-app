@@ -15,7 +15,6 @@ import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
 // number; both this store and the estimate page validate it the same way.
 import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
 import { captureAnswersFor } from "@/lib/leads/capture-answers";
-import { IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
 // Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
 // same reason: a caller-supplied email, matched case-insensitively, must not be
@@ -756,7 +755,10 @@ export class SupabaseLeadStore implements LeadStore {
         p_payload: {
           version: 1,
           entries: captureAnswersFor({
-            trade: lead.source === IMPORTED_SOURCE ? undefined : lead.product,
+            source:
+              lead.consentMethod === "meta_lead_form"
+                ? "meta_form"
+                : "calculator",
             selfDescribedTrade: lead.selfDescribedTrade,
             monthlyPay: lead.declaredMonthlyPay,
             cisDeducted: lead.cisDeducted,

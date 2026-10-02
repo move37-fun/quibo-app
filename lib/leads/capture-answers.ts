@@ -1,7 +1,7 @@
 import type { SubmissionEntry } from "@/lib/question-submissions/store";
 
 interface CaptureAnswerInput {
-  trade?: string;
+  source?: "calculator" | "meta_form";
   selfDescribedTrade?: string;
   monthlyPay?: number;
   cisDeducted?: number;
@@ -14,14 +14,13 @@ interface CaptureAnswerInput {
 }
 
 const prompts: Record<string, string> = {
-  trade: "What kind of work do you do?",
-  selfDescribedTrade: "How would you describe your trade?",
+  selfDescribedTrade: "What's your trade? (optional)",
   monthlyPay: "What's your average monthly pay?",
-  cisDeducted: "How much CIS was deducted?",
-  materials: "How much did you spend on materials?",
-  expenses: "How much did you spend on expenses?",
-  assetPurchases: "How much did you spend on assets?",
-  assetDisposals: "How much did you receive from asset sales?",
+  cisDeducted: "CIS tax already deducted",
+  materials: "Materials shown on your CIS statements",
+  expenses: "Your yearly expenses",
+  assetPurchases: "Assets bought this year: van, large tools (optional)",
+  assetDisposals: "Assets sold this year (optional)",
   taxYear: "Which tax year are you claiming for?",
 };
 
@@ -33,8 +32,8 @@ const moneyUnits: Record<
   cisDeducted: "GBP_per_year",
   materials: "GBP_per_year",
   expenses: "GBP_per_year",
-  assetPurchases: "GBP",
-  assetDisposals: "GBP",
+  assetPurchases: "GBP_per_year",
+  assetDisposals: "GBP_per_year",
 };
 
 /** Capture only the customer's answers, never identity, consent or an assumed year. */
@@ -42,7 +41,6 @@ export function captureAnswersFor(
   input: CaptureAnswerInput,
 ): SubmissionEntry[] {
   const values: Record<string, string | number | undefined> = {
-    trade: input.trade,
     selfDescribedTrade: input.selfDescribedTrade,
     monthlyPay: input.monthlyPay,
     cisDeducted: input.cisDeducted,
@@ -63,8 +61,11 @@ export function captureAnswersFor(
                 ? "capture.monthly_pay_net_cis"
                 : `capture.${key}`,
             value,
-            prompt: prompts[key] ?? null,
-            questionVersion: "1",
+            // The Meta form's exact question wording is not available here.
+            // Do not attribute the calculator's prompt to that submission.
+            prompt:
+              input.source === "meta_form" ? null : (prompts[key] ?? null),
+            questionVersion: input.source === "meta_form" ? null : "1",
             ...(moneyUnits[key] ? { unit: moneyUnits[key] } : {}),
           },
         ],

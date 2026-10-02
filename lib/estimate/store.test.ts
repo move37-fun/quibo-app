@@ -25,13 +25,12 @@ describe("loadDeclaredMonthlyPay", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it("reads a numeric column that arrives as a number", async () => {
+  it("reads a numeric projection that arrives as a number", async () => {
     expect(await loadDeclaredMonthlyPay("lead-1")).toBe(3000);
   });
 
-  it("reads a numeric column that arrives as a string", async () => {
-    // PostgREST serialises `numeric` as a STRING to preserve precision, so the driver
-    // and the column type decide which of these two a caller gets. Trusting the value
+  it("reads a numeric projection that arrives as a string", async () => {
+    // PostgREST may serialise `numeric` as a STRING to preserve precision. Trusting it
     // as a number would hand "3000" to the estimate as a string and produce NaN — a
     // page that renders "£NaN" to someone we invited by WhatsApp.
     h.value = "3000.00";
@@ -51,7 +50,7 @@ describe("loadDeclaredMonthlyPay", () => {
   it("refuses a junk or non-positive stored value", async () => {
     // The one thing worse than no figure on this page is a wrong one — it is the
     // figure we advertised at this person.
-    for (const value of ["not a number", 0, -500, ""]) {
+    for (const value of ["not a number", 0, -500, "", true, { value: 3000 }]) {
       h.value = value;
       expect(await loadDeclaredMonthlyPay("lead-1")).toBeNull();
     }

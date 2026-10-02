@@ -8,7 +8,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** A missing, malformed or nonpositive figure cannot drive an estimate. */
 export function parseDeclaredMonthlyPay(raw: unknown): number | null {
-  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
   const value = typeof raw === "number" ? raw : Number(raw);
   if (!Number.isFinite(value) || value <= 0) return null;
   return value;

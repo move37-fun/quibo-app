@@ -17,7 +17,7 @@ export type SubmissionEntry =
       questionId: string;
       value: string | number | boolean;
       prompt: string | null;
-      questionVersion: string;
+      questionVersion: string | null;
       unit?: "GBP_per_month_net_of_CIS" | "GBP" | "GBP_per_year";
     }
   | {

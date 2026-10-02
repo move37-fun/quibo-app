@@ -13,7 +13,6 @@ describe("captureAnswersFor", () => {
     expect(
       captureAnswersFor({
         ...contact,
-        trade: "scaffolder",
         selfDescribedTrade: "scaffolder",
         monthlyPay: 3000,
         assetPurchases: 0,
@@ -22,12 +21,9 @@ describe("captureAnswersFor", () => {
       }),
     ).toEqual([
       expect.objectContaining({
-        questionId: "capture.trade",
-        value: "scaffolder",
-      }),
-      expect.objectContaining({
         questionId: "capture.selfDescribedTrade",
         value: "scaffolder",
+        prompt: "What's your trade? (optional)",
       }),
       expect.objectContaining({
         questionId: "capture.monthly_pay_net_cis",
@@ -42,10 +38,24 @@ describe("captureAnswersFor", () => {
   });
 
   it("does not invent a trade or tax-year answer for a Meta form", () => {
-    expect(captureAnswersFor({ ...contact, monthlyPay: 2500 })).toEqual([
+    expect(
+      captureAnswersFor({ ...contact, source: "meta_form", monthlyPay: 2500 }),
+    ).toEqual([
       expect.objectContaining({
         questionId: "capture.monthly_pay_net_cis",
         value: 2500,
+        prompt: null,
+        questionVersion: null,
+      }),
+    ]);
+  });
+
+  it("keeps the CIS materials label distinct from a deductible materials cost", () => {
+    expect(captureAnswersFor({ materials: 5000 })).toEqual([
+      expect.objectContaining({
+        questionId: "capture.materials",
+        prompt: "Materials shown on your CIS statements",
+        unit: "GBP_per_year",
       }),
     ]);
   });

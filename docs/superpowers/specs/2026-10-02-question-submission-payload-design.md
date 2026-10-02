@@ -19,6 +19,8 @@ Each row has an ID, monotonic sequence, lead ID, nullable verified profile ID (n
 
 Entries also support transaction decisions by batch and line key, recording category, work-use percentage, exclusion reason, gesture (`bulk` or `line`), and rule version. A bulk group answer and all of its line effects form one submission. Direct line corrections append later submissions, with the latest line decision winning. Vehicle entries carry the server-issued ID and the customer's label and kind. The first valid method choice for a vehicle wins as its cross-year lock; later yearly answers can update mileage but cannot change method. The registry's owner check precedes every vehicle answer write.
 
+The original upload link remains scoped to vehicles created on its lead after verified adoption moves registry ownership to the profile. A method answer through either route checks the same first choice across the person's linked cases.
+
 The database enforces valid top-level payload shape, append-only rows, and service-role-only access (RLS with no client policy). The server validates complete entry shapes and ownership before writing; calculation only consumes supported validated versions. Unknown future entries may be displayed safely to authorized readers but never flow into tax computation implicitly. A failed read is distinct from no answers and must withhold financial results. Paginate history so a PostgREST row cap cannot silently omit corrections.
 
 ## Operational guards
@@ -27,7 +29,7 @@ The current `return_authorizations.disposition_revision` and advisory-lock inter
 
 The estimate and returning-link paths extract only the current validated monthly-pay answer from the JSON store, without exposing other responses through token pages. The waitlist SQL function uses the same value. Lead capture and its initial submission commit atomically, including Meta idempotency and consent provenance. Returning-email capture neither creates a new lead nor records a new answer because it does not accept a new response. A capture failure leaves neither a lead nor a submission.
 
-After readers and writers use the new store, retire `live_question_answers`, `transaction_dispositions`, `expense_method_locks`, and individual lead answer columns (`self_described_trade`, `asset_purchases`, `asset_disposals`, `declared_monthly_pay`, interim `capture_answers`). Remove their application references and backfill scripts. Retain `leads.tax_year`, `tax_year_source`, `tax_region`, identity, consent, and operational fields.
+After readers and writers use the new store, retire `live_question_answers`, `transaction_dispositions`, `expense_method_locks`, and individual lead answer columns (`self_described_trade`, `asset_purchases`, `asset_disposals`, `declared_monthly_pay`, interim `capture_answers`, and the unused `waitlist_estimate_inputs` snapshot). Remove their application references and backfill scripts. Retain `leads.tax_year`, `tax_year_source`, `tax_region`, identity, consent, and operational fields.
 
 ## Verification
 

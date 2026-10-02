@@ -154,14 +154,13 @@ would be invisible: both screens would render and only one would ask the full se
   which is the dashboard's go-live gate. `POST /api/dashboard/answers` gates its two branches the
   same way: the dashboard flag applies to the session branch only.
 - ⛔ **The owner of the per-person artefacts.** A token proves the CASE, never the PERSON, so
-  vehicles and method locks are written `{kind:"lead", leadId}`
-  ([lib/live-questions/owner.ts](../../lib/live-questions/owner.ts)) and promoted onto the profile
-  the first time a magic-link-verified session adopts the case
-  ([lib/live-questions/promote.ts](../../lib/live-questions/promote.ts)). **Vehicles MOVE; locks are
-  COPIED** with their original `chosenAt`, because `expense_method_locks` blocks UPDATE. The
-  profile's own lock always wins, which is also what makes promotion idempotent — and it must run
-  BEFORE the roster is read, or the first signed-in answer 404s against a vehicle on screen.
-- **The attribution.** `live_question_answers.profile_id` is NULL for a token-given answer and is
+  vehicles begin lead-owned ([lib/live-questions/owner.ts](../../lib/live-questions/owner.ts))
+  and their registry ownership moves to the profile the first time a verified session adopts
+  the case ([lib/live-questions/promote.ts](../../lib/live-questions/promote.ts)). Method choices
+  remain immutable in `question_submissions`; the original lead id still identifies the case.
+  Promotion must run BEFORE the roster is read, or the first signed-in answer misses the
+  vehicle on screen. The original token retains access to that lead's vehicles after adoption.
+- **The attribution.** `question_submissions.profile_id` is NULL for a token-given answer and is
   **never backfilled** — the table is append-only, and stamping a profile on it later would be
   manufacturing attribution after the fact.
 - ⛔ **No statement opener.** `StatementOpenerProvider` gets `batchId={null}`, so the "open the
@@ -188,9 +187,9 @@ never `{leadId}`** (a bare lead id is not an ownership proof and must never reac
 **plain `<a>`**, because `fbevents.js` has no uninstall API and a soft navigation would carry a
 resident pixel onto a page whose URL IS the credential.
 
-**The method lock is keyed on the VEHICLE, not the person** (`expense_method_locks.vehicle_id`, added 2026-08-12). Aaron ruled on 2026-08-10 that HMRC's published rule governs rather than the broader one previously recorded from him: *"hmrc one is correct, mine was more broad. If it's easy to build the split per hmrc then I think we do that."* From gov.uk: *"Once you use the flat rates for a vehicle, you must continue to do so as long as you use that vehicle for your business"* and *"You do not have to use flat rates for all your vehicles."* Four consequences worth knowing before touching this code:
+**The method lock is keyed on the VEHICLE, not the person** (`method_lock.vehicleId` in `question_submissions`). Aaron ruled on 2026-08-10 that HMRC's published rule governs rather than the broader one previously recorded from him: *"hmrc one is correct, mine was more broad. If it's easy to build the split per hmrc then I think we do that."* From gov.uk: *"Once you use the flat rates for a vehicle, you must continue to do so as long as you use that vehicle for your business"* and *"You do not have to use flat rates for all your vehicles."* Four consequences worth knowing before touching this code:
 
-1. **A `vehicles` roster exists**, keyed on the profile — or, since 10 Sep 2026, on the **lead** while the case has only been proved by an upload token (see the second server page above) — with a customer-supplied label ("White Transit") and never a registration number. Ids are **minted server-side** — the lock hangs off them, so a client-supplied id would record a regulated choice against a stranger's vehicle. The table is the one here that is **not** append-only (a label is a correctable human handle) but it **cannot be deleted from**, because a lock points at it.
+1. **A slim `vehicles` roster exists**, keyed on the profile — or on the **lead** while the case has only been proved by an upload token (see the second server page above). It stores only server-issued ids and ownership, never a registration number. The customer-supplied label ("White Transit"), kind and method choice are timestamped JSON entries in `question_submissions`. The registry **cannot be deleted from**, because an immutable method choice points at it.
 2. **The method question is asked EVERY year, even when locked.** The method is settled; that year's mileage is not, and nothing carries miles forward. The screen states the locked method instead of offering it, and **`POST /api/dashboard/answers` 409s `method_locked`** on a contradicting method — under the per-person key the lock was enforced by silence (never re-asking), which is no longer available.
 3. **Claims are decided by this year's `motor_method` ANSWERS, never by the locks.** A van sold two years ago keeps its lock forever (locks are evidence) but must not vote on this year's fuel — `methodsFromAnswers` documents the split.
 4. **Mixed methods raise a `vehicle_attribution` question per motor merchant group, and only then.** No bank line says which van a Shell transaction was for, so when one vehicle is on mileage and another on actuals the customer is the only one who can say; `motorDisposition` returns a three-valued `claim | drop | unattributed` so unattributed spend stays outstanding rather than defaulting either way. When every vehicle shares a method the question is never asked — a single-vehicle subbie sees exactly what they saw before.
@@ -530,7 +529,7 @@ with the code they concern. Append a new one here when it belongs to this area.
   that merchant is **never asked again**. While the answer recorded `category: null`
   ("no override"), `effectiveCategory` fell back to the *stored* proposal — so the claim
   was filed under a category the customer never saw, and the append-only
-  `live_question_answers` row, which is the HMRC-enquiry evidence, could not even say
+  `question_submissions` answer entry, which is the HMRC-enquiry evidence, could not even say
   which proposal had been accepted. Nothing rendered wrong. Fixed at the producer:
   `QuestionRunner` now sends the **proposed** category explicitly on both the accept and
   the decline path, so the claim matches what was on screen and the row is

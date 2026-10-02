@@ -22,7 +22,12 @@ function row(seq: number, entries: unknown[], leadId = "lead-1"): RawRow {
 function fakeClient(
   submissions: RawRow[],
   inserted: RawRow[] = [],
-  options: { failRead?: boolean; vehicles?: RawRow[]; leads?: RawRow[] } = {},
+  options: {
+    failRead?: boolean;
+    vehicles?: RawRow[];
+    leads?: RawRow[];
+    onEq?: (table: string, column: string, value: string) => void;
+  } = {},
 ): SupabaseClient {
   return {
     from: (table: string) => {
@@ -42,7 +47,10 @@ function fakeClient(
         }),
         {
           select: () => result,
-          eq: () => result,
+          eq: (column: string, value: string) => {
+            options.onEq?.(table, column, value);
+            return result;
+          },
           order: () => result,
           range: (start: number, end: number) =>
             Promise.resolve({
@@ -240,6 +248,42 @@ describe("question submission projections", () => {
     expect(
       await store.listVehicles({ kind: "lead", leadId: "lead-1" }),
     ).toEqual([{ id: "vehicle-1", label: "White van", kind: "van" }]);
+  });
+
+  it("still lists a lead's vehicle after verified adoption moves registry ownership", async () => {
+    const filters: string[] = [];
+    const store = new SupabaseLiveQuestionStore(
+      fakeClient(
+        [
+          row(1, [
+            {
+              type: "vehicle",
+              vehicleId: "vehicle-1",
+              label: "White van",
+              kind: "van",
+            },
+          ]),
+        ],
+        [],
+        {
+          vehicles: [
+            {
+              id: "vehicle-1",
+              created_lead_id: "lead-1",
+              profile_id: "profile-1",
+              lead_id: null,
+            },
+          ],
+          onEq: (table, column, value) => {
+            if (table === "vehicles") filters.push(`${column}:${value}`);
+          },
+        },
+      ),
+    );
+    expect(
+      await store.listVehicles({ kind: "lead", leadId: "lead-1" }),
+    ).toHaveLength(1);
+    expect(filters).toEqual(["created_lead_id:lead-1"]);
   });
 
   it("keeps a later individual payment correction and its revision", async () => {

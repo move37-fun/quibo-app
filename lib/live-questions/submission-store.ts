@@ -233,7 +233,12 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
   }
 
   async listVehicles(owner: ArtefactOwner): Promise<readonly Vehicle[]> {
-    const scope = ownerColumn(owner);
+    // Keep the original upload link tied to vehicles declared on its lead even
+    // after verified adoption moves their registry owner to the profile.
+    const scope =
+      owner.kind === "lead"
+        ? { column: "created_lead_id", value: owner.leadId }
+        : ownerColumn(owner);
     const { data, error } = await this.client
       .from("vehicles")
       .select("id, created_lead_id")
