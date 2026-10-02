@@ -13,7 +13,10 @@ import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
-import { RETURN_RECORD_RETENTION_PERIOD } from "@/config/retention";
+import {
+  PREPARED_RETURN_PDF_RETENTION_DAYS,
+  RETURN_RECORD_RETENTION_PERIOD,
+} from "@/config/retention";
 import {
   ANTHROPIC_NAME,
   requiresTransferSafeguard,
@@ -335,6 +338,13 @@ export default function Privacy() {
             length of time.
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-3 pl-5">
+            <li>
+              <strong>Your completed PDF</strong>: we store a private copy for
+              up to {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can
+              download it after payment or return to it if your browser closes.
+              It includes the identity and optional repayment details you enter.
+              Keep your own copy after downloading it.
+            </li>
             <li>
               <strong>Our workings</strong>: the figures that go in each box of
               your return, and how we arrived at them. We keep these for{" "}

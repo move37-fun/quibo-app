@@ -37,6 +37,8 @@ import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
+import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -552,6 +554,13 @@ export async function POST(request: Request) {
     );
   }
 
+  const answerSummary = scopedAnswers.map(
+    (answer) =>
+      `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
+  );
+  let preparedArtifactId: string | null = null;
+  let preparedFigureDigest: string | null = null;
+
   if (ownership.kind === "token") {
     // The same server validation that fills the official PDF must succeed
     // before an authorization row or charge is created. The supplied figures
@@ -573,10 +582,12 @@ export async function POST(request: Request) {
         }),
       }),
     );
+    const refusal = (await preflight.json().catch(() => null)) as {
+      error?: string;
+      artifactId?: string;
+      figureDigest?: string;
+    } | null;
     if (!preflight.ok) {
-      const refusal = (await preflight.json().catch(() => null)) as {
-        error?: string;
-      } | null;
       return NextResponse.json(
         {
           error: "filing_details_invalid",
@@ -585,6 +596,25 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
+    const boxes = figure.result.boxes;
+    const expectedDigest = await preparedArtifactDigest({
+      taxYear,
+      taxRegion: figure.region,
+      box9: boxes.box9,
+      box10: boxes.box10 ?? 0,
+      box20: boxes.box20,
+      box25: boxes.box25,
+      box24_1: boxes.box24_1,
+      box38: boxes.box38,
+      taxDuePence: figure.result.taxDuePence,
+      overpaidPence: figure.result.overpaidPence,
+      answerSummary,
+    });
+    if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
+      return NextResponse.json({ error: "figure_changed" }, { status: 409 });
+    }
+    preparedArtifactId = refusal.artifactId;
+    preparedFigureDigest = expectedDigest;
   }
 
   // ── A CHARGEABLE CASE MUST HOLD A MANDATE ──────────────────────────────────
@@ -649,6 +679,25 @@ export async function POST(request: Request) {
     );
   }
 
+  // Make the already-rendered return retrievable before committing an
+  // authorization. A failed Storage read must never be followed by a charge.
+  if (
+    preparedArtifactId &&
+    preparedFigureDigest &&
+    (!(await getPreparedArtifactStore().markReady(
+      preparedArtifactId,
+      leadId,
+      preparedFigureDigest,
+    )) ||
+      !(await getPreparedArtifactStore().readyById(
+        preparedArtifactId,
+        leadId,
+        preparedFigureDigest,
+      )))
+  ) {
+    return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
+  }
+
   const saved = await getAuthorizationStore().saveAuthorization({
     leadId,
     // NULL from the token branch, meaning "authorised by the holder of the
@@ -666,10 +715,8 @@ export async function POST(request: Request) {
     acknowledgedFlagCodes: flags.map((f) => f.code),
     dispositionRevision,
     documentRemovalRevision,
-    answerSummary: scopedAnswers.map(
-      (answer) =>
-        `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
-    ),
+    answerSummary,
+    ...(preparedArtifactId ? { preparedArtifactId } : {}),
   });
 
   if (saved === "stale_documents") {

@@ -195,7 +195,7 @@ export function ParseFieldReview({
                   <TableCell className="break-all">
                     {reviewed.has(field.path)
                       ? `${display(reviewed.get(field.path)?.correct_value)}${reviewed.get(field.path)?.error_type === "confirmed" ? " (verified)" : ""}`
-                      : "—"}
+                      : "Not reviewed"}
                   </TableCell>
                   <TableCell>
                     <Button

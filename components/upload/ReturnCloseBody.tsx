@@ -34,6 +34,7 @@ import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -447,6 +448,7 @@ export function ReturnCloseBody({
   > | null>(null);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
   const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const authorized = alreadyAuthorized || justAuthorized;
   const declared = declarationRecorded || justDeclared;
@@ -455,13 +457,26 @@ export function ReturnCloseBody({
 
   async function retryPayment() {
     setRetrying(true);
+    setRetryError(null);
     try {
       const response = await fetch("/api/billing/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token }),
       });
-      const body = (await response.json()) as { charge?: string };
+      const body = (await response.json()) as {
+        charge?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        setPaymentState("payment_failed");
+        setRetryError(
+          body.error === "pdf_unavailable"
+            ? "Your prepared PDF is no longer available. Confirm your filing details again above, then save a card to retry payment."
+            : "We couldn't complete the payment retry. Please refresh this page and try again.",
+        );
+        return;
+      }
       setPaymentState(
         response.ok && body.charge === "succeeded"
           ? "ready"
@@ -471,6 +486,7 @@ export function ReturnCloseBody({
       );
     } catch {
       setPaymentState("payment_failed");
+      setRetryError("Network error. Please try again.");
     } finally {
       setRetrying(false);
     }
@@ -617,6 +633,12 @@ export function ReturnCloseBody({
                 </p>
               )}
               {retrying && <p className="text-sm">Checking payment…</p>}
+              {retryError && (
+                <Alert variant="destructive" className="mt-3">
+                  <AlertTitle>Payment was not taken</AlertTitle>
+                  <AlertDescription>{retryError}</AlertDescription>
+                </Alert>
+              )}
               <Button
                 type="button"
                 variant="outline"

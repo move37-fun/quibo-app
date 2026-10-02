@@ -25,11 +25,9 @@
  * by URL, because `clampStep` deliberately never restores `prepare_return` (see the
  * declaration comment in `requestBody`).
  *
- * PII HANDLING: the personal details live only in this form's state and the requests — they are
- * never sent to analytics, never logged and never persisted (the route is stateless). That
- * statelessness is also why the PDF request re-sends the same body: there is no server-side
- * handle to pass instead. The tax year and figures are passed in from the parent; they were
- * chosen/derived upstream, so this step does not re-ask for them.
+ * PII HANDLING: the token journey now stores its completed PDF privately for 30 days before
+ * payment, so a successful charge unlocks the exact file and a reload can retrieve it.
+ * Other entry points remain stateless. Details are never sent to analytics or logs.
  *
  * Mirrors CaptureForm's react-hook-form + zod conventions so it stays in the existing
  * design language.
@@ -48,6 +46,13 @@ import { ReturnReadyView } from "@/components/file-help/ReturnReady";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -81,6 +86,7 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import {
   isRetainedForCustomer,
+  PREPARED_RETURN_PDF_RETENTION_DAYS,
   RETURN_RECORD_RETENTION_PERIOD,
 } from "@/config/retention";
 import {
@@ -303,6 +309,18 @@ const prepareSchema = z
 
 type PrepareValues = z.infer<typeof prepareSchema>;
 
+/** One readable label/value pair in the prepayment filing-detail review. */
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid gap-1 border-b border-border/60 py-2.5 last:border-b-0 sm:grid-cols-[11rem_1fr] sm:gap-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="break-words text-sm font-medium text-foreground">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 export function PrepareReturnForm({
   figures,
   ownership,
@@ -448,6 +466,13 @@ export function PrepareReturnForm({
   const [downloading, setDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [preflightSubmitted, setPreflightSubmitted] = useState(false);
+  const [reviewedValues, setReviewedValues] = useState<PrepareValues | null>(
+    null,
+  );
+  const [summaryConfirmed, setSummaryConfirmed] = useState(false);
+  const [storedPdfReady, setStoredPdfReady] = useState(false);
+  const hadPreflightThisVisit = useRef(false);
+  const attemptedStoredDownload = useRef(false);
   const formElement = useRef<HTMLFormElement>(null);
 
   const { isDirty } = form.formState;
@@ -620,7 +645,8 @@ export function PrepareReturnForm({
           return;
         }
         setPreflightSubmitted(true);
-        onPreflight?.(requestBody(values));
+        setReviewedValues(values);
+        hadPreflightThisVisit.current = true;
       } catch {
         setServerError("Network error. Please try again.");
       }
@@ -671,20 +697,36 @@ export function PrepareReturnForm({
     }
   }, [preflightOnly, preflightSubmitted]);
 
+  // A paid customer returning on their link can download the already-prepared
+  // artifact without re-entering their UTR or bank details. If retention has
+  // expired, the form remains available to regenerate it at no extra charge.
+  // The ref makes this a one-shot attempt when the paid pane first appears.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: downloadPdf is recreated on render; the ref guarantees one attempt with current form values.
+  useEffect(() => {
+    if (
+      preflightOnly ||
+      !autoDownloadWhenReady ||
+      hadPreflightThisVisit.current ||
+      attemptedStoredDownload.current
+    )
+      return;
+    attemptedStoredDownload.current = true;
+    void downloadPdf().then((downloaded) => setStoredPdfReady(downloaded));
+  }, [preflightOnly, autoDownloadWhenReady]);
+
   /**
    * The paper route: re-POST for the PDF and download it.
    *
-   * A second request carrying the same PII is acceptable because the flow is stateless by
-   * design — nothing is stored between the two, so there is no server-side handle to pass
-   * instead. It sends `requestBody` so the PDF cannot be built from a different body than the
-   * boxes already on screen.
+   * The token path sends the same body for a legacy or expired-artifact fallback;
+   * its normal paid download reads the exact file stored at preflight. Other
+   * entry points remain stateless and build from this request body.
    *
    * `form.getValues()` is the RAW field values, where `onSubmit` was handed zod's PARSED ones —
    * the schema's only transforms are `.trim()`, and the route trims every string it reads
    * (`asRequired`), so the two bodies mean the same thing. Add a transform with real semantics
    * to the schema and that stops being true: capture the submitted values instead.
    */
-  async function downloadPdf() {
+  async function downloadPdf(): Promise<boolean> {
     setPdfError(null);
     setDownloading(true);
     try {
@@ -703,7 +745,7 @@ export function PrepareReturnForm({
           .then((b: { error?: string }) => b.error)
           .catch(() => undefined);
         setPdfError(msg ?? "Something went wrong. Please try again.");
-        return;
+        return false;
       }
       // Download via a temporary blob URL + programmatic anchor click, so the subbie gets a
       // real file to print, sign and post (no pop-up to be blocked).
@@ -718,8 +760,10 @@ export function PrepareReturnForm({
       a.remove();
       // Revoke shortly after so the download has started (immediate revoke can race it).
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return true;
     } catch {
       setPdfError("Network error. Please try again.");
+      return false;
     } finally {
       setDownloading(false);
     }
@@ -780,25 +824,123 @@ export function PrepareReturnForm({
     );
   }
 
-  if (preflightOnly && preflightSubmitted) {
+  if (storedPdfReady && !handover) {
     return (
-      <div
-        className="rounded-2xl border p-5 text-sm"
-        data-slot="filing-details-checked"
-      >
-        Your filing details are complete. Review the figures and complete
-        payment below.
-        <Button
-          type="button"
-          variant="subtle-link"
-          onClick={() => {
-            setPreflightSubmitted(false);
-            onPreflight?.(null);
-          }}
-        >
-          Edit these details
-        </Button>
-      </div>
+      <Card data-slot="paid-return-download">
+        <CardHeader>
+          <CardTitle>Your completed PDF is ready</CardTitle>
+          <CardDescription>
+            Download it, check every detail, then sign and file it with HMRC.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            onClick={() => void downloadPdf()}
+            disabled={downloading}
+          >
+            {downloading ? "Downloading…" : "Download your return again"}
+          </Button>
+          {pdfError && <FieldError className="mt-3">{pdfError}</FieldError>}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (preflightOnly && preflightSubmitted && reviewedValues) {
+    const address = [
+      reviewedValues.addressLine1,
+      reviewedValues.addressLine2,
+      reviewedValues.town,
+      reviewedValues.postcode,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    return (
+      <Card data-slot="filing-details-checked">
+        <CardHeader>
+          <CardTitle>Check the details on your return</CardTitle>
+          <CardDescription>
+            Your PDF has been prepared. Check these details carefully before you
+            continue.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <dl>
+            <DetailRow label="Full name" value={reviewedValues.fullName} />
+            <DetailRow label="UTR" value={reviewedValues.utr} />
+            <DetailRow
+              label="National Insurance number"
+              value={reviewedValues.nino}
+            />
+            <DetailRow
+              label="Date of birth"
+              value={reviewedValues.dateOfBirth}
+            />
+            <DetailRow label="Address" value={address} />
+            <DetailRow
+              label="Business"
+              value={reviewedValues.businessDescription}
+            />
+            <DetailRow
+              label="Business postcode"
+              value={reviewedValues.businessPostcode}
+            />
+            <DetailRow
+              label="Trading dates"
+              value={`Started this year: ${reviewedValues.startedInYear === "yes" ? reviewedValues.startDate : "No"}; ceased this year: ${reviewedValues.ceasedInYear === "yes" ? reviewedValues.ceaseDate : "No"}`}
+            />
+            <DetailRow
+              label="Other return pages"
+              value={
+                SA100_TR2_QUESTIONS.filter(
+                  ({ key }) =>
+                    key !== "selfEmployment" && reviewedValues[key] === "yes",
+                )
+                  .map(({ label }) => label)
+                  .join(", ") || "None declared"
+              }
+            />
+            <DetailRow
+              label="HMRC repayment account"
+              value={
+                reviewedValues.sortCode
+                  ? `${reviewedValues.accountHolder}, ${reviewedValues.bankName}, sort code ${digitsOnly(reviewedValues.sortCode)}, account ${digitsOnly(reviewedValues.accountNumber ?? "")}`
+                  : "Not provided (optional)"
+              }
+            />
+          </dl>
+          <div className="flex flex-wrap gap-3 pt-2">
+            {!summaryConfirmed && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setSummaryConfirmed(true);
+                  onPreflight?.(requestBody(reviewedValues));
+                }}
+              >
+                These details are correct, continue
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setPreflightSubmitted(false);
+                setSummaryConfirmed(false);
+                onPreflight?.(null);
+              }}
+            >
+              Edit details
+            </Button>
+          </div>
+          {summaryConfirmed && (
+            <p className="text-sm text-muted-foreground">
+              Your details are confirmed. Continue below to payment.
+            </p>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 
@@ -925,8 +1067,16 @@ export function PrepareReturnForm({
           <p className="text-muted-foreground mt-2">
             We need your UTR, National Insurance number, date of birth and
             address because HMRC requires them on your tax return. We can&apos;t
-            file without them.
+            prepare the return without them.
           </p>
+          {ownership?.kind === "token" && (
+            <p className="text-muted-foreground mt-2">
+              We store your completed PDF privately for up to{" "}
+              {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can download it
+              after payment or return to it if your browser closes. It includes
+              the personal and repayment details you enter below.
+            </p>
+          )}
           <p className="text-muted-foreground mt-2">
             We keep <strong>our workings</strong> (the figures that go in each
             box, and how we got to them) for{" "}
@@ -1161,9 +1311,8 @@ export function PrepareReturnForm({
           </div>
         </FieldSet>
 
-        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank
-            still produces a valid, postable return, so we say so rather than implying
-            they're required. Nothing here is stored; it goes straight onto the PDF. */}
+        {/* Repayment details — SA100 boxes 4–7. Optional for a valid return.
+            In the token flow they are held only inside the private 30-day PDF. */}
         <FieldSet className="mt-6">
           <FieldLegend>Where should HMRC send your refund?</FieldLegend>
           <FieldDescription>
