@@ -527,6 +527,9 @@ export function ReturnCloseBody({
         />
       )}
       <ReturnPreview preview={preview} token={token} />
+      {preview.kind === "ready" && (
+        <ReturnCalculationExplanation rows={calculationRows} />
+      )}
 
       {canClose && (
         <section
@@ -640,9 +643,6 @@ export function ReturnCloseBody({
             </Card>
           )}
         </section>
-      )}
-      {preview.kind === "ready" && (
-        <ReturnCalculationExplanation rows={calculationRows} />
       )}
     </div>
   );

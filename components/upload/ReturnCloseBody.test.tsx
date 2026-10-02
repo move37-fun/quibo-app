@@ -236,7 +236,10 @@ it("combines the offer and all four declarations in a plain card before the prev
   expect(button.disabled).toBe(true);
   fireEvent.click(boxes[3]);
   expect(button.disabled).toBe(false);
-  expect(nextStep.compareDocumentPosition(explanation)).toBe(
+  expect(preview.compareDocumentPosition(explanation)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(explanation.compareDocumentPosition(nextStep)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 });
