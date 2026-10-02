@@ -96,10 +96,15 @@ function readOverride(
   body: unknown,
 ): { ok: true; value: Override } | { ok: false; error: string } {
   const raw = body as { outcome?: unknown; category?: unknown } | null;
+  if (raw?.outcome === "revert")
+    return { ok: true, value: { outcome: "revert" } };
   if (raw?.outcome === "personal")
     return { ok: true, value: { outcome: "personal" } };
   if (raw?.outcome !== "proposed") {
-    return { ok: false, error: 'outcome must be "proposed" or "personal"' };
+    return {
+      ok: false,
+      error: 'outcome must be "proposed", "personal", or "revert"',
+    };
   }
   // Resolved through the registry rather than cast: the id must be one this build
   // actually knows, or the override appends a row `summarizeProposals` then DROPS as
@@ -147,6 +152,25 @@ export async function POST(
   if (!override.ok) {
     return NextResponse.json({ error: override.error }, { status: 400 });
   }
+  const errorType = (body as { errorType?: unknown }).errorType;
+  const reviewNote = (body as { reviewNote?: unknown }).reviewNote;
+  if (
+    ![
+      "wrong_category",
+      "private_spend",
+      "merchant_identity",
+      "other",
+      "restored",
+    ].includes(String(errorType)) ||
+    typeof reviewNote !== "string" ||
+    reviewNote.trim().length < 10 ||
+    reviewNote.trim().length > 500
+  ) {
+    return NextResponse.json(
+      { error: "invalid_review_evidence" },
+      { status: 400 },
+    );
+  }
 
   const batch = await getBankStatementStore().getBatch(batchId);
   if (batch === null)
@@ -191,18 +215,24 @@ export async function POST(
   // `proposedBy === null` is the model. The LATEST such row wins, matching how
   // buildCategorizeReview derives `modelStatus`, so what the button offers and what
   // this writes cannot drift.
+  const rows = await getProposalsForBatch(batchId);
+  if (rows === null) {
+    return NextResponse.json({ error: "read_failed" }, { status: 503 });
+  }
+  const merchantRows = rows
+    .filter((row) => row.merchantKey === merchantKey)
+    .sort(
+      (a, b) =>
+        a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
+    );
+  const source = merchantRows.at(-1);
+  const model = merchantRows.filter((row) => row.proposedBy === null).at(-1);
+  if (!source?.id || !model?.id) {
+    return NextResponse.json({ error: "no_model_proposal" }, { status: 409 });
+  }
   let replay: ProposalRecord | null = null;
   if (override.value.outcome === "revert") {
-    const rows = await getProposalsForBatch(batchId);
-    if (rows === null) {
-      return NextResponse.json({ error: "read_failed" }, { status: 503 });
-    }
-    const modelRows = rows
-      .filter(
-        (row) => row.merchantKey === merchantKey && row.proposedBy === null,
-      )
-      .sort((a, b) => a.proposedAt.localeCompare(b.proposedAt));
-    replay = modelRows[modelRows.length - 1] ?? null;
+    replay = model;
     if (replay === null) {
       // Nothing of the model's to go back to. 409 rather than 400: the request was
       // well-formed, the batch simply has no model proposal for this merchant.
@@ -264,6 +294,10 @@ export async function POST(
       ...conclusion,
       usage: null,
       proposedBy: profile.email,
+      sourceProposalId: source.id,
+      modelProposalId: model.id,
+      reviewErrorType: String(errorType),
+      reviewNote: reviewNote.trim(),
     },
   ]);
 

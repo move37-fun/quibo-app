@@ -23,6 +23,8 @@
 /** Mirror of PIPELINE_SWEEP_PATH in config/auto-pipeline.ts. A test pins the two. */
 export const SWEEP_PATH = "/api/internal/statement-pipeline/sweep";
 export const CIS_SWEEP_PATH = "/api/internal/cis-statement-pipeline/sweep";
+export const PREPARED_RETURN_CLEANUP_PATH =
+  "/api/internal/prepared-returns/cleanup";
 
 export type SweepEnv = {
   BASE_URL?: string;
@@ -102,6 +104,34 @@ export async function sweepStalledBatches(
     // NEVER THROWS: a scheduled invocation has no caller to report to, and an
     // unhandled rejection here is an unattributable background crash.
     console.error("[pipeline-cron] sweep failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Prune expired private PDFs once per hour through a normal Worker request. */
+export async function sweepExpiredPreparedReturns(
+  env: SweepEnv,
+  at: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (new Date(at).getUTCMinutes() !== 5) return;
+  const base = env.BASE_URL?.replace(/\/+$/, "");
+  const token = env.PIPELINE_TOKEN;
+  if (!base || !token) return;
+  try {
+    const response = await fetchImpl(`${base}${PREPARED_RETURN_CLEANUP_PATH}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      console.error(
+        "[filing-cron] prepared PDF cleanup failed",
+        response.status,
+      );
+    }
+  } catch (error) {
+    console.error("[filing-cron] prepared PDF cleanup failed", {
       error: error instanceof Error ? error.message : String(error),
     });
   }

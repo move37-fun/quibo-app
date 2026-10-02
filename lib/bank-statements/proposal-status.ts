@@ -167,8 +167,9 @@ export function summarizeProposals(
   // silently revert to its OLDEST proposal (a stale category on a return) with
   // no test catching it.
   const latest = new Map<string, ProposalRecord>();
-  for (const row of [...rows].sort((a, b) =>
-    a.proposedAt.localeCompare(b.proposedAt),
+  for (const row of [...rows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
   ))
     latest.set(row.merchantKey, row);
 

@@ -96,6 +96,7 @@ import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
 import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -373,6 +374,13 @@ export default async function ReturnStepPage({
         // `acknowledgedFlagCodes` comparable at all.
         flags={figure.flags}
         ledgerRows={load.ledgerRows}
+        calculationRows={formCalculationExplanation(
+          figure.result,
+          figure.region,
+          load.taxYear,
+          load.scopedAnswers,
+          figure.applied,
+        )}
         needsCard={needsCard}
         feePence={feePence}
         initialPaymentState={initialPaymentState}

@@ -25,12 +25,9 @@
  * on it; do not remove it, and do not read its continued presence as evidence of a live
  * calculator path.
  *
- * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
- * flow through this request only — they are used to render the return and are NEVER
- * persisted. There is no store write and no PII at rest. The authorised path adds a
- * READ of a row this app already wrote; it does not add anything to it. Mirrors the
- * shape of app/api/return-declaration/route.ts (manual server-side validation,
- * `{ ok, ... }` body).
+ * The token preflight stores the filled PDF privately for 30 days before payment.
+ * Only an authorised, paid owner can download it. The dashboard and anonymous
+ * paths remain stateless. Never log the PDF or its personal fields.
  *
  * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
  * the whole flow is dark in production. The client guard is a courtesy; this route
@@ -66,6 +63,8 @@ import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { calculationReportLines } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
+import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { getRefusalStore } from "@/lib/filing/refusal-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
@@ -82,6 +81,7 @@ import {
   unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
@@ -255,6 +255,7 @@ export async function POST(request: Request) {
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
+  let hadAuthorizationBeforePreflight = false;
   if (ownership) {
     /** Narrowed to a real lead by every branch of the exhaustive switch below. */
     let resolvedLeadId: string;
@@ -335,50 +336,78 @@ export async function POST(request: Request) {
     // whatever the browser sent would defeat the guarantee in one line.
     if (format === "preflight") {
       // The token close asks for all filing details before taking a fee. The
-      // figure is computed from the live case, never accepted from the browser.
+      // figure is computed from the live case before authorisation, or from
+      // the immutable authorisation on a paid/failed-payment retry.
       if (ownership.kind !== "token") {
         return NextResponse.json(
           { ok: false, error: "Not found." },
           { status: 404 },
         );
       }
-      const loaded = await loadCaseFigure({
-        kind: "lead",
-        leadId: authorizedLeadId,
-      });
-      if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
+      const authorizationStatus =
+        await getAuthorizationStore().authorizationStatus(authorizedLeadId);
+      if (authorizationStatus === "unavailable") {
         return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "Complete your questions and document review before continuing.",
-          },
-          { status: 409 },
+          { ok: false, error: "Please try again shortly." },
+          { status: 503 },
         );
       }
-      const omitted = incompleteReturnReason(loaded.figure.result);
-      if (omitted) {
+      authorized =
+        authorizationStatus === "present"
+          ? await getAuthorizationStore().latestForLead(authorizedLeadId)
+          : null;
+      if (authorizationStatus === "present" && !authorized) {
         return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "Some claim details are unresolved. Please review your answers before payment.",
-            code: omitted,
-          },
-          { status: 409 },
+          { ok: false, error: "Please try again shortly." },
+          { status: 503 },
         );
       }
-      const boxes = loaded.figure.result.boxes;
-      authorized = {
-        taxYear: loaded.taxYear,
-        taxRegion: loaded.figure.region,
-        box9: boxes.box9,
-        box10: boxes.box10 ?? 0,
-        box20: boxes.box20,
-        box38: boxes.box38,
-        box25: boxes.box25,
-        box24_1: boxes.box24_1,
-      };
+      hadAuthorizationBeforePreflight = authorizationStatus === "present";
+      if (authorizationStatus === "absent") {
+        const loaded = await loadCaseFigure({
+          kind: "lead",
+          leadId: authorizedLeadId,
+        });
+        if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Complete your questions and document review before continuing.",
+            },
+            { status: 409 },
+          );
+        }
+        const omitted = incompleteReturnReason(loaded.figure.result);
+        if (omitted) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Some claim details are unresolved. Please review your answers before payment.",
+              code: omitted,
+            },
+            { status: 409 },
+          );
+        }
+        const boxes = loaded.figure.result.boxes;
+        authorized = {
+          taxYear: loaded.taxYear,
+          taxRegion: loaded.figure.region,
+          box9: boxes.box9,
+          box10: boxes.box10 ?? 0,
+          box20: boxes.box20,
+          box38: boxes.box38,
+          box25: boxes.box25,
+          box24_1: boxes.box24_1,
+          taxDuePence: loaded.figure.result.taxDuePence,
+          overpaidPence: loaded.figure.result.overpaidPence,
+          answerSummary: loaded.scopedAnswers.map(
+            (answer) =>
+              `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
+          ),
+        };
+      }
     } else {
       authorized =
         await getAuthorizationStore().latestForLead(authorizedLeadId);
@@ -407,6 +436,43 @@ export async function POST(request: Request) {
         },
         { status: 409 },
       );
+    }
+    // A paid token holder receives the exact PDF prepared before the charge.
+    // The fallback below still lets an older paid case regenerate after the
+    // 30-day private-storage retention window by re-entering filing details.
+    if (format === "pdf" && ownership.kind === "token") {
+      const digest = await preparedArtifactDigest(authorized);
+      const artifactId =
+        await getAuthorizationStore().latestPreparedArtifactId(
+          authorizedLeadId,
+        );
+      if (artifactId === "unavailable") {
+        return NextResponse.json(
+          { ok: false, error: "Please try again shortly." },
+          { status: 503 },
+        );
+      }
+      const store = getPreparedArtifactStore();
+      const artifact =
+        (artifactId
+          ? await store.readyById(artifactId, authorizedLeadId, digest)
+          : null) ??
+        (await store.latestReady(
+          authorizedLeadId,
+          digest,
+          artifactId ?? undefined,
+        ));
+      if (artifact) {
+        return new Response(new Uint8Array(artifact.bytes), {
+          status: 200,
+          headers: {
+            "content-type": "application/pdf",
+            "cache-control": "private, no-store",
+            "content-disposition":
+              'attachment; filename="prepared-tax-return.pdf"',
+          },
+        });
+      }
     }
   }
 
@@ -811,7 +877,7 @@ export async function POST(request: Request) {
   // return (Aaron's requirement). This route is the AUTHORITATIVE gate, exactly like the
   // UTR/NI/figures checks above: it re-validates the confirmations carried in this request
   // and refuses to prepare anything (pdf OR html) unless they all pass. The confirmation is
-  // NOT persisted here — the flow stays stateless; DeclarationGate records its own evidence
+  // NOT persisted here; DeclarationGate records its own evidence
   // via /api/return-declaration. Mirrors the loop in app/api/return-declaration/route.ts.
   const rawDeclaration = body.declaration;
   if (typeof rawDeclaration !== "object" || rawDeclaration === null) {
@@ -900,15 +966,73 @@ export async function POST(request: Request) {
     otherBusinessIncome: authorized ? authorized.box10 : 0,
   };
 
-  // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the
-  // only thing produced; the personal details are discarded when this request ends.
+  // The generator is pure. Only the token preflight persists its finished PDF;
+  // other formats continue to discard the personal details after the request.
   const prepared = prepareSa103sReturn({ personal, figures });
 
   // One parse of the URL, shared by both format branches below.
-  // Preflight runs every PDF validation above, but discloses neither completed
-  // fields nor a clean return. It is safe to call before authorisation/payment.
+  // Preflight renders and stores the actual completed PDF. It discloses no
+  // bytes or Storage URL, so the payment gate still controls the clean return.
   if (format === "preflight") {
-    return NextResponse.json({ ok: true }, { status: 200 });
+    if (!authorizedLeadId || !authorized) {
+      return NextResponse.json(
+        { ok: false, error: "Not found." },
+        { status: 404 },
+      );
+    }
+    try {
+      const templates = await loadFilingTemplates(request);
+      const pdf = await fillPreparedReturnPdf(prepared, templates, {
+        overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
+        calculationLines: calculationReportLines(
+          prepared,
+          authorized.answerSummary,
+          authorized,
+        ),
+      });
+      const figureDigest = await preparedArtifactDigest(authorized);
+      const replacesArtifactId = hadAuthorizationBeforePreflight
+        ? await getAuthorizationStore().latestPreparedArtifactId(
+            authorizedLeadId,
+          )
+        : null;
+      if (replacesArtifactId === "unavailable") {
+        throw new Error("Prepared PDF binding unavailable");
+      }
+      const artifactId = await getPreparedArtifactStore().stage({
+        leadId: authorizedLeadId,
+        figureDigest,
+        bytes: pdf,
+        ...(replacesArtifactId ? { replacesArtifactId } : {}),
+      });
+      if (!artifactId) throw new Error("Prepared PDF could not be stored");
+      // An already-authorised customer is regenerating their immutable figure,
+      // usually after a failed charge or the retention window. The new artifact
+      // can qualify a retry, but remains payment-gated for download.
+      if (
+        hadAuthorizationBeforePreflight &&
+        !(await getPreparedArtifactStore().markReady(
+          artifactId,
+          authorizedLeadId,
+          figureDigest,
+        ))
+      ) {
+        throw new Error("Prepared PDF could not be marked ready");
+      }
+      return NextResponse.json(
+        { ok: true, artifactId, figureDigest },
+        { status: 200 },
+      );
+    } catch {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "We couldn't prepare your PDF. Please try again before paying.",
+        },
+        { status: 503 },
+      );
+    }
   }
 
   // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`

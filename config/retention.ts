@@ -30,6 +30,9 @@
  */
 export const RETURN_RECORD_RETENTION_YEARS = 6;
 
+/** Short-lived delivery copy of the filled PDF, including identity and bank details. */
+export const PREPARED_RETURN_PDF_RETENTION_DAYS = 30;
+
 /**
  * The same period in the words the copy uses. DERIVED rather than written out again, so
  * the prose and the number cannot disagree; the table covers the range a statutory

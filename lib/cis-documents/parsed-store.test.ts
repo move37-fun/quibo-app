@@ -42,6 +42,9 @@ describe("buildParsedCisStatementInsert", () => {
       parsed: null,
       model: "claude-opus-5",
       usage: { inputTokens: 10, outputTokens: 20 },
+      prompt_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      schema_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      rule_version: "2026-10-02",
     });
   });
 });
@@ -72,6 +75,24 @@ describe("recordParsedCisStatement", () => {
   it("returns true on a successful insert", async () => {
     state.client = { from: () => ({ insert: async () => ({ error: null }) }) };
     expect(await recordParsedCisStatement(ROW)).toBe(true);
+  });
+
+  it("retries without review metadata on the previous schema", async () => {
+    const insert = vi
+      .fn()
+      .mockResolvedValueOnce({
+        error: {
+          code: "PGRST204",
+          message:
+            "Could not find the 'prompt_sha256' column in the schema cache",
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+    state.client = { from: () => ({ insert }) };
+    expect(await recordParsedCisStatement(ROW)).toBe(true);
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert.mock.calls[1]?.[0]?.prompt_sha256).toBeUndefined();
+    expect(insert.mock.calls[1]?.[0]?.document_id).toBe("doc-1");
   });
 });
 

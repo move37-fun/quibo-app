@@ -48,6 +48,13 @@ describe("buildProposalInsert", () => {
       // NULL means the MODEL proposed this — the resting state, and not the same
       // as an unknown human. An admin override sets it to their email.
       proposed_by: null,
+      prompt_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      schema_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      rule_version: expect.stringMatching(/^2026-10-02:[a-f0-9]{16}$/),
+      source_proposal_id: null,
+      model_proposal_id: null,
+      review_error_type: null,
+      review_note: null,
     });
   });
 
@@ -60,6 +67,27 @@ describe("buildProposalInsert", () => {
     });
     expect(insert.personal_reason).toBe("ordinary_clothing");
     expect(insert.category).toBeNull();
+  });
+
+  it("links a human review to the exact proposal and model baseline", () => {
+    const insert = buildProposalInsert({
+      ...base,
+      model: "admin-override",
+      proposedBy: "reviewer@example.test",
+      sourceProposalId: "source-1",
+      modelProposalId: "model-1",
+      reviewErrorType: "wrong_category",
+      reviewNote: "The invoice is for materials, not vehicle costs.",
+    });
+    expect(insert).toMatchObject({
+      source_proposal_id: "source-1",
+      model_proposal_id: "model-1",
+      review_error_type: "wrong_category",
+      review_note: "The invoice is for materials, not vehicle costs.",
+      prompt_sha256: null,
+      schema_sha256: null,
+      rule_version: null,
+    });
   });
 
   it("sends an override's author, and NULL when the model proposed it", () => {
@@ -141,6 +169,55 @@ describe("recordProposals", () => {
     await expect(recordProposals([])).resolves.toBe(true);
     expect(mockGetClient).not.toHaveBeenCalled();
   });
+
+  it("keeps model proposals writable before the review migration", async () => {
+    const insert = vi
+      .fn()
+      .mockResolvedValueOnce({
+        error: {
+          code: "PGRST204",
+          message:
+            "Could not find the 'prompt_sha256' column in the schema cache",
+        },
+      })
+      .mockResolvedValueOnce({ error: null });
+    mockGetClient.mockReturnValue({
+      from: () => ({ insert }),
+    } as unknown as SupabaseClient);
+
+    await expect(recordProposals([base])).resolves.toBe(true);
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert.mock.calls[0]?.[0]?.[0].prompt_sha256).toBeDefined();
+    expect(insert.mock.calls[1]?.[0]?.[0].prompt_sha256).toBeUndefined();
+    expect(insert.mock.calls[1]?.[0]?.[0].merchant_key).toBe("screwfix");
+  });
+
+  it("does not discard a human correction's provenance on an old schema", async () => {
+    const insert = vi.fn().mockResolvedValue({
+      error: {
+        code: "PGRST204",
+        message:
+          "Could not find the 'source_proposal_id' column in the schema cache",
+      },
+    });
+    mockGetClient.mockReturnValue({
+      from: () => ({ insert }),
+    } as unknown as SupabaseClient);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    await expect(
+      recordProposals([
+        {
+          ...base,
+          proposedBy: "admin@example.test",
+          sourceProposalId: "source-1",
+        },
+      ]),
+    ).resolves.toBe(false);
+    expect(insert).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
 });
 
 describe("getProposalsForBatch", () => {
@@ -175,6 +252,43 @@ describe("getProposalsForBatch", () => {
     expect(rows).toEqual([]);
   });
 
+  it("reads the existing proposal schema when review columns are absent", async () => {
+    const select = vi.fn();
+    const chain = {
+      eq: () => chain,
+      order: async () =>
+        select.mock.calls.length === 1
+          ? {
+              data: null,
+              error: {
+                code: "42703",
+                message: "column categorize_proposals.seq does not exist",
+              },
+            }
+          : {
+              data: [
+                {
+                  id: "model-1",
+                  batch_id: "b1",
+                  merchant_key: "screwfix",
+                  proposed_at: "2026-01-01T00:00:00Z",
+                  proposed_by: null,
+                },
+              ],
+              error: null,
+            },
+    };
+    select.mockImplementation(() => chain);
+    mockGetClient.mockReturnValue({
+      from: () => ({ select }),
+    } as unknown as SupabaseClient);
+
+    const rows = await getProposalsForBatch("b1");
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(rows?.[0]?.id).toBe("model-1");
+    expect(rows?.[0]?.seq).toBeUndefined();
+  });
+
   it("maps snake_case columns to the domain shape, including proposed_at → proposedAt", async () => {
     mockGetClient.mockReturnValue(
       fakeClient({
@@ -203,6 +317,8 @@ describe("getProposalsForBatch", () => {
     expect(rows).not.toBeNull();
     expect(rows).toHaveLength(1);
     expect(rows?.[0]).toEqual({
+      id: undefined,
+      seq: undefined,
       batchId: "b1",
       leadId: "l1",
       taxYear: "2025/26",
@@ -219,6 +335,10 @@ describe("getProposalsForBatch", () => {
       // Always present on a read, unlike the write shape where it is optional.
       // Null here because this fixture row has no proposed_by column value.
       proposedBy: null,
+      sourceProposalId: null,
+      modelProposalId: null,
+      reviewErrorType: null,
+      reviewNote: null,
     });
   });
 

@@ -55,6 +55,8 @@ export interface SaveAuthorizationInput {
   documentRemovalRevision: number;
   /** Answer record frozen at the same moment as the money. */
   answerSummary?: readonly string[];
+  /** Exact private PDF prepared for the token close before a charge. */
+  preparedArtifactId?: string;
 }
 
 /**
@@ -124,6 +126,10 @@ export interface AuthorizationStore {
    * point of this path is that the money is not client-supplied.
    */
   latestForLead(leadId: string): Promise<AuthorizedFigures | null>;
+  /** Nullable for legacy rows; only token-paid downloads need this new column. */
+  latestPreparedArtifactId(
+    leadId: string,
+  ): Promise<string | null | "unavailable">;
   /** Presence check that keeps a database failure distinct from absence. */
   authorizationStatus(
     leadId: string,
@@ -182,6 +188,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     disposition_revision: input.dispositionRevision,
     document_removal_revision: input.documentRemovalRevision,
     answer_summary: input.answerSummary ?? [],
+    ...(input.preparedArtifactId
+      ? { prepared_artifact_id: input.preparedArtifactId }
+      : {}),
   };
 }
 
@@ -273,6 +282,17 @@ class MemoryAuthorizationStore implements AuthorizationStore {
     return null;
   }
 
+  async latestPreparedArtifactId(leadId: string): Promise<string | null> {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i];
+      if (row.lead_id === leadId)
+        return typeof row.prepared_artifact_id === "string"
+          ? row.prepared_artifact_id
+          : null;
+    }
+    return null;
+  }
+
   async authorizationStatus(leadId: string) {
     return this.rows.some((row) => row.lead_id === leadId)
       ? ("present" as const)
@@ -351,6 +371,27 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
       return null;
     }
     return data ? toAuthorizedFigures(data as Record<string, unknown>) : null;
+  }
+
+  async latestPreparedArtifactId(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("prepared_artifact_id")
+      .eq("lead_id", leadId)
+      .order("authorised_at", { ascending: false })
+      .order("seq", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error(
+        "[filing] prepared artifact binding read failed",
+        error.message,
+      );
+      return "unavailable";
+    }
+    return typeof data?.prepared_artifact_id === "string"
+      ? data.prepared_artifact_id
+      : null;
   }
 
   async authorizationStatus(

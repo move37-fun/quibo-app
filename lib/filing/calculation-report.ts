@@ -29,9 +29,13 @@ export function calculationReportLines(
     `SA103S box 38 CIS tax deducted: ${pounds(value("38"))}`,
   ];
   if (tax?.taxDuePence !== undefined && tax?.overpaidPence !== undefined) {
+    const balance =
+      tax.overpaidPence >= 0
+        ? `Indicative CIS overpayment: ${pounds(tax.overpaidPence / 100)}`
+        : `Indicative balance due: ${pounds(-tax.overpaidPence / 100)}`;
     lines.push(
       `Indicative income tax and Class 4 NI on supplied self-employment: ${pounds(tax.taxDuePence / 100)}`,
-      `Indicative CIS overpayment: ${pounds(tax.overpaidPence / 100)}. HMRC determines the final overall liability.`,
+      `${balance}. HMRC determines the final overall liability.`,
     );
   }
   if (prepared.sa100.identifiers === "printed") {

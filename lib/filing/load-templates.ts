@@ -1,6 +1,6 @@
 /**
- * Reads the official HMRC PDF templates at request time from the Cloudflare ASSETS binding
- * (the files committed under public/hmrc — see public/hmrc/README.md). Kept OUT of the pure
+ * Reads the official HMRC PDF templates at request time from Cloudflare ASSETS, or from
+ * Next's public-file route during local development (see public/hmrc/README.md). Kept OUT of the pure
  * generator (lib/filing/sa103s-pdf.ts) so that module stays deterministic and testable; the
  * bytes are passed in. Large binaries are served as static assets, never inlined into the
  * Worker bundle.
@@ -20,14 +20,22 @@ interface AssetsFetcher {
   fetch: (input: Request | string | URL) => Promise<Response>;
 }
 
-/** Fetch one asset's bytes via the ASSETS binding, resolving its path against the request. */
+/** Fetch one public template, using the local Next server only on loopback in development. */
 async function readAsset(
   path: string,
   request: Request,
   assets: AssetsFetcher,
 ): Promise<Uint8Array> {
-  const res = await assets.fetch(new URL(path, request.url));
-  if (!res.ok) throw new Error(`ASSETS fetch ${path} -> ${res.status}`);
+  const requestUrl = new URL(request.url);
+  // Wrangler's ASSETS proxy can return 500 under `next dev` even while Next
+  // serves the same public file normally. Use the local static-file route only
+  // for a loopback development request; Workers continue to use ASSETS.
+  const localDev =
+    process.env.NODE_ENV === "development" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(requestUrl.hostname);
+  const assetUrl = new URL(path, requestUrl);
+  const res = localDev ? await fetch(assetUrl) : await assets.fetch(assetUrl);
+  if (!res.ok) throw new Error(`Template fetch ${path} -> ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
 

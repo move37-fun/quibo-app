@@ -36,7 +36,11 @@
 // biome-ignore lint/suspicious/noTsIgnore: the generated entry exists only after a build
 // @ts-ignore
 import worker from "../.open-next/worker.js";
-import { type SweepEnv, sweepStalledBatches } from "./sweep-tick";
+import {
+  type SweepEnv,
+  sweepExpiredPreparedReturns,
+  sweepStalledBatches,
+} from "./sweep-tick";
 
 // TS reports an unresolved re-export at the specifier's own line, not at the start of
 // the statement — so with three names spread over four lines (below biome's 80-column
@@ -60,10 +64,11 @@ export default {
    * this goes over HTTP rather than calling the pipeline directly.
    */
   async scheduled(
-    _event: unknown,
+    event: { scheduledTime?: number },
     env: SweepEnv,
     _ctx: unknown,
   ): Promise<void> {
     await sweepStalledBatches(env);
+    await sweepExpiredPreparedReturns(env, event.scheduledTime ?? Date.now());
   },
 };

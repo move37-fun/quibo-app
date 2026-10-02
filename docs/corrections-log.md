@@ -203,3 +203,19 @@ Gabriel pointed out that opening a Van merchant's payment list put the panel's t
 ## 2 Oct 2026: No-van users lacked the merchant review, and disabled labels looked active
 
 Gabriel found that answering no van changed the vehicle card title to “Vehicle costs”, so the Van costs merchant renderer's title check failed. The card showed one combined payment list, with no merchant categories. The compact vehicle card now uses the same merchant sections for every vehicle answer. When an earlier no-van or mileage answer blocks running costs, Van/Other is disabled and a callout explains the reason; the category picker remains available for an explicit correction to another cost group. The claim engine still excludes motor costs under the no-vehicle and mileage guards. Gabriel also pointed out that disabling the shadcn/Base UI radio group left its adjacent option labels dark, then provided the shadcn disabled-option example. The controls now use `Field` with `data-disabled`, `RadioGroupItem disabled`, and `FieldLabel`, so the label follows the shared disabled styling.
+
+## 2 Oct 2026: AI review columns broke the return page before migration
+
+Gabriel found that the Form step logged `column categorize_proposals.seq does not exist`. The AI review feature branch added a `seq` select to the customer-facing proposal reader, but the shared test database had not received the branch migration. The same schema gap would reject new parse and model-proposal inserts because they carried new metadata columns. The proposal reader now retries its previous column set only for a missing AI review column. Model proposal and parsed-result writers retry without the new metadata only for that schema error; human corrections remain closed because stripping their provenance would lose review evidence. Tests cover both reads and writes against the older schema, and the migration was verified separately on an isolated local Supabase database.
+
+## 2 Oct 2026: Local Form preview failed while public PDF templates were available
+
+Gabriel's token return page showed “We couldn't produce your return just now.” The preview POST returned 500 while the official template files were present and directly served with 200. The OpenNext Cloudflare `ASSETS` binding returned 500 for the template request under `next dev`. The template loader now fetches public files through the local Next server for loopback development requests and retains the deployed `ASSETS` path elsewhere. A direct preview POST for the affected journey produced a PDF, and loader tests cover both paths.
+
+## 2 Oct 2026: Form page hid the route to payment
+
+Gabriel could see the preview PDF and calculation explanation but could not tell where to pay for the completed return. Payment was on the same page, after the declaration and filing-details checks, but the full-height preview and long explanation pushed it far below the visible area. The Form step now presents the offer and a clear same-page action before the preview, moves the required steps ahead of the detailed explanation, and states that a clean PDF downloads automatically after successful payment. The offer uses the stored fee where available and handles pending, paid, unsupported, and no-fee states without promising a charge or download at the wrong time.
+
+## 2 Oct 2026: Supporting expense calculations were hard to scan
+
+Gabriel pointed out that the Allowable expenses card showed each merchant and adjustment as a long bordered sentence. The source, calculation, and amount claimed had no shared alignment, so a user had to read every line to find partial and zero claims. The explanation builder now supplies these as structured fields, and the card uses a shadcn table on desktop with stacked rows on narrow screens. The underlying expense totals and PDF figures are unchanged; focused tests cover the structured values and the table, and the affected live return was inspected at desktop and phone widths.

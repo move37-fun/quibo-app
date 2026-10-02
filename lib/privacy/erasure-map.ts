@@ -143,6 +143,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "THE FULL PARSED TRANSACTION SET: the most sensitive derived data we hold, and completely untouched by a lead delete.",
   },
   {
+    name: "ai_review_labels",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Verified corrections can repeat transcribed financial values and source locations; lead deletion does not reach these append-only annotations.",
+  },
+  {
     name: "parsed_cis_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",
@@ -206,6 +213,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Snapshotted return figures. Append-only, so erasure needs the trigger bypassed or the policy revisited. This is a design decision, not a detail.",
   },
   {
+    name: "prepared_return_artifacts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Metadata for short-lived filled PDFs. The private Storage object needs a separate removal call.",
+  },
+  {
     name: "tr2_refusals",
     kind: "table",
     linkedBy: "lead_id (no FK)",
@@ -227,6 +241,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     linkedBy: "object path prefix {lead_id}/",
     disposition: "explicit",
     why: "As above: the subbie's actual bank statements.",
+  },
+  {
+    name: "prepared-returns",
+    kind: "storage",
+    linkedBy: "object path prefix {lead_id}/",
+    disposition: "explicit",
+    why: "Filled return PDFs contain UTR, NINO, address and optional repayment bank details. Expiry cleanup and erasure must remove the Storage object itself.",
   },
 
   // ---- Must be retained --------------------------------------------------

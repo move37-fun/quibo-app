@@ -61,6 +61,7 @@ const authState = vi.hoisted(() => ({
    * the lead it RESOLVED rather than one the body carried.
    */
   authorizedForLeadId: null as string | null,
+  preparedArtifactId: null as string | null,
 }));
 vi.mock("@/lib/admin/session", () => ({
   getCurrentProfile: async () =>
@@ -72,6 +73,9 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 }));
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
+    authorizationStatus: async () =>
+      authState.authorised ? "present" : "absent",
+    latestPreparedArtifactId: async () => authState.preparedArtifactId,
     latestForLead: async (leadId: string) =>
       // Keyed, so a test can prove the TOKEN branch read the lead the token
       // resolved to rather than a lead id the body happened to carry.
@@ -80,6 +84,21 @@ vi.mock("@/lib/recompute/authorization-store", () => ({
         ? authState.authorised
         : null,
   }),
+}));
+const artifactStore = vi.hoisted(() => ({
+  stage: vi.fn(async () => "artifact-1"),
+  markReady: vi.fn(async () => true),
+  latestReady: vi.fn(async () => null),
+  readyById: vi.fn(
+    async (): Promise<{
+      id: string;
+      leadId: string;
+      bytes: Uint8Array;
+    } | null> => null,
+  ),
+}));
+vi.mock("@/lib/filing/prepared-artifact-store", () => ({
+  getPreparedArtifactStore: () => artifactStore,
 }));
 const entitlementState = vi.hoisted(() => ({ kind: "ready" }));
 vi.mock("@/lib/billing/return-entitlement", () => ({
@@ -106,6 +125,7 @@ const liveFigure = vi.hoisted(() =>
         capitalAllowances: [],
       },
     },
+    scopedAnswers: [],
   })),
 );
 vi.mock("@/lib/recompute/load-case-figure", () => ({
@@ -943,6 +963,7 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     authState.caseIds = [];
     authState.authorised = null;
     authState.authorizedForLeadId = null;
+    authState.preparedArtifactId = null;
     tokenState.leads = new Map();
   });
 
@@ -1301,7 +1322,17 @@ describe("POST /api/prepared-return — the token figure source", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    expect(await response.json()).toEqual({
+      ok: true,
+      artifactId: "artifact-1",
+      figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(artifactStore.stage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadId: TOKEN_LEAD,
+        bytes: expect.any(Uint8Array),
+      }),
+    );
     expect(liveFigure).toHaveBeenCalledWith({
       kind: "lead",
       leadId: TOKEN_LEAD,
@@ -1328,6 +1359,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
   afterEach(() => {
     authState.authorised = null;
     authState.authorizedForLeadId = null;
+    authState.preparedArtifactId = null;
     tokenState.leads = new Map();
   });
 
@@ -1348,6 +1380,34 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(boxes["20"]).toBe("7250");
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
+  });
+
+  it("releases the exact stored PDF after payment without asking for identity again", async () => {
+    tokenWithAuthorization();
+    authState.preparedArtifactId = "artifact-1";
+    const bytes = new TextEncoder().encode("stored PDF bytes");
+    artifactStore.readyById.mockResolvedValueOnce({
+      id: "artifact-1",
+      leadId: TOKEN_LEAD,
+      bytes,
+    });
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(artifactStore.readyById).toHaveBeenCalledWith(
+      "artifact-1",
+      TOKEN_LEAD,
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    );
   });
 
   // ⛔ THE ATTACK. A link holder must not be able to name somebody else's lead

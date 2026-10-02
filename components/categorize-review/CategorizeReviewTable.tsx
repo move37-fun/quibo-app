@@ -50,6 +50,8 @@ import { cn } from "@/lib/utils";
 export function CategorizeReviewTable({
   review,
   onOverride,
+  onConfirmModel,
+  confirmedModelIds = [],
   onOpenSource,
 }: {
   review: CategorizeReview;
@@ -60,6 +62,12 @@ export function CategorizeReviewTable({
    * proposed, which is what keeps a staff member's judgement off a return.
    */
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
+  onConfirmModel?: (
+    merchantKey: string,
+    modelProposalId: string,
+    value: string,
+  ) => Promise<void>;
+  confirmedModelIds?: readonly string[];
   /**
    * Open the statement a line came from, addressed by its index in the batch's file
    * list. Omit and no source links render.
@@ -220,6 +228,11 @@ export function CategorizeReviewTable({
                   expanded={open.has(group.merchantKey)}
                   onToggle={() => toggle(group.merchantKey)}
                   onOverride={onOverride}
+                  onConfirmModel={onConfirmModel}
+                  modelConfirmed={Boolean(
+                    group.modelProposalId &&
+                      confirmedModelIds.includes(group.modelProposalId),
+                  )}
                   onOpenSource={onOpenSource}
                   columns={onOverride ? 7 : 6}
                 />
@@ -288,6 +301,8 @@ function GroupRows({
   expanded,
   onToggle,
   onOverride,
+  onConfirmModel,
+  modelConfirmed,
   onOpenSource,
   columns,
 }: {
@@ -295,6 +310,12 @@ function GroupRows({
   expanded: boolean;
   onToggle: () => void;
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
+  onConfirmModel?: (
+    merchantKey: string,
+    modelProposalId: string,
+    value: string,
+  ) => Promise<void>;
+  modelConfirmed: boolean;
   /**
    * Open the statement a line came from, addressed by its index in the batch's file
    * list. Omit and no source links render.
@@ -467,6 +488,35 @@ function GroupRows({
                 ))}
               </SelectContent>
             </Select>
+            {modelConfirmed ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                AI answer verified
+              </p>
+            ) : null}
+            {onConfirmModel &&
+            !modelConfirmed &&
+            group.provenance.kind === "model" &&
+            group.modelProposalId &&
+            group.modelStatus &&
+            group.modelStatus.kind !== "never_allowable" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() =>
+                  void onConfirmModel(
+                    group.merchantKey,
+                    group.modelProposalId as string,
+                    group.modelStatus?.kind === "proposed"
+                      ? group.modelStatus.category
+                      : (group.modelStatus?.kind ?? ""),
+                  )
+                }
+              >
+                Confirm AI answer
+              </Button>
+            ) : null}
             {group.status.kind === "never_allowable" ? (
               // ⚠️ THE CONTROL IS OFFERED HERE, and the caption says what for. The
               // deny list is Aaron's and is not in question; what an override corrects
