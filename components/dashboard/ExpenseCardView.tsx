@@ -41,7 +41,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -83,6 +82,7 @@ import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
   type CardField,
+  type ChoiceOption,
   type ExpenseCard,
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
@@ -682,6 +682,7 @@ function ChoiceControl({
   onSave,
   onSavePair,
   onSelectSomeWork,
+  disabled = false,
 }: {
   id: string;
   card: ExpenseCard;
@@ -698,6 +699,7 @@ function ChoiceControl({
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   onSelectSomeWork?: (rawValue: string) => void;
+  disabled?: boolean;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
@@ -707,6 +709,7 @@ function ChoiceControl({
   const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {
+    if (disabled) return;
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
     if (
@@ -730,6 +733,31 @@ function ChoiceControl({
     onSave(draft);
   }
 
+  const renderOption = (option: ChoiceOption) => {
+    const optionId = `${id}-${option.value}`;
+    return (
+      <Field
+        key={option.value}
+        orientation="horizontal"
+        data-disabled={disabled || undefined}
+        className="w-auto"
+      >
+        <RadioGroupItem
+          id={optionId}
+          value={option.value}
+          aria-label={option.label}
+          disabled={disabled}
+        />
+        <FieldLabel
+          htmlFor={optionId}
+          className={disabled ? "font-normal" : "leading-none"}
+        >
+          {option.label}
+        </FieldLabel>
+      </Field>
+    );
+  };
+
   // A `<div role="radiogroup">` isn't a labelable element the way a
   // `<select>` was, so `FieldRow`'s `<label htmlFor>` can't reach it —
   // `aria-label` carries the accessible name instead (same reasoning as
@@ -744,15 +772,7 @@ function ChoiceControl({
         value={current === "" ? null : current}
         onValueChange={handleSelect}
       >
-        {options.map((o) => {
-          const optionId = `${id}-${o.value}`;
-          return (
-            <div key={o.value} className="flex items-center gap-2">
-              <RadioGroupItem id={optionId} value={o.value} />
-              <Label htmlFor={optionId}>{o.label}</Label>
-            </div>
-          );
-        })}
+        {options.map(renderOption)}
       </RadioGroup>
     );
   }
@@ -765,15 +785,7 @@ function ChoiceControl({
       onValueChange={handleSelect}
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >
-      {options.map((o) => {
-        const optionId = `${id}-${o.value}`;
-        return (
-          <div key={o.value} className="flex items-center gap-2">
-            <RadioGroupItem id={optionId} value={o.value} />
-            <Label htmlFor={optionId}>{o.label}</Label>
-          </div>
-        );
-      })}
+      {options.map(renderOption)}
     </RadioGroup>
   );
 }
@@ -1973,6 +1985,7 @@ function FieldRow({
   onSave,
   onSavePair,
   onSelectSomeWork,
+  disabled = false,
 }: {
   card: ExpenseCard;
   field: CardField;
@@ -1993,6 +2006,7 @@ function FieldRow({
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   onSelectSomeWork?: (rawValue: string) => void;
+  disabled?: boolean;
 }) {
   const id = `${card.id}-${field.id}`;
 
@@ -2011,6 +2025,7 @@ function FieldRow({
           onSave={onSave}
           onSavePair={onSavePair}
           onSelectSomeWork={onSelectSomeWork}
+          disabled={disabled}
         />
       );
       break;
@@ -2450,8 +2465,9 @@ export function ExpenseCardView({
   const vehicleMerchantReview =
     compact &&
     card.presentationCategory === "vehicle" &&
-    card.title === "Van costs" &&
     card.groups.length > 0;
+  const vehicleMerchantBlocked =
+    vehicleMerchantReview && card.exclusionReason === "claimed_elsewhere";
   const cardReviewGroup = reviewGroupForCard(card);
   const [selectedCategory, setSelectedCategory] =
     useState<ReviewCostGroupId>(cardReviewGroup);
@@ -2463,6 +2479,7 @@ export function ExpenseCardView({
     draft: AnswerDraft,
     selected: ReviewCostGroupId,
   ) => {
+    if (vehicleMerchantBlocked && selected === "van") return;
     if (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
       return onSave(draft);
     const merchantKey = keyFromQuestionId(draft.questionId);
@@ -2615,6 +2632,9 @@ export function ExpenseCardView({
             : saveWithCategory
         }
         onSavePair={savePairWithCategory}
+        disabled={
+          vehicleMerchantBlocked && field.id.startsWith("motor_confirm:")
+        }
         onSelectSomeWork={
           compact && canChangeMerchantCategory && field.control === "choice"
             ? (rawValue) => {
@@ -2756,11 +2776,15 @@ export function ExpenseCardView({
   );
   // A vehicle card combines several merchant groups, so pair each group's
   // own confirmation field with its payment table inside one review surface.
-  const sharedAnswerFields = vehicleMerchantReview
-    ? answerFields.filter(
-        (_, index) => !visible[index].id.startsWith("motor_confirm:"),
-      )
-    : answerFields;
+  const sharedAnswerFields =
+    vehicleMerchantReview ||
+    (!compact &&
+      card.presentationCategory === "vehicle" &&
+      card.exclusionReason === "claimed_elsewhere")
+      ? answerFields.filter(
+          (_, index) => !visible[index].id.startsWith("motor_confirm:"),
+        )
+      : answerFields;
   const merchantName =
     card.merchants.length === 1 ? card.merchants[0] : card.title;
 
@@ -2806,7 +2830,19 @@ export function ExpenseCardView({
         {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
-        {exclusionOnlyCopy(card) !== null ? (
+        {vehicleMerchantBlocked ? (
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon />
+            <AlertTitle>
+              These payments are not included as van costs
+            </AlertTitle>
+            <AlertDescription>
+              {card.noVanAnswer
+                ? "You told us you did not use a van for work. You can inspect these payments and move a merchant to another category if we classified it incorrectly."
+                : "Your earlier vehicle answer means these payments cannot be added as van running costs. You can inspect them and move a merchant to another category if we classified it incorrectly."}
+            </AlertDescription>
+          </Alert>
+        ) : exclusionOnlyCopy(card) !== null ? (
           <p className="text-sm text-muted-foreground">
             {exclusionOnlyCopy(card)}
           </p>
@@ -2977,12 +3013,13 @@ export function ExpenseCardView({
               const fieldIndex = visible.findIndex(
                 (field) => field.id === `motor_confirm:${group.merchantKey}`,
               );
+              const chosenCategory = vanCategories.get(group.merchantKey);
               return (
                 <section
                   key={group.merchantKey}
                   data-slot="vehicle-merchant-section"
                   data-merchant-key={group.merchantKey}
-                  aria-label={`${group.exampleDescription} van costs`}
+                  aria-label={`${group.exampleDescription} vehicle costs`}
                   className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
                 >
                   <div className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -3011,7 +3048,7 @@ export function ExpenseCardView({
                         Category
                       </FieldLabel>
                       <Select
-                        value={vanCategories.get(group.merchantKey) ?? "van"}
+                        value={chosenCategory ?? "van"}
                         items={REVIEW_COST_GROUPS.map((category) => ({
                           value: category.id,
                           label: category.label,
@@ -3022,6 +3059,7 @@ export function ExpenseCardView({
                           setVanCategories((previous) =>
                             new Map(previous).set(group.merchantKey, category),
                           );
+                          if (vehicleMerchantBlocked) return;
                           const field = visible[fieldIndex];
                           const saved = field.answer;
                           const local = values.get(field.id);
@@ -3057,9 +3095,36 @@ export function ExpenseCardView({
                           ))}
                         </SelectContent>
                       </Select>
-                      {vanCategories.get(group.merchantKey) !== undefined &&
-                      vanCategories.get(group.merchantKey) !== "van" &&
-                      visible[fieldIndex].answer === null ? (
+                      {vehicleMerchantBlocked &&
+                      chosenCategory !== undefined &&
+                      chosenCategory !== "van" &&
+                      visible[fieldIndex].questionId ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="self-start"
+                          onClick={() => {
+                            const questionId = visible[fieldIndex].questionId;
+                            if (!questionId) return;
+                            saveVanMerchantCategory(
+                              confirmAnswerDraft(card, questionId, "yes"),
+                              chosenCategory,
+                            );
+                          }}
+                        >
+                          Move {group.exampleDescription} to{" "}
+                          {
+                            REVIEW_COST_GROUPS.find(
+                              (category) => category.id === chosenCategory,
+                            )?.label
+                          }
+                        </Button>
+                      ) : null}
+                      {chosenCategory !== undefined &&
+                      chosenCategory !== "van" &&
+                      visible[fieldIndex].answer === null &&
+                      !vehicleMerchantBlocked ? (
                         <p
                           className="text-muted-foreground text-xs"
                           role="status"

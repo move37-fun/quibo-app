@@ -185,6 +185,28 @@ describe("applyAnswers", () => {
     expect(applied.confirmed).toHaveLength(0);
   });
 
+  it("keeps motor spend out after a no-vehicle answer while allowing an explicit category correction", () => {
+    const answer = {
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+    } as const;
+    const motorClaim = applyAnswers(
+      [motor],
+      [rosterAnswer(), { ...answer, category: "motor_and_fuel" }],
+    );
+    expect(motorClaim.confirmed).toHaveLength(0);
+    expect(motorClaim.excluded).toHaveLength(1);
+
+    const corrected = applyAnswers(
+      [motor],
+      [rosterAnswer(), { ...answer, category: "materials" }],
+    );
+    expect(corrected.confirmed).toHaveLength(1);
+    expect(corrected.confirmed[0]?.category).toBe("materials");
+    expect(corrected.confirmed[0]?.claimablePence).toBe(10_000);
+  });
+
   it("reduces a claim by the private-use percentage the customer gave", () => {
     const phone = proposal(
       "vodafone",

@@ -822,6 +822,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     dispositions,
   );
   const byId = new Map(answers.map((a) => [a.questionId, a]));
+  const vehicleRoster = byId.get(questionId("vehicle_roster"));
+  const noVanAnswer =
+    vehicleRoster?.kind === "vehicle_roster" &&
+    vehicleRoster.vehicles.length === 0;
 
   const cards: ExpenseCard[] = [];
   // Accumulated below, in proposal order, as the loop decides each group's
@@ -1253,7 +1257,6 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     });
     const groupConfirmFields: CardField[] = proposals.flatMap((proposal) => {
       if (
-        vehicleExclusionReason === "claimed_elsewhere" ||
         proposal.outcome.kind !== "proposed" ||
         !groups.some(
           (group) => group.merchantKey === proposal.group.merchantKey,
@@ -1271,7 +1274,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           questionId: id,
           label: `Were any ${proposal.group.exampleDescription} payments for your van?`,
           control: "choice" as const,
-          help: "Select each work payment below. Any payment you leave unticked stays out of your claim.",
+          help:
+            vehicleExclusionReason === "claimed_elsewhere"
+              ? "Your earlier vehicle answer prevents a van-cost claim here. Use Category if we placed this merchant incorrectly."
+              : "Select each work payment below. Any payment you leave unticked stays out of your claim.",
           when: null,
           options: [
             { value: "yes", label: "Van" },
@@ -1303,6 +1309,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: total,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
+      noVanAnswer,
       // Routinely true here, and it was never visible before: this card holds
       // a vehicle's work-use percentage and its finance type, while
       // `motor_method`, `vehicle_attribution`, `missing_vehicle_costs` and

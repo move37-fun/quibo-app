@@ -35,6 +35,8 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Disabling a Base UI RadioGroup without styling its adjacent labels** — the radio receives `aria-disabled`, but a separate `Label` keeps its normal text color and can look actionable. **Do instead:** use shadcn's `Field orientation="horizontal" data-disabled`, `RadioGroupItem disabled`, and `FieldLabel` for each option; verify the DOM state and rendered label opacity in a browser.
+
 - **Letting an aggregated Van card keep one payment disclosure for all merchants** — the inner merchant cards then share a single “View 25 payments” control, while only the first editable payment table shows the selection instruction and no merchant shows its own counted total. **Do instead:** give each merchant a separate disclosure, show the instruction at that disclosure's table, and derive its counted figure from that merchant's confirmed claims. Reuse the ordinary merchant amount layout and disclosure trigger. Keep a small gap between each trigger and its open panel's divider; padding inside the panel does not create that gap.
 
 - **Treating Van costs' inner merchant cards as visual wrappers only** — the vehicle card aggregates several merchants, so the ordinary one-merchant Category selector never renders for them. A mislabeled fuel or garage merchant then has no route to its correct cost group. **Do instead:** keep a Category selector keyed to each merchant's confirmation alongside its Van/Other answer and payment table; a correction must save that merchant's category without changing its neighbors.
