@@ -35,9 +35,11 @@ import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { PreparePane } from "@/lib/calculator/steps";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
@@ -137,6 +139,14 @@ function ReturnPreview({
         Every page is stamped while this is a preview. Nothing has been signed
         and nothing has been posted.
       </p>
+      {preview.kind === "ready" && (
+        <a
+          href="#calculation-explanation"
+          className="mt-3 inline-block text-sm font-medium underline underline-offset-4"
+        >
+          See how your answers became the figures in this PDF
+        </a>
+      )}
 
       {preview.kind === "loading" && (
         <p
@@ -250,6 +260,7 @@ export function ReturnCloseBody({
   region,
   businessDescription,
   ledgerRows = [],
+  calculationRows,
   initialPaymentState = "card_required",
 }: {
   token: string;
@@ -294,6 +305,8 @@ export function ReturnCloseBody({
   region: TaxRegion;
   businessDescription: string;
   ledgerRows?: readonly LedgerRow[];
+  /** Server-built explanation of the exact figure sent to PDF preparation. */
+  calculationRows: readonly FormCalculationRow[];
   initialPaymentState?:
     | "ready"
     | "card_required"
@@ -375,6 +388,9 @@ export function ReturnCloseBody({
   return (
     <div className="flex flex-col gap-6">
       <ReturnPreview preview={preview} token={token} />
+      {preview.kind === "ready" && (
+        <ReturnCalculationExplanation rows={calculationRows} />
+      )}
 
       {canClose && (
         <>

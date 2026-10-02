@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { RecomputeResult } from "@/lib/recompute/types";
@@ -84,7 +85,33 @@ vi.mock("@/components/billing/CardMandateForm", () => ({
 
 import { ReturnCloseBody } from "./ReturnCloseBody";
 
-const RESULT = { overpaidPence: 250_000 } as RecomputeResult;
+const RESULT = {
+  overpaidPence: 250_000,
+  taxDuePence: 350_000,
+  boxes: {
+    box9: 30_000,
+    box10: null,
+    box20: 5_000,
+    box21: 25_000,
+    box24_1: null,
+    box25: null,
+    box28: 25_000,
+    box31: 25_000,
+    box38: 6_000,
+  },
+  expenses: {
+    confirmedClaimsPence: 500_000,
+    manualCostsPence: 0,
+    manualCosts: [],
+    missingVehiclePence: 0,
+    vanPurchasePence: 0,
+    mileagePence: 0,
+    useOfHomePence: 0,
+    totalPence: 500_000,
+    withheld: [],
+  },
+  capitalAllowances: [],
+} as unknown as RecomputeResult;
 const APPLIED = {
   confirmed: [],
   excluded: [],
@@ -117,6 +144,11 @@ function renderBody(
       taxYear="2025/26"
       region="rest_of_uk"
       businessDescription="Construction"
+      calculationRows={formCalculationExplanation(
+        RESULT,
+        "rest_of_uk",
+        "2025/26",
+      )}
       {...overrides}
     />,
   );
@@ -150,6 +182,25 @@ it("fetches the preview with a token in the POST body, never the URL", async () 
   expect(JSON.parse(String(init.body))).toEqual({
     ownership: { kind: "token", token: "tok_live" },
   });
+});
+
+it("explains the route from confirmed figures to PDF boxes beside the preview", async () => {
+  renderBody();
+  expect(
+    await screen.findByText("How your figures were calculated"),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", {
+        name: "See how your answers became the figures in this PDF",
+      })
+      .getAttribute("href"),
+  ).toBe("#calculation-explanation");
+  expect(screen.getByText("SA103S box 20")).toBeTruthy();
+  expect(screen.getByText(/£30,000 \+ £0 − £5,000 = £25,000/)).toBeTruthy();
+  expect(
+    screen.getAllByText(/calculation appendix; no SA103S money box/),
+  ).toHaveLength(2);
 });
 
 it("stops payment and explains an unsupported preview", async () => {
