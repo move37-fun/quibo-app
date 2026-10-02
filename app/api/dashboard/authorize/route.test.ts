@@ -372,8 +372,11 @@ function post(body: unknown): Request {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(
-      payload.ownership &&
-        (payload.ownership as { kind?: string }).kind === "token"
+      (payload.ownership &&
+        ["token", "session"].includes(
+          (payload.ownership as { kind?: string }).kind ?? "",
+        )) ||
+        typeof payload.leadId === "string"
         ? { filingDetails: { personal: { fullName: "Test" } }, ...payload }
         : body,
     ),
@@ -447,6 +450,23 @@ beforeEach(() => {
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
   sessionGate.calls = 0;
+});
+
+it("requires filing details and a prepared PDF for a signed-in case before authorisation", async () => {
+  const missing = await POST(
+    new Request("http://localhost/api/dashboard/authorize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "session", leadId: "lead-1" },
+      }),
+    }),
+  );
+  expect(missing.status).toBe(409);
+  await expect(missing.json()).resolves.toMatchObject({
+    error: "filing_details_required",
+  });
+  expect(saveAuthorization).not.toHaveBeenCalled();
 });
 
 describe("POST /api/dashboard/authorize — one authorisation per lead", () => {

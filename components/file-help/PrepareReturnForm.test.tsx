@@ -122,6 +122,7 @@ async function fillAndSubmit(
   props?: Partial<ComponentProps<typeof PrepareReturnForm>>,
 ) {
   const view = renderForm(props);
+  await screen.findByText("Full name", { selector: "label" });
 
   for (const [label, value] of [
     ["Full name", "Dave Smith"],
@@ -199,11 +200,16 @@ it("preflights all filing details before offering the paid return", async () => 
   fireEvent.click(
     screen.getByRole("button", { name: /these details are correct/i }),
   );
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls[0]?.[0]).toBe(
-    "/api/prepared-return?format=preflight",
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  const preflightCall = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/prepared-return?format=preflight",
   );
-  const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(preflightCall?.[0]).toBe("/api/prepared-return?format=preflight");
+  const body = JSON.parse(String(preflightCall?.[1]?.body));
   expect(body.personal.supplementaryPages.selfEmployment).toBe(true);
   expect(body.personal.supplementaryPages.ukProperty).toBe(false);
   expect(onPreflight).toHaveBeenCalledWith(
@@ -238,6 +244,59 @@ it("moves focus and scrolls to the details review after preparation", async () =
     behavior: "smooth",
     block: "start",
   });
+});
+
+it("restores the prepared details review after a reload without another preflight", async () => {
+  let savedValues: Record<string, string> | null = null;
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "/api/filing-draft") {
+      const body = JSON.parse(String(init.body));
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          draft:
+            body.action === "load" && savedValues
+              ? { values: savedValues, reviewed: true }
+              : null,
+        }),
+      };
+    }
+    if (url === "/api/prepared-return?format=preflight") {
+      savedValues = JSON.parse(String(init.body)).draftValues;
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const props = {
+    ownership: { kind: "session" as const, leadId: "lead-1" },
+    preflightOnly: true,
+  };
+  const first = await fillAndSubmit(props);
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  first.unmount();
+
+  const onPreflight = vi.fn();
+  renderForm({ ...props, onPreflight });
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  expect(screen.getByText("Dave Smith")).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  fireEvent.click(
+    screen.getByRole("button", { name: /these details are correct/i }),
+  );
+  expect(onPreflight).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownership: { kind: "session", leadId: "lead-1" },
+    }),
+  );
 });
 
 describe("PrepareReturnForm — the nine TR2 questions", () => {
@@ -562,6 +621,8 @@ describe("PrepareReturnForm — the finished return", () => {
   it("automatically requests the paid boxes and PDF after preflight and payment", async () => {
     const fetchMock = vi
       .fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true, draft: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
       .mockResolvedValueOnce(jsonResponse({ ok: true }))
       .mockResolvedValueOnce(preparedResponse())
       .mockResolvedValueOnce(pdfResponse());
@@ -577,8 +638,10 @@ describe("PrepareReturnForm — the finished return", () => {
     );
 
     view.rerender(<PaneHost {...props} preflightOnly={false} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/filing-draft",
+      "/api/filing-draft",
       "/api/prepared-return?format=preflight",
       "/api/prepared-return?format=boxes",
       "/api/prepared-return?format=pdf",

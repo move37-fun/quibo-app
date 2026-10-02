@@ -10,7 +10,7 @@
  *
  * ⛔ DELIBERATELY THIN. Everything about deciding WHO may authorise, WHAT the
  * figure is, WHETHER a card is needed and HOW FAR this case has already got
- * happens on the server, in `app/upload/[token]/return/page.tsx`, and arrives
+ * happens on the server, in the token or dashboard return page, and arrives
  * here as plain data. Both stage facts are read from `return_authorizations` and
  * `return_declarations` on every load, so a reload lands on the same stage; this
  * component's own state only ever moves them forward within one visit.
@@ -48,6 +48,7 @@ import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
  * What the preview fetch has got to.
@@ -66,7 +67,7 @@ type PreviewState =
   | { kind: "failed" };
 
 function ReturnOffer({
-  token,
+  ownership,
   paymentRequired,
   feePence,
   paymentState,
@@ -74,7 +75,7 @@ function ReturnOffer({
   declared,
   onDeclared,
 }: {
-  token: string;
+  ownership: CaseOwnership;
   paymentRequired: boolean;
   feePence: number | null;
   paymentState:
@@ -148,8 +149,10 @@ function ReturnOffer({
             heading="Confirm your declaration"
             intro="Confirm all four statements to continue."
             ctaLabel="Continue to filing details"
-            ownership={{ kind: "token", token }}
-            source="upload_token_return"
+            ownership={ownership}
+            source={
+              ownership.kind === "token" ? "upload_token_return" : "dashboard"
+            }
             onConfirmed={onDeclared}
             framed={false}
           />
@@ -170,8 +173,11 @@ function ReturnOffer({
  * ⚠️ REVOKED ON UNMOUNT. An object URL pins the whole PDF in memory for the life
  * of the document, and this page is one a subbie moves back and forth on.
  */
-function useReturnPreview(token: string): PreviewState {
+function useReturnPreview(ownership: CaseOwnership): PreviewState {
   const [state, setState] = useState<PreviewState>({ kind: "loading" });
+  const ownershipKind = ownership.kind;
+  const ownershipKey =
+    ownership.kind === "token" ? ownership.token : ownership.leadId;
 
   useEffect(() => {
     let canceled = false;
@@ -185,7 +191,12 @@ function useReturnPreview(token: string): PreviewState {
           // The shared ownership discriminant, exactly as every other
           // token-capable route takes it. No lead id: there is nothing here for
           // a caller to assert.
-          body: JSON.stringify({ ownership: { kind: "token", token } }),
+          body: JSON.stringify({
+            ownership:
+              ownershipKind === "token"
+                ? { kind: "token", token: ownershipKey }
+                : { kind: "session", leadId: ownershipKey },
+          }),
         });
         if (!res.ok) {
           if (!canceled) {
@@ -216,7 +227,7 @@ function useReturnPreview(token: string): PreviewState {
       canceled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [token]);
+  }, [ownershipKey, ownershipKind]);
 
   return state;
 }
@@ -230,10 +241,10 @@ function useReturnPreview(token: string): PreviewState {
  */
 function ReturnPreview({
   preview,
-  token,
+  reviewHref,
 }: {
   preview: PreviewState;
-  token: string;
+  reviewHref: string;
 }) {
   return (
     <Card
@@ -292,10 +303,7 @@ function ReturnPreview({
           {(preview.reason === "questions_outstanding" ||
             preview.reason === "turnover_declared" ||
             preview.reason === "return_incomplete") && (
-            <a
-              href={`/upload/${encodeURIComponent(token)}/questions`}
-              className="mt-2 inline-block underline"
-            >
+            <a href={reviewHref} className="mt-2 inline-block underline">
               Review your answers
             </a>
           )}
@@ -355,6 +363,8 @@ function ReturnPreview({
  */
 export function ReturnCloseBody({
   token,
+  ownership,
+  reviewHref,
   result,
   applied,
   flags,
@@ -371,7 +381,9 @@ export function ReturnCloseBody({
   calculationRows,
   initialPaymentState = "card_required",
 }: {
-  token: string;
+  token?: string;
+  ownership?: CaseOwnership;
+  reviewHref?: string;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
@@ -423,7 +435,14 @@ export function ReturnCloseBody({
     | "payment_failed"
     | "payment_pending";
 }) {
-  const preview = useReturnPreview(token);
+  const caseOwnership: CaseOwnership = ownership ?? {
+    kind: "token",
+    token: token ?? "",
+  };
+  const questionsHref =
+    reviewHref ??
+    (token ? `/upload/${encodeURIComponent(token)}/questions` : "/dashboard");
+  const preview = useReturnPreview(caseOwnership);
   /**
    * The two facts that decide the stage, each seeded from the server and only
    * ever moved forward by this session's own success.
@@ -475,7 +494,11 @@ export function ReturnCloseBody({
       const response = await fetch("/api/billing/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(
+          caseOwnership.kind === "token"
+            ? { token: caseOwnership.token }
+            : { ownership: caseOwnership },
+        ),
       });
       const body = (await response.json()) as {
         charge?: string;
@@ -533,7 +556,7 @@ export function ReturnCloseBody({
     <div className="flex flex-col gap-6">
       {canClose && (
         <ReturnOffer
-          token={token}
+          ownership={caseOwnership}
           paymentRequired={paymentRequired}
           feePence={amountToPayPence}
           paymentState={paymentState}
@@ -547,7 +570,7 @@ export function ReturnCloseBody({
           }}
         />
       )}
-      <ReturnPreview preview={preview} token={token} />
+      <ReturnPreview preview={preview} reviewHref={questionsHref} />
       {preview.kind === "ready" && (
         <ReturnCalculationExplanation rows={calculationRows} />
       )}
@@ -561,7 +584,7 @@ export function ReturnCloseBody({
           {declared && (
             <PrepareReturnForm
               figures={figures}
-              ownership={{ kind: "token", token }}
+              ownership={caseOwnership}
               taxYear={taxYear}
               region={region}
               businessDescription={businessDescription}
@@ -571,11 +594,7 @@ export function ReturnCloseBody({
               preflightOnly={!paid}
               onPreflight={setFilingDetails}
               autoDownloadWhenReady
-              onBack={() =>
-                window.location.assign(
-                  `/upload/${encodeURIComponent(token)}/questions`,
-                )
-              }
+              onBack={() => window.location.assign(questionsHref)}
             />
           )}
 
@@ -589,14 +608,14 @@ export function ReturnCloseBody({
               <AuthorizationFlow
                 // The token is the whole proof. The route resolves the lead from it
                 // server-side, so nothing here names a case.
-                ownership={{ kind: "token", token }}
+                ownership={caseOwnership}
                 result={result}
                 applied={applied}
                 flags={flags}
                 ledgerRows={ledgerRows}
                 ledgerEditable={false}
                 payToDownload
-                reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
+                reviewHref={`${questionsHref}#expense-review`}
                 needsCard={needsCard}
                 alreadyAuthorized={alreadyAuthorized}
                 // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
@@ -645,7 +664,7 @@ export function ReturnCloseBody({
               {paymentState === "payment_failed" ? (
                 retryFeePence === null ? (
                   <CardMandateForm
-                    ownership={{ kind: "token", token }}
+                    ownership={caseOwnership}
                     claimPence={result.overpaidPence}
                     onSaved={(_paymentId, amountPence) => {
                       setRetryError(null);

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CaseDocuments } from "@/components/dashboard/CaseDocuments";
+import { DashboardDocumentsUpload } from "@/components/dashboard/DashboardDocumentsUpload";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { DocumentUploadCard } from "@/components/upload/DocumentUploadCard";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -75,8 +75,8 @@ export default async function DocumentsPage({
           </AlertDescription>
         </Alert>
       ) : (
-        <DocumentUploadCard
-          ownership={{ kind: "session", leadId }}
+        <DashboardDocumentsUpload
+          leadId={leadId}
           bankStatementsReceived={documents.statements.length > 0}
           cisStatementsReceived={documents.cis.length > 0}
         />

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ enabled: true, taxonomy: true }));
@@ -7,6 +7,7 @@ const cases = vi.hoisted(() => vi.fn());
 const loadDocuments = vi.hoisted(() => vi.fn());
 const loadArtifacts = vi.hoisted(() => vi.fn());
 const authorization = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("@/config/customer-dashboard", () => ({
   get CUSTOMER_DASHBOARD_ENABLED() {
@@ -47,8 +48,19 @@ vi.mock("@/components/dashboard/CaseDocuments", () => ({
   ),
 }));
 vi.mock("@/components/upload/DocumentUploadCard", () => ({
-  DocumentUploadCard: ({ ownership }: { ownership: { leadId: string } }) => (
-    <p>Upload for {ownership.leadId}</p>
+  DocumentUploadCard: ({
+    ownership,
+    onSubmitted,
+  }: {
+    ownership: { leadId: string };
+    onSubmitted: () => void;
+  }) => (
+    <div>
+      Upload for {ownership.leadId}
+      <button type="button" onClick={onSubmitted}>
+        Simulate upload
+      </button>
+    </div>
   ),
 }));
 vi.mock("@/lib/events/station-visit", () => ({
@@ -61,6 +73,7 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   },
+  useRouter: () => ({ refresh }),
 }));
 
 import DocumentsPage from "./page";
@@ -81,6 +94,7 @@ beforeEach(() => {
     declarationCount: 0,
   });
   authorization.mockReset().mockResolvedValue(null);
+  refresh.mockClear();
 });
 
 describe("dashboard Documents step", () => {
@@ -96,6 +110,8 @@ describe("dashboard Documents step", () => {
       screen.getByText("Documents for mine; removal enabled"),
     ).toBeTruthy();
     expect(screen.getByText("Upload for mine")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Simulate upload" }));
+    expect(refresh).toHaveBeenCalledOnce();
     expect(
       screen.getByRole("link", { name: /questions/i }).getAttribute("href"),
     ).toBe("/dashboard/questions?case=mine");

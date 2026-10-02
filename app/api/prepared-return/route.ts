@@ -56,11 +56,13 @@ import {
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { calculationReportLines } from "@/lib/filing/calculation-report";
+import { getFilingDraftStore } from "@/lib/filing/filing-draft-store";
+import { parseFilingDraftValues } from "@/lib/filing/filing-draft-values";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
@@ -80,13 +82,16 @@ import {
   unsupportedSupplementaryPages,
   unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
+import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
 } from "@/lib/recompute/authorization-store";
-import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
+import {
+  type CaseFigureSubject,
+  loadCaseFigure,
+} from "@/lib/recompute/load-case-figure";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -205,6 +210,16 @@ export async function POST(request: Request) {
     );
   }
   const format = new URL(request.url).searchParams.get("format");
+  const draftValues =
+    body.draftValues === undefined
+      ? null
+      : parseFilingDraftValues(body.draftValues);
+  if (body.draftValues !== undefined && !draftValues) {
+    return NextResponse.json(
+      { ok: false, error: "Invalid filing details." },
+      { status: 400 },
+    );
+  }
 
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
@@ -256,6 +271,7 @@ export async function POST(request: Request) {
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
   let hadAuthorizationBeforePreflight = false;
+  let preflightSubject: CaseFigureSubject | null = null;
   if (ownership) {
     /** Narrowed to a real lead by every branch of the exhaustive switch below. */
     let resolvedLeadId: string;
@@ -265,19 +281,29 @@ export async function POST(request: Request) {
         // session's own lookup rather than trusted — the same discipline as
         // /dashboard's `?case=` re-check. findAdoptableCases has no session of
         // its own and trusts its caller to have verified the address, which
-        // getCurrentProfile has. 404 rather than 403 on a case they don't own,
+        // the customer API gate has. 404 on a case they don't own,
         // so the response does not confirm that the lead exists.
-        const profile = await getCurrentProfile();
+        const gate = await requireCustomerApiSession();
+        if (gate.status === "mfa-required") return gate.response;
+        const profile = gate.status === "ok" ? gate.profile : null;
         const cases = profile?.email
           ? await findAdoptableCases(profile.email)
           : [];
-        if (!cases.some((c) => c.leadId === ownership.leadId)) {
+        const matched = cases.find((c) => c.leadId === ownership.leadId);
+        if (!matched || !profile) {
           return NextResponse.json(
             { ok: false, error: "Not found." },
             { status: 404 },
           );
         }
         resolvedLeadId = ownership.leadId;
+        preflightSubject = {
+          kind: "profile",
+          leadId: ownership.leadId,
+          profileId: profile.id,
+          taxYear: matched.taxYear,
+          taxRegion: matched.taxRegion,
+        };
         break;
       }
       case "token": {
@@ -322,6 +348,7 @@ export async function POST(request: Request) {
           );
         }
         resolvedLeadId = resolved;
+        preflightSubject = { kind: "lead", leadId: resolved };
         break;
       }
     }
@@ -335,15 +362,9 @@ export async function POST(request: Request) {
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
     if (format === "preflight") {
-      // The token close asks for all filing details before taking a fee. The
+      // Both close routes ask for all filing details before taking a fee. The
       // figure is computed from the live case before authorisation, or from
       // the immutable authorisation on a paid/failed-payment retry.
-      if (ownership.kind !== "token") {
-        return NextResponse.json(
-          { ok: false, error: "Not found." },
-          { status: 404 },
-        );
-      }
       const authorizationStatus =
         await getAuthorizationStore().authorizationStatus(authorizedLeadId);
       if (authorizationStatus === "unavailable") {
@@ -364,10 +385,9 @@ export async function POST(request: Request) {
       }
       hadAuthorizationBeforePreflight = authorizationStatus === "present";
       if (authorizationStatus === "absent") {
-        const loaded = await loadCaseFigure({
-          kind: "lead",
-          leadId: authorizedLeadId,
-        });
+        if (!preflightSubject)
+          throw new Error("Missing verified preflight subject");
+        const loaded = await loadCaseFigure(preflightSubject);
         if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
           return NextResponse.json(
             {
@@ -390,23 +410,7 @@ export async function POST(request: Request) {
             { status: 409 },
           );
         }
-        const boxes = loaded.figure.result.boxes;
-        authorized = {
-          taxYear: loaded.taxYear,
-          taxRegion: loaded.figure.region,
-          box9: boxes.box9,
-          box10: boxes.box10 ?? 0,
-          box20: boxes.box20,
-          box38: boxes.box38,
-          box25: boxes.box25,
-          box24_1: boxes.box24_1,
-          taxDuePence: loaded.figure.result.taxDuePence,
-          overpaidPence: loaded.figure.result.overpaidPence,
-          answerSummary: loaded.scopedAnswers.map(
-            (answer) =>
-              `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
-          ),
-        };
+        authorized = snapshotFromCaseFigure(loaded);
       }
     } else {
       authorized =
@@ -440,7 +444,7 @@ export async function POST(request: Request) {
     // A paid token holder receives the exact PDF prepared before the charge.
     // The fallback below still lets an older paid case regenerate after the
     // 30-day private-storage retention window by re-entering filing details.
-    if (format === "pdf" && ownership.kind === "token") {
+    if (format === "pdf") {
       const digest = await preparedArtifactDigest(authorized);
       const artifactId =
         await getAuthorizationStore().latestPreparedArtifactId(
@@ -966,7 +970,7 @@ export async function POST(request: Request) {
     otherBusinessIncome: authorized ? authorized.box10 : 0,
   };
 
-  // The generator is pure. Only the token preflight persists its finished PDF;
+  // The generator is pure. Case-owned preflight persists the finished PDF;
   // other formats continue to discard the personal details after the request.
   const prepared = prepareSa103sReturn({ personal, figures });
 
@@ -1018,6 +1022,16 @@ export async function POST(request: Request) {
         ))
       ) {
         throw new Error("Prepared PDF could not be marked ready");
+      }
+      if (
+        draftValues &&
+        !(await getFilingDraftStore().markReviewed(
+          authorizedLeadId,
+          draftValues,
+          figureDigest,
+        ))
+      ) {
+        throw new Error("Filing details could not be saved");
       }
       return NextResponse.json(
         { ok: true, artifactId, figureDigest },

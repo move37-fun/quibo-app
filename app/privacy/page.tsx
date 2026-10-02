@@ -14,6 +14,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import {
+  FILING_DRAFT_RETENTION_DAYS,
   PREPARED_RETURN_PDF_RETENTION_DAYS,
   RETURN_RECORD_RETENTION_PERIOD,
 } from "@/config/retention";
@@ -43,7 +44,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "29 September 2026";
+const LAST_UPDATED = "2 October 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -338,6 +339,12 @@ export default function Privacy() {
             length of time.
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-3 pl-5">
+            <li>
+              <strong>Your filing draft</strong>: we save the identity and
+              optional repayment details you enter for up to{" "}
+              {FILING_DRAFT_RETENTION_DAYS}
+              days so you can resume before payment.
+            </li>
             <li>
               <strong>Your completed PDF</strong>: we store a private copy for
               up to {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can

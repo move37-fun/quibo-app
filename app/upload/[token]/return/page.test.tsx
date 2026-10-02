@@ -241,10 +241,16 @@ beforeEach(() => {
   // `ReturnCloseBody` fetches the preview PDF on mount. jsdom has no
   // `createObjectURL`, so both ends of that are stubbed.
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue({
-    ok: true,
-    blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
-  } as unknown as Response);
+  fetchMock.mockImplementation(async (url: string) =>
+    url === "/api/filing-draft"
+      ? new Response(JSON.stringify({ ok: true, draft: null }), {
+          headers: { "content-type": "application/json" },
+        })
+      : ({
+          ok: true,
+          blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+        } as unknown as Response),
+  );
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("URL", {
     ...URL,

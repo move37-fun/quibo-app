@@ -33,6 +33,7 @@ vi.mock("@/config/customer-dashboard", () => ({
     return flags.customerDashboardEnabled;
   },
 }));
+vi.mock("@/config/paper-post", () => ({ PAPER_POST_FLOW_ENABLED: true }));
 vi.mock("@/config/expense-categories", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/config/expense-categories")>();
@@ -508,7 +509,7 @@ describe("/dashboard/questions", () => {
    * so answering `motor_method` through `LiveQuestionsFlow` has to remove it
    * from `buildQuestions()`'s outstanding set exactly like a card answer does.
    */
-  it("reaches AuthorizationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
+  it("links to Form without charging once the runner's remainder is answered too", async () => {
     listVehicles.mockResolvedValue([
       { id: "veh-1", label: "Van", kind: "van" },
     ]);
@@ -554,6 +555,12 @@ describe("/dashboard/questions", () => {
     expect(
       container.querySelector('[data-slot="authorisation-summary"]'),
     ).not.toBe(null);
+    expect(
+      screen
+        .getByRole("link", { name: "Continue to Form" })
+        .getAttribute("href"),
+    ).toBe("/dashboard/return?case=lead-1");
+    expect(screen.queryByText(/Pay .* and .*see my form/i)).toBeNull();
     // ⚠️ AND THE FORM, below it. This branch used to render the figure, the
     // authorise control and nothing else, so the "Anything else?" card — the
     // accepted route to home working and to a work cost no statement shows

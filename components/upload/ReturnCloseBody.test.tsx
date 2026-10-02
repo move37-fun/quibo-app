@@ -205,6 +205,20 @@ it("fetches the preview with a token in the POST body, never the URL", async () 
   });
 });
 
+it("uses a signed-in case proof and dashboard links on the dashboard Form", async () => {
+  renderBody({
+    token: undefined,
+    ownership: { kind: "session", leadId: "mine" },
+    reviewHref: "/dashboard/questions?case=mine#expense-review",
+  });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  expect(url).toBe("/api/upload/return-preview");
+  expect(JSON.parse(String(init.body))).toEqual({
+    ownership: { kind: "session", leadId: "mine" },
+  });
+});
+
 it("explains the route from confirmed figures to PDF boxes beside the preview", async () => {
   renderBody();
   expect(

@@ -27,11 +27,14 @@
  */
 
 import { NextResponse } from "next/server";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { SA103S_SHORT_FORM_TURNOVER_LIMIT } from "@/config/hmrc-boxes";
 import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import type { TaxRegion } from "@/config/tax-rates";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
@@ -46,8 +49,10 @@ import {
   prepareSa103sReturn,
 } from "@/lib/filing/sa103s-return";
 import { getLeadStore } from "@/lib/leads/store";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { describeAnswer } from "@/lib/live-questions/describe-answer";
+import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
@@ -81,32 +86,41 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  // ⛔ TOKEN PROOF ONLY. `parseCaseOwnership` is the shared discriminant, so the client builds
-  // the same value here as for every other token-capable route — but a `session` claim is
-  // refused rather than served: a signed-in customer's preview is the dashboard's own
-  // prepared-return path, which validates a full identity this one deliberately does not have.
-  // Refused as a malformed body, never as a missing case, so this branch can say nothing about
-  // whether any token exists.
   const ownership = parseCaseOwnership(body.ownership);
-  if (ownership?.kind !== "token") {
+  if (!ownership) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE. `TokenCaseOwnership` carries no
-  // lead id by construction, so there is nothing here for a caller to assert.
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(
-    ownership.token,
-  );
-  if (!leadId) {
-    // Unknown, expired and revoked all land here: `findLeadForUnexpiredToken` already collapses
-    // the three into one null and this keeps that property. Nothing in the response says which.
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  let leadId: string | null;
+  let context: { taxYear: string | null; taxRegion: TaxRegion | null } | null;
+  let owner: ArtefactOwner;
+  if (ownership.kind === "token") {
+    leadId = await getCisDocumentStore().findLeadForUnexpiredToken(
+      ownership.token,
+    );
+    if (!leadId)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    context = await getLeadStore().taxContextFor(leadId);
+    owner = { kind: "lead", leadId };
+  } else {
+    if (!CUSTOMER_DASHBOARD_ENABLED) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    const gate = await requireCustomerApiSession();
+    if (gate.status === "mfa-required") return gate.response;
+    const profile = gate.status === "ok" ? gate.profile : null;
+    if (!profile?.email) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    const cases = await findAdoptableCases(profile.email);
+    const selected = cases.find((entry) => entry.leadId === ownership.leadId);
+    if (!selected)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    leadId = selected.leadId;
+    context = { taxYear: selected.taxYear, taxRegion: selected.taxRegion };
+    owner = { kind: "profile", profileId: profile.id };
   }
 
-  const context = await getLeadStore().taxContextFor(leadId);
-  // A live token whose lead or tax year we cannot read gets the SAME 404, deliberately, and not
-  // a more informative 400: a 400-vs-404 split here would itself tell an attacker probing
-  // tokens that the token was real. Same ruling as the authorise route's token branch.
   if (!context?.taxYear) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
@@ -129,8 +143,8 @@ export async function POST(request: Request) {
     dispositions,
   ] = await Promise.all([
     store.listAnswers(leadId),
-    store.listMethodLocks({ kind: "lead", leadId }),
-    store.listVehicles({ kind: "lead", leadId }),
+    store.listMethodLocks(owner),
+    store.listVehicles(owner),
     loadCaseProposals(leadId),
     store.listAnswerScopes(leadId),
     // The per-line decisions, so the preview claims exactly what the authorise

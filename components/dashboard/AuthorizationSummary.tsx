@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -244,6 +245,7 @@ export function AuthorizationSummary({
   applied,
   flags,
   onAuthorize,
+  nextStepHref,
   savedFeePence,
   payToDownload = false,
   ledgerRows = [],
@@ -263,6 +265,8 @@ export function AuthorizationSummary({
    * purpose is that the customer can trust what it says.
    */
   onAuthorize?: () => void;
+  /** Route to the shared Form step when this is the Questions recap. */
+  nextStepHref?: string;
   /**
    * The filing fee to show against the authorise action, in pence, or null/absent
    * when there is none to show.
@@ -839,6 +843,10 @@ export function AuthorizationSummary({
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
           </p>
+        ) : nextStepHref ? (
+          <Button render={<Link href={nextStepHref} />} className="w-full">
+            Continue to Form
+          </Button>
         ) : flags.length > 0 ? (
           // A second-check flag BLOCKS, it does not annotate. A check that
           // gates nothing is decorative, and these flags exist to catch a total

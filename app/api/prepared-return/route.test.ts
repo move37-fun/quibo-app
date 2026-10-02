@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FILING_DRAFT_KEYS } from "@/lib/filing/filing-draft-values";
 
 // The route's behaviour hinges on the PAPER_POST_FLOW_ENABLED gate, so we mock the config
 // module to drive both states. A getter over hoisted state means the route (which reads the
@@ -63,13 +64,19 @@ const authState = vi.hoisted(() => ({
   authorizedForLeadId: null as string | null,
   preparedArtifactId: null as string | null,
 }));
-vi.mock("@/lib/admin/session", () => ({
-  getCurrentProfile: async () =>
-    authState.email ? { id: "profile_1", email: authState.email } : null,
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () =>
+    authState.email
+      ? { status: "ok", profile: { id: "profile_1", email: authState.email } }
+      : { status: "signed-out" },
 }));
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: async () =>
-    authState.caseIds.map((leadId) => ({ leadId })),
+    authState.caseIds.map((leadId) => ({
+      leadId,
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+    })),
 }));
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
@@ -99,6 +106,10 @@ const artifactStore = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/filing/prepared-artifact-store", () => ({
   getPreparedArtifactStore: () => artifactStore,
+}));
+const markReviewed = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/lib/filing/filing-draft-store", () => ({
+  getFilingDraftStore: () => ({ markReviewed }),
 }));
 const entitlementState = vi.hoisted(() => ({ kind: "ready" }));
 vi.mock("@/lib/billing/return-entitlement", () => ({
@@ -1338,6 +1349,59 @@ describe("POST /api/prepared-return — the token figure source", () => {
       leadId: TOKEN_LEAD,
     });
     expect(authState.authorised).toBeNull();
+  });
+
+  it("prepares the same private PDF for a verified dashboard case before payment", async () => {
+    authState.email = "owner@example.com";
+    authState.caseIds = ["dashboard-lead"];
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validBody(),
+          ownership: { kind: "session", leadId: "dashboard-lead" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(artifactStore.stage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadId: "dashboard-lead",
+        bytes: expect.any(Uint8Array),
+      }),
+    );
+    expect(liveFigure).toHaveBeenCalledWith({
+      kind: "profile",
+      leadId: "dashboard-lead",
+      profileId: "profile_1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+    });
+  });
+
+  it("persists the review stage only after the PDF has been staged", async () => {
+    const draftValues = Object.fromEntries(
+      FILING_DRAFT_KEYS.map((key) => [key, ""]),
+    );
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validBody(),
+          draftValues,
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(artifactStore.stage).toHaveBeenCalled();
+    expect(markReviewed).toHaveBeenCalledWith(
+      TOKEN_LEAD,
+      draftValues,
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    );
   });
 
   it("stops an unsupported supplementary page before authorization and payment", async () => {

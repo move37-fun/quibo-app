@@ -242,13 +242,13 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **CIS documents are marked by TWO columns** — the files-only form stamps `cis_documents.statements_received_at`, the identity-bearing submission stamps `submitted_at` and spends the token. Any "did they send documents?" check must consider both.
 
-The return-declaration gate **is mounted in TWO places**: the dashboard's `PreparedReturnFlow` and, since Stage 4, `ReturnCloseBody.tsx` on `/upload/[token]/return` (no sign-in). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Past it, the prepared return ends in **ONE page carrying both ways to file**: printed SA100 + SA103S **and** a box-by-box online handover, both reshaped from the **same** `prepareSa103sReturn` call.
+The declaration and payment close now share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
 ⚠️ **The questions step is one page of cards** (`ExpenseFormPage`/`buildExpenseForm`), but **the old runner is still mounted below it** — it asks what the cards cannot (turnover, CIS materials, disposal, vehicle-detail kinds), derived by walking the cards' own field ids, never a hand-kept list. Four statuses, two totals, deliberately no combined one — only `ready_for_draft` reaches `draftTotalPence`.
 
-⛔ **BOX 10 IS HARD-CODED TO `0` IN BOTH PREPARE PATHS WHILE RECOMPUTE PRODUCES A REAL ONE — LIVE IN PRODUCTION, THE MOST SERIOUS OPEN DEFECT IN THE PRODUCT.** Any subbie with a disposal gets a printed SA103S that omits their proceeds (income understated, refund overstated). It reconciles perfectly, because every figure on the page agrees with the zero. Fixing it is implementing Aaron's own signed-off rule (`DISPOSAL_BOX_SIGNED_OFF`), not inventing a figure — it needs a migration adding `box10` plus both prepare paths in one change, and raising with Gabriel as a live issue, not a backlog item.
+**Box 10 disposal proceeds now flow through the authorised snapshot into both prepare paths.** Keep recompute, the preview, the stored authorisation and the clean SA103S on that same figure; a convincing reconciliation alone cannot prove the source was carried through.
 
 > Upload doors, pipeline flag states, the remaining five live-defect traps (turnover is declared not derived, a car's capital allowance never hits box 20, disposal proceeds skip box 10 for cars, capital allowances sit outside second-check, card-statement field inversion) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md) · categorise + ask → [.claude/rules/expense-pipeline.md](.claude/rules/expense-pipeline.md) · recompute, capital allowances, disposal, second-check → [.claude/rules/recompute.md](.claude/rules/recompute.md).
 
@@ -275,9 +275,9 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Paper-post filing (SA100 + SA103S) — LIVE in production
 
-`components/file-help/PrepareReturnForm.tsx` collects the SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent, and **stateless** — nothing persisted.
+`components/file-help/PrepareReturnForm.tsx` collects the SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows save a private 30-day filing draft and prepared PDF; the anonymous form remains stateless.
 
-⚠️ **TWO MOUNTERS SINCE STAGE 4**: `PreparedReturnFlow.tsx` (session, `/dashboard/return`) and `ReturnCloseBody.tsx` (token, `/upload/[token]/return`, no sign-in). Both take an `ownership` proof; every refusal below sits **below** the ownership switch, so it applies identically to both. ⚠️ The token branch of `/api/prepared-return` carries only `PAPER_POST_FLOW_ENABLED` — its figure comes from `return_authorizations`, not from the taxonomy at request time.
+⚠️ **TWO ROUTES, ONE FORM BODY**: `/dashboard/return` (session) and `/upload/[token]/return` (private link) both mount `ReturnCloseBody.tsx`. Every case route re-verifies its ownership proof. The token branch of `/api/prepared-return` also requires `TOKEN_JOURNEY_STEPPED`; the signed-in branch does not.
 
 `PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is default-closed but **`true` on BOTH staging and production** since Aaron's sign-off (24 Jul 2026) — **live, not pending**. Optional SA110 pages stay gated off (`SA110_BOXES_SIGNED_OFF` false), so output stays 11 pages.
 
@@ -295,9 +295,9 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 A **one-off fee** taken via a saved-card mandate. Live keys are wired on production and **`BILLING_ENABLED` is `true`**. The fee lives in config, **never in Supabase**.
 
-⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `CardMandateForm` is mounted on `/dashboard/questions` (session) and `ReturnCloseBody.tsx` (token, `/upload/[token]/return`). `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
+⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `ReturnCloseBody.tsx` mounts the card and payment flow on both Form routes; `/dashboard/questions` stops before payment. `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
 
-⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On the token Form page, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger. The dashboard's separate authorisation route still charges before its identity form.
+⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
 
 ⚠️ **`chargeFilingFee` bills the STORED `payments.amount_pence`**, so the fee-band fix does **not** retro-correct any mandate already saved at the wrong band — a live `payments` re-count is owed on quibo-live for any row priced before the fix.
 

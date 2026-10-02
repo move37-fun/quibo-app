@@ -51,6 +51,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "cis_statement_pipeline_steps",
   "cis_review_confirmations",
   "prepared_return_artifacts",
+  "filing_drafts",
   "prepared-returns",
 ] as const;
 

@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
+import { getFilingDraftStore } from "@/lib/filing/filing-draft-store";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 
 export const dynamic = "force-dynamic";
@@ -16,5 +17,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const removed = await getPreparedArtifactStore().cleanupExpired();
-  return NextResponse.json({ ok: true, removed }, { status: 200 });
+  const draftsRemoved = await getFilingDraftStore().cleanupExpired();
+  return NextResponse.json(
+    { ok: true, removed, draftsRemoved },
+    { status: 200 },
+  );
 }

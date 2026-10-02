@@ -1,28 +1,56 @@
 import { NextResponse } from "next/server";
 import { isBillingEligible } from "@/config/billing";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { getLeadStore } from "@/lib/leads/store";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 export const dynamic = "force-dynamic";
 
 /** Charge a replacement saved card without creating another authorization. */
 export async function POST(request: Request) {
-  if (!TOKEN_JOURNEY_STEPPED) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
+    ownership?: unknown;
   } | null;
-  const token = typeof body?.token === "string" ? body.token : "";
-  const leadId = token
-    ? await getCisDocumentStore().findLeadForUnexpiredToken(token)
-    : null;
+  const ownership = parseCaseOwnership(body?.ownership);
+  let leadId: string | null = null;
+  if (ownership?.kind === "session") {
+    if (!CUSTOMER_DASHBOARD_ENABLED || !PAPER_POST_FLOW_ENABLED) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    const gate = await requireCustomerApiSession();
+    if (gate.status === "mfa-required") return gate.response;
+    const email = gate.status === "ok" ? gate.profile.email : null;
+    if (!email)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const cases = await findAdoptableCases(email);
+    leadId = cases.some((entry) => entry.leadId === ownership.leadId)
+      ? ownership.leadId
+      : null;
+  } else {
+    if (!TOKEN_JOURNEY_STEPPED) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    const token =
+      ownership?.kind === "token"
+        ? ownership.token
+        : typeof body?.token === "string"
+          ? body.token
+          : "";
+    leadId = token
+      ? await getCisDocumentStore().findLeadForUnexpiredToken(token)
+      : null;
+  }
   if (!leadId)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (
