@@ -22,6 +22,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { nextActionsFor } from "@/lib/categorize-review/labels";
 import { loadBatchReview } from "@/lib/categorize-review/load";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,22 @@ export default async function BatchReviewPage({
   }
 
   const { review } = result;
+  const modelIds = review.groups.flatMap((group) =>
+    group.modelProposalId ? [group.modelProposalId] : [],
+  );
+  const confirmed =
+    modelIds.length > 0
+      ? await getServiceSupabase()
+          ?.from("ai_review_labels")
+          .select("source_row_id")
+          .eq("source_kind", "merchant_category")
+          .eq("error_type", "confirmed")
+          .in("source_row_id", modelIds)
+      : { data: [], error: null };
+  const confirmedModelIds =
+    confirmed && !confirmed.error
+      ? (confirmed.data ?? []).map((row) => row.source_row_id as string)
+      : null;
   const notCategorized = review.groups.filter(
     (g) => g.status.kind === "not_categorised",
   ).length;
@@ -145,6 +162,7 @@ export default async function BatchReviewPage({
             <BatchReviewClient
               batchId={batchId}
               review={review}
+              confirmedModelIds={confirmedModelIds}
               // The same list `loadBatchReview` aligned its statuses with, so a
               // line's `sourceFileIndex` and this array agree by construction.
               filePaths={batch.files.map((file) => file.path ?? null)}

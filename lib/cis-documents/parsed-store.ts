@@ -14,6 +14,7 @@
  * caller-disciplined.
  */
 
+import { aiEvidenceFor } from "@/lib/ai/evidence";
 import type { ParsedCisStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -44,6 +45,7 @@ export interface ParsedCisStatementRow {
 export function buildParsedCisStatementInsert(
   row: ParsedCisStatementRow,
 ): Record<string, unknown> {
+  const evidence = aiEvidenceFor("cis_parse");
   return {
     document_id: row.documentId,
     lead_id: row.leadId,
@@ -54,6 +56,9 @@ export function buildParsedCisStatementInsert(
     parsed: row.parsed,
     model: row.model,
     usage: row.usage,
+    prompt_sha256: evidence.promptSha256,
+    schema_sha256: evidence.schemaSha256,
+    rule_version: evidence.ruleVersion,
   };
 }
 

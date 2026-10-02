@@ -67,6 +67,41 @@ function review(overrides: Partial<CategorizeReview> = {}): CategorizeReview {
 }
 
 describe("CategorizeReviewTable's source link", () => {
+  it("offers a positive review for a model row and shows a stored confirmation", () => {
+    const onConfirmModel = vi.fn().mockResolvedValue(undefined);
+    const base = review();
+    const group = base.groups[0];
+    if (!group) throw new Error("Missing review group fixture");
+    const withModelId = review({
+      groups: [{ ...group, modelProposalId: "proposal-1" }],
+    });
+    const { rerender } = render(
+      <CategorizeReviewTable
+        review={withModelId}
+        onOverride={async () => undefined}
+        onConfirmModel={onConfirmModel}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm AI answer" }));
+    expect(onConfirmModel).toHaveBeenCalledWith(
+      "screwfix",
+      "proposal-1",
+      "materials",
+    );
+    rerender(
+      <CategorizeReviewTable
+        review={withModelId}
+        onOverride={async () => undefined}
+        onConfirmModel={onConfirmModel}
+        confirmedModelIds={["proposal-1"]}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Confirm AI answer" }),
+    ).toBeNull();
+    expect(screen.getByText("AI answer verified")).toBeTruthy();
+  });
+
   it("offers a link for file index 0 once the row is expanded", () => {
     render(
       <CategorizeReviewTable

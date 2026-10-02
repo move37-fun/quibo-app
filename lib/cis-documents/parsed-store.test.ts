@@ -42,6 +42,9 @@ describe("buildParsedCisStatementInsert", () => {
       parsed: null,
       model: "claude-opus-5",
       usage: { inputTokens: 10, outputTokens: 20 },
+      prompt_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      schema_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      rule_version: "2026-10-02",
     });
   });
 });

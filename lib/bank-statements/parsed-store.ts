@@ -21,6 +21,7 @@
  * nowhere wider.
  */
 
+import { aiEvidenceFor } from "@/lib/ai/evidence";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -78,6 +79,9 @@ export interface ParsedStatementRow {
 export function buildParsedStatementInsert(
   row: ParsedStatementRow,
 ): Record<string, unknown> {
+  const evidence = aiEvidenceFor(
+    row.sourceType === "bank" ? "bank_parse" : "card_parse",
+  );
   return {
     batch_id: row.batchId,
     lead_id: row.leadId,
@@ -89,6 +93,9 @@ export function buildParsedStatementInsert(
     parsed: row.parsed,
     model: row.model,
     usage: row.usage,
+    prompt_sha256: evidence.promptSha256,
+    schema_sha256: evidence.schemaSha256,
+    rule_version: evidence.ruleVersion,
   };
 }
 

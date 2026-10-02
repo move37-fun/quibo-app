@@ -169,7 +169,7 @@ export function ReturnCalculationExplanation({
             How your figures were calculated
           </AccordionTrigger>
           <AccordionContent className="pb-0 pt-0">
-            <p className="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
               Your confirmed answers and documents provide the inputs below.
               Numbered destinations are boxes on the self-employment pages
               (SA103S). Individual costs are combined in box 20. The PDF

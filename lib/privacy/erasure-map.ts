@@ -143,6 +143,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "THE FULL PARSED TRANSACTION SET: the most sensitive derived data we hold, and completely untouched by a lead delete.",
   },
   {
+    name: "ai_review_labels",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Verified corrections can repeat transcribed financial values and source locations; lead deletion does not reach these append-only annotations.",
+  },
+  {
     name: "parsed_cis_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",

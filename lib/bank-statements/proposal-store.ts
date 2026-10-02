@@ -20,6 +20,7 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { aiEvidenceFor } from "@/lib/ai/evidence";
 import type {
   ConfidenceBand,
   ProposalOutcome,
@@ -57,10 +58,16 @@ export interface ProposalRow {
    * unconfirmed. Optional here so the categorise route's own inserts are unchanged.
    */
   proposedBy?: string | null;
+  /** Exact row replaced by a human correction, plus the model's own baseline. */
+  sourceProposalId?: string | null;
+  modelProposalId?: string | null;
+  reviewErrorType?: string | null;
+  reviewNote?: string | null;
 }
 
 /** Map the domain shape to the table's columns. Pure, so the mapping is testable. */
 export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
+  const evidence = row.proposedBy ? null : aiEvidenceFor("categorize");
   return {
     batch_id: row.batchId,
     lead_id: row.leadId,
@@ -77,6 +84,13 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     // Undefined and null both mean "the model proposed this", and both must land as
     // NULL: the column's whole point is that a human edit is distinguishable.
     proposed_by: row.proposedBy ?? null,
+    prompt_sha256: evidence?.promptSha256 ?? null,
+    schema_sha256: evidence?.schemaSha256 ?? null,
+    rule_version: evidence?.ruleVersion ?? null,
+    source_proposal_id: row.sourceProposalId ?? null,
+    model_proposal_id: row.modelProposalId ?? null,
+    review_error_type: row.reviewErrorType ?? null,
+    review_note: row.reviewNote ?? null,
   };
 }
 
@@ -128,6 +142,8 @@ export async function recordProposals(
 
 /** One row read back, plus when it was written. */
 export interface ProposalRecord extends ProposalRow {
+  id?: string;
+  seq?: number;
   /** Needed to pick the LATEST row per merchant when a re-run has appended. */
   proposedAt: string;
   /** Always present on a read, unlike the write shape. Null = the model. */
@@ -166,7 +182,7 @@ export async function getProposalsForBatch(
     const { data, error } = await svc
       .from("categorize_proposals")
       .select(
-        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by",
+        "id, seq, batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by, prompt_sha256, schema_sha256, rule_version, source_proposal_id, model_proposal_id, review_error_type, review_note",
       )
       .eq("batch_id", batchId)
       .order("proposed_at", { ascending: true });
@@ -180,6 +196,8 @@ export async function getProposalsForBatch(
     }
 
     return (data ?? []).map((row) => ({
+      id: row.id,
+      seq: row.seq,
       batchId: row.batch_id,
       leadId: row.lead_id,
       taxYear: row.tax_year,
@@ -195,6 +213,10 @@ export async function getProposalsForBatch(
       proposedAt: row.proposed_at,
       // Null = the model proposed it. An email = that admin overrode it.
       proposedBy: row.proposed_by ?? null,
+      sourceProposalId: row.source_proposal_id ?? null,
+      modelProposalId: row.model_proposal_id ?? null,
+      reviewErrorType: row.review_error_type ?? null,
+      reviewNote: row.review_note ?? null,
     }));
   } catch (err) {
     console.error(

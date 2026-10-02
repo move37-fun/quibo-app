@@ -6,7 +6,25 @@ import {
   CategorizeReviewTable,
   type OverrideRequest,
 } from "@/components/categorize-review/CategorizeReviewTable";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { FieldError } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import type { CategorizeReview } from "@/lib/categorize-review/types";
 
 /**
@@ -25,10 +43,12 @@ import type { CategorizeReview } from "@/lib/categorize-review/types";
 export function BatchReviewClient({
   batchId,
   review,
+  confirmedModelIds,
   filePaths,
 }: {
   batchId: string;
   review: CategorizeReview;
+  confirmedModelIds: readonly string[] | null;
   /**
    * The batch's file paths, in the batch's own order — what a `sourceFileIndex`
    * indexes into.
@@ -44,16 +64,49 @@ export function BatchReviewClient({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{
+    merchantKey: string;
+    next: OverrideRequest;
+  } | null>(null);
+  const [errorType, setErrorType] = useState("wrong_category");
+  const [reviewNote, setReviewNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [confirmPending, setConfirmPending] = useState<{
+    merchantKey: string;
+    modelProposalId: string;
+    value: string;
+  } | null>(null);
+  const [confirmNote, setConfirmNote] = useState("");
+  const [confirmSaving, setConfirmSaving] = useState(false);
 
   async function onOverride(merchantKey: string, next: OverrideRequest) {
+    setPending({ merchantKey, next });
+    setErrorType(
+      next.outcome === "revert"
+        ? "restored"
+        : next.outcome === "personal"
+          ? "private_spend"
+          : "wrong_category",
+    );
+    setReviewNote("");
+  }
+
+  async function saveReview() {
+    if (!pending || reviewNote.trim().length < 10) return;
     setError(null);
+    setSaving(true);
     try {
       const res = await fetch(
         `/api/admin/bank-statements/${batchId}/proposals`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ merchantKey, ...next }),
+          body: JSON.stringify({
+            merchantKey: pending.merchantKey,
+            ...pending.next,
+            errorType,
+            reviewNote: reviewNote.trim(),
+          }),
         },
       );
       if (!res.ok) {
@@ -63,9 +116,52 @@ export function BatchReviewClient({
         setError(messageFor(data?.error, res.status));
         return;
       }
+      setPending(null);
       router.refresh();
     } catch {
       setError("Couldn't save that. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onConfirmModel(
+    merchantKey: string,
+    modelProposalId: string,
+    value: string,
+  ) {
+    setConfirmPending({ merchantKey, modelProposalId, value });
+    setConfirmNote("");
+    setError(null);
+  }
+
+  async function saveConfirmation() {
+    if (!confirmPending || confirmNote.trim().length < 10) return;
+    setConfirmSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/ai-review/labels", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sourceKind: "merchant_category",
+          sourceRowId: confirmPending.modelProposalId,
+          fieldPath: "category",
+          correctValue: confirmPending.value,
+          errorType: "confirmed",
+          reviewNote: confirmNote.trim(),
+        }),
+      });
+      if (!res.ok) {
+        setError("Couldn't save this confirmation. Reload and try again.");
+        return;
+      }
+      setConfirmPending(null);
+      router.refresh();
+    } catch {
+      setError("Couldn't save this confirmation. Check your connection.");
+    } finally {
+      setConfirmSaving(false);
     }
   }
 
@@ -123,11 +219,139 @@ export function BatchReviewClient({
       <CategorizeReviewTable
         review={review}
         onOverride={onOverride}
+        onConfirmModel={confirmedModelIds ? onConfirmModel : undefined}
+        confirmedModelIds={confirmedModelIds ?? []}
         onOpenSource={onOpenSource}
       />
+      <Dialog
+        open={confirmPending !== null}
+        onOpenChange={(open) => {
+          if (!open && !confirmSaving) setConfirmPending(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm the AI answer</DialogTitle>
+            <DialogDescription>
+              Record that you checked this merchant against its source
+              statement. This label is for evaluation and does not change the
+              customer’s claim.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium">{confirmPending?.merchantKey}</p>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-note">What did you verify?</Label>
+            <Textarea
+              id="confirm-note"
+              value={confirmNote}
+              onChange={(event) => setConfirmNote(event.target.value)}
+              maxLength={500}
+              placeholder="Describe the source evidence you checked."
+            />
+            <p className="text-xs text-muted-foreground">
+              At least 10 characters.
+            </p>
+          </div>
+          {error ? <FieldError>{error}</FieldError> : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setConfirmPending(null)}
+              disabled={confirmSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void saveConfirmation()}
+              disabled={confirmSaving || confirmNote.trim().length < 10}
+            >
+              Save confirmation
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!open && !saving) setPending(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Record this review</DialogTitle>
+            <DialogDescription>
+              The original AI proposal stays in the audit trail. This correction
+              changes the question shown to the customer, not their claim.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="review-error-type">What was wrong?</Label>
+              <Select
+                value={errorType}
+                onValueChange={(value) => setErrorType(String(value))}
+                items={REVIEW_ERROR_TYPES}
+              >
+                <SelectTrigger id="review-error-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REVIEW_ERROR_TYPES.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="review-note">
+                Evidence and correction reason
+              </Label>
+              <Textarea
+                id="review-note"
+                value={reviewNote}
+                onChange={(event) => setReviewNote(event.target.value)}
+                maxLength={500}
+                placeholder="What did you verify on the source statement?"
+              />
+              <p className="text-xs text-muted-foreground">
+                At least 10 characters. Avoid copying unnecessary personal
+                details.
+              </p>
+            </div>
+          </div>
+          {error ? <FieldError>{error}</FieldError> : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setPending(null)}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void saveReview()}
+              disabled={saving || reviewNote.trim().length < 10}
+            >
+              Save review
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
+const REVIEW_ERROR_TYPES = [
+  { value: "wrong_category", label: "Wrong category" },
+  { value: "private_spend", label: "Personal spending" },
+  { value: "merchant_identity", label: "Merchant misunderstood" },
+  { value: "other", label: "Other" },
+  { value: "restored", label: "Restored AI answer" },
+];
 
 /** Route codes → staff-facing copy. Branch on the code, never the prose. */
 function messageFor(code: string | undefined, status: number): string {
