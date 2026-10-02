@@ -1,9 +1,11 @@
+import { InfoIcon } from "lucide-react";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -158,24 +160,22 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
               </ul>
             </section>
           )}
-          <div className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2 sm:gap-6">
-            <section>
-              <h4 className="text-sm font-semibold text-foreground">
-                Calculation
-              </h4>
-              <p className="mt-1.5 break-words text-sm leading-relaxed tabular-nums text-foreground">
-                {row.formula}
-              </p>
-            </section>
-            <section>
-              <h4 className="text-sm font-semibold text-foreground">
-                Why this PDF field
-              </h4>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                {row.reason}
-              </p>
-            </section>
-          </div>
+          <section className="border-t border-border pt-4">
+            <h4 className="text-sm font-semibold text-foreground">
+              Calculation
+            </h4>
+            <p className="mt-1.5 break-words text-sm leading-relaxed tabular-nums text-foreground">
+              {row.formula}
+            </p>
+          </section>
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+            <AlertTitle>Why this PDF field</AlertTitle>
+            <AlertDescription>{row.reason}</AlertDescription>
+          </Alert>
         </div>
       </AccordionContent>
     </AccordionItem>

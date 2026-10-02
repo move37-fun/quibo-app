@@ -82,4 +82,13 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
   fireEvent.click(turnover);
   expect(turnover.getAttribute("aria-expanded")).toBe("true");
   expect(expenses.getAttribute("aria-expanded")).toBe("true");
+  const reason = screen.getByText("Box 9 holds business takings.");
+  const callout = reason.closest('[data-slot="alert"]');
+  if (!callout) throw new Error("PDF field explanation callout is missing");
+  expect(callout.getAttribute("role")).toBe("note");
+  expect(callout.textContent).toContain("Why this PDF field");
+  const calculation = screen.getByText("Gross receipts rounded down");
+  expect(calculation.compareDocumentPosition(callout)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 });
