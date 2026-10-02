@@ -178,8 +178,8 @@ export function NextStepsPanel({
       </p>
 
       {/* Value before price: the fee is named last, with its trigger, so the
-          card step later confirms this rather than surprising anyone. Kept in
-          step with CardMandateForm's mandate sentence and Terms §3.
+          payment step later confirms this rather than surprising anyone. Kept
+          in step with CardMandateForm and Terms §3.
 
           BOTH BANDS ARE NAMED, not "from £49". The panel's whole design is to
           name the fee with its trigger so nothing is a surprise at the card
@@ -191,8 +191,9 @@ export function NextStepsPanel({
         It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
         {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
         {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
-        when your return is ready: the moment we hand you the completed return
-        to file with HMRC. If we never produce one, you pay nothing.
+        when you confirm payment. We show you the exact fee before you pay.
+        After payment succeeds, you can get your completed return to file with
+        HMRC yourself.
       </p>
 
       {!accountsEnabled ? (

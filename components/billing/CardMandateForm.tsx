@@ -81,8 +81,8 @@ export function CardMandateForm({
    * that can pick the cheaper one.
    */
   claimPence: number;
-  /** Called with our payment record id once the card is saved. */
-  onSaved?: (paymentId: string) => void;
+  /** Called with the payment record id and stored fee once the card is saved. */
+  onSaved?: (paymentId: string, amountPence: number) => void;
 }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
@@ -183,7 +183,7 @@ function MandateFields({
   paymentId: string;
   /** The fee the server resolved and stored — the figure actually authorised. */
   amountPence: number;
-  onSaved?: (paymentId: string) => void;
+  onSaved?: (paymentId: string, amountPence: number) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -209,45 +209,26 @@ function MandateFields({
       );
       return;
     }
-    onSaved?.(paymentId);
+    onSaved?.(paymentId, amountPence);
   }
 
   return (
     <form onSubmit={onSubmit}>
-      <h2 className="text-2xl font-bold">Save your card</h2>
+      <h2 className="text-2xl font-bold">Enter your card details</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        We&apos;ll only take our {formatGBP(amountPence / 100)} fee when your
-        return is ready to file. Nothing is charged now.
+        Your one-off fee is {formatGBP(amountPence / 100)}. You&apos;ll confirm
+        payment in the next step before we charge your card.
       </p>
 
       <div className="mt-4">
         <PaymentElement />
       </div>
 
-      {/*
-        Mandate authorisation — required to charge a saved card off-session, and
-        the operative sentence if a charge is ever disputed, so the amount and the
-        trigger must both be exact. The trigger is Rich's, 12 Aug 2026: "once we
-        give them the file to load into HMRC website we charge, if for any reason
-        they choose not generate file we dont". Note the subbie files it himself on
-        HMRC's site, so "when your return is filed" would name an event we never
-        observe. app/terms/page.tsx now states this SAME trigger ("When we charge"),
-        so the mandate sentence and the published terms agree — keep them in step:
-        if this sentence changes, that section changes with it.
-
-        Aaron reviewed this description on 13 Aug 2026 ("this should be ok"), with
-        one forward-looking caveat: "we are going to look into them submitting
-        through our software, so will need re wording then." If in-app submission is
-        ever built, "once we hand you your completed return to file with HMRC"
-        describes an event that no longer happens — this sentence and Terms section
-        3 both have to change, together.
-      */}
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
-        By saving your card, you authorise Quibo to charge{" "}
-        {formatGBP(amountPence / 100)} to this card once we hand you your
-        completed return to file with HMRC. This is a one-off charge: no
-        subscription, and nothing is taken before then. If we never produce your
-        return, you are never charged.
+        Saving your card does not take payment. If you continue, you can confirm
+        a one-off charge of {formatGBP(amountPence / 100)} to this card. We
+        charge when you confirm payment. A successful payment lets you continue
+        to your completed return. There is no subscription.
       </p>
 
       {/*
@@ -279,7 +260,7 @@ function MandateFields({
         disabled={!stripe || submitting}
         className={ctaClass}
       >
-        {submitting ? "Saving…" : "Save my card"}
+        {submitting ? "Saving…" : "Continue to payment"}
       </Button>
     </form>
   );

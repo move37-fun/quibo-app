@@ -82,6 +82,9 @@ export function AuthorizationFlow({
   alreadyAuthorized = false,
   savedFeePence = null,
   ledgerRows = [],
+  ledgerEditable = true,
+  payToDownload = false,
+  onCardSaved,
   reviewHref,
   onAuthorized,
   filingDetails,
@@ -170,6 +173,12 @@ export function AuthorizationFlow({
   savedFeePence?: number | null;
   /** Resolved payments behind the category-first confirmation totals. */
   ledgerRows?: readonly LedgerRow[];
+  /** The Form recap is read-only; corrections live on Questions. */
+  ledgerEditable?: boolean;
+  /** On the token Form page, a successful charge unlocks the prepared PDF. */
+  payToDownload?: boolean;
+  /** Gives the page the exact fee returned by the saved mandate. */
+  onCardSaved?: (amountPence: number) => void;
   /** Review surface for group-wide corrections. */
   reviewHref?: string;
   /**
@@ -207,6 +216,8 @@ export function AuthorizationFlow({
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
   const [cardSaved, setCardSaved] = useState(false);
+  const [newCardFeePence, setNewCardFeePence] = useState<number | null>(null);
+  const amountToPayPence = savedFeePence ?? newCardFeePence;
   // What happened to the money, as reported by the route. Null once authorised
   // means the response body could not be read — the authorisation still stands
   // (the route had already committed it), so this must never downgrade `done`.
@@ -444,7 +455,7 @@ export function AuthorizationFlow({
           applied={applied}
           flags={flags}
           ledgerRows={ledgerRows}
-          ledgerOwnership={ownership}
+          ledgerOwnership={ledgerEditable ? ownership : undefined}
           reviewHref={reviewHref}
           onLedgerUnsettledChange={handleLedgerUnsettledChange}
         />
@@ -453,7 +464,11 @@ export function AuthorizationFlow({
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}
-          onSaved={() => setCardSaved(true)}
+          onSaved={(_paymentId, amountPence) => {
+            setNewCardFeePence(amountPence);
+            onCardSaved?.(amountPence);
+            setCardSaved(true);
+          }}
         />
       </div>
     );
@@ -509,7 +524,9 @@ export function AuthorizationFlow({
               disabled={!codeIsValid}
               onClick={() => authorize(undefined, code)}
             >
-              Confirm and authorise
+              {amountToPayPence !== null
+                ? `Confirm code and pay ${formatPence(amountToPayPence)}`
+                : "Confirm and authorise"}
             </Button>
           </>
         )}
@@ -564,7 +581,9 @@ export function AuthorizationFlow({
             // to the height of its own text. See the size's comment in button.tsx.
             className="w-full"
           >
-            I&apos;ve checked these, authorise my return
+            {amountToPayPence !== null
+              ? `I've checked these. Pay ${formatPence(amountToPayPence)} and ${payToDownload ? "download my return" : "see my form"}`
+              : "I've checked these, authorise my return"}
           </Button>
         )}
         <FlowSummary
@@ -572,7 +591,7 @@ export function AuthorizationFlow({
           applied={applied}
           flags={flags}
           ledgerRows={ledgerRows}
-          ledgerOwnership={ownership}
+          ledgerOwnership={ledgerEditable ? ownership : undefined}
           reviewHref={reviewHref}
           onLedgerUnsettledChange={handleLedgerUnsettledChange}
         />
@@ -593,11 +612,12 @@ export function AuthorizationFlow({
         applied={applied}
         flags={flags}
         ledgerRows={ledgerRows}
-        ledgerOwnership={ownership}
+        ledgerOwnership={ledgerEditable ? ownership : undefined}
         reviewHref={reviewHref}
         onLedgerUnsettledChange={handleLedgerUnsettledChange}
         // Straight through: the summary owns the priced action, this owns the POST.
-        savedFeePence={savedFeePence}
+        savedFeePence={amountToPayPence}
+        payToDownload={payToDownload}
         // Disabled while in flight by omitting the handler would hide the
         // button entirely (that is the provisional signal), so the guard is
         // inside `authorize` instead: a second click while saving re-POSTs,

@@ -340,6 +340,36 @@ describe("AuthorizationSummary", () => {
     ).toBe("£12.34");
   });
 
+  it("shows a read-only Form recap with an explicit pay-to-download action", () => {
+    render(
+      <AuthorizationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorize={vi.fn()}
+        savedFeePence={4900}
+        payToDownload
+        ledgerRows={[ledgerRow({ amountPence: 500_000 })]}
+        reviewHref="/upload/token/questions#expense-review"
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
+    expect(screen.getByText("SCREWFIX DIRECT")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /set all/i })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Edit answers and expenses in Questions" })
+        .getAttribute("href"),
+    ).toBe("/upload/token/questions#expense-review");
+  });
+
   it("drills from the total to each payment WITH its classification", () => {
     render(
       <AuthorizationSummary
@@ -455,7 +485,7 @@ describe("AuthorizationSummary", () => {
     expect(screen.queryByText("DECLINED MATERIALS")).toBeNull();
   });
 
-  it("shows what was excluded and why", () => {
+  it("shows what was excluded and links read-only review to Questions", () => {
     const withExcluded: AppliedAnswers = {
       ...applied,
       excluded: [
@@ -487,8 +517,11 @@ describe("AuthorizationSummary", () => {
       screen.getByText("The customer said this is not a business cost."),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /change any/i }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: /edit answers and expenses in questions/i })
+        .getAttribute("href"),
     ).toBe("/upload/token/questions");
+    expect(screen.queryByRole("link", { name: /change any/i })).toBeNull();
   });
 
   it("counts a line-level exclusion without re-counting the claimed part of its merchant", () => {

@@ -245,6 +245,7 @@ export function AuthorizationSummary({
   flags,
   onAuthorize,
   savedFeePence,
+  payToDownload = false,
   ledgerRows = [],
   ledgerOwnership,
   reviewHref,
@@ -279,6 +280,7 @@ export function AuthorizationSummary({
    * with no mandate yet — `CardMandateForm` shows the figure on that path instead.
    */
   savedFeePence?: number | null;
+  payToDownload?: boolean;
   /** The case-wide ledger behind the category totals. */
   ledgerRows?: readonly LedgerRow[];
   /** Present only while corrections are still allowed. */
@@ -463,6 +465,14 @@ export function AuthorizationSummary({
           </>
         )}
         <CardDescription>Estimate: confirm before you file.</CardDescription>
+        {reviewHref && !ledgerOwnership && (
+          <a
+            href={reviewHref}
+            className="text-sm font-medium underline underline-offset-4"
+          >
+            Edit answers and expenses in Questions
+          </a>
+        )}
       </CardHeader>
 
       <CardContent className="flex flex-col gap-6">
@@ -771,7 +781,9 @@ export function AuthorizationSummary({
               </span>
             </CollapsibleTrigger>
             <p className="mt-1 text-muted-foreground text-sm">
-              We left these out, and why. You can change any that are wrong.
+              {reviewHref && !ledgerOwnership
+                ? "We left these out, and why. Review your answers in Questions if any are wrong."
+                : "We left these out, and why. You can change any that are wrong."}
             </p>
             <CollapsibleContent className="flex flex-col gap-3 pt-3">
               <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
@@ -803,7 +815,7 @@ export function AuthorizationSummary({
                   />
                 ))
               )}
-              {reviewHref ? (
+              {reviewHref && ledgerOwnership ? (
                 <a
                   href={reviewHref}
                   className="text-sm underline underline-offset-4"
@@ -865,7 +877,8 @@ export function AuthorizationSummary({
               </span>
             </div>
             <Button onClick={onAuthorize} className="w-full">
-              Pay {formatPence(savedFeePence)} and see my form
+              Pay {formatPence(savedFeePence)} and{" "}
+              {payToDownload ? "download my return" : "see my form"}
             </Button>
           </div>
         ) : onAuthorize ? (

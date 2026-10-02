@@ -478,6 +478,14 @@ export function PrepareReturnForm({
   const hadPreflightThisVisit = useRef(false);
   const attemptedStoredDownload = useRef(false);
   const formElement = useRef<HTMLFormElement>(null);
+  const detailsReviewHeading = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!preflightOnly || !preflightSubmitted || !reviewedValues) return;
+    const heading = detailsReviewHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [preflightOnly, preflightSubmitted, reviewedValues]);
 
   const { isDirty } = form.formState;
 
@@ -863,7 +871,15 @@ export function PrepareReturnForm({
     return (
       <Card data-slot="filing-details-checked">
         <CardHeader>
-          <CardTitle>Check the details on your return</CardTitle>
+          <CardTitle
+            ref={detailsReviewHeading}
+            role="heading"
+            aria-level={2}
+            tabIndex={-1}
+            className="scroll-mt-6"
+          >
+            Check the details on your return
+          </CardTitle>
           <CardDescription>
             Your PDF has been prepared. Check these details carefully before you
             continue.

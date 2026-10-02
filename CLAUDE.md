@@ -297,7 +297,7 @@ A **one-off fee** taken via a saved-card mandate. Live keys are wired on product
 
 ⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `CardMandateForm` is mounted on `/dashboard/questions` (session) and `ReturnCloseBody.tsx` (token, `/upload/[token]/return`). `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
 
-⛔ **THE CHARGE FIRES AT AUTHORISATION; THE MANDATE AND TERMS BOTH SAY HANDOVER — LIVE IN PRODUCTION, PRE-EXISTING, NOT OURS TO REWORD.** Either the charge moves to handover or the published trigger changes, and both are Rich's and Aaron's to decide. **Do instead:** raise it; never quietly reword the mandate, Terms or authorise copy to match the code.
+⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On the token Form page, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger. The dashboard's separate authorisation route still charges before its identity form.
 
 ⚠️ **`chargeFilingFee` bills the STORED `payments.amount_pence`**, so the fee-band fix does **not** retro-correct any mandate already saved at the wrong band — a live `payments` re-count is owed on quibo-live for any row priced before the fix.
 

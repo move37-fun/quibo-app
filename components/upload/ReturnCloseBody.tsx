@@ -448,6 +448,10 @@ export function ReturnCloseBody({
     unknown
   > | null>(null);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
+  const [newMandateFeePence, setNewMandateFeePence] = useState<number | null>(
+    null,
+  );
+  const [retryFeePence, setRetryFeePence] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -455,6 +459,14 @@ export function ReturnCloseBody({
   const declared = declarationRecorded || justDeclared;
   const paid = paymentState === "ready";
   const paymentRequired = needsCard || feePence !== null;
+  const amountToPayPence = retryFeePence ?? feePence ?? newMandateFeePence;
+
+  useEffect(() => {
+    if (!filingDetails || authorized) return;
+    const paymentStep = document.getElementById("payment-step");
+    paymentStep?.focus({ preventScroll: true });
+    paymentStep?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [filingDetails, authorized]);
 
   async function retryPayment() {
     setRetrying(true);
@@ -471,6 +483,7 @@ export function ReturnCloseBody({
       };
       if (!response.ok) {
         setPaymentState("payment_failed");
+        setRetryFeePence(null);
         setRetryError(
           body.error === "pdf_unavailable"
             ? "Your prepared PDF is no longer available. Confirm your filing details again above, then save a card to retry payment."
@@ -485,8 +498,13 @@ export function ReturnCloseBody({
             ? "payment_failed"
             : "payment_pending",
       );
+      if (body.charge === "failed") {
+        setRetryFeePence(null);
+        setRetryError("We couldn't charge that card. Please try another card.");
+      }
     } catch {
       setPaymentState("payment_failed");
+      setRetryFeePence(null);
       setRetryError("Network error. Please try again.");
     } finally {
       setRetrying(false);
@@ -517,7 +535,7 @@ export function ReturnCloseBody({
         <ReturnOffer
           token={token}
           paymentRequired={paymentRequired}
-          feePence={feePence}
+          feePence={amountToPayPence}
           paymentState={paymentState}
           authorized={authorized}
           declared={declared}
@@ -562,53 +580,59 @@ export function ReturnCloseBody({
           )}
 
           {declared && filingDetails && !authorized && (
-            <AuthorizationFlow
-              // The token is the whole proof. The route resolves the lead from it
-              // server-side, so nothing here names a case.
-              ownership={{ kind: "token", token }}
-              result={result}
-              applied={applied}
-              flags={flags}
-              ledgerRows={ledgerRows}
-              reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
-              needsCard={needsCard}
-              alreadyAuthorized={alreadyAuthorized}
-              // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
-              //
-              // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
-              // the reason it did is now gone. The priced button reads "Pay £X and
-              // see my form", which was FALSE here while authorising led only to
-              // "we'll be in touch" — an instruction the screen gave no way to
-              // follow. The declaration and identity steps below make it true, so
-              // the substitute line is deleted rather than kept: two places naming
-              // one price is exactly how a screen ends up quoting two.
-              savedFeePence={feePence}
-              // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
-              // and it is what makes the done sentence honest here. The dashboard
-              // hands the case back to us and says so; this page hands the return
-              // over on the spot, so "we'll be in touch" would be a promise of the
-              // wrong thing to somebody who has just paid to see their form.
-              onwardStepFollows
-              // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
-              // to a separate page, and there is no separate page here: the onward
-              // step renders below, on this one. A href pointing anywhere would
-              // either leave the journey or reload the screen they are already on.
-              preparedReturnHref={null}
-              // Reveals the declaration below without a round trip. The same fact
-              // is read from `return_authorizations` on every load, so a reload
-              // lands in the same place rather than back at the button.
-              onAuthorized={() => setJustAuthorized(true)}
-              filingDetails={filingDetails}
-              onCharge={(charge) =>
-                setPaymentState(
-                  charge === "succeeded" || charge === "none"
-                    ? "ready"
-                    : charge === "failed"
-                      ? "payment_failed"
-                      : "payment_pending",
-                )
-              }
-            />
+            <section
+              id="payment-step"
+              className="scroll-mt-6"
+              tabIndex={-1}
+              aria-label="Payment"
+            >
+              <AuthorizationFlow
+                // The token is the whole proof. The route resolves the lead from it
+                // server-side, so nothing here names a case.
+                ownership={{ kind: "token", token }}
+                result={result}
+                applied={applied}
+                flags={flags}
+                ledgerRows={ledgerRows}
+                ledgerEditable={false}
+                payToDownload
+                reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
+                needsCard={needsCard}
+                alreadyAuthorized={alreadyAuthorized}
+                // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
+                //
+                // The final button names the stored amount and the automatic PDF
+                // handover. The setup-intent response also updates this amount in
+                // the current visit, before the server has rendered a fresh page.
+                savedFeePence={amountToPayPence}
+                onCardSaved={setNewMandateFeePence}
+                // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
+                // and it is what makes the done sentence honest here. The dashboard
+                // hands the case back to us and says so; this page hands the return
+                // over on the spot, so "we'll be in touch" would be a promise of the
+                // wrong thing to somebody who has just paid to see their form.
+                onwardStepFollows
+                // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
+                // to a separate page, and there is no separate page here: the onward
+                // step renders below, on this one. A href pointing anywhere would
+                // either leave the journey or reload the screen they are already on.
+                preparedReturnHref={null}
+                // Reveals the declaration below without a round trip. The same fact
+                // is read from `return_authorizations` on every load, so a reload
+                // lands in the same place rather than back at the button.
+                onAuthorized={() => setJustAuthorized(true)}
+                filingDetails={filingDetails}
+                onCharge={(charge) =>
+                  setPaymentState(
+                    charge === "succeeded" || charge === "none"
+                      ? "ready"
+                      : charge === "failed"
+                        ? "payment_failed"
+                        : "payment_pending",
+                  )
+                }
+              />
+            </section>
           )}
 
           {/* A failed charge leaves the authorization intact. A replacement card
@@ -619,11 +643,38 @@ export function ReturnCloseBody({
                 Finish payment to get your return
               </h2>
               {paymentState === "payment_failed" ? (
-                <CardMandateForm
-                  ownership={{ kind: "token", token }}
-                  claimPence={result.overpaidPence}
-                  onSaved={() => void retryPayment()}
-                />
+                retryFeePence === null ? (
+                  <CardMandateForm
+                    ownership={{ kind: "token", token }}
+                    claimPence={result.overpaidPence}
+                    onSaved={(_paymentId, amountPence) => {
+                      setRetryError(null);
+                      setRetryFeePence(amountPence);
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Your replacement card is ready. Confirm the one-off fee
+                      below to unlock your completed PDF.
+                    </p>
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={retrying}
+                      onClick={() => void retryPayment()}
+                    >
+                      Pay {formatPence(retryFeePence)} and download my return
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setRetryFeePence(null)}
+                    >
+                      Use a different card
+                    </Button>
+                  </div>
+                )
               ) : (
                 <p className="mt-2 text-sm">
                   Your bank is confirming the payment. Your return will be

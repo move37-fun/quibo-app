@@ -214,6 +214,32 @@ it("preflights all filing details before offering the paid return", async () => 
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
 });
 
+it("moves focus and scrolls to the details review after preparation", async () => {
+  const scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ ok: true }),
+    })),
+  );
+  Element.prototype.scrollIntoView = scrollIntoView;
+
+  await fillAndSubmit({
+    ownership: { kind: "token", token: "tok_live" },
+    preflightOnly: true,
+  });
+
+  const heading = await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(scrollIntoView).toHaveBeenCalledWith({
+    behavior: "smooth",
+    block: "start",
+  });
+});
+
 describe("PrepareReturnForm — the nine TR2 questions", () => {
   it("asks every one of the nine, in the form's own wording", () => {
     // Driven off the canonical list rather than a hard-coded nine, so adding a

@@ -44,13 +44,19 @@ vi.mock("@/components/dashboard/AuthorizationFlow", () => ({
     onAuthorized,
     onCharge,
     filingDetails,
+    ledgerEditable,
+    payToDownload,
   }: {
     onAuthorized: () => void;
     onCharge: (status: "succeeded" | "failed") => void;
     filingDetails: Record<string, unknown>;
+    ledgerEditable: boolean;
+    payToDownload: boolean;
   }) => (
     <div data-testid="payment-control">
       <span>{JSON.stringify(filingDetails)}</span>
+      <span>{ledgerEditable ? "Editable ledger" : "Read-only ledger"}</span>
+      <span>{payToDownload ? "Pay to download" : "Pay to continue"}</span>
       <button
         type="button"
         onClick={() => {
@@ -73,7 +79,19 @@ vi.mock("@/components/dashboard/AuthorizationFlow", () => ({
   ),
 }));
 vi.mock("@/components/billing/CardMandateForm", () => ({
-  CardMandateForm: () => <div data-testid="new-card">Save another card</div>,
+  CardMandateForm: ({
+    onSaved,
+  }: {
+    onSaved: (paymentId: string, amountPence: number) => void;
+  }) => (
+    <button
+      type="button"
+      data-testid="new-card"
+      onClick={() => onSaved("replacement-1", 4900)}
+    >
+      Save another card
+    </button>
+  ),
 }));
 
 import { ReturnCloseBody } from "./ReturnCloseBody";
@@ -299,6 +317,8 @@ it("requires declaration and filing details before offering payment, then reveal
   fireEvent.click(screen.getByText("Check details"));
   expect(screen.getByTestId("payment-control")).toBeTruthy();
   expect(screen.getByText(/"fullName":"Test"/)).toBeTruthy();
+  expect(screen.getByText("Read-only ledger")).toBeTruthy();
+  expect(screen.getByText("Pay to download")).toBeTruthy();
 
   fireEvent.click(screen.getByText("Pay successfully"));
   expect(screen.getByText("Paid return")).toBeTruthy();
@@ -312,5 +332,24 @@ it("keeps the PDF locked and offers a new card after a decline", async () => {
   fireEvent.click(screen.getByText("Payment declined"));
   expect(screen.getByText("Before payment")).toBeTruthy();
   expect(screen.getByTestId("new-card")).toBeTruthy();
+  expect(screen.queryByText("Paid return")).toBeNull();
+});
+
+it("requires an explicit priced Pay action after saving a replacement card", async () => {
+  renderBody({ declarationRecorded: true });
+  await screen.findByText("Check details");
+  fireEvent.click(screen.getByText("Check details"));
+  fireEvent.click(screen.getByText("Payment declined"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
+
+  expect(
+    screen.getByRole("button", {
+      name: "Pay £49.00 and download my return",
+    }),
+  ).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
+  ).toBe(false);
   expect(screen.queryByText("Paid return")).toBeNull();
 });
