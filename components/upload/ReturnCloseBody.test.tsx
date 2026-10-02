@@ -204,6 +204,31 @@ it("explains the route from confirmed figures to PDF boxes beside the preview", 
   ).toHaveLength(2);
 });
 
+it("puts the payment offer before the preview and links to the next required step", async () => {
+  const { container } = renderBody();
+  const link = await screen.findByRole("link", { name: "Continue to payment" });
+  expect(link.getAttribute("href")).toBe("#complete-return");
+  expect(
+    screen.getByText(/confirm your declaration and filing details first/i),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/completed PDF downloads automatically after payment/i),
+  ).toBeTruthy();
+  const offer = container.querySelector("[data-slot=return-offer]");
+  const preview = container.querySelector("[data-slot=return-preview]");
+  const nextStep = container.querySelector("#complete-return");
+  const explanation = container.querySelector("#calculation-explanation");
+  if (!offer || !preview || !nextStep || !explanation) {
+    throw new Error("Expected the offer, preview, next step, and explanation");
+  }
+  expect(offer.compareDocumentPosition(preview)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(nextStep.compareDocumentPosition(explanation)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 it("stops payment and explains an unsupported preview", async () => {
   fetchMock.mockResolvedValue({
     ok: false,
@@ -213,7 +238,34 @@ it("stops payment and explains an unsupported preview", async () => {
   renderBody();
   await screen.findByText(/only for the 2025\/26 tax year/i);
   expect(screen.queryByTestId("payment-control")).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: "Continue to payment" }),
+  ).toBeNull();
   expect(screen.getByText(/you will not be charged/i)).toBeTruthy();
+});
+
+it("does not promise a charge for a return with no fee", async () => {
+  renderBody({ needsCard: false, feePence: null });
+  await screen.findByRole("link", { name: "Complete your return" });
+  expect(screen.queryByText(/one-off fee shown before payment/i)).toBeNull();
+  expect(
+    screen.getByText(
+      /completed PDF will download automatically when you finish/i,
+    ),
+  ).toBeTruthy();
+});
+
+it("offers the completed return after a confirmed payment", async () => {
+  renderBody({
+    alreadyAuthorized: true,
+    declarationRecorded: true,
+    initialPaymentState: "ready",
+  });
+  await screen.findByRole("link", { name: "View and download your return" });
+  expect(screen.getByText("Payment complete")).toBeTruthy();
+  expect(
+    screen.queryByRole("link", { name: "Continue to payment" }),
+  ).toBeNull();
 });
 
 it("requires declaration and filing details before offering payment, then reveals the paid download", async () => {

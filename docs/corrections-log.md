@@ -211,3 +211,7 @@ Gabriel found that the Form step logged `column categorize_proposals.seq does no
 ## 2 Oct 2026: Local Form preview failed while public PDF templates were available
 
 Gabriel's token return page showed “We couldn't produce your return just now.” The preview POST returned 500 while the official template files were present and directly served with 200. The OpenNext Cloudflare `ASSETS` binding returned 500 for the template request under `next dev`. The template loader now fetches public files through the local Next server for loopback development requests and retains the deployed `ASSETS` path elsewhere. A direct preview POST for the affected journey produced a PDF, and loader tests cover both paths.
+
+## 2 Oct 2026: Form page hid the route to payment
+
+Gabriel could see the preview PDF and calculation explanation but could not tell where to pay for the completed return. Payment was on the same page, after the declaration and filing-details checks, but the full-height preview and long explanation pushed it far below the visible area. The Form step now presents the offer and a clear same-page action before the preview, moves the required steps ahead of the detailed explanation, and states that a clean PDF downloads automatically after successful payment. The offer uses the stored fee where available and handles pending, paid, unsupported, and no-fee states without promising a charge or download at the wrong time.

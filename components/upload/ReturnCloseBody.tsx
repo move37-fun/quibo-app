@@ -28,17 +28,20 @@
  * object URL and revoked when this component goes away.
  */
 
+import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { PreparePane } from "@/lib/calculator/steps";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import { formatPence } from "@/lib/expense-form/copy";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
@@ -60,6 +63,107 @@ type PreviewState =
   | { kind: "ready"; url: string }
   | { kind: "refused"; reason: string }
   | { kind: "failed" };
+
+function ReturnOffer({
+  paymentRequired,
+  feePence,
+  paymentState,
+  authorized,
+}: {
+  paymentRequired: boolean;
+  feePence: number | null;
+  paymentState:
+    | "ready"
+    | "card_required"
+    | "payment_failed"
+    | "payment_pending";
+  authorized: boolean;
+}) {
+  const paid = paymentState === "ready";
+  const paymentInProgress = authorized && !paid;
+  const action = paid
+    ? "View and download your return"
+    : paymentInProgress
+      ? paymentState === "payment_pending"
+        ? "Check payment status"
+        : "Finish payment"
+      : paymentRequired
+        ? "Continue to payment"
+        : "Complete your return";
+
+  return (
+    <Card
+      data-slot="return-offer"
+      className="rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card p-6 ring-0 sm:p-8"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <Badge variant={paid ? "success" : "warning"}>
+          {paid
+            ? paymentRequired
+              ? "Payment complete"
+              : "Return ready"
+            : "2025/26 return"}
+        </Badge>
+        {paymentRequired && !paid && (
+          <span className="text-sm font-semibold tabular-nums text-foreground">
+            {feePence === null
+              ? "One-off fee shown before payment"
+              : `${formatPence(feePence)} one-off fee`}
+          </span>
+        )}
+      </div>
+      <h2 className="font-heading max-w-2xl text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
+        {paid
+          ? "Your completed return is ready"
+          : paymentInProgress
+            ? "One last step to get your return"
+            : "Your return is prepared. Get the finished PDF."}
+      </h2>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Button size="lg" render={<a href="#complete-return" />}>
+          {action}
+          <ArrowRight data-icon="inline-end" aria-hidden="true" />
+        </Button>
+        {!paid && !paymentInProgress && (
+          <a
+            href="#return-preview"
+            className="text-sm font-medium text-foreground underline underline-offset-4"
+          >
+            Check the preview first
+          </a>
+        )}
+      </div>
+      <p className="max-w-2xl text-base leading-relaxed text-foreground/80">
+        {paid
+          ? "Your completed PDF is available below. Check it, then file it with HMRC yourself."
+          : paymentInProgress
+            ? paymentState === "payment_pending"
+              ? "Your bank is confirming payment. Your completed PDF will be available once it succeeds."
+              : "Your details are saved. Finish payment to unlock the completed PDF."
+            : paymentRequired
+              ? "Check the stamped preview, confirm your details, and pay the one-off fee. Your completed PDF downloads automatically after payment. You can then file it with HMRC yourself."
+              : "Check the stamped preview and confirm your details. Your completed PDF will download automatically when you finish. You can then file it with HMRC yourself."}
+      </p>
+      {!paid && !paymentInProgress && paymentRequired && (
+        <p className="text-xs text-muted-foreground">
+          Confirm your declaration and filing details first. You will see the
+          fee before any charge.
+        </p>
+      )}
+      {!paid && !paymentInProgress && (
+        <div className="grid gap-3 border-t border-border/70 pt-4 text-sm sm:grid-cols-3">
+          <span>Official SA100 and SA103S forms</span>
+          <span>Your confirmed figures and calculations</span>
+          <span>
+            {paymentRequired
+              ? "Clean PDF after payment"
+              : "Clean PDF when you finish"}
+          </span>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 /**
  * Fetch the stamped preview and hand back an object URL for it.
@@ -133,8 +237,12 @@ function ReturnPreview({
   token: string;
 }) {
   return (
-    <Card className="rounded-3xl p-5 sm:p-6" data-slot="return-preview">
-      <h2 className="text-2xl font-bold">Your return, ready to check</h2>
+    <Card
+      id="return-preview"
+      className="scroll-mt-6 rounded-3xl p-5 sm:p-6"
+      data-slot="return-preview"
+    >
+      <h2 className="text-2xl font-bold">Check your preview</h2>
       <p className="text-muted-foreground mt-1 text-sm">
         Every page is stamped while this is a preview. Nothing has been signed
         and nothing has been posted.
@@ -343,6 +451,7 @@ export function ReturnCloseBody({
   const authorized = alreadyAuthorized || justAuthorized;
   const declared = declarationRecorded || justDeclared;
   const paid = paymentState === "ready";
+  const paymentRequired = needsCard || feePence !== null;
 
   async function retryPayment() {
     setRetrying(true);
@@ -387,17 +496,30 @@ export function ReturnCloseBody({
 
   return (
     <div className="flex flex-col gap-6">
-      <ReturnPreview preview={preview} token={token} />
-      {preview.kind === "ready" && (
-        <ReturnCalculationExplanation rows={calculationRows} />
+      {canClose && (
+        <ReturnOffer
+          paymentRequired={paymentRequired}
+          feePence={feePence}
+          paymentState={paymentState}
+          authorized={authorized}
+        />
       )}
+      <ReturnPreview preview={preview} token={token} />
 
       {canClose && (
-        <>
+        <section
+          id="complete-return"
+          className="scroll-mt-6 space-y-6"
+          aria-label="Complete your return"
+        >
           {!declared && (
             <DeclarationGate
-              heading="Before we prepare your return"
-              intro="Please confirm each of these. All four are required before we prepare your return."
+              heading="Confirm your declaration"
+              intro={
+                paymentRequired
+                  ? "Confirm these statements before you enter your filing details and pay."
+                  : "Confirm these statements before you enter your filing details."
+              }
               ctaLabel="Confirm and continue"
               ownership={{ kind: "token", token }}
               source="upload_token_return"
@@ -504,7 +626,10 @@ export function ReturnCloseBody({
               </Button>
             </Card>
           )}
-        </>
+        </section>
+      )}
+      {preview.kind === "ready" && (
+        <ReturnCalculationExplanation rows={calculationRows} />
       )}
     </div>
   );
