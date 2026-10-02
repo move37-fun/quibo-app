@@ -27,6 +27,20 @@ const rows: FormCalculationRow[] = [
       { label: "Confirmed statement costs", amount: "£4,000" },
       { label: "Manual costs", amount: "£1,000" },
     ],
+    expenseDetails: [
+      {
+        id: "screwfix",
+        source: "SCREWFIX DIRECT LTD",
+        working: "£1,829.00 × 50% business use",
+        claimed: "£914.50",
+      },
+      {
+        id: "premier-inn",
+        source: "PREMIER INN BIRMINGHAM",
+        working: "£82.00",
+        claimed: "£0.00",
+      },
+    ],
   },
 ];
 
@@ -52,6 +66,18 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
   ).toBeTruthy();
   expect(screen.getByText("Confirmed statement costs")).toBeTruthy();
   expect(screen.getByText("£4,000")).toBeTruthy();
+  const details = screen.getByRole("table", {
+    name: "Supporting expense calculations",
+  });
+  expect(details).toBeTruthy();
+  expect(
+    screen.getByRole("columnheader", { name: "Calculation" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Claimed" })).toBeTruthy();
+  expect(screen.getByText("SCREWFIX DIRECT LTD")).toBeTruthy();
+  expect(screen.getByText("£1,829.00 × 50% business use")).toBeTruthy();
+  expect(screen.getByText("£914.50")).toBeTruthy();
+  expect(screen.getByText("£0.00")).toBeTruthy();
 
   fireEvent.click(turnover);
   expect(turnover.getAttribute("aria-expanded")).toBe("true");

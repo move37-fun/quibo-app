@@ -73,19 +73,50 @@ function ExpenseBreakdown({ row }: { row: FormCalculationRow }) {
       </div>
       {Boolean(row.expenseDetails?.length) && (
         <div className="mt-4">
-          <h5 className="text-sm font-semibold text-foreground">
+          <h5 className="mb-2 text-sm font-semibold text-foreground">
             Supporting calculations
           </h5>
-          <ul className="mt-2 space-y-2 text-sm leading-relaxed text-foreground">
-            {row.expenseDetails?.map((detail) => (
-              <li
-                key={detail}
-                className="break-words border-l-2 border-border pl-3"
-              >
-                {detail}
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-hidden rounded-lg border border-border">
+            <Table>
+              <TableCaption className="sr-only">
+                Supporting expense calculations
+              </TableCaption>
+              <TableHeader className="hidden bg-muted/50 sm:table-header-group">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[36%] px-3 text-xs uppercase tracking-wide text-muted-foreground">
+                    Source
+                  </TableHead>
+                  <TableHead className="px-3 text-xs uppercase tracking-wide text-muted-foreground">
+                    Calculation
+                  </TableHead>
+                  <TableHead className="px-3 text-right text-xs uppercase tracking-wide text-muted-foreground">
+                    Claimed
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {row.expenseDetails?.map((detail) => (
+                  <TableRow
+                    key={detail.id}
+                    className="block p-3 sm:table-row sm:p-0"
+                  >
+                    <TableCell className="block whitespace-normal break-words p-0 font-medium text-foreground sm:table-cell sm:px-3 sm:py-3 sm:align-top">
+                      {detail.source}
+                    </TableCell>
+                    <TableCell className="mt-1 block whitespace-normal break-words p-0 leading-relaxed text-muted-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:align-top">
+                      {detail.working}
+                    </TableCell>
+                    <TableCell className="mt-2 block whitespace-normal p-0 font-semibold tabular-nums text-foreground sm:mt-0 sm:table-cell sm:px-3 sm:py-3 sm:text-right sm:align-top">
+                      <span className="font-normal text-muted-foreground sm:sr-only">
+                        Claimed:{" "}
+                      </span>
+                      {detail.claimed ?? "See total above"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
     </section>

@@ -215,3 +215,7 @@ Gabriel's token return page showed â€œWe couldn't produce your return just now.â
 ## 2 Oct 2026: Form page hid the route to payment
 
 Gabriel could see the preview PDF and calculation explanation but could not tell where to pay for the completed return. Payment was on the same page, after the declaration and filing-details checks, but the full-height preview and long explanation pushed it far below the visible area. The Form step now presents the offer and a clear same-page action before the preview, moves the required steps ahead of the detailed explanation, and states that a clean PDF downloads automatically after successful payment. The offer uses the stored fee where available and handles pending, paid, unsupported, and no-fee states without promising a charge or download at the wrong time.
+
+## 2 Oct 2026: Supporting expense calculations were hard to scan
+
+Gabriel pointed out that the Allowable expenses card showed each merchant and adjustment as a long bordered sentence. The source, calculation, and amount claimed had no shared alignment, so a user had to read every line to find partial and zero claims. The explanation builder now supplies these as structured fields, and the card uses a shadcn table on desktop with stacked rows on narrow screens. The underlying expense totals and PDF figures are unchanged; focused tests cover the structured values and the table, and the affected live return was inspected at desktop and phone widths.

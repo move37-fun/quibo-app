@@ -166,6 +166,14 @@ describe("formCalculationExplanation", () => {
       "Working from home: 60 hours/month selects £18/month × 10 months = £180.00",
     );
     expect(
+      report.find((row) => row.box === "20")?.expenseDetails,
+    ).toContainEqual({
+      id: "home",
+      source: "Working from home",
+      working: "60 hours/month selects £18/month × 10 months",
+      claimed: "£180.00",
+    });
+    expect(
       expenseInputs.some((input) =>
         input.startsWith("Additional vehicle cost:"),
       ),

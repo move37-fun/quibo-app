@@ -13,6 +13,13 @@ import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
 
+export interface ExpenseCalculationDetail {
+  id: string;
+  source: string;
+  working: string;
+  claimed: string | null;
+}
+
 export interface FormCalculationRow {
   id: string;
   box?: string;
@@ -25,7 +32,7 @@ export interface FormCalculationRow {
   /** Populated on box 20: distinct components that sum to allowable expenses. */
   expenseBreakdown?: readonly { label: string; amount: string }[];
   /** Source-level working behind those components, without double counting them. */
-  expenseDetails?: readonly string[];
+  expenseDetails?: readonly ExpenseCalculationDetail[];
 }
 
 const money = (pounds: number, decimals = 0) =>
@@ -102,7 +109,19 @@ export function formCalculationExplanation(
   const expenseInputs = expenseComponents
     .filter((component) => component.pence > 0)
     .map((component) => `${component.label} ${fromPence(component.pence)}`);
-  const expenseSummaryCount = expenseInputs.length;
+  const expenseDetails: ExpenseCalculationDetail[] = [];
+  const addExpenseDetail = (
+    id: string,
+    source: string,
+    working: string,
+    claimed: string | null,
+    suffix = "",
+  ) => {
+    expenseDetails.push({ id, source, working, claimed });
+    expenseInputs.push(
+      `${source}: ${working}${claimed === null ? "" : ` = ${claimed}`}${suffix}`,
+    );
+  };
   const vehicleRoster = answers.find(
     (answer) => answer.kind === "vehicle_roster",
   );
@@ -134,8 +153,11 @@ export function formCalculationExplanation(
       mileageTiers[0]?.throughMiles ?? 0,
     );
     const laterMiles = businessMiles - firstMiles;
-    expenseInputs.push(
-      `Mileage: ${firstMiles.toLocaleString("en-GB")} miles × ${mileageTiers[0]?.pencePerMile}p + ${laterMiles.toLocaleString("en-GB")} miles × ${mileageTiers[1]?.pencePerMile}p = ${fromPence(e.mileagePence)}`,
+    addExpenseDetail(
+      "mileage",
+      "Mileage",
+      `${firstMiles.toLocaleString("en-GB")} miles × ${mileageTiers[0]?.pencePerMile}p + ${laterMiles.toLocaleString("en-GB")} miles × ${mileageTiers[1]?.pencePerMile}p`,
+      fromPence(e.mileagePence),
     );
   }
   const homeHours = answers.find(
@@ -156,8 +178,11 @@ export function formCalculationExplanation(
           homeHours.hoursPerMonth <= candidate.maxHours),
     );
     if (band) {
-      expenseInputs.push(
-        `Working from home: ${homeHours.hoursPerMonth} hours/month selects ${money(band.monthlyRate)}/month × ${homeMonths.monthsWorkedFromHome} months = ${fromPence(e.useOfHomePence)}`,
+      addExpenseDetail(
+        "home",
+        "Working from home",
+        `${homeHours.hoursPerMonth} hours/month selects ${money(band.monthlyRate)}/month × ${homeMonths.monthsWorkedFromHome} months`,
+        fromPence(e.useOfHomePence),
       );
     }
   }
@@ -179,8 +204,11 @@ export function formCalculationExplanation(
         candidate.vehicleId === answer.vehicleId,
     );
     if (privateUse?.kind === "vehicle_private_use") {
-      expenseInputs.push(
-        `Additional vehicle cost: ${fromPence(answer.additionalPence)} × ${100 - privateUse.privateUsePercent}% business use`,
+      addExpenseDetail(
+        `additional-vehicle-${answer.vehicleId}`,
+        "Additional vehicle cost",
+        `${fromPence(answer.additionalPence)} × ${100 - privateUse.privateUsePercent}% business use`,
+        null,
       );
     }
   }
@@ -192,8 +220,11 @@ export function formCalculationExplanation(
         answer.vehicleId === vanDetails.vehicleId,
     );
     if (privateUse?.kind === "vehicle_private_use") {
-      expenseInputs.push(
-        `Eligible van purchase: ${fromPence(vanDetails.purchasePence ?? 0)} × ${100 - privateUse.privateUsePercent}% business use = ${fromPence(e.vanPurchasePence)}`,
+      addExpenseDetail(
+        `van-purchase-${vanDetails.vehicleId}`,
+        "Eligible van purchase",
+        `${fromPence(vanDetails.purchasePence ?? 0)} × ${100 - privateUse.privateUsePercent}% business use`,
+        fromPence(e.vanPurchasePence),
       );
     }
   }
@@ -211,12 +242,21 @@ export function formCalculationExplanation(
       basis?.declaredSpentPence == null
         ? ""
         : `${fromPence(basis.grossPence)} withdrawn; ${fromPence(basis.declaredSpentPence)} declared for work`;
-    expenseInputs.push(
-      `${claim.proposal.group.exampleDescription}: ${withdrawal || fromPence(base)}${adjustment} = ${fromPence(claim.claimablePence)} claimed`,
+    addExpenseDetail(
+      `merchant-${claim.proposal.group.merchantKey}-${expenseDetails.length}`,
+      claim.proposal.group.exampleDescription,
+      `${withdrawal || fromPence(base)}${adjustment}`,
+      fromPence(claim.claimablePence),
+      " claimed",
     );
   }
   for (const cost of e.manualCosts ?? []) {
-    expenseInputs.push(`${cost.label}: ${fromPence(cost.workPence)} work cost`);
+    addExpenseDetail(
+      `manual-${cost.id}`,
+      cost.label,
+      "Work cost",
+      fromPence(cost.workPence),
+    );
   }
 
   const taxableProfit = b.box31 ?? 0;
@@ -325,7 +365,7 @@ export function formCalculationExplanation(
           label: component.label,
           amount: fromPence(component.pence),
         })),
-      expenseDetails: expenseInputs.slice(expenseSummaryCount),
+      expenseDetails,
       formula: `${fromPence(e.totalPence)} in confirmed costs, rounded up to ${money(b.box20)}`,
       result: money(b.box20),
       destination: "SA103S box 20",
