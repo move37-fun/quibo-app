@@ -199,3 +199,7 @@ Gabriel found that the new Van merchant cards still relied on the aggregate vehi
 ## 1 Oct 2026: Van payment disclosure divider touched its button
 
 Gabriel pointed out that opening a Van merchant's payment list put the panel's top border directly against the “Hide payments” button. The panel had padding below its border but no outside gap, so the measured gap was zero. An 8px top margin on the panel separates the button and divider without changing the payment controls.
+
+## 2 Oct 2026: No-van users lacked the merchant review, and disabled labels looked active
+
+Gabriel found that answering no van changed the vehicle card title to “Vehicle costs”, so the Van costs merchant renderer's title check failed. The card showed one combined payment list, with no merchant categories. The compact vehicle card now uses the same merchant sections for every vehicle answer. When an earlier no-van or mileage answer blocks running costs, Van/Other is disabled and a callout explains the reason; the category picker remains available for an explicit correction to another cost group. The claim engine still excludes motor costs under the no-vehicle and mileage guards. Gabriel also pointed out that disabling the shadcn/Base UI radio group left its adjacent option labels dark, then provided the shadcn disabled-option example. The controls now use `Field` with `data-disabled`, `RadioGroupItem disabled`, and `FieldLabel`, so the label follows the shared disabled styling.

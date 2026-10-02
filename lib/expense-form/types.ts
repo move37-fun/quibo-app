@@ -203,6 +203,8 @@ export interface ExpenseCard {
   /** Rich's constant. See `FORM_COPY.amountMeaning`. */
   amountMeaning: string;
   status: CardStatus;
+  /** The customer explicitly answered that they used no vehicle for work this year. */
+  noVanAnswer?: boolean;
   /** False after a category move into Food/Travel until payment ticks are confirmed. */
   paymentSelectionConfirmed?: boolean;
   /**

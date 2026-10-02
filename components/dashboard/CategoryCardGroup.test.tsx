@@ -1101,6 +1101,7 @@ describe("CategoryCardGroup", () => {
   /** One vehicle card aggregating THREE motor groups, as a real case does. */
   function multiMerchantVehicleCard(
     answers: readonly Answer[] = [],
+    knownVehicles: readonly (typeof SPECIMEN_VAN)[] = [SPECIMEN_VAN],
   ): ExpenseCard {
     const motor = (key: string, name: string, pence: number) =>
       asProposal({
@@ -1126,13 +1127,133 @@ describe("CategoryCardGroup", () => {
         motor("dvla", "DVLA", 12_000),
       ],
       answers,
-      knownVehicles: [SPECIMEN_VAN],
+      knownVehicles,
       taxYear: "2025/26",
     });
     const card = built.cards.find((c) => c.presentationCategory === "vehicle");
     if (!card) throw new Error("fixture produced no vehicle card");
     return card;
   }
+
+  it("shows each motor merchant and its category when the customer answered no van", async () => {
+    const noVan = multiMerchantVehicleCard(
+      [{ questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] }],
+      [],
+    );
+    expect(noVan.title).toBe("Vehicle costs");
+    expect(noVan.status).toBe("excluded");
+    expect(noVan.noVanAnswer).toBe(true);
+    const save = vi.fn();
+    render(
+      <CategoryCardGroup
+        title="Van costs"
+        cards={[noVan]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={save}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    expect(screen.getByRole("note").textContent).toMatch(
+      /you told us you did not use a van/i,
+    );
+    const sections = document.querySelectorAll(
+      '[data-slot="vehicle-merchant-section"]',
+    );
+    expect(sections).toHaveLength(3);
+    for (const group of noVan.groups) {
+      const section = [...sections].find(
+        (node) => node.getAttribute("data-merchant-key") === group.merchantKey,
+      ) as HTMLElement;
+      expect(
+        within(section).getByRole("combobox", {
+          name: `Category for ${group.exampleDescription}`,
+        }),
+      ).toBeTruthy();
+      expect(
+        within(section)
+          .getByRole("radio", { name: "Van" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      const vanLabel = within(section).getByText("Van");
+      expect(vanLabel.getAttribute("data-slot")).toBe("field-label");
+      expect(
+        vanLabel.closest('[data-slot="field"]')?.getAttribute("data-disabled"),
+      ).toBe("true");
+      expect(
+        within(section).getByRole("button", {
+          name: `View 1 payment from ${group.exampleDescription}`,
+        }),
+      ).toBeTruthy();
+    }
+    expect(
+      screen.queryByRole("button", {
+        name: /View 3 payments from Vehicle costs/,
+      }),
+    ).toBeNull();
+
+    const shell = sections[0] as HTMLElement;
+    chooseSelectOption(
+      within(shell).getByRole("combobox", { name: "Category for SHELL" }),
+      "Materials",
+    );
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(shell).getByRole("button", { name: "Move SHELL to Materials" }),
+    );
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questionId: "confirm_batch:shell",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      }),
+    );
+  });
+
+  it("keeps merchant categories available when mileage already covers van running costs", () => {
+    const mileage = multiMerchantVehicleCard([
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [SPECIMEN_VAN],
+      },
+      {
+        questionId: `motor_method:${SPECIMEN_VAN.id}`,
+        kind: "motor_method",
+        vehicleId: SPECIMEN_VAN.id,
+        method: "mileage",
+        businessMiles: 8_000,
+      },
+    ]);
+    expect(mileage.noVanAnswer).toBe(false);
+    expect(mileage.exclusionReason).toBe("claimed_elsewhere");
+    render(
+      <CategoryCardGroup
+        title="Van costs"
+        cards={[mileage]}
+        reviewGroupId="van"
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toMatch(
+      /earlier vehicle answer/i,
+    );
+    expect(
+      screen.getAllByRole("combobox", { name: /^Category for / }),
+    ).toHaveLength(3);
+    expect(screen.getAllByRole("radio", { name: "Van" })).toHaveLength(3);
+    for (const radio of screen.getAllByRole("radio", { name: "Van" })) {
+      expect(radio.getAttribute("aria-disabled")).toBe("true");
+    }
+  });
 
   it("keeps each van merchant's question, choices, and payment table in its own card", async () => {
     const van = multiMerchantVehicleCard();
