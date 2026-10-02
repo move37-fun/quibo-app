@@ -1,5 +1,155 @@
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
+
+function ExpenseBreakdown({ row }: { row: FormCalculationRow }) {
+  return (
+    <section aria-label="Allowable expense inputs">
+      <h4 className="mb-2 text-sm font-semibold text-foreground">Inputs</h4>
+      <div className="overflow-hidden rounded-lg border border-border">
+        <Table>
+          <TableCaption className="sr-only">
+            Allowable expense inputs
+          </TableCaption>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-3 text-xs uppercase tracking-wide text-muted-foreground">
+                Source
+              </TableHead>
+              <TableHead className="px-3 text-right text-xs uppercase tracking-wide text-muted-foreground">
+                Amount
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {row.expenseBreakdown?.length ? (
+              row.expenseBreakdown.map((item) => (
+                <TableRow key={item.label}>
+                  <TableCell className="whitespace-normal break-words px-3 py-3 text-foreground">
+                    {item.label}
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right font-medium tabular-nums text-foreground">
+                    {item.amount}
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell
+                  colSpan={2}
+                  className="px-3 py-3 text-muted-foreground"
+                >
+                  No allowable costs were confirmed.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              <TableCell className="px-3 py-3 font-semibold text-foreground">
+                Box 20 after rounding
+              </TableCell>
+              <TableCell className="px-3 py-3 text-right font-semibold tabular-nums text-foreground">
+                {row.result}
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
+      </div>
+      {Boolean(row.expenseDetails?.length) && (
+        <div className="mt-4">
+          <h5 className="text-sm font-semibold text-foreground">
+            Supporting calculations
+          </h5>
+          <ul className="mt-2 space-y-2 text-sm leading-relaxed text-foreground">
+            {row.expenseDetails?.map((detail) => (
+              <li
+                key={detail}
+                className="break-words border-l-2 border-border pl-3"
+              >
+                {detail}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CalculationCard({ row }: { row: FormCalculationRow }) {
+  return (
+    <AccordionItem
+      value={row.id}
+      className="rounded-xl border border-border bg-card px-4 py-1 last:border-b sm:px-5"
+    >
+      <AccordionTrigger className="gap-3 py-3.5 hover:no-underline">
+        <span className="min-w-0 flex-1 text-left">
+          <span className="block text-sm font-semibold text-foreground sm:text-base">
+            {row.label}
+          </span>
+          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+            {row.destination}
+          </span>
+        </span>
+        <span className="shrink-0 text-right text-base font-semibold tabular-nums text-foreground sm:text-lg">
+          {row.result}
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="border-t border-border pb-4 pt-4">
+        <div className="space-y-5">
+          {row.expenseBreakdown ? (
+            <ExpenseBreakdown row={row} />
+          ) : (
+            <section>
+              <h4 className="text-sm font-semibold text-foreground">Inputs</h4>
+              <ul className="mt-2 space-y-1.5 pl-5 text-sm leading-relaxed text-foreground marker:text-muted-foreground">
+                {row.inputs.map((input) => (
+                  <li key={input} className="list-disc break-words">
+                    {input}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2 sm:gap-6">
+            <section>
+              <h4 className="text-sm font-semibold text-foreground">
+                Calculation
+              </h4>
+              <p className="mt-1.5 break-words text-sm leading-relaxed tabular-nums text-foreground">
+                {row.formula}
+              </p>
+            </section>
+            <section>
+              <h4 className="text-sm font-semibold text-foreground">
+                Why this PDF field
+              </h4>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                {row.reason}
+              </p>
+            </section>
+          </div>
+        </div>
+      </AccordionContent>
+    </AccordionItem>
+  );
+}
 
 /** Readable account of which case values filled each official form box. */
 export function ReturnCalculationExplanation({
@@ -13,55 +163,27 @@ export function ReturnCalculationExplanation({
       className="rounded-3xl p-5 sm:p-6"
       data-slot="calculation-explanation"
     >
-      <details open>
-        <summary className="cursor-pointer text-xl font-bold marker:text-muted-foreground">
-          How your figures were calculated
-        </summary>
-        <p className="text-muted-foreground mt-2 text-sm">
-          These are the figures used for the preview. Your confirmed answers and
-          documents provide the inputs. Each numbered destination is a box on
-          the self-employment pages (SA103S) in the PDF. Individual cost lines
-          are combined in box 20 rather than printed in separate boxes. The PDF
-          appendix also lists your recorded Questions answers, including answers
-          that do not produce a separate money box.
-        </p>
-        <ol className="mt-5 space-y-4">
-          {rows.map((row) => (
-            <li
-              key={row.id}
-              className="border-border rounded-xl border p-4 text-sm"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-semibold">{row.label}</h3>
-                <strong className="tabular-nums">{row.result}</strong>
-              </div>
-              <p className="text-muted-foreground mt-1">{row.destination}</p>
-              <dl className="mt-3 space-y-2">
-                <div>
-                  <dt className="font-medium">Inputs</dt>
-                  <dd>
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {row.inputs.map((input) => (
-                        <li key={`${row.id}-${input}`} className="break-words">
-                          {input}
-                        </li>
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-medium">Calculation</dt>
-                  <dd className="mt-1 tabular-nums">{row.formula}</dd>
-                </div>
-                <div>
-                  <dt className="font-medium">Why here</dt>
-                  <dd className="text-muted-foreground mt-1">{row.reason}</dd>
-                </div>
-              </dl>
-            </li>
-          ))}
-        </ol>
-      </details>
+      <Accordion multiple={false} defaultValue={["overview"]}>
+        <AccordionItem value="overview" className="border-0">
+          <AccordionTrigger className="py-0 text-xl font-bold hover:no-underline sm:text-2xl">
+            How your figures were calculated
+          </AccordionTrigger>
+          <AccordionContent className="pb-0 pt-0">
+            <p className="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
+              Your confirmed answers and documents provide the inputs below.
+              Numbered destinations are boxes on the self-employment pages
+              (SA103S). Individual costs are combined in box 20. The PDF
+              appendix also lists your recorded Questions answers, including
+              answers without a separate money box.
+            </p>
+            <Accordion multiple className="mt-5 gap-3">
+              {rows.map((row) => (
+                <CalculationCard key={row.id} row={row} />
+              ))}
+            </Accordion>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </Card>
   );
 }

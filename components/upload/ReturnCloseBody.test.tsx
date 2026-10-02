@@ -197,6 +197,7 @@ it("explains the route from confirmed figures to PDF boxes beside the preview", 
       .getAttribute("href"),
   ).toBe("#calculation-explanation");
   expect(screen.getByText("SA103S box 20")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Net profit.*£25,000/ }));
   expect(screen.getByText(/£30,000 \+ £0 − £5,000 = £25,000/)).toBeTruthy();
   expect(
     screen.getAllByText(/calculation appendix; no SA103S money box/),

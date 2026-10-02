@@ -44,6 +44,10 @@ describe("formCalculationExplanation", () => {
     expect(report.find((row) => row.box === "20")?.inputs).toContain(
       "Confirmed statement costs £123.45",
     );
+    expect(report.find((row) => row.box === "20")?.expenseBreakdown).toEqual([
+      { label: "Confirmed statement costs", amount: "£123.45" },
+      { label: "Extra costs you entered", amount: "£20.00" },
+    ]);
     expect(report.find((row) => row.box === "21")?.formula).toContain(
       "£30,000 + £200 − £144 = £30,056",
     );

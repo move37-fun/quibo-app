@@ -22,6 +22,10 @@ export interface FormCalculationRow {
   result: string;
   destination: string;
   reason: string;
+  /** Populated on box 20: distinct components that sum to allowable expenses. */
+  expenseBreakdown?: readonly { label: string; amount: string }[];
+  /** Source-level working behind those components, without double counting them. */
+  expenseDetails?: readonly string[];
 }
 
 const money = (pounds: number, decimals = 0) =>
@@ -70,14 +74,35 @@ export function formCalculationExplanation(
   const disposal = answers.find(
     (answer) => answer.kind === "disposal_proceeds",
   );
-  const expenseInputs = [
-    `Confirmed statement costs ${fromPence(e.confirmedClaimsPence)}`,
-    `Extra costs you entered ${fromPence(e.manualCostsPence)}`,
-    `Additional vehicle costs after business-use adjustment ${fromPence(e.missingVehiclePence)}`,
-    `Eligible van purchase after business-use adjustment ${fromPence(e.vanPurchasePence ?? 0)}`,
-    `Business mileage ${fromPence(e.mileagePence ?? 0)}`,
-    `Working from home flat rate ${fromPence(e.useOfHomePence ?? 0)}`,
+  // Recompute's total is authoritative. The difference is the separately
+  // confirmed CIS materials component, which ExpenseComponents does not name.
+  const cisMaterialsPence =
+    e.totalPence -
+    e.confirmedClaimsPence -
+    e.manualCostsPence -
+    e.missingVehiclePence -
+    (e.vanPurchasePence ?? 0) -
+    (e.mileagePence ?? 0) -
+    (e.useOfHomePence ?? 0);
+  const expenseComponents = [
+    { label: "Confirmed statement costs", pence: e.confirmedClaimsPence },
+    { label: "Extra costs you entered", pence: e.manualCostsPence },
+    {
+      label: "Additional vehicle costs after business-use adjustment",
+      pence: e.missingVehiclePence,
+    },
+    {
+      label: "Eligible van purchase after business-use adjustment",
+      pence: e.vanPurchasePence ?? 0,
+    },
+    { label: "Business mileage", pence: e.mileagePence ?? 0 },
+    { label: "Working from home flat rate", pence: e.useOfHomePence ?? 0 },
+    { label: "Confirmed CIS materials cost", pence: cisMaterialsPence },
   ];
+  const expenseInputs = expenseComponents
+    .filter((component) => component.pence > 0)
+    .map((component) => `${component.label} ${fromPence(component.pence)}`);
+  const expenseSummaryCount = expenseInputs.length;
   const vehicleRoster = answers.find(
     (answer) => answer.kind === "vehicle_roster",
   );
@@ -171,21 +196,6 @@ export function formCalculationExplanation(
         `Eligible van purchase: ${fromPence(vanDetails.purchasePence ?? 0)} × ${100 - privateUse.privateUsePercent}% business use = ${fromPence(e.vanPurchasePence)}`,
       );
     }
-  }
-  // This component is included by recompute but has no separate field on
-  // ExpenseComponents; derive it from that function's total, never guess it.
-  const cisMaterialsPence =
-    e.totalPence -
-    e.confirmedClaimsPence -
-    e.manualCostsPence -
-    e.missingVehiclePence -
-    (e.vanPurchasePence ?? 0) -
-    (e.mileagePence ?? 0) -
-    (e.useOfHomePence ?? 0);
-  if (cisMaterialsPence > 0) {
-    expenseInputs.push(
-      `Confirmed CIS materials cost ${fromPence(cisMaterialsPence)}`,
-    );
   }
   for (const claim of applied?.confirmed ?? []) {
     const basis = claim.basis;
@@ -309,6 +319,13 @@ export function formCalculationExplanation(
       box: "20",
       label: "Allowable expenses",
       inputs: expenseInputs,
+      expenseBreakdown: expenseComponents
+        .filter((component) => component.pence > 0)
+        .map((component) => ({
+          label: component.label,
+          amount: fromPence(component.pence),
+        })),
+      expenseDetails: expenseInputs.slice(expenseSummaryCount),
       formula: `${fromPence(e.totalPence)} in confirmed costs, rounded up to ${money(b.box20)}`,
       result: money(b.box20),
       destination: "SA103S box 20",

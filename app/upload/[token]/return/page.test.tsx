@@ -418,7 +418,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     await within(ui).findByRole("heading", {
       name: /before we prepare your return/i,
     });
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(ui.textContent).not.toContain("£99");
     // One price on the screen, not two: the old line must not come back beside
     // the priced button.
@@ -441,7 +441,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     });
 
     expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 
@@ -460,7 +460,7 @@ describe("/upload/[token]/return — what the close renders", () => {
       }),
     ).toBeTruthy();
     expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /pay/i })).toBeNull();
+    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     // And no price is quoted beside a payment that has already been taken.
     expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
