@@ -43,6 +43,7 @@ import {
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
 import { ReturnReadyView } from "@/components/file-help/ReturnReady";
+import { DateOfBirthField } from "@/components/forms/DateField";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
@@ -119,7 +120,7 @@ const digitsOnly = (v: string) => v.replace(/[\s-]/g, "");
 /**
  * A date inside the tax year the form covers — mirrors the route's `asTradingDate` so the
  * client and server agree on what SA103S boxes 5 and 6 will accept. ISO dates compare as
- * strings, and `<input type="date">` already gives us the ISO shape.
+ * strings, and the shared date picker emits the same ISO shape.
  */
 const isTradingDate = (v: string | undefined): boolean =>
   Boolean(
@@ -146,7 +147,7 @@ const prepareSchema = z
     nino: z.string().trim().refine(isValidNino, {
       message: "That National Insurance number doesn't look right.",
     }),
-    // <input type="date"> gives us ISO "YYYY-MM-DD" already; the route re-checks it is a real
+    // The date picker gives us ISO "YYYY-MM-DD"; the route re-checks it is a real
     // calendar date and a plausible age.
     dateOfBirth: z
       .string()
@@ -1138,14 +1139,12 @@ export function PrepareReturnForm({
               placeholder="e.g. AB123456C"
               autoComplete="off"
             />
-            {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
-                already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
-            <TextField
+            {/* HMRC asks for date of birth on SA100 box 1. The shared picker emits ISO
+                without a locale-dependent DD/MM vs MM/DD conversion. */}
+            <DateOfBirthField
               control={form.control}
               name="dateOfBirth"
               label="Date of birth"
-              type="date"
-              autoComplete="bday"
             />
           </FieldGroup>
         </FieldSet>

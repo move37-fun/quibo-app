@@ -119,7 +119,7 @@ export interface SubmitInput {
   // SA100 page TR 1 personal details — return-quality identity, captured fresh (not
   // reused from the marketing lead). All PII, encrypted server-side via the RPC.
   fullName: string;
-  dateOfBirth: string; // ISO "YYYY-MM-DD" (from an <input type="date">)
+  dateOfBirth: string; // ISO "YYYY-MM-DD" (from DatePicker)
   address: string;
   postcode: string;
   phone: string;

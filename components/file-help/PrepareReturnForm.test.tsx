@@ -127,7 +127,6 @@ async function fillAndSubmit(
     ["Full name", "Dave Smith"],
     ["Unique Taxpayer Reference (UTR)", "1234567890"],
     ["National Insurance number", "AB123456C"],
-    ["Date of birth", "1985-06-01"],
     ["Address line 1", "1 Example Street"],
     ["Town or city", "Newcastle"],
     ["Postcode", "NE1 4ST"],
@@ -138,6 +137,18 @@ async function fillAndSubmit(
       target: { value },
     });
   }
+
+  // The shared date picker stores the same ISO value as the former native input.
+  fireEvent.click(labeled("Date of birth") as HTMLButtonElement);
+  const calendar = document.querySelector(
+    '[data-slot="calendar"]',
+  ) as HTMLElement;
+  const dropdowns = within(calendar).getAllByRole("combobox");
+  fireEvent.change(dropdowns[0], { target: { value: "5" } });
+  fireEvent.change(dropdowns[1], { target: { value: "1985" } });
+  fireEvent.click(
+    within(calendar).getByRole("button", { name: "Saturday, 1 June 1985" }),
+  );
 
   // SA103S 5Q/6Q — traded the whole year, which leaves boxes 5/6 blank.
   answer("Did this business start after 5 April 2025?", "No");
@@ -332,7 +343,6 @@ describe("PrepareReturnForm — the personal details", () => {
       "Full name",
       "Unique Taxpayer Reference (UTR)",
       "National Insurance number",
-      "Date of birth",
       "Address line 1",
       "Address line 2 (optional)",
       "Town or city",
@@ -342,6 +352,32 @@ describe("PrepareReturnForm — the personal details", () => {
     ]) {
       expect(labeled(label)?.tagName).toBe("INPUT");
     }
+    expect(screen.getByRole("button", { name: "Date of birth" })).toBeTruthy();
+  });
+
+  it("uses the shared date picker for birth and trading dates", () => {
+    renderForm();
+    const birth = screen.getByRole("button", { name: "Date of birth" });
+    expect(birth.getAttribute("data-slot")).toBe("form-control");
+    expect(birth.getAttribute("aria-describedby")).toBeTruthy();
+
+    fireEvent.click(
+      within(
+        questionControl("Did this business start after 5 April 2025?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    fireEvent.click(
+      within(
+        questionControl("Did this business cease before 6 April 2026?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Date your business started" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Your final date of trading" }),
+    ).toBeTruthy();
+    expect(document.querySelector('input[type="date"]')).toBeNull();
   });
 
   it("still prefills the business postcode from the home postcode, and never overwrites", () => {

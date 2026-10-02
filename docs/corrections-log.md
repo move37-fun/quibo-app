@@ -231,3 +231,7 @@ Gabriel asked for the offer and four required confirmations to be one plain card
 ## 2 Oct 2026: The SA100 name field repeated the calculator question
 
 Gabriel asked for Full name to carry forward from the calculator. Capture had already saved the answer in `leads.name`, but the filing form always initialized the field to empty. The token Form page now reads that saved name for the resolved case and passes it as an editable default. An absent name leaves the field blank; the stamped preview still contains no identity.
+
+## 2 Oct 2026: Date fields mixed browser controls with the shadcn picker
+
+Gabriel asked for consistent shadcn date pickers after the final trading date used the browser's native date input. The same native control also appeared for trading start and date of birth in the filing and CIS forms, while bank-statement dates already used the shared Calendar and Popover picker. The forms now use one picker with UK display dates, ISO values for existing validators, birth-date and tax-year bounds, and the existing form labels and error wiring.

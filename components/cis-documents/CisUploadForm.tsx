@@ -28,6 +28,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { DateOfBirthField } from "@/components/forms/DateField";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -299,18 +300,10 @@ export function CisUploadForm({
             )}
           />
 
-          <FormField
+          <DateOfBirthField
             control={form.control}
             name="dateOfBirth"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Date of birth</FormLabel>
-                <FormControl>
-                  <Input type="date" autoComplete="bday" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+            label="Date of birth"
           />
 
           <FormField
