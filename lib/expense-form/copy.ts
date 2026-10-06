@@ -170,7 +170,7 @@ export const FORM_COPY = {
   // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
   denyListWarning:
     "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out, none of which can go on a tax return.",
-  denyListCorrect: "That's not what this was",
+  denyListCorrect: "Category",
   // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
   // three warnings below are written about a group we LEFT OUT. Once the
   // customer has put one into a real category it is no longer left out, so
