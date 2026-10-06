@@ -94,63 +94,7 @@ export class SupabaseFilingDraftStore implements FilingDraftStore {
   }
 }
 
-/** Local preview fallback while the isolated test schema awaits this migration. */
-class MemoryFilingDraftStore implements FilingDraftStore {
-  private readonly rows = new Map<
-    string,
-    FilingDraft & { expiresAt: number }
-  >();
-
-  async load(leadId: string): Promise<FilingDraft | null> {
-    const row = this.rows.get(leadId);
-    if (!row || row.expiresAt <= Date.now()) return null;
-    return { values: row.values, reviewDigest: row.reviewDigest };
-  }
-
-  async save(leadId: string, values: FilingDraftValues): Promise<boolean> {
-    this.rows.set(leadId, {
-      values,
-      reviewDigest: null,
-      expiresAt: Date.now() + RETENTION_MS,
-    });
-    return true;
-  }
-
-  async markReviewed(
-    leadId: string,
-    values: FilingDraftValues,
-    figureDigest: string,
-  ): Promise<boolean> {
-    this.rows.set(leadId, {
-      values,
-      reviewDigest: figureDigest,
-      expiresAt: Date.now() + RETENTION_MS,
-    });
-    return true;
-  }
-
-  async cleanupExpired(): Promise<number> {
-    let removed = 0;
-    for (const [leadId, row] of this.rows) {
-      if (row.expiresAt <= Date.now()) {
-        this.rows.delete(leadId);
-        removed++;
-      }
-    }
-    return removed;
-  }
-}
-
-let memoryStore: MemoryFilingDraftStore | null = null;
-
 export function getFilingDraftStore(): FilingDraftStore {
-  // `next dev` serves a shared test project whose migration history can be
-  // ahead of this branch. The production runtime always uses the private table;
-  // local reloads use process memory until its migration is deployed.
-  if (process.env.NODE_ENV === "development") {
-    memoryStore ??= new MemoryFilingDraftStore();
-    return memoryStore;
-  }
   const client = getServiceSupabase();
   if (!client)
     return {

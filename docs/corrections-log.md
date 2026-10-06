@@ -242,3 +242,7 @@ Gabriel asked for Full name to carry forward from the calculator. Capture had al
 ## 2 Oct 2026: Date fields mixed browser controls with the shadcn picker
 
 Gabriel asked for consistent shadcn date pickers after the final trading date used the browser's native date input. The same native control also appeared for trading start and date of birth in the filing and CIS forms, while bank-statement dates already used the shared Calendar and Popover picker. The forms now use one picker with UK display dates, ISO values for existing validators, birth-date and tax-year bounds, and the existing form labels and error wiring.
+
+## 6 Oct 2026: Questions rendered with six schema errors after a test database cutover
+
+Gabriel reported `leads.declared_monthly_pay` missing on the token Questions page and five further console errors. The shared test project had already applied the `question_submissions` cutover: it removed `live_question_answers`, `transaction_dispositions`, `expense_method_locks`, `vehicles.label`, and the old declared-pay column. The calculator feature worktree still ran the old readers against that new schema, so the page returned 200 while logging six errors and losing question state. Merging the matching submission-store work into the feature worktree removed the errors; a real browser visit and server log check confirmed the page rendered cleanly. The test project's additive `filing_drafts` migration was then applied, and local development switched from process memory to the database for drafts.
