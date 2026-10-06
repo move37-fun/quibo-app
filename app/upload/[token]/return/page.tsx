@@ -76,12 +76,10 @@
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { JourneyHeader } from "@/components/journey/JourneyHeader";
-import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
 import { isBillingEligible } from "@/config/billing";
@@ -432,49 +430,26 @@ export default async function ReturnStepPage({
 
       <Navbar />
 
-      <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-          >
-            Secure link
-          </Badge>
-          {/* ⛔ A BARE NOUN PHRASE, AND THAT IS DELIBERATE. This heading sits
-              above five different bodies: an expired link, a failed read, a
-              case still being processed, a case we cannot finish, and the
-              close itself. Anything that CLAIMED something ("your return is
-              ready", "check your figures") would be false in at least three of
-              them. Each branch below says what is actually true of it. */}
-          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Your return
-          </h1>
-          {resolved.status !== "expired" && (
-            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
-              Nothing is lost if you stop. Come back to this link any time.
-            </p>
-          )}
-        </div>
-      </section>
-
       <section className={PAGE_SHELL}>
+        {/* The same bare title stays true for expired, processing, failed, and
+            ready returns; each branch below explains its actual state. */}
+        <JourneyStepHeader
+          header={header ? { ...header, refundRange: null } : null}
+          stations={stations}
+          step="Form"
+          title="Your return"
+          description={
+            resolved.status !== "expired"
+              ? "Nothing is lost if you stop. Come back to this link any time."
+              : undefined
+          }
+        />
         {/* ⚠️ THE HEADER'S FIGURE IS THE ESTIMATE, AND THE PAGE BELOW STATES THE
             AUTHORISED ONE. They are different numbers by design: the estimate is
             the single-pass figure from one declared month, the body's is the
             recomputed return. Keeping the estimate here would invite a subbie to
             read the smaller of the two as a reduction, so this step passes the
             greeting and the WhatsApp note and DROPS the range. */}
-        <JourneyHeader
-          firstName={header?.firstName ?? null}
-          refundRange={null}
-          whatsappSent={header?.whatsappSent ?? false}
-        />
-
-        {stations && (
-          <div className="mb-10">
-            <JourneyRail stations={stations} />
-          </div>
-        )}
         {body}
       </section>
 
