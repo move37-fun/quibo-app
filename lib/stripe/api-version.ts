@@ -12,23 +12,16 @@
  * Pinning keeps request/response shapes stable when the installed `stripe` package
  * bumps its default. Matches the version the installed SDK targets.
  *
- * ⚠️ Bumping this is a BEHAVIOURAL change to live billing, not a type fix — the
- * typecheck error that asks for it (Dependabot bumped `stripe`, whose types pin the
- * default) is the prompt to go and check, not the answer. What makes it safe to
- * follow the SDK WITHIN a flora release is Stripe's published release process: only
- * the FIRST version of a train carries breaking changes (`2026-03-25.dahlia`), and
- * every later `.dahlia` is additive. Crossing to the NEXT train (a new flower) is
- * the case that needs the changelog read line by line and `npm run probe:stripe`
- * re-run against the sandbox before it merges.
+ * ⚠️ Bumping this is a BEHAVIOURAL change to live billing, not a type fix. Before
+ * crossing to a new Stripe API release, review its breaking changes and run
+ * `npm run probe:stripe` against the sandbox.
  *
- * Read for 2026-08-26: its GA additions land on Checkout, Customer Sessions and the
- * billing portal, Connect Payment Links, and subscriptions — none of which this
- * integration touches (it uses Customers, SetupIntents, PaymentIntents,
- * PaymentMethods and Refunds, and nothing else). The one item that looks relevant,
- * dropping `payment_method_types` from PaymentIntents/SetupIntents, is
- * preview-channel and moot here regardless: we send `automatic_payment_methods`.
- * Its new payment-method error codes are moot too — chargeFilingFee branches on the
- * StripeCardError CLASS (HTTP 402), never on a code string, so a code we have never
- * seen before still maps to "declined".
+ * Read for 2026-09-30 Endive: this integration uses Customers, SetupIntents,
+ * PaymentIntents, PaymentMethods and Refunds. The Intent breaking change removes
+ * `payment_method_types`; our SetupIntent already sends
+ * `automatic_payment_methods`, and our PaymentIntent sends neither option. The
+ * other Endive breaking changes concern Checkout, Connect, Financial Connections,
+ * SEPA, BLIK, PayTo and other products this integration does not use. The sandbox
+ * probe below verifies our saved-card flow against this pinned version.
  */
-export const STRIPE_API_VERSION = "2026-08-26.dahlia" as const;
+export const STRIPE_API_VERSION = "2026-09-30.endive" as const;

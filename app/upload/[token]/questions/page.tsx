@@ -48,8 +48,7 @@ import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsN
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { ClaimSummaryBanner } from "@/components/journey/ClaimSummaryBanner";
-import { JourneyHeader } from "@/components/journey/JourneyHeader";
-import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Button } from "@/components/ui/button";
@@ -98,11 +97,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * Same wide shell as `/dashboard/questions`: the Questions page has a main
- * column and a summary rail. Other journey steps keep their own widths.
+ * The same body width as the other token journey steps, with a flex layout
+ * that can center the empty-state card.
  */
 const PAGE_SHELL =
-  "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * One retry card for any read this page cannot proceed without — the categorise
@@ -408,38 +407,32 @@ export default async function TokenQuestionsPage({
       <Navbar />
 
       <section className={PAGE_SHELL}>
-        <JourneyHeader {...header} />
-
-        {/* Above the heading: this is the answer to "where is my case?", and it
-            takes priority over what the heading itself says. Absent entirely
-            when the stations could not be established. */}
-        {stations && (
-          <div className="mb-2">
-            <JourneyRail stations={stations} />
-          </div>
-        )}
-        <h1 className="text-3xl font-bold sm:text-4xl">Check what we found</h1>
-        <p className="text-muted-foreground text-sm">
-          Nothing is lost if you stop. Come back to this link any time.
-        </p>
+        <JourneyStepHeader
+          header={header}
+          stations={stations}
+          step="Questions"
+          title="Check what we found"
+          description="Nothing is lost if you stop. Come back to this link any time."
+          detail={
+            loaded.kind === "ready" ? (
+              <p>
+                From the {loaded.fileCount} statements you sent on{" "}
+                {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+                .
+              </p>
+            ) : null
+          }
+        />
 
         {/* WHICH DOCUMENTS ARE THESE? A count and a date settle in a glance
             what would otherwise read as a failed parse.
 
             ⛔ A COUNT AND A DATE ONLY: no filename, no storage path, no money.
             This page is reachable by anyone holding the link. */}
-        {loaded.kind === "ready" ? (
-          <p className="text-muted-foreground text-sm">
-            From the {loaded.fileCount} statements you sent on{" "}
-            {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-            .
-          </p>
-        ) : null}
-
         {/* THE DOCUMENT LIST, WITH NO WAY TO ADD TO IT.
         *"I should not be able to add documents at this stage. Right now, it
         has the same upload form as the Bank documents step."* (Gabriel,
