@@ -311,7 +311,10 @@ export const CHOICE_OPTIONS = {
     { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
-  vehicleKind: [{ value: "van", label: "A van" }],
+  vehicleKind: [
+    { value: "van", label: "Yes, I used a van for work" },
+    { value: "none", label: "I don't use a van for work" },
+  ],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },

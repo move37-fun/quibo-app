@@ -436,6 +436,43 @@ describe("ExpenseCardView — the optional title suppression", () => {
 });
 
 describe("ExpenseCardView", () => {
+  it("lets a user with motor-labelled payments say they did not use a work van", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "shell",
+            exampleDescription: "SHELL",
+            lines: [],
+            totalPence: 18_600,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "motor_and_fuel",
+            confidence: "high",
+            reason: "Fuel.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (item) => item.presentationCategory === "vehicle",
+    );
+    if (!card) throw new Error("fixture missing vehicle card");
+    const onSave = vi.fn();
+    render(<Harness card={card} onSave={onSave} onSavePair={noop} />);
+
+    await userEvent.click(
+      screen.getByRole("radio", { name: "I don't use a van for work" }),
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    });
+  });
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
    * ⚠️ Not the "Some work" reset fix (Task 12/spec §1.1) — this only

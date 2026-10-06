@@ -115,6 +115,8 @@ export interface ExpenseFormPageProps {
   vanPurchasePence?: number;
   manualVanEligible?: boolean;
   runnerQuestionCount?: number;
+  /** Server-approved destination once every required question is answered. */
+  nextStepHref?: string;
   /** Development preview only: stores sample answers in the preview tab. */
   onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
   /** Development preview only: saves sample payment corrections in browser state. */
@@ -254,6 +256,7 @@ export function ExpenseFormPage({
   vanPurchasePence = 0,
   manualVanEligible = false,
   runnerQuestionCount = 0,
+  nextStepHref,
   onSaveRequest,
   onSaveDispositions,
 }: ExpenseFormPageProps) {
@@ -1065,6 +1068,10 @@ export function ExpenseFormPage({
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
           onConfirm={() => {
+            if (nextStepHref) {
+              router.push(nextStepHref);
+              return;
+            }
             router.refresh();
             setPressedWithOutstanding(true);
           }}

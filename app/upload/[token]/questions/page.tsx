@@ -570,6 +570,14 @@ export default async function TokenQuestionsPage({
                   applied={applied ?? undefined}
                   ledgerRows={ledgerRows}
                   presentation="review"
+                  nextStepHref={
+                    formReady &&
+                    !staleManualVanCost &&
+                    TOKEN_JOURNEY_STEPPED &&
+                    PAPER_POST_FLOW_ENABLED
+                      ? `/upload/${token}/return`
+                      : undefined
+                  }
                   manualVanEligible={manualVanEligible(
                     knownVehicles as NonNullable<typeof knownVehicles>,
                     methodsFromAnswers(surface.scopedAnswers),

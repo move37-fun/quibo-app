@@ -54,6 +54,8 @@ export interface StatusInput {
   merchantKeys: readonly string[];
   /** A vehicle card's vehicle id, else null. */
   vehicleId: string | null;
+  /** The aggregate vehicle card also owns the case-level roster question. */
+  ownsVehicleRoster?: boolean;
   outstanding: readonly Question[];
   confirmed: readonly ConfirmedClaim[];
   excluded: readonly ExcludedGroup[];
@@ -91,6 +93,7 @@ export interface StatusResult {
 
 /** Does this question belong to this card? */
 function touchesCard(q: Question, input: StatusInput): boolean {
+  if (q.kind === "vehicle_roster" && input.ownsVehicleRoster) return true;
   if ("group" in q && input.merchantKeys.includes(q.group.merchantKey)) {
     return true;
   }

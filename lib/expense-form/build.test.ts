@@ -142,6 +142,48 @@ function formWithScopes(input: {
 }
 
 describe("buildExpenseForm", () => {
+  it("keeps the van card unanswered while the vehicle roster is missing, even if a merchant was confirmed", () => {
+    const motor = proposal("shell", "motor_and_fuel", 18_600);
+    const confirmed: Answer = {
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "motor_and_fuel",
+    };
+    const form = buildExpenseForm({
+      proposals: [motor],
+      answers: [confirmed],
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.status).toBe("needs_answer");
+    expect(van?.fields.map((field) => field.questionId)).toContain(
+      questionId("vehicle_roster"),
+    );
+    expect(form.draftTotalPence).toBe(0);
+
+    const noVan: Answer = {
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    };
+    const settled = buildExpenseForm({
+      proposals: [motor],
+      answers: [confirmed, noVan],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      buildQuestions([motor], [confirmed, noVan]).some(
+        (question) => question.kind === "vehicle_roster",
+      ),
+    ).toBe(false);
+    expect(
+      settled.cards.find((card) => card.presentationCategory === "vehicle")
+        ?.noVanAnswer,
+    ).toBe(true);
+  });
   it("restores a customer's Food choice after reclassifying a merchant", () => {
     const form = buildExpenseForm({
       proposals: [
@@ -887,8 +929,8 @@ describe("buildExpenseForm", () => {
     expect(vehicle).toBeDefined();
     expect(vehicle?.groups.map((g) => g.merchantKey)).toContain("shell");
     expect(vehicle?.statementTotalPence).toBe(50_00);
-    expect(vehicle?.status).toBe("ready_for_draft");
-    expect(vehicle?.claimablePence).toBe(0);
+    expect(vehicle?.status).toBe("needs_answer");
+    expect(vehicle?.claimablePence).toBeNull();
   });
 
   it("routes each merchant by its corrected category in both directions", () => {

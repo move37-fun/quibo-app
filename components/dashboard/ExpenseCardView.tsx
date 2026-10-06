@@ -475,12 +475,16 @@ function choiceAnswerDraft(
   }
 
   if (field.id === "vehicle_kind") {
-    // Simplified deliberately: this control only ever reaches a vehicle card
-    // once vehicle evidence exists, and naming a NEW vehicle really needs a
-    // customer-typed label (see QuestionRunner's `VehicleRosterQuestion`) —
-    // out of scope for a single select. "Van"/"Car" is a neutral, truthful
-    // placeholder rather than an invented customer word; labels are a
-    // correctable human handle, never append-only (method-lock.ts).
+    if (rawValue === "none") {
+      return {
+        questionId: field.questionId,
+        kind: "vehicle_roster",
+        vehicles: [],
+      };
+    }
+    // A new vehicle gets a correctable generic label until the user supplies
+    // its details. The no-van choice above records an empty roster so motor
+    // spending cannot be claimed as work vehicle costs by accident.
     const kind = rawValue as "car" | "van";
     return {
       questionId: field.questionId,

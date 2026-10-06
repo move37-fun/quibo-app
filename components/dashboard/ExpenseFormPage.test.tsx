@@ -26,13 +26,15 @@ import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
 // stands in for the App Router's re-derivation.
 const refresh = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own — matches QuestionRunner.test.tsx.
 afterEach(() => {
   cleanup();
   refresh.mockClear();
+  push.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -344,6 +346,30 @@ describe("ExpenseFormPage", () => {
     expect(within(summary).getByRole("status").textContent).toMatch(
       /merchants? still need(s)? an answer/,
     );
+  });
+
+  it("takes a complete review straight to the Form step", async () => {
+    const complete = buildExpenseForm({
+      proposals: [],
+      answers: [
+        { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      ],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(push).toHaveBeenCalledWith("/upload/tok/return");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("includes an outright van purchase in the review total and names its source", () => {

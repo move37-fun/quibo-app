@@ -491,44 +491,46 @@ export default async function QuestionsPage({
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
-    const correctionForm = alreadyAuthorized ? null : (
-      <div id="expense-review">
-        {vanSetup.decided ? (
-          <VanSetup
+    const correctionForm = (nextStepHref?: string) =>
+      alreadyAuthorized ? null : (
+        <div id="expense-review">
+          {vanSetup.decided ? (
+            <VanSetup
+              ownership={sessionOwnership}
+              van={vanSetup.van}
+              decided={vanSetup.decided}
+              privateUsePercent={vanSetup.privateUsePercent}
+              details={vanSetup.details}
+              taxYear={selectedCase.taxYear}
+            />
+          ) : null}
+          <CisFiguresSummary draft={cisDraft} />
+          {loaded.kind === "ready" ? (
+            <StatementCoverage
+              files={loaded.coverageFiles}
+              taxYear={selectedCase.taxYear ?? ""}
+              ownership={sessionOwnership}
+            />
+          ) : null}
+          <ExpenseFormPage
             ownership={sessionOwnership}
-            van={vanSetup.van}
-            decided={vanSetup.decided}
-            privateUsePercent={vanSetup.privateUsePercent}
-            details={vanSetup.details}
-            taxYear={selectedCase.taxYear}
+            form={expenseForm}
+            proposals={proposals}
+            applied={applied}
+            ledgerRows={ledgerRows}
+            presentation="review"
+            nextStepHref={nextStepHref}
+            manualVanEligible={canAddVanCost}
+            runnerQuestionCount={surface.runnerQuestions.length}
+            vanPurchasePence={vanPurchasePence}
+            financeProvider={
+              vanSetup.details?.onFinance
+                ? vanSetup.details.financeProvider
+                : null
+            }
           />
-        ) : null}
-        <CisFiguresSummary draft={cisDraft} />
-        {loaded.kind === "ready" ? (
-          <StatementCoverage
-            files={loaded.coverageFiles}
-            taxYear={selectedCase.taxYear ?? ""}
-            ownership={sessionOwnership}
-          />
-        ) : null}
-        <ExpenseFormPage
-          ownership={sessionOwnership}
-          form={expenseForm}
-          proposals={proposals}
-          applied={applied}
-          ledgerRows={ledgerRows}
-          presentation="review"
-          manualVanEligible={canAddVanCost}
-          runnerQuestionCount={surface.runnerQuestions.length}
-          vanPurchasePence={vanPurchasePence}
-          financeProvider={
-            vanSetup.details?.onFinance
-              ? vanSetup.details.financeProvider
-              : null
-          }
-        />
-      </div>
-    );
+        </div>
+      );
 
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
@@ -556,7 +558,7 @@ export default async function QuestionsPage({
             fileFamilies={sourceFileFamilies}
           >
             {changePanel}
-            {correctionForm}
+            {correctionForm()}
           </StatementOpenerProvider>
         </main>
       );
@@ -599,6 +601,9 @@ export default async function QuestionsPage({
     // only runs when that list is empty — but it maps to the same fallback so
     // the impossible state cannot produce a figure either.
     if (figure.kind === "ready") {
+      const readyReturnHref = PAPER_POST_FLOW_ENABLED
+        ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+        : undefined;
       // Questions shows the figure and corrections. Form owns the price,
       // filing details, authorisation, payment and finished PDF.
       return (
@@ -624,11 +629,7 @@ export default async function QuestionsPage({
               flags={figure.flags}
               ledgerRows={ledgerRows}
               reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
-              nextStepHref={
-                PAPER_POST_FLOW_ENABLED
-                  ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-                  : undefined
-              }
+              nextStepHref={readyReturnHref}
             />
             {/* BELOW the figure and Form link. Both are
                 correction paths, not the main action — and both are absent
@@ -636,7 +637,7 @@ export default async function QuestionsPage({
                 The panel first (it names the exact answers to revisit), then
                 the cards, which also carry "Anything else?". */}
             {changePanel}
-            {correctionForm}
+            {correctionForm(readyReturnHref)}
           </StatementOpenerProvider>
         </main>
       );
@@ -685,7 +686,7 @@ export default async function QuestionsPage({
           fileFamilies={sourceFileFamilies}
         >
           {changePanel}
-          {correctionForm}
+          {correctionForm()}
         </StatementOpenerProvider>
       </main>
     );

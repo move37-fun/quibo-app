@@ -192,12 +192,14 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     form,
     manualVanEligible,
     runnerQuestionCount,
+    nextStepHref,
   }: {
     ownership: { kind: string; token?: string };
     presentation?: string;
     form: { manualCosts: readonly { workPence: number }[] };
     manualVanEligible?: boolean;
     runnerQuestionCount?: number;
+    nextStepHref?: string;
   }) => (
     <div
       data-testid="expense-form"
@@ -210,6 +212,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
       )}
       data-van-eligible={String(manualVanEligible)}
       data-runner-count={runnerQuestionCount}
+      data-next-step={nextStepHref ?? ""}
     />
   ),
   statementSweepCards: (form: {
@@ -650,6 +653,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       // pointing at the wrong step reads identically on screen.
       const next = screen.getByRole("link", { name: /next/i });
       expect(next.getAttribute("href")).toBe("/upload/tok-good/return");
+      expect(screen.getByTestId("expense-form").dataset.nextStep).toBe(
+        "/upload/tok-good/return",
+      );
       // One door onward, never two: the sign-in panel offered the dashboard as
       // the only route to a price, and there is now a nearer one.
       expect(screen.queryByTestId("next-steps")).toBeNull();

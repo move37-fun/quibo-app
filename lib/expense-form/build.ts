@@ -1210,6 +1210,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     const status = cardStatusFor({
       merchantKeys: groups.map((g) => g.merchantKey),
       vehicleId: vehicle?.id ?? null,
+      ownsVehicleRoster: true,
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,

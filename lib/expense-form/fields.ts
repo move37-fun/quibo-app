@@ -387,7 +387,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
           field(ctx, {
             id: "vehicle_kind",
             questionId: questionId("vehicle_roster"),
-            label: "Which vehicle were these payments for?",
+            label: "Did you use a van for work?",
             control: "choice",
             help: "This helps us use the right rules for the vehicle.",
             when: null,
