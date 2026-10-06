@@ -1,5 +1,8 @@
+"use client";
+
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -20,6 +23,8 @@ import { formatCell } from "@/lib/admin/format-cell";
 import type { RecentLead } from "@/lib/admin/overview";
 
 export function RecentLeadsCard({ leads }: { leads: RecentLead[] }) {
+  const router = useRouter();
+
   return (
     <Card>
       <CardHeader>
@@ -41,14 +46,23 @@ export function RecentLeadsCard({ leads }: { leads: RecentLead[] }) {
             </TableHeader>
             <TableBody>
               {leads.slice(0, 5).map((lead) => (
-                <TableRow key={lead.id}>
+                <TableRow
+                  key={lead.id}
+                  className="cursor-pointer"
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`View ${lead.name || "unnamed lead"}`}
+                  onClick={() => router.push(`/admin/leads/${lead.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      router.push(`/admin/leads/${lead.id}`);
+                    }
+                  }}
+                >
                   <TableCell>
-                    <Link
-                      href={`/admin/leads/${lead.id}`}
-                      className="font-medium underline-offset-4 hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-                    >
+                    <span className="font-medium">
                       {lead.name || "Unnamed lead"}
-                    </Link>
+                    </span>
                   </TableCell>
                   <TableCell>
                     <span className="block">{lead.email || "–"}</span>

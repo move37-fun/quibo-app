@@ -477,7 +477,11 @@ export function LeadAnswers({
           ) : (
             <ol className="divide-y">
               {[...submissions].reverse().map((submission) => (
-                <li key={submission.id} className="py-3 first:pt-0 last:pb-0">
+                <li
+                  key={submission.id}
+                  id={`submission-${submission.id}`}
+                  className="py-3 first:pt-0 last:pb-0"
+                >
                   <details>
                     <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 py-1 text-sm">
                       <time

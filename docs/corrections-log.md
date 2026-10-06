@@ -226,3 +226,7 @@ Gabriel could see the preview PDF and calculation explanation but could not tell
 ## 2 Oct 2026: Supporting expense calculations were hard to scan
 
 Gabriel pointed out that the Allowable expenses card showed each merchant and adjustment as a long bordered sentence. The source, calculation, and amount claimed had no shared alignment, so a user had to read every line to find partial and zero claims. The explanation builder now supplies these as structured fields, and the card uses a shadcn table on desktop with stacked rows on narrow screens. The underlying expense totals and PDF figures are unchanged; focused tests cover the structured values and the table, and the affected live return was inspected at desktop and phone widths.
+
+## 6 Oct 2026: Local Messages tab could not switch to SMS
+
+Gabriel reported that the WhatsApp/SMS channel picker on a lead profile did not switch. The lead page correctly passed `isSmsConfigured()`, but the local Next dev process does not load Cloudflare bindings from `wrangler.jsonc`; `TWILIO_SMS_FROM` was therefore absent, and `ChannelToggle` disabled SMS before its state handler could run. Both choices are now selectable. When SMS is unconfigured, selecting it shows an explicit notice and does not render a send form; configured environments retain the existing SMS send path. A regression test reproduces the local unconfigured state, selects SMS, and checks the notice.

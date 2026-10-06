@@ -36,6 +36,10 @@ paths:
   Contact details already shows them beside every lead tab. **Do instead:** keep
   that summary for capture context and use the Answers tab for the stored form
   responses and later Questions answers.
+- **Disabling the SMS channel when its sender is missing** — local Next development
+  does not load Cloudflare's `wrangler.jsonc` vars, so the picker became impossible
+  to switch even though staff may need to inspect that channel. **Do instead:** keep
+  SMS selectable, explain when sending is unavailable, and gate only the send UI.
 
 An **internal, staff-only** dashboard (v1) behind Supabase magic-link auth. **Off by default** and it cannot affect the live customer app until enabled: the gate `ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false** (one-line flip, mirrors `BILLING_ENABLED`), and the `middleware.ts` matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only — customer routes are never touched. (Edge-runtime `middleware.ts`, **not** Next 16's Node-only `proxy.ts` — OpenNext/Workers rejects Node.js middleware.)
 

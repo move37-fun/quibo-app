@@ -16,10 +16,8 @@ import {
   Landmark,
   MessageCircle,
   NotebookPen,
-  ScrollText,
   ShieldCheck,
   User,
-  Waypoints,
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -27,6 +25,7 @@ import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
+import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
 import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadNotes } from "@/components/admin/LeadNotes";
 import { LeadProfilePanel } from "@/components/admin/LeadProfilePanel";
@@ -39,7 +38,7 @@ import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Timeline,
   TimelineContent,
@@ -52,6 +51,7 @@ import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
+import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
 import {
   type BankFile,
@@ -114,21 +114,24 @@ function StatusBadge({ value }: { value: unknown }) {
   );
 }
 
-/**
- * "file_opened" → "File opened". Sentence case rather than the Title Case that
- * statusStyle applies: these are actions in a sentence-like line, not status badges.
- */
-function actionLabel(action: string): string {
-  const words = action.replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 export default async function LeadDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   const { id } = await params;
+  const { tab } = await searchParams;
+  const tabOptions = [
+    "overview",
+    "answers",
+    "documents",
+    "payments",
+    "messages",
+    "activity",
+  ];
+  const activeTab = tab && tabOptions.includes(tab) ? tab : "overview";
   // The admin list feeds the owner picker; it isn't lead-specific, so it stays out
   // of the lead aggregator and is fetched alongside it.
   const [detail, admins] = await Promise.all([
@@ -167,6 +170,12 @@ export default async function LeadDetailPage({
 
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
+  const activity = buildLeadActivity(id, {
+    notes,
+    auditTrail,
+    events,
+    submissions,
+  });
 
   // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
   // from the rows this page already loaded — no extra query. Computed on the server and
@@ -229,9 +238,9 @@ export default async function LeadDetailPage({
           />
         </aside>
 
-        <Tabs defaultValue="overview" className="min-w-0 gap-5">
-          <div className="overflow-x-auto border-b">
-            <TabsList variant="line" className="w-max min-w-full justify-start">
+        <LeadDetailTabs activeTab={activeTab}>
+          <div className="overflow-x-auto overflow-y-hidden">
+            <TabsList className="w-max min-w-full justify-start">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="answers">Answers</TabsTrigger>
               <TabsTrigger value="documents">Documents</TabsTrigger>
@@ -770,47 +779,44 @@ export default async function LeadDetailPage({
           <TabsContent value="activity" className="space-y-4">
             <Card>
               <CardHeader>
-                <SectionTitle icon={NotebookPen} count={notes.length}>
-                  Notes
+                <SectionTitle icon={NotebookPen} count={activity.length}>
+                  Activity
                 </SectionTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-6">
                 <LeadNotes
                   leadId={String(lead.id)}
-                  notes={notes}
                   maxLength={MAX_NOTE_LENGTH}
                 />
-              </CardContent>
-            </Card>
-
-            {/* Audit trail — staff actions on this lead. This is where "who opened this
-            subbie's bank statement" and "who reassigned this to me" get answered; the
-            owner change in particular appears in the audit trail. */}
-            <Card>
-              <CardHeader>
-                <SectionTitle icon={ScrollText} count={auditTrail.length}>
-                  Audit trail
-                </SectionTitle>
-              </CardHeader>
-              <CardContent>
-                {auditTrail.length === 0 ? (
+                {activity.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No admin actions recorded.
+                    No key activity has been recorded yet.
                   </p>
                 ) : (
                   <Timeline>
-                    {auditTrail.map((a, index) => (
-                      <TimelineItem key={a.id}>
+                    {activity.map((item, index) => (
+                      <TimelineItem key={item.id}>
                         <TimelineDot />
-                        {index < auditTrail.length - 1 && <TimelineLine />}
+                        {index < activity.length - 1 && <TimelineLine />}
                         <TimelineHeading className="flex flex-wrap items-center gap-2">
-                          {actionLabel(a.action)}
-                          {a.outcome !== "success" && (
-                            <StatusBadge value={a.outcome} />
+                          {item.href ? (
+                            <a href={item.href} className="hover:underline">
+                              {item.title}
+                            </a>
+                          ) : (
+                            item.title
                           )}
+                          {item.outcome && <StatusBadge value={item.outcome} />}
                         </TimelineHeading>
-                        <TimelineContent>
-                          {fmt(a.actorName)} · {fmtDate(a.createdAt)}
+                        <TimelineContent className="space-y-1">
+                          <p>
+                            {item.actor} · {fmtDate(item.createdAt)}
+                          </p>
+                          {item.detail && (
+                            <p className="whitespace-pre-wrap text-foreground">
+                              {item.detail}
+                            </p>
+                          )}
                         </TimelineContent>
                       </TimelineItem>
                     ))}
@@ -818,34 +824,8 @@ export default async function LeadDetailPage({
                 )}
               </CardContent>
             </Card>
-
-            {/* Events */}
-            <Card>
-              <CardHeader>
-                <SectionTitle icon={Waypoints} count={events.length}>
-                  Events
-                </SectionTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {events.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No events.</p>
-                ) : (
-                  events.map((e) => (
-                    <div
-                      key={String(e.id)}
-                      className="flex items-center justify-between gap-2 border-b border-border pb-1 text-sm last:border-0"
-                    >
-                      <span className="font-medium">{fmt(e.type)}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {fmtDate(e.created_at)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
           </TabsContent>
-        </Tabs>
+        </LeadDetailTabs>
       </div>
     </div>
   );

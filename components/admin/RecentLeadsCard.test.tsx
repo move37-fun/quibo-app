@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { RecentLeadsCard } from "@/components/admin/RecentLeadsCard";
 import type { RecentLead } from "@/lib/admin/overview";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+}));
 
 const leads: RecentLead[] = Array.from({ length: 6 }, (_, index) => ({
   id: `lead-${index}`,
@@ -21,10 +26,12 @@ describe("RecentLeadsCard", () => {
     render(<RecentLeadsCard leads={leads} />);
 
     expect(screen.getByRole("table")).toBeTruthy();
-    expect(screen.getAllByRole("row")).toHaveLength(6); // header + five leads
-    expect(
-      screen.getByRole("link", { name: "Lead 0" }).getAttribute("href"),
-    ).toBe("/admin/leads/lead-0");
+    expect(screen.getByRole("table")?.querySelectorAll("tr")).toHaveLength(6);
+    const leadRow = screen.getByRole("link", { name: /Lead 0/ });
+    fireEvent.click(screen.getByText("lead0@example.com"));
+    expect(push).toHaveBeenLastCalledWith("/admin/leads/lead-0");
+    fireEvent.keyDown(leadRow, { key: "Enter" });
+    expect(push).toHaveBeenCalledTimes(2);
     expect(screen.getByText("lead0@example.com")).toBeTruthy();
     expect(screen.getByText("07700 900000")).toBeTruthy();
     expect(screen.queryByText("Lead 5")).toBeNull();
