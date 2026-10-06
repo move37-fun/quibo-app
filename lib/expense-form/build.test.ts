@@ -171,11 +171,11 @@ describe("buildExpenseForm", () => {
     };
     const settled = buildExpenseForm({
       proposals: [motor],
-      answers: [confirmed, noVan],
+      answers: [{ ...confirmed, accepted: false }, noVan],
       taxYear: TAX_YEAR,
     });
     expect(
-      buildQuestions([motor], [confirmed, noVan]).some(
+      buildQuestions([motor], [{ ...confirmed, accepted: false }, noVan]).some(
         (question) => question.kind === "vehicle_roster",
       ),
     ).toBe(false);
@@ -183,6 +183,11 @@ describe("buildExpenseForm", () => {
       settled.cards.find((card) => card.presentationCategory === "vehicle")
         ?.noVanAnswer,
     ).toBe(true);
+    expect(
+      settled.cards
+        .find((card) => card.presentationCategory === "vehicle")
+        ?.fields.find((field) => field.id === "vehicle_kind")?.answer,
+    ).toEqual({ kind: "choice", value: "none" });
   });
   it("restores a customer's Food choice after reclassifying a merchant", () => {
     const form = buildExpenseForm({

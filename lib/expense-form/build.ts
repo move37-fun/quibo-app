@@ -1201,7 +1201,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // to guess.
     const vehicle = knownVehicles.length === 1 ? knownVehicles[0] : null;
     const total = sumPence(groups);
-    const prior = priorAnswersForVehicle(vehicle?.id ?? null, byId);
+    const prior = new Map(priorAnswersForVehicle(vehicle?.id ?? null, byId));
+    // An empty roster is a saved "no van" answer. Keep its choice selected
+    // while the vehicle card remains visible for merchant corrections.
+    if (noVanAnswer)
+      prior.set("vehicle_kind", { kind: "choice", value: "none" });
     const arrangement =
       vehicle !== null &&
       byId.get(questionId("vehicle_finance_type", vehicle.id))?.kind ===
