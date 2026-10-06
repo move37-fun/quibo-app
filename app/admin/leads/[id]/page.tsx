@@ -52,6 +52,7 @@ import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
+import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
 import {
   type BankFile,
   categorizeDisabledReason,
@@ -135,6 +136,16 @@ export default async function LeadDetailPage({
     listAdminProfiles(),
   ]);
   if (!detail) notFound();
+  const verifiedProfileId = detail.lead.verified_profile_id;
+  const leadAnswers = await loadAdminLeadAnswers({
+    leadId: id,
+    taxYear:
+      typeof detail.lead.tax_year === "string" ? detail.lead.tax_year : "",
+    owner:
+      typeof verifiedProfileId === "string" && verifiedProfileId.length > 0
+        ? { kind: "profile", profileId: verifiedProfileId }
+        : { kind: "lead", leadId: id },
+  });
 
   const {
     lead,
@@ -400,7 +411,7 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="answers">
-            <LeadAnswers submissions={submissions} />
+            <LeadAnswers data={leadAnswers} submissions={submissions} />
           </TabsContent>
 
           <TabsContent value="payments" className="space-y-4">
