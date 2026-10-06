@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 
 /**
- * Stepped-journey body widths are pinned deliberately. The Questions step is
- * wider because its reference layout has a payment column and a summary rail;
- * the other steps retain the common 3xl measure.
+ * Stepped-journey body widths are pinned deliberately. Every step uses the
+ * same 6xl measure, including Questions with its summary rail.
  *
  * ⚠️ REWRITTEN 22 SEP 2026, WHEN THE SHELL BECAME A SHARED CONSTANT. The old version
  * scanned each page for a `mx-auto … max-w-N` STRING LITERAL. That stops working the
@@ -15,15 +14,15 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
  * that correctly adopted the constant, which reads as drift when it is the opposite.
  *
  * So the check is now in two halves:
- *   1. the shared constant really is max-w-3xl (and really is a body shell), and
- *   2. every step either uses that constant or carries its deliberate width.
+ *   1. the shared constant really is max-w-6xl (and really is a body shell), and
+ *   2. every step either uses that constant or carries the same width.
  *
  * ⛔ HALF 2 STILL READS THE SOURCE rather than trusting the import. A page that quietly
- * stops importing the constant and hand-writes `max-w-2xl` is precisely the regression
+ * stops importing the constant and hand-writes `max-w-3xl` is precisely the regression
  * this file exists for, and an import-graph check would not see it.
  *
  * Asserts the BODY shell only. Heroes are not covered: they are no longer a different
- * width either (standardisation put both on max-w-3xl), so the filter below tells them
+ * width either (standardization put both on max-w-6xl), so the filter below tells them
  * apart STRUCTURALLY (`w-full` without `text-center`) rather than by value.
  */
 
@@ -46,10 +45,9 @@ const SHELL_OWNERS = [
 ];
 
 describe("stepped journey body width", () => {
-  it("pins the shared constant to max-w-3xl", () => {
-    // The floor is set by the questions step's GroupLines five-column payment row.
-    // Narrower and that row's description column wraps character by character.
-    expect(JOURNEY_PAGE_SHELL).toContain("max-w-3xl");
+  it("pins the shared constant to max-w-6xl", () => {
+    // The Questions sidebar needs room beside the merchant payment tables.
+    expect(JOURNEY_PAGE_SHELL).toContain("max-w-6xl");
     // A body shell, not a hero: centred and full width, never `text-center`.
     expect(JOURNEY_PAGE_SHELL).toContain("mx-auto");
     expect(JOURNEY_PAGE_SHELL).toContain("w-full");
@@ -63,8 +61,7 @@ describe("stepped journey body width", () => {
     // pinned its value, so there is nothing left for this file to get wrong.
     if (src.includes("JOURNEY_PAGE_SHELL")) return;
 
-    // Otherwise the file spells its own shell out. Questions needs 6xl for
-    // the main column plus rail; the shared measure remains 3xl elsewhere.
+    // Otherwise the file spells its own shell out; it must match the shared width.
     const shells = [...src.matchAll(/"([^"]*mx-auto[^"]*max-w-(\w+)[^"]*)"/g)]
       .filter((m) => m[1].includes("w-full") && !m[1].includes("text-center"))
       .map((m) => m[2]);
@@ -72,8 +69,7 @@ describe("stepped journey body width", () => {
     // Not vacuous: a file in this list that neither imports the constant nor declares
     // a shell has lost its body container, which is itself the thing to know about.
     expect(shells.length).toBeGreaterThan(0);
-    for (const width of shells)
-      expect(width).toBe(file.includes("/questions/") ? "6xl" : "3xl");
+    for (const width of shells) expect(width).toBe("6xl");
   });
 
   it("finds at least one owner still spelling its shell out", () => {
@@ -86,8 +82,7 @@ describe("stepped journey body width", () => {
           "JOURNEY_PAGE_SHELL",
         ),
     );
-    // The questions step is the expected one: its two-column review needs a
-    // wider shell than the other journey steps.
+    // Questions keeps its flex shell to center the empty-state card.
     expect(spelledOut).toEqual(["app/upload/[token]/questions/page.tsx"]);
   });
 });

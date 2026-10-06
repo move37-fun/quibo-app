@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { JourneyHeader } from "@/components/journey/JourneyHeader";
-import { JourneyRail } from "@/components/journey/JourneyRail";
+import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { Badge } from "@/components/ui/badge";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
@@ -156,58 +154,25 @@ export default async function ReviewStepPage({
 
       <Navbar />
 
-      {header && (
-        <div className="mx-auto w-full max-w-3xl px-5 pt-10 pb-0 sm:pt-14">
-          <JourneyHeader {...header} />
-        </div>
-      )}
-
-      <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-4 pb-4 text-center sm:pt-6">
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-          >
-            Secure upload
-          </Badge>
-          {/* ⛔ THIS HEADING MUST BE TRUE IN ALL THREE STATES, AND IT TOOK TWO
-              GOES. The page is reachable while nothing has been read yet (the
-              common case, straight off the bank step), while reading is under
-              way, and long after everything is read and sorted — a subbie
-              going back to check is legitimate, see the step-guard's
-              behind-is-served rule.
-
-              "We're reading your statements" was false in the third.
-              "What we found in your statements" was false in the FIRST, which
-              is the primary one: it promised findings directly above
-              ParseProgressList's own rows reading "Waiting to be read".
-
-              A bare noun phrase claims nothing about progress, so it survives
-              all three. The per-file rows below say where the reading has
-              actually got to, which is the honest place for that. */}
-          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Your statements
-          </h1>
-          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            Our AI reads what you sent and groups payments for you to check
-            before anything goes on your return.
-          </p>
-          {result.status !== "expired" && (
-            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
-              Nothing is lost if you stop. Come back to this link any time.
-            </p>
-          )}
-        </div>
-      </section>
-
       {/* One measure across every step of this journey; the reasoning for the
           value lives on the constant. */}
       <section className={JOURNEY_PAGE_SHELL}>
-        {stations && (
-          <div className="mb-10">
-            <JourneyRail stations={stations} />
-          </div>
-        )}
+        {/* Keep this noun phrase accurate before reading, during parsing, and
+            after the review has finished. The row details show actual progress. */}
+        <JourneyStepHeader
+          header={header}
+          stations={stations}
+          step="AI review"
+          title="Your statements"
+          description="Our AI reads what you sent and groups payments for you to check before anything goes on your return."
+          detail={
+            result.status !== "expired" ? (
+              <p>
+                Nothing is lost if you stop. Come back to this link any time.
+              </p>
+            ) : null
+          }
+        />
 
         {result.status === "expired" ? (
           <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
