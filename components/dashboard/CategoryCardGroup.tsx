@@ -213,6 +213,9 @@ export function CategoryCardGroup({
   const isFood = cards.some(
     (card) => card.presentationCategory === "subsistence",
   );
+  const hasNeverAllowableCard = cards.some(
+    (card) => card.exclusionReason === "never_allowable",
+  );
   const firstFoodIndex = cards.findIndex(
     (card) => card.presentationCategory === "subsistence",
   );
@@ -454,7 +457,17 @@ export function CategoryCardGroup({
                 </p>
               )
             ) : null}
-            {description ? (
+            {description && hasNeverAllowableCard ? (
+              <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+                <Info
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+                <AlertDescription data-slot="category-description">
+                  {description}
+                </AlertDescription>
+              </Alert>
+            ) : description ? (
               <p
                 data-slot="category-description"
                 className="text-muted-foreground text-sm leading-relaxed"

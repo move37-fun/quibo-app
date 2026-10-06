@@ -809,7 +809,7 @@ describe("ExpenseCardView", () => {
       />,
     );
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
+    expect(screen.getByLabelText("Category")).toBeTruthy();
     const explanation = screen
       .getByText("Why we left this out")
       .closest('[data-slot="alert"]');
@@ -842,10 +842,7 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    chooseSelectOption(
-      screen.getByLabelText("That's not what this was"),
-      "Materials",
-    );
+    chooseSelectOption(screen.getByLabelText("Category"), "Materials");
     expect(onSave).toHaveBeenCalledWith({
       questionId: "deny_list_correction:travis perkins",
       kind: "deny_list_correction",
@@ -853,7 +850,7 @@ describe("ExpenseCardView", () => {
     });
 
     chooseSelectOption(
-      screen.getByLabelText("That's not what this was"),
+      screen.getByLabelText("Category"),
       "Not for the business",
     );
     expect(onSave).toHaveBeenCalledWith({

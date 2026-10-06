@@ -1488,6 +1488,33 @@ describe("ExpenseFormPage — excluded cards", () => {
     });
   }
 
+  function formWithTwoNeverAllowableMerchants() {
+    return buildExpenseForm({
+      proposals: ["payment on account", "owner drawings"].map(
+        (matched, index) =>
+          asProposal({
+            group: {
+              merchantKey: index === 0 ? "travis perkins" : "owner drawings",
+              exampleDescription:
+                index === 0 ? "Travis Perkins" : "Owner Drawings Ltd",
+              lines: [
+                {
+                  date: `2026-01-0${index + 1}`,
+                  description:
+                    index === 0 ? "TRAVIS PERKINS" : "OWNER DRAWINGS LTD",
+                  moneyOutPence: 5_000,
+                },
+              ],
+              totalPence: 5_000,
+            },
+            outcome: { kind: "never_allowable", matched },
+          }),
+      ),
+      answers: [],
+      taxYear: "2025/26",
+    });
+  }
+
   it("uses a labeled chevron button to expand and collapse excluded costs in review mode", async () => {
     render(
       <ExpenseFormPage
@@ -1557,6 +1584,37 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(within(table).getByText("1 Jan 26")).toBeTruthy();
   });
 
+  it("shows one shared Never allowable alert above its merchants", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithTwoNeverAllowableMerchants()}
+        presentation="review"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Toggle not counted as expenses" }),
+    );
+    const category = screen
+      .getByText("Never allowable")
+      .closest('[data-slot="category-group"]') as HTMLElement | null;
+    if (!category) throw new Error("expected Never allowable category");
+    const alert = within(category).getByRole("note");
+    expect(alert.textContent).toBe(
+      "We left these out because the payment mentions a fine, a tax payment or money you drew out, none of which can go on a tax return.",
+    );
+    expect(within(category).getAllByRole("note")).toHaveLength(1);
+
+    const firstMerchant = within(category).getByText("Travis Perkins");
+    expect(
+      Boolean(
+        alert.compareDocumentPosition(firstMerchant) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+    expect(within(category).getAllByLabelText("Category")).toHaveLength(2);
+  });
+
   it("renders excluded groups as cards with their payments, not as a bare list", async () => {
     const { container } = render(
       <ExpenseFormPage
@@ -1592,10 +1650,7 @@ describe("ExpenseFormPage — excluded cards", () => {
     await userEvent.click(screen.getByText(/Not counted as expenses/));
 
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    chooseSelectOption(
-      screen.getByLabelText("That's not what this was"),
-      "Materials",
-    );
+    chooseSelectOption(screen.getByLabelText("Category"), "Materials");
 
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
     const call = vi.mocked(fetch).mock.calls[0];

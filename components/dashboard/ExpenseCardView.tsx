@@ -2199,8 +2199,9 @@ function FieldRow({
   // omits these repeated sentences beside the same merchant summary.
   const hideMerchantHelp =
     percentageOnly &&
-    ((card.presentationCategory === "vehicle" &&
-      field.id.startsWith("motor_confirm:")) ||
+    (isDenyListWarning ||
+      (card.presentationCategory === "vehicle" &&
+        field.id.startsWith("motor_confirm:")) ||
       (card.presentationCategory === "tools_materials" &&
         field.id === "business_use") ||
       (card.presentationCategory === "phone" &&
