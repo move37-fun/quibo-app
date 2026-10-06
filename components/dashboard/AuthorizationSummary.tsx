@@ -54,10 +54,6 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
   // over-claim this whole question exists to prevent.
   mileage_motorcycle_not_supported:
     "Motorcycles are paid at a different rate from cars and vans, so we work those miles out by hand. They're not in this total yet. We'll come back to you with the figure.",
-  use_of_home_below_minimum:
-    "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
-  use_of_home_months_not_answered:
-    "Tell us how many months you worked from home and we'll add your use-of-home allowance to this total.",
   vehicle_private_use_not_answered:
     "Tell us how much you use your vehicle privately and we'll add its running costs to this total.",
 };
@@ -308,27 +304,19 @@ export function AuthorizationSummary({
    * The parts of box 20 that are NOT merchant claims.
    *
    * `lib/recompute/expenses.ts` builds the total as
-   * `confirmedClaims + missingVehicle + mileage + useOfHome`, but the
+   * `confirmedClaims + missingVehicle + mileage`, but the
    * itemisation below listed only the claims — so the lines on screen summed to
    * LESS than the figure above them, with nothing naming the difference. In the
-   * worst case (a subbie with no statements and a use-of-home answer) the whole
-   * total was one of these and the itemisation was empty.
+   * case with no statement claims, the whole total can come from allowances.
    *
    * Aaron, 10 Aug 2026, made this itemisation a CORRECTNESS requirement — "for
    * them to reliably authorise them" — so anything that reaches the total has to
    * be nameable here. These three have no merchant lines behind them, hence a
    * flat label-and-amount row rather than a `GroupLines` disclosure.
    *
-   * Zero is filtered out rather than shown: a £0 row reads as a decided nil
-   * claim, which is the same reason `useOfHomeMonthlyRate` returns null rather
-   * than 0 below the hours floor.
+   * Zero allowances are filtered out rather than shown.
    */
   const allowances = [
-    {
-      key: "use-of-home",
-      label: "Working from home allowance",
-      pence: result.expenses.useOfHomePence ?? 0,
-    },
     {
       key: "mileage",
       label: "Mileage allowance",
@@ -385,7 +373,7 @@ export function AuthorizationSummary({
     // `applied.excluded`.
     if (row.category === null && row.source !== "suggested") return true;
     if (!excludedMerchantKeys.has(row.merchantKey)) return false;
-    // Policy exclusions (mileage already claimed, use of home handled by the
+    // Policy exclusions (mileage already claimed, retired household costs handled by the
     // allowance) retain a category. In a split merchant, categories that also
     // produced claims are not part of the excluded amount.
     return !confirmedCategoriesByMerchant

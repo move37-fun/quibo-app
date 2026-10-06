@@ -122,6 +122,7 @@ import type {
   ApportionmentWorkUseDraft,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -197,19 +198,8 @@ function isValidAnswer(value: unknown): value is Answer {
       );
     case "vehicle_attribution":
       return isNonEmptyString(v.vehicleId);
-    case "use_of_home_hours":
-      return isNonNegativeFinite(v.hoursPerMonth);
     case "stays_away":
       return v.questionId === "stays_away" && typeof v.staysAway === "boolean";
-    // A count of months, so finite-and-in-range rather than integer: a subbie
-    // who started mid-month can legitimately answer 7.5. Capped at 12 because a
-    // tax year has twelve months and a larger figure would inflate a flat-rate
-    // claim without anything downstream noticing.
-    case "use_of_home_months":
-      return (
-        isNonNegativeFinite(v.monthsWorkedFromHome) &&
-        v.monthsWorkedFromHome <= 12
-      );
     // Money, so integer pence on both fields — and BOTH are required, because a
     // turnover with no CIS figure would silently compute a refund of the whole
     // tax due. Neither may be null: recompute refuses a missing turnover, and
@@ -596,21 +586,7 @@ function answerFromWorkUseDraft(
       };
 }
 
-/**
- * Kinds that answer a fact about the WHOLE TAX CASE, not one card — turnover,
- * disposals, home-working hours/months, and the vehicle roster. These bypass
- * `findFieldCard` below rather than relying on it to return null, because two
- * of them (`additional_expenses`, `use_of_home_hours`) DO carry a real field
- * on the "Anything else?" card that `buildExpenseForm` always produces.
- *
- * `use_of_home_hours` is the sharp case: its field is revealed by a
- * client-only toggle ("works_from_home") whose OWN field has
- * `questionId: null` — it can never be posted to this route, so it can never
- * appear in a server-rebuilt answer set, and a generic visibility check would
- * refuse `use_of_home_hours` FOREVER rather than only until answered. Treating
- * every kind in this list as always-answerable is what keeps a legitimate
- * case-level answer from 400ing and killing the flow.
- */
+/** Case-level answers bypass merchant-card visibility checks. */
 const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
   Answer["kind"]
 >([
@@ -619,9 +595,7 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
   "disposal_proceeds",
   "disposal_asset_kind",
   "additional_expenses",
-  "use_of_home_hours",
   "stays_away",
-  "use_of_home_months",
   "vehicle_roster",
 ]);
 
@@ -1194,6 +1168,14 @@ export async function POST(request: Request) {
     );
   }
 
+  // A stale Questions tab or direct POST must obey the same live job gate.
+  if (!(await loadAiReviewCompletion(leadId))) {
+    return NextResponse.json(
+      { error: "ai_review_incomplete" },
+      { status: 409 },
+    );
+  }
+
   const store = getLiveQuestionStore();
 
   // THE VEHICLES THIS OWNER ACTUALLY OWNS — re-derived from the owner the
@@ -1628,7 +1610,7 @@ export async function POST(request: Request) {
   // above already runs to decide what to scope-stamp — both derive from the
   // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
   // disagree with the set treated as group-scoped elsewhere in this route. A
-  // case-level answer (turnover, disposal, use-of-home, every vehicle question)
+  // case-level answer (turnover, disposal, every vehicle question)
   // has no merchant-group prefix at all and is skipped outright.
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
@@ -1700,7 +1682,7 @@ export async function POST(request: Request) {
       previousCategory !== "travel_and_subsistence";
     // Named directly off THIS answer's own kind and value — never
     // re-derived from `apply.ts`'s downstream double-claim refusals (the
-    // mileage lock, the use-of-home flat rate), which need vehicle/lock
+    // mileage lock, retired household category), which need vehicle/lock
     // state this fan-out has no reason to load and which nothing reads a
     // disposition's `exclusionReason` for yet. `declined` and
     // `never_allowable` are the only two reasons visible directly on the

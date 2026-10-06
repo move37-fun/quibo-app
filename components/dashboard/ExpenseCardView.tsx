@@ -190,7 +190,7 @@ export interface ExpenseCardViewProps {
   showSelectionInstruction?: boolean;
   showQuestionBelowHint?: boolean;
   financeProvider?: string | null;
-  /** Review layout replaces the legacy item rows while keeping home-working fields. */
+  /** Review layout replaces the legacy item rows. */
   manualCostsControl?: ReactNode;
   /** Use the merchant row above as the header in the reference review. */
   compact?: boolean;
@@ -308,6 +308,7 @@ function GroupLedgerDisclosure({
         selectedLineKeys={selectedLineKeys}
         onSelectionChange={onSelectionChange}
         selectionLocked={selectionLocked}
+        showInstruction={!inline}
       />
     );
   }
@@ -421,7 +422,7 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  * function's doc (build.ts) for why this must stay a lookup, not a second
  * hand-copied literal.
  */
-function confirmAnswerDraft(
+export function confirmAnswerDraft(
   card: ExpenseCard,
   confirmQuestionId: string,
   rawValue: string,
@@ -468,11 +469,6 @@ interface AnswerDraftPair {
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
  * answer could round-trip through.
  *
- * ⚠️ `works_from_home` USED TO BE THIS DOC'S EXAMPLE of the first case and is
- * now the exception to it, handled below BEFORE the generic
- * `questionId === null` guard — it is the one such field that must still
- * write, because its "No" is a withdrawal. Treating it as "saves nothing"
- * is what made that retraction a no-op.
  */
 function choiceAnswerDraft(
   card: ExpenseCard,
@@ -480,32 +476,6 @@ function choiceAnswerDraft(
   rawValue: string,
   values: ReadonlyMap<string, CardAnswerValue>,
 ): AnswerDraft | AnswerDraftPair | null {
-  // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
-  // BEFORE the generic guard below, which is what made "No" a no-op. The
-  // toggle is a reveal, not a stored fact, but "No" is a WITHDRAWAL of the
-  // home-working claim and there was nowhere for it to go: the hours field
-  // hid, nothing saved, and `buildExpenseForm` re-derived the toggle from the
-  // surviving `use_of_home_hours` answer, so it snapped back to "Yes" with the
-  // old figure still in the total. The only working retraction was typing a
-  // sub-threshold number into the field the click had just hidden.
-  //
-  // Zero hours IS the retraction, and needs no new answer kind:
-  // `useOfHomeMonthlyRate` (config/expense-categories.ts) returns null below
-  // USE_OF_HOME_MIN_HOURS_PER_MONTH, so recompute withholds the allowance
-  // under `use_of_home_below_minimum` — which already carries its own customer
-  // wording ("You told us you work fewer than 25 hours a month at home…") on
-  // the authorisation summary. "Yes" saves nothing: it only reveals the hours
-  // field, and the figure itself is what the subbie then answers.
-  if (field.id === "works_from_home") {
-    return rawValue === "no"
-      ? {
-          questionId: questionId("use_of_home_hours"),
-          kind: "use_of_home_hours",
-          hoursPerMonth: 0,
-        }
-      : null;
-  }
-
   if (field.questionId === null) return null;
   // No choice list offers an empty value any more (see CHOICE_OPTIONS), so the
   // `""` half is now only Base UI handing back a cleared selection — kept
@@ -845,8 +815,8 @@ function ChoiceControl({
 }
 
 /**
- * A category picker with a placeholder until the customer chooses. The category
- * list is shared with QuestionRunner and the transaction ledger.
+ * Excluded merchants default to "Not for the business" and remain editable.
+ * The category list is shared with QuestionRunner and the transaction ledger.
  */
 /**
  * The `Answer` kind a `category` control's field saves under — read off the
@@ -856,7 +826,7 @@ function ChoiceControl({
  * `place_unknown_category` (fields.ts) are the only fields this control ever
  * renders for, and each carries a `questionId` of the matching shape.
  */
-function categoryAnswerDraft(
+export function categoryAnswerDraft(
   fieldQuestionId: string,
   category: ExpenseCategoryId | null,
 ): AnswerDraft {
@@ -896,10 +866,12 @@ function CategoryControl({
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
 }) {
-  // `NOT_BUSINESS` displays as its own option; a real category shows as
-  // itself; nothing chosen yet shows the disabled "Choose one" placeholder.
+  // Missing exclusion answers display the same safe default that Questions
+  // saves automatically; a customer's correction always takes precedence.
   const current =
-    value?.kind === "category" ? (value.category ?? NOT_BUSINESS) : "";
+    value?.kind === "category"
+      ? (value.category ?? NOT_BUSINESS)
+      : NOT_BUSINESS;
 
   return (
     <Select
@@ -945,7 +917,7 @@ function CashWithdrawalControl({
   onSave: (draft: AnswerDraft) => void;
 }) {
   const saved = value?.kind === "cash_withdrawal" ? value : null;
-  const savedCategory = saved ? (saved.category ?? NOT_BUSINESS) : "";
+  const savedCategory = saved ? (saved.category ?? NOT_BUSINESS) : NOT_BUSINESS;
   const savedAmount = saved?.category
     ? (saved.spentPence / 100).toFixed(2)
     : "";
@@ -1533,6 +1505,7 @@ function WorkUsePercentControl({
   field,
   value,
   percentageOnly,
+  defaultPercent,
   showCountedSummary = true,
   selectedTotalPence,
   selectedPaymentAmountsPence,
@@ -1545,6 +1518,7 @@ function WorkUsePercentControl({
   field: CardField;
   value: CardAnswerValue | null;
   percentageOnly?: boolean;
+  defaultPercent?: number;
   showCountedSummary?: boolean;
   selectedTotalPence?: number;
   selectedPaymentAmountsPence?: readonly number[];
@@ -1553,19 +1527,26 @@ function WorkUsePercentControl({
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, share: AnswerDraft) => void;
 }) {
+  // Seed an editable starting point only when no saved or draft share exists.
+  const initialPercent =
+    value?.kind === "work_use_percent"
+      ? value.percent
+      : defaultPercent === undefined
+        ? null
+        : asWorkUsePercent(defaultPercent);
   const [text, setText] = useState(() =>
-    value?.kind === "work_use_percent" ? String(value.percent) : "",
+    initialPercent === null ? "" : String(initialPercent),
   );
   // The linked amount box. Here it is the DERIVED one: this card's claim is a
   // share of a total that grows as more statements land, so the share is what
   // gets stored and the amount is only a second way to reach it.
   const total = selectedTotalPence ?? field.linkedShareTotalPence;
   const [amountText, setAmountText] = useState(() =>
-    value?.kind === "work_use_percent" && total !== undefined
+    initialPercent !== null && total !== undefined
       ? amountTextFromPence(
           linkedAmountForShare(
             total,
-            value.percent,
+            initialPercent,
             selectedPaymentAmountsPence,
           ),
         )
@@ -1846,56 +1827,6 @@ function WorkUsePercentControl({
   );
 }
 
-/** A plain bounded count — currently only `use_of_home_hours`. Never a "% private" display. */
-function BoundedNumberControl({
-  id,
-  field,
-  value,
-  onSave,
-}: {
-  id: string;
-  field: CardField;
-  value: CardAnswerValue | null;
-  onSave: (draft: AnswerDraft) => void;
-}) {
-  // Seeded from the stored answer, like every other control here. It used to
-  // start empty regardless, so a subbie revisiting the page saw a blank box
-  // over a figure that WAS recorded — and typing anything overwrote it blind.
-  const [text, setText] = useState(() =>
-    value?.kind === "count" ? String(value.value) : "",
-  );
-  const parsed = text.trim() === "" ? null : Number(text);
-  const min = field.min ?? 0;
-  const max = field.max;
-  const valid =
-    parsed !== null &&
-    Number.isFinite(parsed) &&
-    parsed >= min &&
-    (max === undefined || parsed <= max);
-
-  return (
-    <Input
-      id={id}
-      type="number"
-      inputMode="numeric"
-      min={min}
-      max={max}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        if (!valid || field.questionId === null || parsed === null) return;
-        // The only field this control renders today. A future bounded-number
-        // field would need its own branch here rather than assuming hours.
-        onSave({
-          questionId: field.questionId,
-          kind: "use_of_home_hours",
-          hoursPerMonth: parsed,
-        });
-      }}
-    />
-  );
-}
-
 /**
  * Rich's "Anything else?" rows — item + work cost, appended freely.
  *
@@ -2106,33 +2037,27 @@ function FieldRow({
       );
       break;
     case "percentage":
-      // Two fields share this control (fields.ts): the work-use share, and
-      // `use_of_home_hours` — reused from Rich's reference rather than a
-      // dedicated "bounded number" control. Only the former shows a "%
-      // private" remainder.
-      control =
-        field.id === "work_use_percent" ? (
-          <WorkUsePercentControl
-            id={id}
-            field={field}
-            value={value}
-            percentageOnly={percentageOnly}
-            showCountedSummary={card.presentationCategory !== "vehicle"}
-            selectedTotalPence={selectedTotalPence}
-            selectedPaymentAmountsPence={selectedPaymentAmountsPence}
-            pendingConfirm={pendingConfirm}
-            onChange={onChange}
-            onSave={onSave}
-            onSavePair={onSavePair}
-          />
-        ) : (
-          <BoundedNumberControl
-            id={id}
-            field={field}
-            value={value}
-            onSave={onSave}
-          />
-        );
+      // Work-use percentages remain separate from monetary amounts.
+      control = (
+        <WorkUsePercentControl
+          id={id}
+          field={field}
+          value={value}
+          percentageOnly={percentageOnly}
+          defaultPercent={
+            percentageOnly && card.presentationCategory === "phone"
+              ? 50
+              : undefined
+          }
+          showCountedSummary={card.presentationCategory !== "vehicle"}
+          selectedTotalPence={selectedTotalPence}
+          selectedPaymentAmountsPence={selectedPaymentAmountsPence}
+          pendingConfirm={pendingConfirm}
+          onChange={onChange}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />
+      );
       break;
     case "item_amount_rows":
       control = (
@@ -2374,9 +2299,7 @@ function cardStatusLine(card: ExpenseCard): string {
 
 /**
  * The explanation for `claimed_elsewhere`, the exclusion reason `fieldsFor`
- * gives no field at all (nothing to correct: the mileage rate or the
- * working-from-home flat rate already covers this spend, so a picker would
- * invite claiming it twice). Every other reason explains itself through a
+ * gives no field at all when the mileage method already covers this spend. Every other reason explains itself through a
  * field's own help text (`personal`, `never_allowable`, `place_unknown`) or
  * needs no explanation at all (`declined` — the customer's own reversible
  * choice control is still right there). `null` for every other reason,
@@ -2387,6 +2310,9 @@ function exclusionOnlyCopy(
   showQuestionBelowHint: boolean,
 ): string | null {
   if (card.exclusionReason === "claimed_elsewhere") {
+    // Existing household proposals are excluded without claiming an allowance.
+    if (card.claimCategory === "use_of_home")
+      return "Household costs are not included as expenses.";
     return FORM_COPY.claimedElsewhere;
   }
   // `askedBelow` also covers a case-wide gate that temporarily withholds this
@@ -3111,19 +3037,7 @@ export function ExpenseCardView({
         {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
-        {vehicleMerchantBlocked ? (
-          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
-            <InfoIcon />
-            <AlertTitle>
-              These payments are not included as van costs
-            </AlertTitle>
-            <AlertDescription>
-              {card.noVanAnswer
-                ? "You told us you did not use a van for work. You can inspect these payments and move a merchant to another category if we classified it incorrectly."
-                : "Your earlier vehicle answer means these payments cannot be added as van running costs. You can inspect them and move a merchant to another category if we classified it incorrectly."}
-            </AlertDescription>
-          </Alert>
-        ) : card.stayAwayExcluded ? (
+        {card.stayAwayExcluded ? (
           <Alert role="note" className="bg-muted/30 px-3 py-2.5">
             <InfoIcon />
             <AlertTitle>These payments are not counted</AlertTitle>
@@ -3342,6 +3256,21 @@ export function ExpenseCardView({
             )}
           </div>
         </div>
+        {/* Keep payment guidance above the disclosure so the divider has one
+            consistent gap on either side, directly before the table. */}
+        {compact &&
+        paymentDisclosureOpen &&
+        paymentSelection &&
+        ownership &&
+        excludablePaymentCategory(card.claimCategory) &&
+        (ordinaryMerchantSelection ||
+          merchantRows.some((row) => row.notEditableReason === null)) ? (
+          <p className="text-muted-foreground text-sm">
+            {ordinaryMerchantSelection || usePaymentDecision
+              ? "Tick each payment that was wholly for work."
+              : "Untick anything here that was not for work."}
+          </p>
+        ) : null}
         {compact && paymentCount > 0 && !vehicleMerchantReview ? (
           <>
             <MerchantPaymentButton
@@ -3374,10 +3303,6 @@ export function ExpenseCardView({
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="min-w-0 text-base font-semibold leading-snug break-words">
                         {group.exampleDescription}
-                      </span>
-                      <span className="text-muted-foreground text-xs">
-                        {group.lines.length} payment
-                        {group.lines.length === 1 ? "" : "s"}
                       </span>
                     </div>
                     <MerchantAmountSummary
@@ -3486,7 +3411,11 @@ export function ExpenseCardView({
       </CardContent>
       {compact ? null : (
         <CardFooter>
-          <p className="text-sm text-muted-foreground">
+          <p
+            className="text-sm text-muted-foreground"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             {cardStatusLine(card)}
           </p>
         </CardFooter>

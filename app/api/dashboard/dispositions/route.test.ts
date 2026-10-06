@@ -146,6 +146,7 @@ const confirm = (merchantKey: string, accepted: boolean): Answer =>
   }) as unknown as Answer;
 
 const state = vi.hoisted(() => ({
+  reviewComplete: true,
   profile: {
     id: "profile-1",
     email: "subbie@example.com",
@@ -307,6 +308,7 @@ const EDIT = {
 };
 
 beforeEach(() => {
+  state.reviewComplete = true;
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   state.profile = {
@@ -860,4 +862,18 @@ describe("POST /api/dashboard/dispositions — groups whose claim ignores lines"
     }
     expect(saveDispositions).not.toHaveBeenCalled();
   });
+});
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => state.reviewComplete,
+}));
+
+it("blocks a direct correction POST until all AI review finishes", async () => {
+  state.reviewComplete = false;
+  const result = await post({
+    ownership: { kind: "token", token: LIVE_TOKEN },
+    edits: [EDIT],
+  });
+  expect(result.status).toBe(409);
+  expect(await result.json()).toEqual({ error: "ai_review_incomplete" });
 });

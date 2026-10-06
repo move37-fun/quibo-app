@@ -24,7 +24,11 @@
 import { NextResponse } from "next/server";
 import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
-import { isBillingEligible, isFreeFilingCohort } from "@/config/billing";
+import {
+  isBillingEligible,
+  isFreeFilingCohort,
+  QUIBO_FEE_AMOUNT,
+} from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -37,13 +41,13 @@ import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { filingAnswerSummary } from "@/lib/filing/answer-summary";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
-import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -104,7 +108,6 @@ export async function POST(request: Request) {
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
     code?: unknown;
-    filingDetails?: unknown;
   };
   try {
     body = await request.json();
@@ -554,33 +557,24 @@ export async function POST(request: Request) {
     );
   }
 
-  const answerSummary = scopedAnswers.map(
-    (answer) =>
-      `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
-  );
+  const answerSummary = filingAnswerSummary(scopedAnswers);
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 
   if (ownership.kind === "token" || ownership.kind === "session") {
-    // The same server validation that fills the official PDF must succeed
-    // before an authorization row or charge is created. The supplied figures
-    // are ignored by preflight; it reloads the verified case's live figure.
-    const details = body.filingDetails;
-    if (typeof details !== "object" || details === null) {
-      return NextResponse.json(
-        { error: "filing_details_required" },
-        { status: 409 },
-      );
-    }
+    // Stage the exact official pack from verified server figures before charging.
+    // The client supplies only its ownership proof, never personal details.
     const preflight = await prepareReturn(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ...(details as Record<string, unknown>),
-          ownership,
-        }),
-      }),
+      new Request(
+        new URL("/api/prepared-return?format=preflight", request.url),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ownership,
+          }),
+        },
+      ),
     );
     const refusal = (await preflight.json().catch(() => null)) as {
       error?: string;
@@ -590,8 +584,10 @@ export async function POST(request: Request) {
     if (!preflight.ok) {
       return NextResponse.json(
         {
-          error: "filing_details_invalid",
-          message: refusal?.error ?? "Check your return details.",
+          error: "pdf_unavailable",
+          message:
+            refusal?.error ??
+            "We could not prepare your PDF. Please try again.",
         },
         { status: 409 },
       );
@@ -656,6 +652,11 @@ export async function POST(request: Request) {
   }
   if (isBillingEligible(cohort) && payment?.status !== "mandate_saved") {
     return NextResponse.json({ error: "card_not_ready" }, { status: 409 });
+  }
+
+  // Never charge an old discounted mandate beneath the new £99 confirmation.
+  if (payment && payment.amountPence !== QUIBO_FEE_AMOUNT) {
+    return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }
 
   // The auto second check GATES the authorisation rather than annotating it — but

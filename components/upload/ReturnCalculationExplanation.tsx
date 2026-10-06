@@ -271,7 +271,7 @@ export function ReturnCalculationExplanation({
       className="rounded-3xl p-5 sm:p-6"
       data-slot="calculation-explanation"
     >
-      <Accordion multiple={false} defaultValue={["overview"]}>
+      <Accordion multiple={false} defaultValue={[]}>
         <AccordionItem value="overview" className="border-0">
           <AccordionTrigger className="py-0 text-xl font-bold hover:no-underline sm:text-2xl">
             How your figures were calculated

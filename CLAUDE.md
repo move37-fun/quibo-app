@@ -92,7 +92,7 @@ live traps.
 
 ⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
-**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the watermarked return, saves a card, authorises, charges, takes the declaration and SA100 identity, hands over the clean return — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
+**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the calculated refund and £99 fee, saves a card, authorizes, charges and downloads the return with personal fields left blank — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
 **Stack** (versions in [package.json](package.json)): Next.js 16 App Router + React 19 (Turbopack), TypeScript strict, Vitest, on **Cloudflare Workers** via OpenNext. Two non-obvious choices: **Tailwind v4 is CSS-first** (`@theme` in [app/globals.css](app/globals.css) — there is **no `tailwind.config.js`**), and shadcn/ui is the **`base-nova` style on Base UI**, so polymorphism uses a **`render` prop, not Radix's `asChild`**.
 
@@ -242,7 +242,7 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **CIS documents are marked by TWO columns** — the files-only form stamps `cis_documents.statements_received_at`, the identity-bearing submission stamps `submitted_at` and spends the token. Any "did they send documents?" check must consider both.
 
-The declaration and payment close now share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
+The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
@@ -263,7 +263,7 @@ The declaration and payment close now share `ReturnCloseBody.tsx` on `/dashboard
 | Recompute | — | built, pure |
 | Auto second-check | `SECOND_CHECK_SIGNED_OFF` | open — 30% of turnover, £5,000 single claim |
 | Export to Aaron | — | **Not built.** |
-| Stepped tokenised journey + the close (preview, card, authorise, charge, declaration, identity, clean return) | `TOKEN_JOURNEY_STEPPED` (+ `PAPER_POST_FLOW_ENABLED` + `EXPENSE_TAXONOMY_SIGNED_OFF` for the close) | **staging only** — deliberately absent from production. ⛔ `CUSTOMER_DASHBOARD_ENABLED` is deliberately not one of the gates |
+| Stepped tokenised journey + the close (refund, card, authorize, charge, paid return) | `TOKEN_JOURNEY_STEPPED` (+ `PAPER_POST_FLOW_ENABLED` + `EXPENSE_TAXONOMY_SIGNED_OFF` for the close) | **staging only** — deliberately absent from production. ⛔ `CUSTOMER_DASHBOARD_ENABLED` is deliberately not one of the gates |
 
 Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTHROPIC_API_KEY` is proven **non-empty in both** environments, which proves length, not validity — quibo-live has run **zero** real parses.
 
@@ -275,7 +275,7 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Paper-post filing (SA100 + SA103S) — LIVE in production
 
-`components/file-help/PrepareReturnForm.tsx` collects the SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows save a private 30-day filing draft and prepared PDF; the anonymous form remains stateless.
+`components/upload/ReturnCloseBody.tsx` offers the refund, £99 fee and paid download with no tax or identity questionnaire; `POST /api/prepared-return?format=pdf` returns the financial figures on the **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows stage a private 30-day prepared PDF, leave personal fields blank for completion after download, and require successful payment. The independent anonymous printed-form path remains stateless and fully validated.
 
 ⚠️ **TWO ROUTES, ONE FORM BODY**: `/dashboard/return` (session) and `/upload/[token]/return` (private link) both mount `ReturnCloseBody.tsx`. Every case route re-verifies its ownership proof. The token branch of `/api/prepared-return` also requires `TOKEN_JOURNEY_STEPPED`; the signed-in branch does not.
 

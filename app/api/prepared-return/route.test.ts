@@ -1380,7 +1380,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
     });
   });
 
-  it("persists the review stage only after the PDF has been staged", async () => {
+  it("ignores old filing drafts when preparing a financial-only pack", async () => {
     const draftValues = Object.fromEntries(
       FILING_DRAFT_KEYS.map((key) => [key, ""]),
     );
@@ -1397,14 +1397,10 @@ describe("POST /api/prepared-return — the token figure source", () => {
     );
     expect(response.status).toBe(200);
     expect(artifactStore.stage).toHaveBeenCalled();
-    expect(markReviewed).toHaveBeenCalledWith(
-      TOKEN_LEAD,
-      draftValues,
-      expect.stringMatching(/^[0-9a-f]{64}$/),
-    );
+    expect(markReviewed).not.toHaveBeenCalled();
   });
 
-  it("stops an unsupported supplementary page before authorization and payment", async () => {
+  it("ignores old supplementary answers and leaves those fields for handwriting", async () => {
     const body = validBody();
     body.personal.supplementaryPages = supplementaryPages({ ukProperty: true });
     const response = await POST(
@@ -1417,7 +1413,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
         }),
       }),
     );
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
   });
 
   afterEach(() => {
@@ -1676,7 +1672,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(res.status).toBe(400);
   });
 
-  it("still validates the identity the body carries", async () => {
+  it("ignores identity from the body for a handwritten paid pack", async () => {
     tokenWithAuthorization();
     const body = validBody();
     body.personal.utr = "12345"; // not 10 digits
@@ -1684,10 +1680,10 @@ describe("POST /api/prepared-return — the token figure source", () => {
     const res = await POST(
       boxesPost({ ...body, ownership: { kind: "token", token: "tok_live" } }),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
   });
 
-  it("still requires the declaration", async () => {
+  it("does not fabricate or require an online declaration for a handwritten pack", async () => {
     tokenWithAuthorization();
     const body = validBody() as Record<string, unknown>;
     delete body.declaration;
@@ -1695,7 +1691,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
     const res = await POST(
       boxesPost({ ...body, ownership: { kind: "token", token: "tok_live" } }),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
   });
 });
 
@@ -1784,4 +1780,83 @@ describe("POST /api/prepared-return — recording a TR2 refusal", () => {
     expect(res.status).toBe(200);
     expect(recordRefusal).not.toHaveBeenCalled();
   });
+});
+
+describe("question-free paid pack", () => {
+  beforeEach(() => {
+    state.flag = true;
+    journeyState.stepped = true;
+    tokenState.leads = new Map([["tok_live", "lead-paid"]]);
+    authState.authorised = null;
+    authState.preparedArtifactId = null;
+    entitlementState.kind = "ready";
+    artifactStore.stage.mockClear();
+    artifactStore.markReady.mockClear();
+  });
+  it.each(["token", "session"])(
+    "prepares privately without identity or declaration for %s",
+    async (kind) => {
+      authState.email = "owner@example.com";
+      authState.caseIds = ["lead-paid"];
+      const ownership =
+        kind === "token"
+          ? { kind, token: "tok_live" }
+          : { kind, leadId: "lead-paid" };
+      const response = await POST(
+        new Request("http://localhost/api/prepared-return?format=preflight", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ownership }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        ok: true,
+        artifactId: "artifact-1",
+        figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      expect(artifactStore.stage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          leadId: "lead-paid",
+          bytes: expect.any(Uint8Array),
+        }),
+      );
+    },
+  );
+  it("does not fall back to anonymous output for malformed explicit ownership", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({ ...validBody(), ownership: { kind: "token" } }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).not.toBe("application/pdf");
+  });
+  it.each(["pdf", "boxes", "html", ""])(
+    "never releases unpaid output through %s",
+    async (format) => {
+      authState.authorised = {
+        taxYear: "2025/26",
+        taxRegion: "rest_of_uk",
+        box9: 30000,
+        box10: 0,
+        box20: 5000,
+        box38: 6000,
+        box25: null,
+      };
+      entitlementState.kind = "payment_pending";
+      const response = await POST(
+        new Request(`http://localhost/api/prepared-return?format=${format}`, {
+          method: "POST",
+          body: JSON.stringify({
+            ownership: { kind: "token", token: "tok_live" },
+          }),
+        }),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "payment_pending" });
+      expect(artifactStore.stage).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -51,6 +51,8 @@ const state = vi.hoisted(() => ({
    * asserting is never the same as the band a zeroed body would have produced.
    */
   overpaidPence: 500_000,
+  authorization: null as { overpaidPence: number } | null,
+  pending: false,
 }));
 
 vi.mock("@/lib/admin/session", () => ({
@@ -99,6 +101,19 @@ vi.mock("@/lib/recompute/load-case-figure", () => ({
   loadCaseFigure: (subject: unknown) => loadCaseFigure(subject),
 }));
 
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    latestForLead: async () => state.authorization,
+  }),
+}));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () => null,
+    pendingPaymentForLead: async () =>
+      state.pending ? { id: "pending" } : null,
+  }),
+}));
+
 const createMandate = vi.fn(async (_i: unknown) => ({
   ok: true as const,
   clientSecret: "seti_1_secret",
@@ -131,6 +146,8 @@ beforeEach(() => {
   ];
   state.tokenLead = "lead-from-token";
   state.overpaidPence = 500_000;
+  state.authorization = null;
+  state.pending = false;
   createMandate.mockClear();
   findAdoptableCases.mockClear();
   findLeadForUnexpiredToken.mockClear();
@@ -416,6 +433,8 @@ describe("POST /api/billing/setup-intent — the fee basis comes from the CASE",
   it("prices the HIGHER band from the real figure even when the body claims zero", async () => {
     // The attack, spelled out: a £5,000 refund with `claimPence: 0` beside it.
     state.overpaidPence = 500_000;
+    state.authorization = null;
+    state.pending = false;
 
     const res = await POST(post({ leadId: "lead-1", claimPence: 0 }));
 
@@ -581,4 +600,41 @@ describe("POST /api/billing/setup-intent — the stepped-journey gate", () => {
     expect(explicit.status).toBe(201);
     expect(createMandate).toHaveBeenCalledTimes(1);
   });
+});
+
+it("saves a replacement card against the frozen authorization despite an incomplete live case", async () => {
+  state.tokenLead = "lead-frozen";
+  state.authorization = { overpaidPence: 450000 };
+  loadCaseFigure.mockResolvedValueOnce({ kind: "awaiting_processing" });
+  const response = await POST(
+    new Request("http://localhost/api/billing/setup-intent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "token", token: "valid" },
+        claimPence: 1,
+      }),
+    }),
+  );
+  expect(response.status).toBe(201);
+  expect(createMandate).toHaveBeenCalledWith(
+    expect.objectContaining({ leadId: "lead-frozen", claimPence: 450000 }),
+  );
+  expect(loadCaseFigure).not.toHaveBeenCalled();
+});
+it("does not set up another card while an earlier payment is pending", async () => {
+  state.tokenLead = "lead-pending";
+  state.pending = true;
+  const response = await POST(
+    new Request("http://localhost/api/billing/setup-intent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "token", token: "valid" },
+        claimPence: 1,
+      }),
+    }),
+  );
+  expect(response.status).toBe(409);
+  expect(createMandate).not.toHaveBeenCalled();
 });

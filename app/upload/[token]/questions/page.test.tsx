@@ -11,8 +11,7 @@
  * speak only to what this page decides.
  */
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -102,10 +101,7 @@ vi.mock("@/config/paper-post", async (importOriginal) => {
   };
 });
 
-// The rail's own artefact read: distinct from every other store this page
-// consults, and defaults to `null` so the pre-existing tests below (which
-// never set it) see exactly the same `unreadable`-rail behaviour they always
-// have, with the Task 8 guard doing nothing for a null read.
+// Keep ordinary question tests on a finished AI job; guard tests override it.
 vi.mock("@/lib/case-status/store", () => ({
   loadCaseArtefacts: async () => state.artefacts,
 }));
@@ -191,7 +187,10 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     presentation,
     form,
     manualVanEligible,
-    runnerQuestionCount,
+    remainingQuestions,
+    requiredQuestions,
+    continuationBlockedReason,
+    externallyHandledQuestions,
     nextStepHref,
     vanSetup,
   }: {
@@ -199,7 +198,10 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     presentation?: string;
     form: { manualCosts: readonly { workPence: number }[] };
     manualVanEligible?: boolean;
-    runnerQuestionCount?: number;
+    remainingQuestions?: readonly { id: string }[];
+    requiredQuestions?: readonly { id: string }[];
+    continuationBlockedReason?: string;
+    externallyHandledQuestions?: readonly { id: string }[];
     nextStepHref?: string;
     vanSetup?: { decided: boolean };
   }) => (
@@ -213,7 +215,10 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
         0,
       )}
       data-van-eligible={String(manualVanEligible)}
-      data-runner-count={runnerQuestionCount}
+      data-runner-count={remainingQuestions?.length}
+      data-required-count={requiredQuestions?.length}
+      data-blocked-reason={continuationBlockedReason}
+      data-external-count={externallyHandledQuestions?.length}
       data-next-step={nextStepHref ?? ""}
       data-van-decided={String(vanSetup?.decided)}
     />
@@ -264,15 +269,7 @@ async function renderPage(token = "tok-good") {
   );
 }
 
-/**
- * Task 7, 15 Sep 2026, added `ParseProgressList` to this page for the first
- * time — see the module doc note on that mount. It polls
- * `/api/upload/parse-status` on mount, so every test now needs a stubbed
- * `fetch`, the same pattern `app/upload/[token]/bank/page.test.tsx` already
- * uses. Defaulting to a rejection keeps every PRE-EXISTING test in this file
- * seeing exactly the page it saw before that mount: the list renders nothing
- * on a failed fetch.
- */
+// Keep client-side status requests offline unless a test supplies a response.
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -285,7 +282,14 @@ beforeEach(() => {
   state.answers = [];
   state.cisStatus = "not_required";
   state.cisConfirmed = false;
-  state.artefacts = null;
+  state.artefacts = {
+    aiReviewComplete: true,
+    cisDocumentsReceived: true,
+    statementBatchCount: 1,
+    proposalCount: 1,
+    answerCount: 0,
+    declarationCount: 0,
+  };
   notFound.mockClear();
   redirectMock.mockClear();
   findLeadForUnexpiredToken
@@ -340,6 +344,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(review.dataset.manualTotal).toBe("12000");
     expect(review.dataset.vanEligible).toBe("true");
     expect(Number(review.dataset.runnerCount)).toBeGreaterThan(0);
+    expect(Number(review.dataset.runnerCount)).toBe(
+      screen
+        .queryByTestId("runner")
+        ?.getAttribute("data-kinds")
+        ?.split(",")
+        .filter(Boolean).length ?? 0,
+    );
+    expect(Number(review.dataset.requiredCount)).toBeGreaterThanOrEqual(
+      Number(review.dataset.runnerCount),
+    );
     expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
   });
 
@@ -367,6 +381,12 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
   it("lets the CIS review card own turnover and materials while statements are being checked", async () => {
     state.cisStatus = "waiting";
     await renderPage();
+    expect(screen.getByTestId("expense-form").dataset.blockedReason).toContain(
+      "CIS figures are still being checked",
+    );
+    expect(
+      Number(screen.getByTestId("expense-form").dataset.externalCount),
+    ).toBe(2);
     expect(screen.getByTestId("runner").dataset.kinds).not.toMatch(
       /turnover_declared|cis_materials_declared/,
     );
@@ -375,6 +395,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
   it("keeps those manual questions hidden when checked CIS figures are ready for confirmation", async () => {
     state.cisStatus = "ready";
     await renderPage();
+    expect(screen.getByTestId("expense-form").dataset.blockedReason).toContain(
+      "Check and confirm your CIS figures",
+    );
     expect(screen.getByTestId("runner").dataset.kinds).not.toMatch(
       /turnover_declared|cis_materials_declared/,
     );
@@ -830,15 +853,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     );
   });
 
-  /**
-   * FIX 3, 15 Sep 2026. `ParseProgressList`'s own `BlockedDocumentsNotice`
-   * mount reads a DIFFERENT source (`progress.blockedFamilies`, off this
-   * page's own poll) than the page's own mount (`loaded.blockedFamilies`,
-   * off `loadCaseProposals`) — deliberately given a DIFFERENT blocked family
-   * here, so a duplicate notice would also disagree with the page's own one,
-   * not merely repeat it.
-   */
-  it("renders exactly one blocked-documents notice, even though ParseProgressList's own poll could disagree", async () => {
+  it("renders exactly one blocked-documents notice", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
       proposals: [],
@@ -873,13 +888,6 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await renderPage();
 
-    // Waits on the GROUP HEADING rather than the filename: this step mounts
-    // the list collapsed (21 Sep 2026), so the name is behind a disclosure
-    // while the heading is not. The assertion below is what this test is
-    // actually about and is unchanged.
-    await waitFor(() =>
-      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
-    );
     expect(
       screen.getAllByText(/some of your documents could not be used/i),
     ).toHaveLength(1);
@@ -924,16 +932,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
-  /**
-   * `ParseProgressList` renders its coverage card whenever it is handed a
-   * `taxYear`, and nowhere else — this page resolves the lead's tax year at
-   * the top of the function but was never passing it down, so the card was
-   * silently absent here while the Documents step (which does pass it) kept
-   * it. Needs a populated progress response first: with the default rejected
-   * fetch, `ParseProgressList` returns null before it ever computes coverage,
-   * which would make this test pass for the wrong reason.
-   */
-  it("hands the lead's tax year to the document list, so the coverage card renders", async () => {
+  it("omits statement coverage and the checked-statements card from Questions", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -963,54 +962,11 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
 
     await renderPage();
 
-    // The card is ParseProgressList's own; it sets this section's aria-label
-    // FROM the taxYear prop, so asserting the label keeps this test about the
-    // wiring defect (the prop never reached the mount) and lets
-    // ParseProgressList's own suite own how the card itself renders.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("region", { name: "Statement coverage for 2025/26" }),
-      ).toBeTruthy(),
-    );
-  });
-
-  /**
-   * ⚠️ COLLAPSED HERE, NEVER ABSENT (21 Sep 2026). This test used to assert
-   * the filename outright, and the collapse would have turned it green again
-   * had it simply been deleted or softened to "renders the list" — so it now
-   * asserts the stronger version of what it always meant: the step still says
-   * what we hold, and the names are one click away rather than gone. The two
-   * halves are the point; either alone passes under a wrong implementation
-   * (removing the list entirely passes a heading-only check if the heading
-   * came from somewhere else, and a hard-coded open list passes the second).
-   */
-  it("shows what it holds behind a collapsed group, names one click away", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        progress: {
-          files: [{ name: "march.pdf", state: "read", family: "bank" }],
-          read: 1,
-          total: 1,
-          spendLines: 3,
-          merchants: 2,
-          categorised: "done",
-          restarted: false,
-        },
-      }),
-    } as Response);
-
-    await renderPage();
-
-    await waitFor(() =>
-      expect(screen.getByText("Bank statements (1)")).toBeTruthy(),
-    );
-    expect(screen.queryByText("march.pdf")).toBeNull();
-
-    await userEvent.click(
-      screen.getByRole("button", { name: /toggle bank statements/i }),
-    );
-    expect(screen.getByText("march.pdf")).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Statement coverage for 2025/26" }),
+    ).toBeNull();
+    expect(screen.queryByText("Statements we’ve read and checked")).toBeNull();
+    expect(screen.queryByText("Bank statements (1)")).toBeNull();
   });
 
   /**
@@ -1021,7 +977,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
    * always the real position, never a hardcoded later station.
    */
   describe("the step-ahead/step-behind navigation guard", () => {
-    it("opens questions during AI review even before van setup is answered", async () => {
+    it("blocks questions during AI review before van setup is answered", async () => {
       state.stepped = true;
       state.artefacts = {
         cisDocumentsReceived: true,
@@ -1030,10 +986,10 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         answerCount: 0,
         declarationCount: 0,
       };
-      await renderPage();
-      expect(screen.getByTestId("expense-form").dataset.vanDecided).toBe(
-        "false",
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-good/review",
       );
+      expect(recordStationVisit).not.toHaveBeenCalled();
     });
 
     it("redirects to documents when no statement batch exists", async () => {
@@ -1079,6 +1035,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         cisDocumentsReceived: true,
         statementBatchCount: 1,
         proposalCount: 1,
+        aiReviewComplete: true,
         answerCount: 1,
         declarationCount: 1,
       };
@@ -1087,7 +1044,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.getByTestId("runner")).toBeTruthy();
     });
 
-    it("does nothing while the stepped journey is off, even when the position is ahead", async () => {
+    it("blocks unfinished review even with the stepped journey off", async () => {
       state.stepped = false;
       state.artefacts = {
         cisDocumentsReceived: true,
@@ -1096,8 +1053,35 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         answerCount: 0,
         declarationCount: 0,
       };
-      await renderPage();
-      expect(redirectMock).not.toHaveBeenCalled();
+      await expect(renderPage()).rejects.toThrow(
+        "NEXT_REDIRECT:/upload/tok-good",
+      );
     });
   });
 });
+
+vi.mock("@/components/upload/QuestionsReviewGate", () => ({
+  QuestionsReviewGate: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+it.each(["pending", "unreadable"])(
+  "refuses direct Questions requests with %s review state even after earlier answers",
+  async (mode) => {
+    state.stepped = true;
+    state.artefacts =
+      mode === "unreadable"
+        ? null
+        : {
+            aiReviewComplete: false,
+            cisDocumentsReceived: true,
+            statementBatchCount: 2,
+            proposalCount: 20,
+            answerCount: 30,
+            declarationCount: 1,
+          };
+    await expect(renderPage()).rejects.toThrow(
+      "NEXT_REDIRECT:/upload/tok-good/review",
+    );
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  },
+);

@@ -63,6 +63,7 @@ export function PaymentInclusion({
   selectedLineKeys,
   onSelectionChange,
   selectionLocked = false,
+  showInstruction = true,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
@@ -74,6 +75,7 @@ export function PaymentInclusion({
   selectedLineKeys?: ReadonlySet<string>;
   onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
   selectionLocked?: boolean;
+  showInstruction?: boolean;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -228,14 +230,14 @@ export function PaymentInclusion({
   ).length;
 
   return (
-    <div className="mt-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-2">
+      {showInstruction ? (
         <p className="text-muted-foreground text-sm">
           {onSelectionChange
             ? "Tick each payment that was wholly for work."
             : "Untick anything here that was not for work."}
         </p>
-      </div>
+      ) : null}
       {error ? (
         <p role="alert" className="text-destructive text-sm">
           {error}

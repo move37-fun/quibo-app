@@ -1,11 +1,13 @@
 "use client";
 
+import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ExpenseTable,
   ExpenseTableRow,
 } from "@/components/shadcn-studio/table/table-01";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,6 +23,18 @@ import { useStatementName, useStatementOpener } from "./StatementOpener";
 
 export const PAYMENT_SELECTION_INSTRUCTION =
   "Tick only the individual payments that were for work.";
+
+/** Shared warning for categories where each work payment must be selected. */
+export function PaymentSelectionNotice() {
+  return (
+    <Alert role="note" className="border-primary/40 bg-primary/15 px-3 py-3">
+      <Info aria-hidden="true" />
+      <AlertDescription className="font-semibold text-foreground">
+        {PAYMENT_SELECTION_INSTRUCTION}
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 function selected(
   row: LedgerRow,
@@ -266,14 +280,8 @@ export function PaymentSelection({
       selected(row, category, financeProvider),
   ).length;
   return (
-    <div className="mt-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {showInstruction ? (
-          <p className="text-muted-foreground text-sm">
-            {PAYMENT_SELECTION_INSTRUCTION}
-          </p>
-        ) : null}
-      </div>
+    <div className="space-y-2">
+      {showInstruction ? <PaymentSelectionNotice /> : null}
       {error ? (
         <p role="alert" className="text-destructive text-sm">
           {error}

@@ -68,6 +68,7 @@ const state = vi.hoisted(() => ({
     maskedName: string;
     capturedAt: string;
   }[],
+  reviewComplete: true,
   saveAnswerResult: true,
   saveMethodLockResult: true,
   /** What `leads.tax_year` reports for the token path's resolved lead. */
@@ -503,9 +504,9 @@ function post(body: unknown): NextRequest {
 }
 
 const VALID_ANSWER = {
-  questionId: "use_of_home_hours",
-  kind: "use_of_home_hours",
-  hoursPerMonth: 10,
+  questionId: "cis_materials_declared",
+  kind: "cis_materials_declared",
+  materialsPence: 1000,
 };
 
 beforeEach(() => {
@@ -524,6 +525,7 @@ beforeEach(() => {
       capturedAt: "2026-01-01",
     },
   ];
+  state.reviewComplete = true;
   state.saveAnswerResult = true;
   state.saveMethodLockResult = true;
   state.tokenLeadTaxYear = "2025/26";
@@ -595,7 +597,7 @@ describe("POST /api/dashboard/answers", () => {
       profileId: "profile-1",
       taxYear: "2025/26",
       answer: VALID_ANSWER,
-      prompt: "Roughly how many hours a month?",
+      prompt: null,
       questionVersion: "3.3",
       choices: null,
     });
@@ -1288,38 +1290,6 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("rejects a month count above the twelve a tax year has", async () => {
-    // Unbounded, a 120 here would inflate the use-of-home flat rate tenfold
-    // with nothing downstream noticing — the figure renders perfectly.
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_months",
-          kind: "use_of_home_months",
-          monthsWorkedFromHome: 13,
-        },
-      }),
-    );
-    expect(res.status).toBe(400);
-    expect(saveAnswer).not.toHaveBeenCalled();
-  });
-
-  it("accepts a fractional month count — starting mid-month is ordinary", async () => {
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_months",
-          kind: "use_of_home_months",
-          monthsWorkedFromHome: 7.5,
-        },
-      }),
-    );
-    expect(res.status).toBe(201);
-    expect(saveAnswer).toHaveBeenCalled();
-  });
-
   it("rejects a negative Pence amount", async () => {
     const res = await POST(
       post({
@@ -1336,22 +1306,7 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("ACCEPTS a fractional count field (hours, miles) — they are counts, not pence", async () => {
-    // 37.5 hours a month and 8,200.5 miles are ordinary answers. Holding them
-    // to the integer rule that protects Pence made the UI's own decimal input
-    // 400, and the question came back unanswerable on every reload.
-    const fractionalHours = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 37.5,
-        },
-      }),
-    );
-    expect(fractionalHours.status).toBe(201);
-
+  it("ACCEPTS a fractional mileage count — they are counts, not pence", async () => {
     // ⚠️ NEEDS A LOCK IN PLACE (22 Sep 2026). This test is about the
     // VALIDATOR accepting a fractional count, not about the method, but
     // mileage is the only kind that carries miles at all — so the vehicle has
@@ -3690,3 +3645,33 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
     }
   });
 });
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => state.reviewComplete,
+}));
+
+it.each(["session", "token"] as const)(
+  "blocks a direct %s answer POST until AI review finishes",
+  async (kind) => {
+    state.reviewComplete = false;
+    const ownership =
+      kind === "token"
+        ? { kind, token: "tok-good" }
+        : { kind, leadId: "lead-1" };
+    const result = await POST(
+      post({
+        ownership,
+        answer: {
+          kind: "turnover_declared",
+          questionId: "turnover_declared",
+          turnoverPence: 100_000,
+          cisDeductedPence: 20_000,
+        },
+      }),
+    );
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({ error: "ai_review_incomplete" });
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveAnswers).not.toHaveBeenCalled();
+  },
+);

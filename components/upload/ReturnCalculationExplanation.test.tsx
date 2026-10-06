@@ -63,6 +63,11 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
   expect(
     screen.getByRole("button", { name: "How your figures were calculated" }),
   ).toBeTruthy();
+  const overview = screen.getByRole("button", {
+    name: "How your figures were calculated",
+  });
+  expect(overview.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(overview);
   const turnover = screen.getByRole("button", { name: /Turnover.*£42,000/ });
   const expenses = screen.getByRole("button", {
     name: /Allowable expenses.*£1,015/,

@@ -177,3 +177,11 @@ drift. The `internal` count has since moved too, but for a different reason than
 two more rehearsal leads `internal`, so the census is now **28 `first-20-free` + 5 `internal` = 33**. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
 [docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
 paragraph — same §8.
+
+## Paid Form download (calculator-flow, October 2026)
+
+New mandates persist exactly `QUIBO_FEE_AMOUNT` (£99), including eligible launch cohorts. Historical successful purchases remain entitled at their original stored price; an old unpaid price needs a replacement £99 mandate. The legacy band helpers remain for historical consumers and do not price new Form mandates.
+
+All case-owned document formats require a confirmed stored payment. A free/unpriced cohort never unlocks a pack. Ownership-only private preflight must succeed before charging, and recovery rebuilds from the frozen authorization rather than filing-draft identity or mutable case readiness.
+
+`claim_filing_fee_charge` reserves the lead's purchase atomically under a PostgreSQL advisory transaction lock before contacting Stripe. Apply migration `20261006190000` before deploying the charge code. If the RPC is absent or fails, charging stays closed. An older pending/successful payment blocks a different replacement card. Unknown Stripe responses retain the reservation; only the same payment/idempotency key may resume, within 23 hours of the reservation (inside Stripe's retention window). Older unresolved reservations need Stripe reconciliation rather than an automatic new charge. Signed webhooks can bind a lost intent ID only when payment metadata, lead, customer, amount and currency all match the reserved mandate. Success cannot be downgraded by a delayed failure event.

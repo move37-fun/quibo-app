@@ -36,7 +36,6 @@ function input(over: Partial<RecomputeInput> = {}): RecomputeInput {
     cisDeductedPence: 600_000, // £6,000
     applied,
     answers: [] as Answer[],
-    monthsWorkedFromHome: 12,
     ...over,
   };
 }
@@ -317,21 +316,6 @@ describe("recompute", () => {
     );
     if (!out.ok) throw new Error("expected ok");
     expect(out.result.boxes.box20).toBe(0);
-  });
-
-  it("carries a withheld component through to the result", () => {
-    // The caller has to be able to tell the customer the total is incomplete,
-    // so `withheld` must survive as far as the authorisation view.
-    const answers: Answer[] = [
-      {
-        questionId: "use_of_home_hours",
-        kind: "use_of_home_hours",
-        hoursPerMonth: 10,
-      },
-    ];
-    const out = recompute(input({ answers }));
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.result.expenses.withheld).toContain("use_of_home_below_minimum");
   });
 
   it("puts the capital allowance in box 25 and reduces box 28 by it", () => {

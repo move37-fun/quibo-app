@@ -1,4 +1,4 @@
-import { describeAnswer } from "@/lib/live-questions/describe-answer";
+import { filingAnswerSummary } from "@/lib/filing/answer-summary";
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
 import type { LoadedCaseFigure } from "@/lib/recompute/load-case-figure";
 
@@ -20,9 +20,6 @@ export function snapshotFromCaseFigure(
     box24_1: boxes.box24_1,
     taxDuePence: figure.result.taxDuePence,
     overpaidPence: figure.result.overpaidPence,
-    answerSummary: load.scopedAnswers.map(
-      (answer) =>
-        `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
-    ),
+    answerSummary: filingAnswerSummary(load.scopedAnswers),
   };
 }

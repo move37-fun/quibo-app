@@ -105,12 +105,8 @@ describe("categorizeGroups", () => {
     expect(result.value[0].outcome.kind).toBe("unplaceable");
   });
 
-  it("rejects a response that omits a merchant it was given", () => {
-    // The error must report POSITION, never the merchant key itself: a
-    // merchantKey is transcribed narrative (it falls back to the raw
-    // description when normalisation would empty it — see merchant.ts), so
-    // interpolating it into an error string bound for a log would leak
-    // customer narrative through the one channel meant to carry none of it.
+  it("leaves an omitted merchant out without failing the finished job", () => {
+    // Missing assignments are safe exclusions, not a reason to strand the job.
     const result = categorizeGroups(
       [group("screwfix"), group("shell")],
       response([
@@ -123,11 +119,11 @@ describe("categorizeGroups", () => {
       ]),
     );
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toContain("index 1 of 2");
-    expect(result.error).not.toContain("shell");
-    expect(result.error).not.toContain("SHELL");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toHaveLength(2);
+    expect(result.value[0].outcome.kind).toBe("proposed");
+    expect(result.value[1].outcome.kind).toBe("unplaceable");
   });
 
   it("rejects a merchantKey that was never sent", () => {

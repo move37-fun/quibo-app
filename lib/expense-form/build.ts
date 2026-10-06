@@ -803,19 +803,15 @@ function aiExclusionOriginFor(
 function vehicleCardExclusionReason(
   groups: readonly MerchantGroup[],
   reasons: ReadonlyMap<string, ExclusionReason>,
-): ExclusionReason {
+): ExclusionReason | null {
   const matching = groups.flatMap((g) => {
     const reason = reasons.get(g.merchantKey);
     return reason ? [reason] : [];
   });
   if (matching.includes("declined")) return "declined";
-  // Every OTHER route to this card's `status === "excluded"` is the
-  // double-claim refusal — see `motorExclusionReasons`' doc. `matching[0]`
-  // is never undefined in practice (the caller only calls this when
-  // `status.status === "excluded"`, which requires `applied.excluded` to
-  // hold at least one of these groups), but the fallback keeps this total
-  // rather than trusting that invariant blindly.
-  return matching[0] ?? "claimed_elsewhere";
+  // An unticked payment table also has excluded status, without a refusal.
+  // Only an actual exclusion reason may block its van-payment controls.
+  return matching[0] ?? null;
 }
 
 export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
@@ -1161,8 +1157,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
             // — see the guard's comment above the loop for the
             // authoritative derivation (why `claimed_elsewhere` reaches
             // here too, not only `null`/`"declined"`), and `ExclusionReason`'s
-            // own doc (exclusion-reason.ts) for why a `use_of_home`
-            // double-claim refusal can produce it at all.
+            // own doc (exclusion-reason.ts) for the exclusion rules.
             exclusionReason: reason,
             confirmQuestionId,
             rescued: false,
@@ -1414,27 +1409,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   }
 
   // ── "Anything else?" — always last, always optional ────────────────────────
-  // Also where home working is reached (spec §10): a field on this card, not a
-  // question asked of everyone.
-  //
-  // ⚠️ ALL THREE FIELDS PREFILL FROM WHAT IS STORED. They used to hardcode
-  // `answer: null`, and each null cost something different: the items list
-  // rendered empty so a returning subbie could not see (or extend) what they
-  // had already added, and — the sharp one — `works_from_home` read as
-  // unanswered on every render, which RE-HID the hours field through its own
-  // `when` gate. An existing hours figure was therefore invisible and could
-  // only be overwritten blind, on the one answer here that reaches the return.
   const additionalItems = byId.get(questionId("additional_expenses"));
   const manualCosts = manualCostsFromAnswers(answers);
-  const homeHours = byId.get(questionId("use_of_home_hours"));
-  const hoursAnswered = homeHours?.kind === "use_of_home_hours";
-  // ⚠️ ZERO HOURS IS A "NO", NOT AN UNANSWERED TOGGLE. `works_from_home` has no
-  // `questionId` of its own, so the only way it can record a WITHDRAWAL is by
-  // writing zero hours to `use_of_home_hours` — which is what its "No" option
-  // now saves (see `choiceAnswerDraft` in components/dashboard/ExpenseCardView.tsx).
-  // Reading "is there an answer?" alone would show "Yes" to someone who had
-  // just said no, and re-reveal the hours field with 0 sitting in it.
-  const worksFromHome = hoursAnswered && homeHours.hoursPerMonth > 0;
   cards.push({
     id: ALWAYS_OPEN_CARD_ID,
     presentationCategory: "other",
@@ -1475,48 +1451,6 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
               }
             : null,
         // Case-level (no merchant group), so never subject to the scope filter.
-        suggestion: null,
-      },
-      {
-        id: "works_from_home",
-        questionId: null,
-        label: "Do you do paperwork at home?",
-        control: "choice",
-        help: "If you regularly do your books or quotes at home, we may be able to claim a small monthly amount.",
-        when: null,
-        options: [
-          { value: "yes", label: "Yes" },
-          { value: "no", label: "No" },
-        ],
-        // ⚠️ DERIVED FROM THE HOURS ANSWER, and this is NOT the circular gate
-        // the rule doc forbids. That one would decide whether to ASK about home
-        // working at all from whether an answer exists — permanently dead code,
-        // since this field is the only route to that answer. This decides only
-        // what the toggle DISPLAYS for someone who has already answered: the
-        // field is offered to everyone either way. Without it the toggle reads
-        // "unanswered" on every render and re-hides the hours field below,
-        // making a stored figure invisible.
-        //
-        // Three states, not two: no answer at all (nothing chosen yet),
-        // qualifying hours ("Yes"), and zero hours ("No" — a recorded
-        // withdrawal, see `worksFromHome` above).
-        answer: hoursAnswered
-          ? { kind: "choice", value: worksFromHome ? "yes" : "no" }
-          : null,
-        suggestion: null,
-      },
-      {
-        id: "use_of_home_hours",
-        questionId: questionId("use_of_home_hours"),
-        label: "Roughly how many hours a month?",
-        control: "percentage",
-        help: "An estimate is fine. We use HMRC's monthly flat rate, so we only need the hours.",
-        when: { field: "works_from_home", equals: "yes" },
-        min: 0,
-        max: 400,
-        answer: hoursAnswered
-          ? { kind: "count", value: homeHours.hoursPerMonth }
-          : null,
         suggestion: null,
       },
     ],

@@ -33,6 +33,7 @@ import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 export const dynamic = "force-dynamic";
 
@@ -155,8 +156,7 @@ export default async function DashboardPage({
   // `candidateLinesForVerdict`/`groupCandidates` here as well as on the questions
   // page. Deriving the count any
   // other way is exactly what would let this card say "3 questions waiting" while
-  // the runner shows a different set, and it is what made the unconditional
-  // use-of-home question reachable at all. At First-20 volumes (≤12 statements)
+  // the runner shows a different set. At First-20 volumes (≤12 statements)
   // the arithmetic is trivial.
   const store = getLiveQuestionStore();
   const [
@@ -254,6 +254,7 @@ export default async function DashboardPage({
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       <CaseOverview
+        reviewComplete={await loadAiReviewCompletion(selectedCase.leadId)}
         leadId={selectedCase.leadId}
         proposalCount={proposals.length}
         outstanding={outstanding}

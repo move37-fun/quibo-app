@@ -19,19 +19,18 @@
  * `confirm_group` — still gets its own full screen, because that is exactly
  * the uncertainty a list view would let a customer skim past.
  *
- * Two rules carried from the brief, both load-bearing:
- * 1. "Fewer than 25 hours" for use-of-home is a VALID answer, not a
- *    validation error — see UseOfHomeHoursQuestion below. The explanatory
- *    line is static and always shown, never a red/alert state.
- * 2. The phone (and any future) apportionment input starts EMPTY. Aaron's
- *    "~10% is typical" guidance is text, never a `defaultValue` — prefilling
- *    it would make the apportionment ours, which is what "we are software,
- *    not agents" forbids.
  */
 
 import { ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -60,7 +59,6 @@ import type { DisposalAssetKind } from "@/config/disposal";
 import {
   type ExpenseCategoryId,
   expenseCategoryById,
-  USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import {
   MILEAGE_OPEN_TO_NEW_VEHICLES,
@@ -381,10 +379,12 @@ export function QuestionRunner({
       />
     );
   } else if (step.kind === "vehicle") {
+    // Embedded controls belong to Van costs, without a separate named section.
+    const VehicleContainer = embedded ? "div" : "section";
     body = (
-      <section
+      <VehicleContainer
         className="space-y-3"
-        aria-label={`${step.vehicle.label} questions`}
+        aria-label={embedded ? undefined : `${step.vehicle.label} questions`}
       >
         {embedded ? null : (
           <p className="text-muted-foreground text-sm">
@@ -400,7 +400,7 @@ export function QuestionRunner({
             }}
           />
         ))}
-      </section>
+      </VehicleContainer>
     );
   } else {
     body = (
@@ -641,14 +641,6 @@ export function SingleQuestion({
       return (
         <VehicleAttributionQuestion question={question} onAnswer={onAnswer} />
       );
-    case "use_of_home_hours":
-      return (
-        <UseOfHomeHoursQuestion questionId={question.id} onAnswer={onAnswer} />
-      );
-    case "use_of_home_months":
-      return (
-        <UseOfHomeMonthsQuestion questionId={question.id} onAnswer={onAnswer} />
-      );
     case "missing_vehicle_costs":
       return (
         <MissingVehicleCostsQuestion question={question} onAnswer={onAnswer} />
@@ -752,14 +744,14 @@ export function SingleQuestion({
  * Which vehicles they used for work this year.
  *
  * Asked before any other motor question, because HMRC's method rule is per
- * vehicle and there is nothing to ask about until the vehicles are named. A
+ * vehicle and there is nothing to ask about until a vehicle is identified. A
  * returning subbie ticks the ones they already told us about — that tick IS the
  * "same vehicle as last year?" answer, and it is what carries the method lock
  * forward to the right van.
  *
- * Labels are the customer's own words and never a registration number: see the
- * `Vehicle` type. Ids are minted by the API, so a vehicle named here posts
- * `id: null` and comes back with a real one.
+ * Existing labels are preserved; new vans use "Your van" without asking for a
+ * nickname. Ids are minted by the API, so a new vehicle posts `id: null` and
+ * comes back with a real one.
  */
 function VehicleRosterQuestion({
   question,
@@ -770,7 +762,6 @@ function VehicleRosterQuestion({
 }) {
   const knownVan = question.known.find((vehicle) => vehicle.kind === "van");
   const [usesVan, setUsesVan] = useState<boolean | null>(null);
-  const [nickname, setNickname] = useState(knownVan?.label ?? "");
 
   return (
     <Card>
@@ -800,26 +791,6 @@ function VehicleRosterQuestion({
             </div>
           </RadioGroup>
         </div>
-        {usesVan ? (
-          <div>
-            <label
-              htmlFor="van-nickname"
-              className="mb-2 block text-sm font-medium"
-            >
-              What do you call your van?{" "}
-              <span className="text-muted-foreground font-normal">
-                Optional
-              </span>
-            </label>
-            <Input
-              id="van-nickname"
-              value={nickname}
-              onChange={(event) => setNickname(event.target.value)}
-              placeholder="e.g. White Transit"
-              maxLength={60}
-            />
-          </div>
-        ) : null}
       </CardContent>
       <CardFooter className="justify-end">
         <Button
@@ -832,7 +803,7 @@ function VehicleRosterQuestion({
                 ? [
                     {
                       id: knownVan?.id ?? null,
-                      label: nickname.trim() || "Your van",
+                      label: knownVan?.label ?? "Your van",
                       kind: "van",
                     },
                   ]
@@ -1108,130 +1079,6 @@ function MotorMethodQuestion({
           business use
         </Button>
       </CardContent>
-    </Card>
-  );
-}
-
-function UseOfHomeHoursQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [hours, setHours] = useState("");
-  const parsed = hours.trim() === "" ? null : Number(hours);
-  const valid = parsed !== null && Number.isFinite(parsed) && parsed >= 0;
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>How many hours a month do you work from home?</CardTitle>
-        <CardDescription>
-          Admin, quoting, ordering materials: anything for the business done at
-          home.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-          placeholder="e.g. 12"
-        />
-        {/*
-         * STATIC, always shown, never conditional on the typed value and
-         * never styled as an error. "Fewer than 25 hours" is a valid answer
-         * — HMRC's simplified-expenses flat rate starts at 25 hours/month, so
-         * below that there is simply no flat-rate claim, which the customer
-         * needs to know BEFORE typing a number, not as a red flag after.
-         */}
-        <p className="text-sm text-muted-foreground">
-          Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
-          flat-rate claim applies for use of home. That's fine, just tell us the
-          real number.
-        </p>
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "use_of_home_hours",
-              hoursPerMonth: parsed as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
-/**
- * How many months of the year they worked from home.
- *
- * Only ever reached once the hours answer cleared the 25-hour floor
- * (`questions.ts` gates it), so the copy can assume a claim exists and ask only
- * about duration. HMRC's flat rate is charged per month, and assuming twelve
- * would over-claim for anyone who started trading part-way through the year —
- * which is why this is asked rather than defaulted.
- */
-function UseOfHomeMonthsQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [months, setMonths] = useState("");
-  const parsed = months.trim() === "" ? null : Number(months);
-  // Bounded at 12 to match the server rule: a tax year has twelve months, and a
-  // larger figure would inflate the flat-rate claim with nothing downstream
-  // noticing. Fractional is allowed — starting mid-month is ordinary.
-  const valid =
-    parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 12;
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          How many months of the year did you work from home like that?
-        </CardTitle>
-        <CardDescription>
-          Count only the months you were trading and working those hours at
-          home. If that was the whole year, say 12.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={12}
-          value={months}
-          onChange={(e) => setMonths(e.target.value)}
-          placeholder="e.g. 12"
-        />
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "use_of_home_months",
-              monthsWorkedFromHome: parsed as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
     </Card>
   );
 }
@@ -2153,8 +2000,7 @@ function VehicleAcquisitionQuestion({
 /**
  * The car's CO2 figure, which picks the capital-allowance band and therefore
  * the rate — only ever reached once `vehicle_acquisition` says the car was
- * bought this year (`buildQuestions` gates it, same shape as
- * `use_of_home_months` on `use_of_home_hours`).
+ * bought this year (`buildQuestions` gates it).
  *
  * No default: the band turns on this exact figure, so inventing one would
  * silently pick the wrong rate. The hint points at the V5C log book because
@@ -2478,6 +2324,8 @@ export interface LiveQuestionsFlowProps {
    */
   initialQuestions: readonly Question[];
   embedded?: boolean;
+  /** Save the fixed actual-costs method without asking the van owner to confirm it. */
+  autoSaveVanMethod?: boolean;
 }
 
 /**
@@ -2506,9 +2354,23 @@ export function LiveQuestionsFlow({
   ownership,
   initialQuestions,
   embedded = false,
+  autoSaveVanMethod = false,
 }: LiveQuestionsFlowProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const automaticMethod = initialQuestions.find(
+    (question) =>
+      autoSaveVanMethod &&
+      !MILEAGE_OPEN_TO_NEW_VEHICLES &&
+      question.kind === "motor_method" &&
+      question.vehicle.kind === "van" &&
+      question.locked !== "mileage",
+  );
+  const visibleQuestions = useMemo(
+    () => initialQuestions.filter((question) => question !== automaticMethod),
+    [initialQuestions, automaticMethod],
+  );
+  const attemptedMethods = useRef(new Set<string>());
 
   async function handleAnswer(answer: AnswerDraft): Promise<boolean> {
     setError(null);
@@ -2535,6 +2397,28 @@ export function LiveQuestionsFlow({
     return true;
   }
 
+  async function saveAutomaticMethod() {
+    if (automaticMethod?.kind !== "motor_method") return;
+    // Use the normal owned, lock-checked API so completion and recompute read
+    // the same persisted method. An existing mileage lock is never changed.
+    await handleAnswer({
+      questionId: automaticMethod.id,
+      kind: "motor_method",
+      vehicleId: automaticMethod.vehicle.id,
+      method: "actuals",
+      businessMiles: null,
+    });
+  }
+  const saveMethodFromEffect = useEffectEvent(saveAutomaticMethod);
+  useEffect(() => {
+    if (!automaticMethod || attemptedMethods.current.has(automaticMethod.id))
+      return;
+    attemptedMethods.current.add(automaticMethod.id);
+    void saveMethodFromEffect();
+  }, [automaticMethod]);
+
+  if (automaticMethod && visibleQuestions.length === 0 && !error) return null;
+
   return (
     <div className="flex flex-col gap-3">
       {error && (
@@ -2542,11 +2426,18 @@ export function LiveQuestionsFlow({
           {error}
         </p>
       )}
-      <QuestionRunner
-        questions={initialQuestions}
-        onAnswer={handleAnswer}
-        embedded={embedded}
-      />
+      {error && automaticMethod ? (
+        <Button type="button" variant="outline" onClick={saveAutomaticMethod}>
+          Try again
+        </Button>
+      ) : null}
+      {visibleQuestions.length > 0 || !autoSaveVanMethod ? (
+        <QuestionRunner
+          questions={visibleQuestions}
+          onAnswer={handleAnswer}
+          embedded={embedded}
+        />
+      ) : null}
     </div>
   );
 }

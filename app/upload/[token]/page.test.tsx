@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
     cisDocumentsReceived: boolean;
     statementBatchCount: number;
     proposalCount: number;
+    aiReviewComplete?: boolean;
     answerCount: number;
     declarationCount: number;
   } | null,
@@ -429,6 +430,7 @@ describe("/upload/[token] — the journey rail", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       proposalCount: 3,
+      aiReviewComplete: true,
       answerCount: 0,
       declarationCount: 0,
     };
@@ -516,6 +518,7 @@ describe("/upload/[token] — the redirector", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 2,
       proposalCount: 2,
+      aiReviewComplete: true,
       answerCount: 0,
       declarationCount: 0,
     };
@@ -543,6 +546,7 @@ describe("/upload/[token] — the redirector", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       proposalCount: 1,
+      aiReviewComplete: true,
       answerCount: 4,
       declarationCount: 1,
     };
@@ -565,6 +569,7 @@ describe("/upload/[token] — the redirector", () => {
       cisDocumentsReceived: true,
       statementBatchCount: 1,
       proposalCount: 1,
+      aiReviewComplete: true,
       answerCount: 4,
       declarationCount: 1,
     };

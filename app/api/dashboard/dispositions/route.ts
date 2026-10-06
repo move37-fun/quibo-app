@@ -53,6 +53,7 @@ import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -76,15 +77,7 @@ interface ParsedEdit {
   workUsePercent: number;
 }
 
-/**
- * ⚠️ NARROWER THAN `expenseCategoryById`, DELIBERATELY. `use_of_home` is a real
- * `ExpenseCategoryId` and must still be refused here: its claim is HMRC's
- * hours-banded flat rate over the hours the customer declares, never a share of
- * a transaction's value, so routing a payment into it claims a household bill in
- * full AND stacks on top of the flat rate. `TRANSACTION_CATEGORIES` is the one
- * definition of "categories a customer may route a TRANSACTION into", shared
- * with the runner and the card pickers — see its module doc.
- */
+/** Accept only active transaction categories, never retired household costs. */
 function isRoutableCategory(v: unknown): v is ExpenseCategoryId {
   return (
     typeof v === "string" && TRANSACTION_CATEGORIES.some((c) => c.id === v)
@@ -258,6 +251,13 @@ export async function POST(request: Request) {
       artefactOwner = { kind: "lead", leadId: resolved };
       break;
     }
+  }
+
+  if (!(await loadAiReviewCompletion(leadId))) {
+    return NextResponse.json(
+      { error: "ai_review_incomplete" },
+      { status: 409 },
+    );
   }
 
   // ⛔ AN AUTHORISATION IS A SNAPSHOT. Letting either a signed-in customer or

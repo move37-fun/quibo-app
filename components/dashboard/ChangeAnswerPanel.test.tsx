@@ -21,12 +21,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const hoursEntry: EditableAnswer = {
-  question: { id: "use_of_home_hours", kind: "use_of_home_hours" },
+const materialsEntry: EditableAnswer = {
+  question: { id: "cis_materials_declared", kind: "cis_materials_declared" },
   answer: {
-    questionId: "use_of_home_hours",
-    kind: "use_of_home_hours",
-    hoursPerMonth: 25,
+    questionId: "cis_materials_declared",
+    kind: "cis_materials_declared",
+    materialsPence: 2500,
   },
 };
 
@@ -64,7 +64,7 @@ describe("ChangeAnswerPanel", () => {
   });
 
   it("lists what was said, in the customer's own figures", () => {
-    renderPanel([turnoverEntry, hoursEntry]);
+    renderPanel([turnoverEntry, materialsEntry]);
 
     expect(
       screen.getByText("What you were paid, and CIS deducted"),
@@ -74,49 +74,62 @@ describe("ChangeAnswerPanel", () => {
     expect(
       screen.getByText("Paid £38,500.00, CIS deducted £7,700.00"),
     ).toBeTruthy();
-    expect(screen.getByText("25 hours a month")).toBeTruthy();
+    expect(
+      screen.getByText("Materials on your CIS statements: £25.00"),
+    ).toBeTruthy();
   });
 
   it("names each Change button after the answer it changes", () => {
     // A column of identical "Change" buttons is unusable to a screen-reader user
     // listing them.
-    renderPanel([turnoverEntry, hoursEntry]);
+    renderPanel([turnoverEntry, materialsEntry]);
 
     expect(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     ).toBeTruthy();
   });
 
   it("opens the real question, with what was said above it", () => {
-    renderPanel([hoursEntry]);
+    renderPanel([materialsEntry]);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     );
 
     expect(screen.getByText(/already answered this one/i)).toBeTruthy();
-    expect(screen.getByText("25 hours a month")).toBeTruthy();
+    expect(
+      screen.getByText("Materials on your CIS statements: £25.00"),
+    ).toBeTruthy();
     // The question component itself, not a stand-in.
-    expect(screen.getByRole("spinbutton")).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+    ).toBeTruthy();
   });
 
   it("saves the new answer against the same question, then re-derives", async () => {
     const fetchMock = ok();
     vi.stubGlobal("fetch", fetchMock);
-    renderPanel([hoursEntry]);
+    renderPanel([materialsEntry]);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
@@ -129,9 +142,9 @@ describe("ChangeAnswerPanel", () => {
         body: JSON.stringify({
           ownership: { kind: "session", leadId: "lead-1" },
           answer: {
-            questionId: "use_of_home_hours",
-            kind: "use_of_home_hours",
-            hoursPerMonth: 60,
+            questionId: "cis_materials_declared",
+            kind: "cis_materials_declared",
+            materialsPence: 6000,
           },
         }),
       }),
@@ -146,11 +159,11 @@ describe("ChangeAnswerPanel", () => {
   it("changes nothing when the customer backs out", () => {
     const fetchMock = ok();
     vi.stubGlobal("fetch", fetchMock);
-    renderPanel([hoursEntry]);
+    renderPanel([materialsEntry]);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     );
     fireEvent.click(screen.getByText(/leave it as it is/i));
@@ -172,23 +185,32 @@ describe("ChangeAnswerPanel", () => {
           }),
       ),
     );
-    renderPanel([hoursEntry]);
+    renderPanel([materialsEntry]);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(
       screen.getByText(/nothing you've already answered has been lost/i),
     ).toBeTruthy();
-    expect(screen.getByRole("spinbutton")).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+    ).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -205,16 +227,21 @@ describe("ChangeAnswerPanel", () => {
           }),
       ),
     );
-    renderPanel([hoursEntry]);
+    renderPanel([materialsEntry]);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change: Hours a month worked from home",
+        name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     const alert = await screen.findByRole("alert");

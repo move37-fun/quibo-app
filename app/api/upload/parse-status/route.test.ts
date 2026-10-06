@@ -168,6 +168,7 @@ describe("POST /api/upload/parse-status", () => {
         // No CIS statements in this fixture, so the screen draws no CIS section.
         cis: null,
         restarted: false,
+        reviewComplete: false,
         uploads: [
           {
             files: [

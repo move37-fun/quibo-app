@@ -697,7 +697,7 @@ describe("buildMergedParseProgress across several batches", () => {
     ]);
   });
 
-  it("puts missing or unplaceable merchants in Need your help", () => {
+  it("puts missing or unplaceable merchants in Not counting as expenses", () => {
     const progress = buildMergedParseProgress(
       [
         {
@@ -717,7 +717,7 @@ describe("buildMergedParseProgress across several batches", () => {
     );
 
     expect(progress.sorting).toEqual([
-      { key: "needs_help", label: "Need your help", payments: 1 },
+      { key: "not_claimed", label: "Not counting as expenses", payments: 1 },
     ]);
   });
   it("counts the spend from BOTH accounts", () => {

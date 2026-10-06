@@ -64,7 +64,7 @@ function result(
       manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
-      useOfHomePence: null,
+
       totalPence: box20 * 100,
       withheld: [],
     },

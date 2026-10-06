@@ -42,25 +42,4 @@ describe("recomputeInputFromAnswers", () => {
     expect(out.input.turnoverPence).toBe(3_000_000);
     expect(out.input.cisDeductedPence).toBe(600_000);
   });
-
-  it("passes NULL months when the customer has not said, never zero", () => {
-    // Zero would assert they worked no months from home; null withholds the
-    // component and lets the summary say we are waiting on them.
-    const out = build([turnoverAnswer]);
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.input.monthsWorkedFromHome).toBeNull();
-  });
-
-  it("passes the month count through once given", () => {
-    const out = build([
-      turnoverAnswer,
-      {
-        questionId: "use_of_home_months",
-        kind: "use_of_home_months",
-        monthsWorkedFromHome: 7,
-      },
-    ]);
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.input.monthsWorkedFromHome).toBe(7);
-  });
 });

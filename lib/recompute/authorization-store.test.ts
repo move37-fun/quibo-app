@@ -41,7 +41,7 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
       manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
-      useOfHomePence: null,
+
       totalPence: box20 * 100,
       withheld: [],
     },

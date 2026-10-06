@@ -1424,7 +1424,14 @@ describe("cover sheet layout", () => {
     // Drawing starts at y=780. Below the checklist sit "What we filled in for you" (~90pt) and
     // the SA103S figures line, above a footer pinned at y=60 — so the checklist must not run
     // past ~150pt from the bottom or it collides with text drawn at a fixed position.
-    expect(780 - used).toBeGreaterThan(150);
+    const summary =
+      "SA103S figures: " +
+      ["9", "10", "20", "21", "24.1", "25", "28", "31", "38"]
+        .map((box) => `Box ${box}: 89999`)
+        .join("    ");
+    const summaryLastBaseline =
+      780 - used - 10 - 20 - 60 - (wrappedLineCount(summary, 10, 483) - 1) * 12;
+    expect(summaryLastBaseline).toBeGreaterThan(84);
   });
 
   it("keeps the blanks notice to two lines, which is what the budget above assumes", () => {

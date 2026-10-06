@@ -283,8 +283,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
     // ⚠️ ADDED DURING TASK 4's FIX ROUND — a sixth reason this plan was written
     // without. An accepted (or unanswered) `proposed` group that `applyAnswers`
     // excludes through a DOUBLE-CLAIM REFUSAL: the mileage lock already claiming
-    // this spend as part of a flat rate, or the use-of-home flat rate already
-    // covering it. Before it existed such a card was stamped
+    // this spend as part of a flat rate, or the household category being retired. Before it existed such a card was stamped
     // `exclusionReason: null`, which the field's own doc defines as *claimable* —
     // so the card read as claimable while its status said excluded, and any
     // renderer keyed on the reason showed it no explanation at all.

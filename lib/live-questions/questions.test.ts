@@ -401,46 +401,6 @@ describe("buildQuestions", () => {
     ).toBe(false);
   });
 
-  it("no longer asks about working from home unprompted", () => {
-    // Spec §10: v3.3 takes homeworking off the standard flow; it is reached
-    // through the "Anything else?" card instead. ⛔ The version that gates it
-    // on a PRIOR ANSWER is circular — that question is the only writer of its
-    // own answer, so it could never be asked at all. Do not reinstate that.
-    const questions = buildQuestions([], []);
-    expect(questions.map((q) => q.kind)).not.toContain("use_of_home_hours");
-  });
-
-  it("still asks the month count once hours have been given", () => {
-    // Reached through "Anything else?", the hours answer exists — and the
-    // months question must still follow it, because the flat rate is charged
-    // per month.
-    const questions = buildQuestions(
-      [],
-      [
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 60,
-        },
-      ],
-    );
-    expect(questions.map((q) => q.kind)).toContain("use_of_home_months");
-  });
-
-  it("asks no month count below the 25-hour floor", () => {
-    const questions = buildQuestions(
-      [],
-      [
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 5,
-        },
-      ],
-    );
-    expect(questions.map((q) => q.kind)).not.toContain("use_of_home_months");
-  });
-
   it("always asks turnover, because nothing stored carries it", () => {
     // `leads` holds no turnover, the calculator's figures live only in an
     // analytics payload, and an imported cohort lead never saw a calculator —
@@ -521,50 +481,6 @@ describe("buildQuestions", () => {
       null,
     );
     expect(nil.some((q) => q.kind === "disposal_asset_kind")).toBe(false);
-  });
-
-  it("asks for use-of-home MONTHS once the hours answer clears the floor", () => {
-    // HMRC's flat rate is per month, so the duration is a separate question —
-    // assuming twelve would over-claim for a part-year trader.
-    const questions = ask(
-      [],
-      [
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 60,
-        },
-      ],
-      null,
-    );
-    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(true);
-  });
-
-  it("does NOT ask for months when the hours answer earns no claim", () => {
-    // Below 25 hours useOfHomeMonthlyRate returns null, so there is no
-    // flat-rate claim for a month count to scale — asking would be friction on
-    // a question they have already effectively answered "no" to.
-    const questions = ask(
-      [],
-      [
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 10,
-        },
-      ],
-      null,
-    );
-    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(false);
-  });
-
-  it("does NOT ask for months before the hours question is answered at all", () => {
-    // Unanswered is not the same as "answered below the floor": asking for a
-    // duration before knowing whether there is a claim puts the questions in a
-    // nonsensical order.
-    expect(ask([], [], null).some((q) => q.kind === "use_of_home_months")).toBe(
-      false,
-    );
   });
 
   it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {
@@ -682,10 +598,8 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "motor_method")).toBe(false);
   });
 
-  it("prompts for the vehicle costs a cash-bought-fuel answer reveals", () => {
-    // Same predicate as the method question, so the absence-is-a-question rule
-    // has to follow it: an actuals subbie whose only motor evidence is a cash
-    // withdrawal still needs asking about tax, MOT and insurance.
+  it("does not ask about missing van costs after a cash-bought-fuel answer", () => {
+    // Van costs are reviewed through payments and manual costs in the category.
     const cash = proposal("cash withdrawal barclays", {
       kind: "unplaceable",
       reason: "unknown",
@@ -703,7 +617,7 @@ describe("buildQuestions", () => {
       actuals,
     );
     expect(questions.some((q) => q.kind === "missing_vehicle_costs")).toBe(
-      true,
+      false,
     );
   });
 
@@ -822,29 +736,6 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
   });
 
-  it("STILL asks about a group proposed as use of home, even though it can never be claimed as one", () => {
-    // apply.ts refuses to claim under use_of_home (the hours-banded flat rate
-    // already covers that spend), but the question is the customer's ONLY route
-    // to correct a mis-proposed category — a household-looking merchant that was
-    // actually materials is perfectly claimable. Dropping the question to save a
-    // tap would silently lose it, which is the invisible under-claim direction.
-    const energy = proposal("british gas", {
-      kind: "proposed",
-      category: "use_of_home",
-      confidence: "medium",
-      reason: "Household energy.",
-    });
-    const questions = ask([energy], [], actuals);
-    expect(
-      questions.some(
-        (q) =>
-          q.kind === "confirm_group" &&
-          "group" in q &&
-          q.group.merchantKey === "british gas",
-      ),
-    ).toBe(true);
-  });
-
   it("asks which vehicle a motor group was for ONLY when the methods disagree", () => {
     // No bank line says which van a Shell transaction was for, so on a
     // mixed-method case the customer is the only one who can say. When the
@@ -893,9 +784,7 @@ describe("buildQuestions", () => {
     expect(agreed.some((q) => q.kind === "vehicle_attribution")).toBe(false);
   });
 
-  it("asks missing_vehicle_costs once per ACTUALS vehicle, skipping the mileage one", () => {
-    // Two vans on actual costs have two sets of tax/MOT/insurance; the mileage
-    // van has none to be missing, because the flat rate covers them.
+  it("does not ask either van about missing vehicle costs", () => {
     const questions = buildQuestions(
       [motor],
       [
@@ -906,34 +795,25 @@ describe("buildQuestions", () => {
       [],
     );
     const missing = questions.filter((q) => q.kind === "missing_vehicle_costs");
-    expect(missing).toHaveLength(1);
-    expect(missing[0]).toMatchObject({ vehicle: CAR });
+    expect(missing).toHaveLength(0);
   });
 
-  it("gates missing_vehicle_costs on actuals AND a ROSTERED VEHICLE, not on motor spend", () => {
-    // On mileage there are no motor costs to be missing, so it is not asked.
+  it("omits missing van costs regardless of method or motor spend", () => {
     expect(
       ask([motor], [], "actuals").some(
         (q) => q.kind === "missing_vehicle_costs",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       ask([motor], [], "mileage").some(
         (q) => q.kind === "missing_vehicle_costs",
       ),
     ).toBe(false);
 
-    // THE DECISION OF 2026-08-25, and the case this assertion used to get
-    // backwards: a van on actuals with NO motor proposals at all is still asked
-    // about its tax/MOT/insurance. This test previously asserted the opposite
-    // and read as "with no vehicle at all we must not ask a subbie without one
-    // about their MOT" — but the fixture has a vehicle (`ask` supplies a roster
-    // answer); what it was really asserting was the `motorSpend` gate. A subbie
-    // whose statements show no motor spend is the one MOST likely to have
-    // unrecorded vehicle costs, so gating on that was backwards.
+    // Van owners can use the existing manual-cost controls instead.
     expect(
       ask([], [], "actuals").some((q) => q.kind === "missing_vehicle_costs"),
-    ).toBe(true);
+    ).toBe(false);
 
     // With no vehicle at all — an explicit empty roster, the "I didn't use a
     // vehicle" answer — nothing motor-related is asked. This is what the old
@@ -981,8 +861,7 @@ describe("capital-allowance questions — actuals only, cars only", () => {
   });
 
   // A van's purchase is an ordinary expense under the cash basis, so it has no
-  // allowance to compute — but it DOES still get the private-use question,
-  // because that apportions its missing_vehicle_costs.
+  // allowance to compute, but it still needs the private-use share for van costs.
   it("asks a van for private use but never for acquisition", () => {
     const questions = buildQuestions(
       [motor],

@@ -442,12 +442,12 @@ belongs to this area.
   instead:** read `assessBatchForGrouping`'s verdict, which now carries both the usable
   `chains` and the `blocked` families.
 
-- **Counting `parsed_statements` to answer "has the AI finished?"** — the table carries a
-  row for a FAILED parse too, so the count goes up when a document could not be read.
-  That is what reported a subbie as being on the questions step while their statements
-  were still being processed, with nothing to ask them. **Do instead:** count
-  `categorize_proposals`, which exists only when the reading produced something, and keep
-  `hasArtifact("ai_review")` pointed at it.
+- **Counting parsed files or the first proposal to answer "has AI Review finished?"** —
+  one account can have proposals while another account or CIS upload is still being read.
+  **Do instead:** use `loadAiReviewCompletion` and the shared `isAiReviewComplete`
+  predicate over every active upload and live job. Unknown merchants are safe exclusions
+  under "Not counting as expenses", not unfinished jobs. Gate Questions routes, writes,
+  links and restored browser pages on that same result.
 
 - **Writing copy, for a customer or for an operator, that asserts more than the code
   established** — this branch produced four separate instances in six tasks, so it is the

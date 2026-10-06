@@ -20,10 +20,11 @@
  * include a statement, and its tests assert that no transcribed figure survives.
  *
  * ---------------------------------------------------------------------------
- * NO PERCENTAGE, EVER.
+ * NO FRACTIONAL PROGRESS INSIDE A FILE.
  * ---------------------------------------------------------------------------
  * A file is unparsed or parsed. There is no fraction inside a file to report, and
- * inventing one would promise precision the pipeline cannot produce. Counts of files,
+ * inventing one would promise precision the pipeline cannot produce. AI Review can
+ * show the rounded percentage of whole documents read. Counts of files,
  * spend lines and merchants are the honest units, and they are also the ones that
  * carry the product's actual claim: we read these, we found this much, we grouped it.
  *
@@ -138,7 +139,7 @@ export interface SortingCount {
  * was introduced, only that a blocked family no longer discards a usable one. So
  * there is no such thing as "this statement has been categorised", and a per-row
  * badge claiming otherwise would be inventing a state the pipeline cannot report
- * — the same mistake as a percentage, one level up.
+ * — the same mistake as estimating progress inside an individual file.
  *
  * FOUR STATES, each backed by an artefact we can point at — or by the honest
  * admission that we could not look:
@@ -197,6 +198,7 @@ export interface CisArrivalInput {
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
   }[];
+  processingActive?: boolean;
   stateReadFailed?: boolean;
 }
 
@@ -226,10 +228,13 @@ export interface CisArrivalView {
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
   }[];
+  processingActive?: boolean;
   stateReadFailed?: boolean;
 }
 
 export interface ParseProgress {
+  /** Authoritative completion across every active upload, including CIS. */
+  reviewComplete?: boolean;
   /** Durable bank/card pauses, scoped to this claim. No internal IDs or budget counts. */
   processingPauses?: readonly { retryAt: string | null }[];
   files: readonly CustomerFileView[];
@@ -368,6 +373,7 @@ export function buildParseProgress(
  * 16 Sep 2026 against the real reconcilers.
  */
 export interface ParseProgressBatch {
+  processingActive?: boolean;
   sortingActive?: boolean;
   queueState?: string | null;
   processingKnown?: boolean;
@@ -449,17 +455,17 @@ function sortingCounts(
         payments,
       );
     } else if (proposal.outcome.kind === "unplaceable") {
-      add("needs_help", "Need your help", payments);
+      add("not_claimed", "Not counting as expenses", payments);
     } else {
-      add("not_claimed", "Not claimed", payments);
+      add("not_claimed", "Not counting as expenses", payments);
     }
   }
 
   const groupByKey = new Map(groups.map((group) => [group.merchantKey, group]));
   for (const merchantKey of summary.missingMerchantKeys) {
     add(
-      "needs_help",
-      "Need your help",
+      "not_claimed",
+      "Not counting as expenses",
       groupByKey.get(merchantKey)?.lines.length ?? 0,
     );
   }
@@ -678,7 +684,33 @@ export function buildMergedParseProgress(
             : {}),
           receivedAt: cis.receivedAt,
           ...(cis.stateReadFailed ? { stateReadFailed: true } : {}),
+          ...(cis.processingActive ? { processingActive: true } : {}),
         }
       : null,
   };
+}
+
+/** Job completion is independent of recognising every merchant. */
+export function isAiReviewComplete(
+  progress: ParseProgress,
+  batches?: readonly ParseProgressBatch[],
+): boolean {
+  return (
+    (batches?.every(
+      (batch) => batch.processingKnown === true && !batch.processingActive,
+    ) ??
+      true) &&
+    progress.files.some((file) => file.family === "bank") &&
+    (progress.cis?.files.length ?? 0) > 0 &&
+    progress.files.every(
+      (file) => file.state === "read" || file.state === "held",
+    ) &&
+    progress.categorised === "done" &&
+    !progress.cis?.stateReadFailed &&
+    !progress.cis?.processingActive &&
+    (progress.cis?.files.every(
+      (file) => file.state === "reconciled" || file.state === "held",
+    ) ??
+      false)
+  );
 }

@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   },
   store: {
     get: vi.fn(),
+    claimCharge: vi.fn(),
+    releaseUnsentCharge: vi.fn(),
     attachPaymentMethod: vi.fn(),
     recordChargeAttempt: vi.fn(),
     updateChargeStatus: vi.fn(),
@@ -54,6 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.state.eligible = true;
   h.store.get.mockResolvedValue(RECORD);
+  h.store.claimCharge.mockResolvedValue(true);
   h.store.attachPaymentMethod.mockResolvedValue({ ok: true });
   h.store.recordChargeAttempt.mockResolvedValue({ ok: true });
   h.store.updateChargeStatus.mockResolvedValue({ ok: true });
@@ -232,4 +235,43 @@ describe("chargeFilingFee", () => {
       "card_declined",
     );
   });
+});
+
+it("does not contact Stripe when another card owns the charge claim", async () => {
+  h.store.claimCharge.mockResolvedValue(false);
+  expect(await chargeFilingFee({ paymentId: "pay_1" })).toEqual({
+    status: "skipped",
+  });
+  expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+});
+
+it("resumes a lost Stripe response on the same payment and idempotency key", async () => {
+  h.store.get.mockResolvedValue({
+    ...RECORD,
+    status: "charge_pending",
+    updatedAt: new Date().toISOString(),
+  });
+  h.stripeMock.paymentIntents.create.mockResolvedValue({
+    id: "pi_recovered",
+    status: "succeeded",
+  });
+  expect(await chargeFilingFee({ paymentId: "pay_1" })).toEqual({
+    status: "succeeded",
+    paymentIntentId: "pi_recovered",
+  });
+  expect(h.stripeMock.paymentIntents.create).toHaveBeenCalledWith(
+    expect.anything(),
+    { idempotencyKey: "filing-fee-pay_1" },
+  );
+});
+it("does not resume an unresolved charge outside Stripe's idempotency retention", async () => {
+  h.store.get.mockResolvedValue({
+    ...RECORD,
+    status: "charge_pending",
+    updatedAt: "2025-01-01T00:00:00Z",
+  });
+  expect(await chargeFilingFee({ paymentId: "pay_1" })).toEqual({
+    status: "skipped",
+  });
+  expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
 });

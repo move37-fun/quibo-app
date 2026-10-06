@@ -59,9 +59,6 @@ export function VanSetup({
   const [usesVan, setUsesVan] = useState<boolean | null>(
     decided ? van !== null : null,
   );
-  const [nickname, setNickname] = useState(
-    van?.label === "Your van" ? "" : (van?.label ?? ""),
-  );
   const [workPercent, setWorkPercent] = useState(
     privateUsePercent === null ? "100" : String(100 - privateUsePercent),
   );
@@ -170,10 +167,7 @@ export function VanSetup({
       details.boughtMonth !== detailAnswer.boughtMonth ||
       details.purchasePence !== detailAnswer.purchasePence);
   const showRosterAction =
-    usesVan !== null &&
-    (!decided ||
-      (usesVan && van?.label !== (nickname.trim() || "Your van")) ||
-      usesVan !== (van !== null));
+    usesVan !== null && (!decided || usesVan !== (van !== null));
   const showFooter = usesVan !== null && (usesVan || showRosterAction);
 
   return (
@@ -225,24 +219,6 @@ export function VanSetup({
         </div>
         {usesVan ? (
           <>
-            <div>
-              <label
-                htmlFor="van-setup-nickname"
-                className="mb-2 block text-sm font-medium"
-              >
-                What do you call your van?{" "}
-                <span className="text-muted-foreground font-normal">
-                  Optional
-                </span>
-              </label>
-              <Input
-                id="van-setup-nickname"
-                value={nickname}
-                onChange={(event) => setNickname(event.target.value)}
-                maxLength={60}
-                placeholder="e.g. White Transit"
-              />
-            </div>
             {usesVan ? (
               <div>
                 <label
@@ -400,7 +376,7 @@ export function VanSetup({
                     ? [
                         {
                           id: van?.id ?? null,
-                          label: nickname.trim() || "Your van",
+                          label: van?.label ?? "Your van",
                           kind: "van",
                         },
                       ]

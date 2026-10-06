@@ -80,7 +80,7 @@ const RESULT: RecomputeResult = {
     manualCosts: [],
     missingVehiclePence: 0,
     mileagePence: null,
-    useOfHomePence: null,
+
     totalPence: 500_000,
     withheld: [],
   },
@@ -891,4 +891,17 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
       container.querySelector('[data-slot="second-check-prompt"]'),
     ).toBeNull();
   });
+});
+
+it("renders only the priced download control in the compact final card", async () => {
+  const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
+  renderFlow({ compact: true, savedFeePence: 9900, payToDownload: true });
+  const button = screen.getByRole("button", {
+    name: "Pay £99 and download my PDF",
+  });
+  expect(button).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  const [, init] = fetchMock.mock.calls[0];
+  expect(JSON.parse(init.body)).not.toHaveProperty("filingDetails");
 });

@@ -167,7 +167,7 @@ export function checklistItemGap(item: string): number {
     COVER_BODY_SIZE,
     COVER_COLUMN_WIDTH,
   );
-  return lines * COVER_LINE_HEIGHT + 16;
+  return lines * COVER_LINE_HEIGHT + 10;
 }
 
 /** Whole-pound digits only — NO thousands separator, NO £, NO pence (the form pre-prints
@@ -494,6 +494,7 @@ function drawCoverSheet(
     font: StandardFonts.Helvetica,
     color: rgb(0.2, 0.2, 0.2),
     maxWidth: width,
+    lineHeight: 12,
   });
 
   // The footer names who prepared the document. On the standard pack it also carries the

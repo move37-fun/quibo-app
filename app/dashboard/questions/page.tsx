@@ -19,13 +19,13 @@
  * questions render below `ExpenseFormPage`. Its cards cover every
  * per-merchant and per-vehicle question the fields library actually builds
  * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
- * vehicle_finance_type, "Anything else?"'s three fields), but a good deal more
+ * vehicle_finance_type, "Anything else?"'s extra-cost field), but a good deal more
  * of `buildQuestions`' output has no `CardField` at all —
  * `turnover_declared`/`cis_materials_declared`/`disposal_proceeds` (asked of
  * everyone) and every OTHER per-vehicle motor question (`motor_method`,
  * `vehicle_attribution`, `vehicle_acquisition`, `vehicle_co2`,
  * `vehicle_new_and_unused`, `vehicle_finance_owner_option`,
- * `missing_vehicle_costs`), `disposal_asset_kind`, `use_of_home_months`.
+ * `missing_vehicle_costs`), `disposal_asset_kind`.
  * `reachableQuestionIds` below derives "what the form CAN ask" from the cards
  * themselves rather than a list of kinds, so this stays correct — the
  * runner's remainder shrinking automatically — the moment a later task moves
@@ -35,10 +35,8 @@
  * is the main action; on the ALL-ANSWERED branch it is a correction path below
  * the figure and the Form link — `correctionForm` there. It used to be
  * absent from that branch entirely, which closed the accepted optional-claims
- * route ("Anything else?": home working, and a work cost no statement shows —
- * spec §10) exactly where a subbie sits looking at their figure, and made a
- * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
- * since `editableAnswers` deliberately no longer offers it. It is withheld
+ * route for a work cost no statement shows exactly where a subbie sits
+ * looking at their figure. It is withheld
  * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
  * `return_authorizations` snapshots the figures.
  */
@@ -55,6 +53,7 @@ import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener"
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
+import { QuestionsReviewGate } from "@/components/upload/QuestionsReviewGate";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -231,6 +230,11 @@ export default async function QuestionsPage({
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
 
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  if (artifacts?.aiReviewComplete !== true) {
+    redirect(`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`);
+  }
+
   // Records that the step was opened, which no artefact can show. No guard: the
   // redirect above already sent away a session with no matched case.
   await recordStationVisit(selectedCase.leadId, "questions");
@@ -240,7 +244,6 @@ export default async function QuestionsPage({
   // stands. `selectedCase` is guaranteed here (the redirect above already sent
   // away a session with no matched case), so knowledge is always `known` or
   // `unreadable`, never `no_lead`.
-  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
   const knowledge: JourneyKnowledge = artifacts
     ? { kind: "known", artifacts }
     : { kind: "unreadable" };
@@ -325,8 +328,7 @@ export default async function QuestionsPage({
   // version returned the "checking" card here and rendered nothing else, which
   // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
   // asks turnover_declared, cis_materials_declared, disposal_proceeds and
-  // vehicle_roster UNCONDITIONALLY (use_of_home_hours left this set on 8 Sep
-  // 2026 — see questions.ts — and is reached through "Anything else?" instead)
+  // vehicle_roster UNCONDITIONALLY
   // — none of them derive from a proposal — so blocking the runner stranded
   // the subbie on questions they could have answered while their statements
   // sat in the queue. It also
@@ -475,18 +477,7 @@ export default async function QuestionsPage({
         <ChangeAnswerPanel ownership={sessionOwnership} editable={editable} />
       );
 
-    // ⚠️ THE FORM RENDERS HERE TOO, and it did not before. This branch used to
-    // show the figure, the authorise control and `ChangeAnswerPanel` and
-    // nothing else, so the "Anything else?" card — the only route to home
-    // working, and to a work cost no statement shows (spec §10) — was absent
-    // exactly when a subbie is looking at their figure and thinking "what
-    // about X?". Worse, `editableAnswers` deliberately drops
-    // `use_of_home_hours` (it re-derives via `buildQuestions`, which no longer
-    // asks it), so a wrong hours figure — which DOES reach the return through
-    // `computeExpenseComponents` — could not be corrected from ANY surface.
-    // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
-    // down; this is what lets it apply.
-    //
+    // Keep optional extra costs editable until the figure is authorized.
     // ⛔ NEVER ONCE AUTHORISED. `return_authorizations` snapshots the figures,
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
@@ -512,7 +503,8 @@ export default async function QuestionsPage({
             vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
             nextStepHref={nextStepHref}
             manualVanEligible={canAddVanCost}
-            runnerQuestionCount={surface.questions.length}
+            requiredQuestions={surface.questions}
+            remainingQuestions={surface.remainingRunnerQuestions}
             vanPurchasePence={vanPurchasePence}
             financeProvider={
               vanSetup.details?.onFinance
@@ -529,29 +521,34 @@ export default async function QuestionsPage({
     // that state suppresses; the runner above it renders as normal.
     if (awaitingProcessing) {
       return (
-        <main className={PAGE_SHELL}>
-          {stations && <JourneyRail stations={stations} />}
-          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <BlockedDocumentsNotice
-            blockedFamilies={blockedFamilies}
-            reviewHref={reviewHref}
-          />
-          <CheckingNotice />
-          {/* Offered even here: the case-level figures were answerable while the
+        <QuestionsReviewGate
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+        >
+          <main className={PAGE_SHELL}>
+            {stations && <JourneyRail stations={stations} />}
+            <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+            <BlockedDocumentsNotice
+              blockedFamilies={blockedFamilies}
+              reviewHref={reviewHref}
+            />
+            <CheckingNotice />
+            {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
               a wait the customer cannot see the end of. Same for the form —
               "Anything else?" is answerable with no processed statement at all. */}
-          <StatementOpenerProvider
-            ownership={{ kind: "session", leadId: selectedCase.leadId }}
-            batchId={sourceBatchId}
-            fileNames={sourceFileNames}
-            sourceBatches={sourceBatches}
-            fileFamilies={sourceFileFamilies}
-          >
-            {changePanel}
-            {correctionForm()}
-          </StatementOpenerProvider>
-        </main>
+            <StatementOpenerProvider
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              batchId={sourceBatchId}
+              fileNames={sourceFileNames}
+              sourceBatches={sourceBatches}
+              fileFamilies={sourceFileFamilies}
+            >
+              {changePanel}
+              {correctionForm()}
+            </StatementOpenerProvider>
+          </main>
+        </QuestionsReviewGate>
       );
     }
 
@@ -598,39 +595,44 @@ export default async function QuestionsPage({
       // Questions shows the figure and corrections. Form owns the price,
       // filing details, authorisation, payment and finished PDF.
       return (
-        <main className={PAGE_SHELL}>
-          {stations && <JourneyRail stations={stations} />}
-          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <BlockedDocumentsNotice
-            blockedFamilies={blockedFamilies}
-            reviewHref={reviewHref}
-          />
-          {/* Wraps the summary so each confirmed payment can link to its source
-              document — the same capability the question flow below gets. */}
-          <StatementOpenerProvider
-            ownership={{ kind: "session", leadId: selectedCase.leadId }}
-            batchId={sourceBatchId}
-            fileNames={sourceFileNames}
-            sourceBatches={sourceBatches}
-            fileFamilies={sourceFileFamilies}
-          >
-            <AuthorizationSummary
-              result={figure.result}
-              applied={figure.applied}
-              flags={figure.flags}
-              ledgerRows={ledgerRows}
-              reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
-              nextStepHref={readyReturnHref}
+        <QuestionsReviewGate
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+        >
+          <main className={PAGE_SHELL}>
+            {stations && <JourneyRail stations={stations} />}
+            <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+            <BlockedDocumentsNotice
+              blockedFamilies={blockedFamilies}
+              reviewHref={reviewHref}
             />
-            {/* BELOW the figure and Form link. Both are
+            {/* Wraps the summary so each confirmed payment can link to its source
+              document — the same capability the question flow below gets. */}
+            <StatementOpenerProvider
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              batchId={sourceBatchId}
+              fileNames={sourceFileNames}
+              sourceBatches={sourceBatches}
+              fileFamilies={sourceFileFamilies}
+            >
+              <AuthorizationSummary
+                result={figure.result}
+                applied={figure.applied}
+                flags={figure.flags}
+                ledgerRows={ledgerRows}
+                reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
+                nextStepHref={readyReturnHref}
+              />
+              {/* BELOW the figure and Form link. Both are
                 correction paths, not the main action — and both are absent
                 entirely once authorised, since the snapshot cannot be re-cut.
                 The panel first (it names the exact answers to revisit), then
                 the cards, which also carry "Anything else?". */}
-            {changePanel}
-            {correctionForm(readyReturnHref)}
-          </StatementOpenerProvider>
-        </main>
+              {changePanel}
+              {correctionForm(readyReturnHref)}
+            </StatementOpenerProvider>
+          </main>
+        </QuestionsReviewGate>
       );
     }
 
@@ -643,43 +645,48 @@ export default async function QuestionsPage({
       figure.kind;
 
     return (
-      <main className={PAGE_SHELL}>
-        {stations && <JourneyRail stations={stations} />}
-        <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-        <BlockedDocumentsNotice
-          blockedFamilies={blockedFamilies}
-          reviewHref={reviewHref}
-        />
-        {figure.kind === "refused" &&
-        figure.refusal === "manual_van_cost_needs_correction" ? (
-          <ManualVanCorrectionNotice />
-        ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle>Nothing outstanding right now</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              <p>
-                You&apos;ve answered everything we&apos;ve asked so far.
-                We&apos;ll let you know if anything else comes up.
-              </p>
-            </CardContent>
-          </Card>
-        )}
-        {/* The branch that most needs both: this is where `recompute` REFUSED
+      <QuestionsReviewGate
+        ownership={{ kind: "session", leadId: selectedCase.leadId }}
+        reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+      >
+        <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
+          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
+          {figure.kind === "refused" &&
+          figure.refusal === "manual_van_cost_needs_correction" ? (
+            <ManualVanCorrectionNotice />
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Nothing outstanding right now</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                <p>
+                  You&apos;ve answered everything we&apos;ve asked so far.
+                  We&apos;ll let you know if anything else comes up.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+          {/* The branch that most needs both: this is where `recompute` REFUSED
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
-        <StatementOpenerProvider
-          ownership={{ kind: "session", leadId: selectedCase.leadId }}
-          batchId={sourceBatchId}
-          fileNames={sourceFileNames}
-          sourceBatches={sourceBatches}
-          fileFamilies={sourceFileFamilies}
-        >
-          {changePanel}
-          {correctionForm()}
-        </StatementOpenerProvider>
-      </main>
+          <StatementOpenerProvider
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
+            batchId={sourceBatchId}
+            fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
+            fileFamilies={sourceFileFamilies}
+          >
+            {changePanel}
+            {correctionForm()}
+          </StatementOpenerProvider>
+        </main>
+      </QuestionsReviewGate>
     );
   }
 
@@ -688,80 +695,86 @@ export default async function QuestionsPage({
   const runnerQuestions = surface.remainingRunnerQuestions;
 
   return (
-    <main className={PAGE_SHELL}>
-      {stations && <JourneyRail stations={stations} />}
-      <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-      <BlockedDocumentsNotice
-        blockedFamilies={blockedFamilies}
-        reviewHref={reviewHref}
-      />
-      {/*
+    <QuestionsReviewGate
+      ownership={{ kind: "session", leadId: selectedCase.leadId }}
+      reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+    >
+      <main className={PAGE_SHELL}>
+        {stations && <JourneyRail stations={stations} />}
+        <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+        <BlockedDocumentsNotice
+          blockedFamilies={blockedFamilies}
+          reviewHref={reviewHref}
+        />
+        {/*
         ABOVE the cards while statements are still being processed: the questions
         below are answerable now, but the customer needs to know why answering them
         all will not immediately produce a figure. Nothing is hidden — only the
         authorise control is withheld, and it lives on the all-answered branch above.
       */}
-      {awaitingProcessing ? <CheckingNotice /> : null}
-      {/* WHICH CASE IS THIS? The page never said, and on 10 Sep 2026 an older
+        {awaitingProcessing ? <CheckingNotice /> : null}
+        {/* WHICH CASE IS THIS? The page never said, and on 10 Sep 2026 an older
           sign-in link opened an EMPTY case whose screen — the checking notice
           beside one question — was indistinguishable from a failed parse. A
           count and a date settle it in a glance.
 
           ⛔ A COUNT AND A DATE ONLY: no filename, no storage path, no money. */}
-      {loaded.kind === "ready" ? (
-        <p className="text-muted-foreground text-sm">
-          From the {loaded.fileCount} statements you sent on{" "}
-          {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-          .
-        </p>
-      ) : null}
-      <StatementOpenerProvider
-        ownership={{ kind: "session", leadId: selectedCase.leadId }}
-        batchId={sourceBatchId}
-        fileNames={sourceFileNames}
-        sourceBatches={sourceBatches}
-        fileFamilies={sourceFileFamilies}
-      >
-        <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
-          <StatementCoverage
-            files={loaded.coverageFiles}
-            taxYear={selectedCase.taxYear ?? ""}
-            ownership={sessionOwnership}
-          />
+          <p className="text-muted-foreground text-sm">
+            From the {loaded.fileCount} statements you sent on{" "}
+            {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+            .
+          </p>
         ) : null}
-        <ExpenseFormPage
-          ownership={sessionOwnership}
-          form={expenseForm}
-          proposals={proposals}
-          applied={applied}
-          ledgerRows={ledgerRows}
-          presentation="review"
-          vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
-          vanQuestions={surface.vanRunnerQuestions}
-          manualVanEligible={canAddVanCost}
-          runnerQuestionCount={surface.questions.length}
-          vanPurchasePence={vanPurchasePence}
-          financeProvider={
-            vanSetup.details?.onFinance
-              ? vanSetup.details.financeProvider
-              : null
-          }
-        />
-        {/* No empty card, no heading, when the cards cover everything
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          batchId={sourceBatchId}
+          fileNames={sourceFileNames}
+          sourceBatches={sourceBatches}
+          fileFamilies={sourceFileFamilies}
+        >
+          <CisFiguresSummary draft={cisDraft} />
+          {loaded.kind === "ready" ? (
+            <StatementCoverage
+              files={loaded.coverageFiles}
+              taxYear={selectedCase.taxYear ?? ""}
+              ownership={sessionOwnership}
+            />
+          ) : null}
+          <ExpenseFormPage
+            ownership={sessionOwnership}
+            form={expenseForm}
+            proposals={proposals}
+            applied={applied}
+            ledgerRows={ledgerRows}
+            presentation="review"
+            vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+            vanQuestions={surface.vanRunnerQuestions}
+            manualVanEligible={canAddVanCost}
+            requiredQuestions={surface.questions}
+            remainingQuestions={surface.remainingRunnerQuestions}
+            vanPurchasePence={vanPurchasePence}
+            financeProvider={
+              vanSetup.details?.onFinance
+                ? vanSetup.details.financeProvider
+                : null
+            }
+          />
+          {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
-        {runnerQuestions.length > 0 ? (
-          <LiveQuestionsFlow
-            ownership={sessionOwnership}
-            initialQuestions={runnerQuestions}
-          />
-        ) : null}
-      </StatementOpenerProvider>
-    </main>
+          {runnerQuestions.length > 0 ? (
+            <LiveQuestionsFlow
+              ownership={sessionOwnership}
+              initialQuestions={runnerQuestions}
+            />
+          ) : null}
+        </StatementOpenerProvider>
+      </main>
+    </QuestionsReviewGate>
   );
 }

@@ -137,6 +137,9 @@ export interface ReviewSummaryRailProps {
   showConfirmed?: boolean;
   outstandingCount?: number;
   runnerQuestionCount?: number;
+  costQuestionCount?: number;
+  blockedReason?: string;
+  hasRequiredActions?: boolean;
   vanPurchasePence?: number;
 }
 
@@ -149,9 +152,17 @@ export function ReviewSummaryRail({
   showConfirmed = false,
   outstandingCount = 0,
   runnerQuestionCount = 0,
+  costQuestionCount = 0,
+  blockedReason,
+  hasRequiredActions = false,
   vanPurchasePence = 0,
 }: ReviewSummaryRailProps) {
-  const hasMissingAnswers = outstandingCount > 0 || runnerQuestionCount > 0;
+  const hasMissingAnswers =
+    hasRequiredActions ||
+    outstandingCount > 0 ||
+    runnerQuestionCount > 0 ||
+    costQuestionCount > 0;
+  const cannotContinue = hasMissingAnswers || Boolean(blockedReason);
   return (
     <aside
       className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-4 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
@@ -194,7 +205,7 @@ export function ReviewSummaryRail({
         ) : null}
         <div className="border-border mt-4 border-t pt-4 text-sm">
           <p className="flex justify-between">
-            <span>Sorted</span>
+            <span>Merchants sorted</span>
             <strong>
               {totals.sortedCount} of {totals.totalCount}
             </strong>
@@ -214,19 +225,23 @@ export function ReviewSummaryRail({
         <Button
           className="mt-5 w-full"
           size="lg"
-          disabled={hasMissingAnswers}
+          disabled={cannotContinue}
           onClick={onConfirm}
         >
           Confirm answers
         </Button>
-        {hasMissingAnswers ? (
+        {cannotContinue ? (
           <p role="status" className="mt-2 text-sm">
             {outstandingCount > 0
               ? `${outstandingCount} ${outstandingCount === 1 ? "merchant still needs" : "merchants still need"} an answer.`
               : ""}
+            {costQuestionCount > 0
+              ? ` ${costQuestionCount} ${costQuestionCount === 1 ? "question in the cost groups still needs" : "questions in the cost groups still need"} an answer.`
+              : ""}
             {runnerQuestionCount > 0
               ? ` ${runnerQuestionCount} more ${runnerQuestionCount === 1 ? "question is" : "questions are"} below the cost groups.`
               : ""}
+            {blockedReason ? ` ${blockedReason}` : ""}
           </p>
         ) : showConfirmed ? (
           <p role="status" className="mt-2 text-sm">

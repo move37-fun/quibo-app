@@ -15,7 +15,7 @@ function card(
     merchants: [id],
     claimCategory: "materials",
     presentationCategory: "tools_materials",
-    groups: [],
+    groups: [{ merchantKey: id }],
     statementTotalPence: found,
     status,
     claimablePence: counted,
@@ -24,6 +24,39 @@ function card(
 }
 
 describe("reviewTotals", () => {
+  it("counts distinct merchants in aggregated cards, excluding optional and vehicle-only questions", () => {
+    const van = card("van", "needs_answer", 3000, null);
+    van.groups = [
+      {
+        merchantKey: "fuel",
+        exampleDescription: "Fuel",
+        lines: [],
+        totalPence: 1000,
+      },
+      {
+        merchantKey: "garage",
+        exampleDescription: "Garage",
+        lines: [],
+        totalPence: 2000,
+      },
+    ] as ExpenseCard["groups"];
+    const vehicleOnly = card("empty-vehicle", "needs_answer", 0, null);
+    vehicleOnly.groups = [];
+    const optional = card("additional_expenses", "needs_answer", 0, null);
+    optional.groups = [];
+    const personal = card("personal", "excluded", 1000, null);
+    const form = {
+      cards: [van, personal, personal, vehicleOnly, optional],
+      manualCosts: [],
+      draftTotalPence: 0,
+    } as unknown as ExpenseForm;
+    const totals = reviewTotals(form, [], 0);
+    expect(totals.totalCount).toBe(3);
+    expect(totals.sortedCount).toBe(1);
+    van.status = "excluded";
+    expect(reviewTotals(form, [], 0).sortedCount).toBe(3);
+  });
+
   it("partitions found spending and accounts for added costs once", () => {
     const form = {
       cards: [

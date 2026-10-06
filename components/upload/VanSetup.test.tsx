@@ -50,6 +50,7 @@ describe("VanSetup", () => {
       />,
     );
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    expect(screen.queryByLabelText(/What do you call your van/)).toBeNull();
     const percent = screen.getByRole("spinbutton", {
       name: "What percentage do you use your van for work?",
     });

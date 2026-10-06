@@ -168,7 +168,6 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     input.applied,
     input.answers,
     input.taxYear,
-    input.monthsWorkedFromHome,
   );
 
   // Capital allowances — box 25, NOT box 20. Computed separately from the

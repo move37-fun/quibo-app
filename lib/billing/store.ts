@@ -67,6 +67,8 @@ export interface PaymentRecord {
   amountPence: number | null;
   currency: string | null;
   status: PaymentStatus;
+  /** Reservation time bounds replays within Stripe idempotency retention. */
+  updatedAt?: string;
 }
 
 export interface SaveResult {
@@ -92,6 +94,12 @@ export interface PaymentStore {
   latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
   /** Any confirmed charge for this lead. Read errors must fail closed. */
   successfulPaymentForLead(leadId: string): Promise<PaymentRecord | null>;
+  /** Any unsettled charge, including an older replaced mandate. Fails closed. */
+  pendingPaymentForLead(leadId: string): Promise<PaymentRecord | null>;
+  /** Atomically reserve the purchase before contacting Stripe. */
+  claimCharge(id: string): Promise<boolean>;
+  /** Release only a definitive decline with no PaymentIntent, never a network timeout. */
+  releaseUnsentCharge(id: string): Promise<SaveResult>;
   /**
    * The most recent Stripe Customer id for a PERSON, or null when they have none.
    *
@@ -143,6 +151,7 @@ export class MemoryPaymentStore implements PaymentStore {
       amountPence: mandate.amountPence,
       currency: mandate.currency,
       status: "mandate_pending",
+      updatedAt: new Date().toISOString(),
     });
     // Visible in dev so we can confirm the flow without a DB.
     // eslint-disable-next-line no-console
@@ -172,6 +181,54 @@ export class MemoryPaymentStore implements PaymentStore {
     return null;
   }
 
+  async pendingPaymentForLead(leadId: string): Promise<PaymentRecord | null> {
+    return (
+      [...this.rows.values()].find(
+        (row) => row.leadId === leadId && row.status === "charge_pending",
+      ) ?? null
+    );
+  }
+  async claimCharge(id: string): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row) return false;
+    if (
+      [...this.rows.values()].some(
+        (other) =>
+          other.id !== id &&
+          other.leadId !== null &&
+          other.leadId === row.leadId &&
+          (other.status === "charge_pending" || other.status === "succeeded"),
+      )
+    )
+      return false;
+    if (row.status === "charge_pending")
+      return (
+        !row.stripePaymentIntentId &&
+        !!row.updatedAt &&
+        Date.now() - Date.parse(row.updatedAt) < 23 * 60 * 60 * 1000
+      );
+    if (row.status !== "mandate_saved" && row.status !== "failed") return false;
+    if (
+      [...this.rows.values()].some(
+        (other) =>
+          other.leadId !== null &&
+          other.leadId === row.leadId &&
+          (other.status === "charge_pending" || other.status === "succeeded"),
+      )
+    )
+      return false;
+    row.status = "charge_pending";
+    row.updatedAt = new Date().toISOString();
+    return true;
+  }
+  async releaseUnsentCharge(id: string): Promise<SaveResult> {
+    const row = this.rows.get(id);
+    if (row?.status !== "charge_pending" || row.stripePaymentIntentId)
+      return { ok: false };
+    row.status = "failed";
+    return { ok: true, id };
+  }
+
   async customerForProfile(profileId: string): Promise<string | null> {
     // Insertion order is chronological in a Map, so the last match is the newest —
     // the same assumption latestMandateForLead above makes.
@@ -188,6 +245,8 @@ export class MemoryPaymentStore implements PaymentStore {
   ): Promise<SaveResult> {
     const row = this.rows.get(id);
     if (!row) return { ok: false, error: "Payment not found." };
+    if (row.status === "charge_pending" || row.status === "succeeded")
+      return { ok: false };
     row.stripePaymentMethodId = paymentMethodId;
     row.status = "mandate_saved";
     return { ok: true, id };
@@ -199,6 +258,7 @@ export class MemoryPaymentStore implements PaymentStore {
   ): Promise<SaveResult> {
     const row = this.rows.get(id);
     if (!row) return { ok: false, error: "Payment not found." };
+    if (row.status === "succeeded") return { ok: true, id };
     row.stripePaymentIntentId = paymentIntentId;
     row.status = "charge_pending";
     return { ok: true, id };
@@ -210,7 +270,8 @@ export class MemoryPaymentStore implements PaymentStore {
   ): Promise<SaveResult> {
     for (const row of this.rows.values()) {
       if (row.stripePaymentIntentId === paymentIntentId) {
-        row.status = status;
+        if (row.status !== "succeeded" || status === "succeeded")
+          row.status = status;
         return { ok: true, id: row.id };
       }
     }
@@ -245,6 +306,7 @@ function rowToRecord(row: Record<string, unknown>): PaymentRecord {
     amountPence: (row.amount_pence as number | null) ?? null,
     currency: (row.currency as string | null) ?? null,
     status: row.status as PaymentStatus,
+    updatedAt: row.updated_at as string | undefined,
   };
 }
 
@@ -286,7 +348,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at",
       )
       .eq("id", id)
       .maybeSingle();
@@ -302,7 +364,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at",
       )
       .eq("lead_id", leadId)
       .order("created_at", { ascending: false })
@@ -322,7 +384,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at",
       )
       .eq("lead_id", leadId)
       .eq("status", "succeeded")
@@ -337,6 +399,40 @@ export class SupabasePaymentStore implements PaymentStore {
       throw new Error("Could not verify payment status.");
     }
     return data ? rowToRecord(data) : null;
+  }
+
+  async pendingPaymentForLead(leadId: string): Promise<PaymentRecord | null> {
+    const { data, error } = await this.client
+      .from("payments")
+      .select(
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at",
+      )
+      .eq("lead_id", leadId)
+      .eq("status", "charge_pending")
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error("Could not verify pending payment status.");
+    return data ? rowToRecord(data) : null;
+  }
+  async claimCharge(id: string): Promise<boolean> {
+    const { data, error } = await this.client.rpc("claim_filing_fee_charge", {
+      p_payment_id: id,
+    });
+    // Missing migration or failed reads must never contact Stripe.
+    if (error) {
+      console.error("[billing] could not claim charge", error.message);
+      return false;
+    }
+    return data === true;
+  }
+  async releaseUnsentCharge(id: string): Promise<SaveResult> {
+    const { error } = await this.client
+      .from("payments")
+      .update({ status: "failed", updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("status", "charge_pending")
+      .is("stripe_payment_intent_id", null);
+    return { ok: !error, id };
   }
 
   async customerForProfile(profileId: string): Promise<string | null> {
@@ -370,7 +466,8 @@ export class SupabasePaymentStore implements PaymentStore {
         status: "mandate_saved",
         updated_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", id)
+      .in("status", ["mandate_pending", "mandate_saved", "failed"]);
 
     if (error) {
       console.error("[billing] supabase attach pm failed", error.message);
@@ -390,7 +487,8 @@ export class SupabasePaymentStore implements PaymentStore {
         status: "charge_pending",
         updated_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", id)
+      .neq("status", "succeeded");
 
     if (error) {
       console.error("[billing] supabase record charge failed", error.message);
@@ -404,14 +502,18 @@ export class SupabasePaymentStore implements PaymentStore {
     status: Extract<PaymentStatus, "succeeded" | "failed">,
     lastError?: string,
   ): Promise<SaveResult> {
-    const { data, error } = await this.client
+    const query = this.client
       .from("payments")
       .update({
         status,
         last_error: lastError ?? null,
         updated_at: new Date().toISOString(),
       })
-      .eq("stripe_payment_intent_id", paymentIntentId)
+      .eq("stripe_payment_intent_id", paymentIntentId);
+    const { data, error } = await (status === "failed"
+      ? query.neq("status", "succeeded")
+      : query
+    )
       .select("id")
       .maybeSingle();
 

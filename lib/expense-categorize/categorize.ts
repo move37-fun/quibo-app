@@ -168,14 +168,8 @@ export function categorizeGroups(
   }
 
   const proposals: Proposal[] = [];
-  for (const [index, group] of groups.entries()) {
+  for (const group of groups) {
     const assignment = byKey.get(group.merchantKey);
-    if (!assignment) {
-      return {
-        ok: false,
-        error: `response omitted the merchant at index ${index} of ${groups.length}`,
-      };
-    }
 
     // Deny list first, so confidence cannot override it. Two lists checked as
     // one gate: Aaron's regulated `NEVER_ALLOWABLE` content, and — since
@@ -190,6 +184,21 @@ export function categorizeGroups(
         asProposal({
           group,
           outcome: { kind: "never_allowable", matched: denied },
+        }),
+      );
+      continue;
+    }
+    // A valid response may leave a merchant unidentified. Record the safe
+    // exclusion so the job completes without inventing an expense category.
+    if (!assignment) {
+      proposals.push(
+        asProposal({
+          group,
+          outcome: {
+            kind: "unplaceable",
+            reason:
+              "The AI could not identify this payment as a business expense.",
+          },
         }),
       );
       continue;

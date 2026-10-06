@@ -528,12 +528,12 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   // The "fill in the blanks we have left you" line that used to sit HERE, as item 2 of 11,
   // is now HANDWRITTEN_BLANKS_NOTICE and is drawn as a callout above this list. It was moved
   // rather than duplicated — see that constant for why burying it here was the actual defect.
-  "Page TR 1: your UTR, National Insurance number, date of birth and address. HMRC cannot process the return without the UTR and NI number.",
+  "Page TR 1: your full name, UTR, National Insurance number, date of birth and address. Add your name and UTR to the page headers.",
   // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
   // falls back to the generic "Subcontractor" wherever the trade was never captured, and a wrong
   // trade description on a signed return is worth catching.
   "Page SES 1: box 1: check the business description fits your trade; box 2: the postcode of your business address (your home postcode if you work from home).",
-  "Page SES 1: boxes 5Q and 6Q: put an X in 'No' to both if you traded all year, then write 05 04 2026 in box 7.",
+  "Page SES 1: boxes 5Q and 6Q: mark No if you did not start or cease in the year; otherwise mark Yes and enter the start date in box 5 or final trading date in box 6. Box 7: write 05 04 2026, or your final trading date if you ceased.",
   "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
   "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
   "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you (a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad), stop and contact us. Your return needs pages this pack does not include.",

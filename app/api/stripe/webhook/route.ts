@@ -68,24 +68,57 @@ export async function POST(request: Request) {
 
   const store = getPaymentStore();
 
-  switch (event.type) {
-    case "payment_intent.succeeded": {
-      const intent = event.data.object as Stripe.PaymentIntent;
-      await store.updateChargeStatus(intent.id, "succeeded");
-      break;
+  if (
+    event.type === "payment_intent.succeeded" ||
+    event.type === "payment_intent.payment_failed"
+  ) {
+    const intent = event.data.object as Stripe.PaymentIntent;
+    const status =
+      event.type === "payment_intent.succeeded" ? "succeeded" : "failed";
+    const reason =
+      status === "failed"
+        ? (intent.last_payment_error?.code ??
+          intent.last_payment_error?.message ??
+          "payment_failed")
+        : undefined;
+    let saved = await store.updateChargeStatus(intent.id, status, reason);
+    if (!saved.ok && intent.metadata?.paymentId) {
+      // The signature above authenticates the metadata. A lost creation response
+      // leaves our reservation without an intent ID, so bind it only after all
+      // purchase identifiers and the agreed price match the stored mandate.
+      const record = await store.get(intent.metadata.paymentId);
+      // A delayed failure notification cannot undo an already settled charge.
+      if (
+        record?.status === "succeeded" &&
+        record.stripePaymentIntentId === intent.id
+      )
+        return NextResponse.json({ received: true });
+      const customer =
+        typeof intent.customer === "string"
+          ? intent.customer
+          : intent.customer?.id;
+      if (
+        record?.status !== "charge_pending" ||
+        record.stripePaymentIntentId ||
+        (record.leadId ?? "") !== (intent.metadata.leadId ?? "") ||
+        record.stripeCustomerId !== customer ||
+        record.amountPence !== intent.amount ||
+        record.currency !== intent.currency
+      ) {
+        return NextResponse.json(
+          { error: "payment_binding_unavailable" },
+          { status: 503 },
+        );
+      }
+      const bound = await store.recordChargeAttempt(record.id, intent.id);
+      if (bound.ok)
+        saved = await store.updateChargeStatus(intent.id, status, reason);
+      if (!bound.ok || !saved.ok)
+        return NextResponse.json(
+          { error: "payment_binding_unavailable" },
+          { status: 503 },
+        );
     }
-    case "payment_intent.payment_failed": {
-      const intent = event.data.object as Stripe.PaymentIntent;
-      const reason =
-        intent.last_payment_error?.code ??
-        intent.last_payment_error?.message ??
-        "payment_failed";
-      await store.updateChargeStatus(intent.id, "failed", reason);
-      break;
-    }
-    default:
-      // Acknowledge and ignore everything else.
-      break;
   }
 
   // Return 200 quickly so Stripe doesn't retry.

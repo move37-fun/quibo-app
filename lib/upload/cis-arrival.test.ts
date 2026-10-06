@@ -203,10 +203,14 @@ describe("loadCisArrival", () => {
     await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
   });
 
-  it("says nothing when the row could not be read", async () => {
+  it("reports unknown processing when the row could not be read", async () => {
     state.rows = { data: null, error: { message: "boom" } };
 
-    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toEqual({
+      files: [],
+      receivedAt: null,
+      stateReadFailed: true,
+    });
   });
 
   it("says nothing when Supabase is not configured", async () => {

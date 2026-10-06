@@ -87,7 +87,7 @@ vi.mock("@/components/billing/CardMandateForm", () => ({
     <button
       type="button"
       data-testid="new-card"
-      onClick={() => onSaved("replacement-1", 4900)}
+      onClick={() => onSaved("replacement-1", 9900)}
     >
       Save another card
     </button>
@@ -117,7 +117,7 @@ const RESULT = {
     missingVehiclePence: 0,
     vanPurchasePence: 0,
     mileagePence: 0,
-    useOfHomePence: 0,
+
     totalPence: 500_000,
     withheld: [],
   },
@@ -149,7 +149,7 @@ function renderBody(
       applied={APPLIED}
       flags={[]}
       needsCard={true}
-      feePence={4900}
+      feePence={9900}
       alreadyAuthorized={false}
       declarationRecorded={false}
       figures={FIGURES}
@@ -179,6 +179,11 @@ beforeEach(() => {
     return {
       ok: true,
       status: 200,
+      json: async () => ({
+        ok: true,
+        artifactId: "artifact",
+        figureDigest: "digest",
+      }),
       blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
     };
   });
@@ -194,176 +199,93 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("fetches the preview with a token in the POST body, never the URL", async () => {
-  renderBody();
-  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-  expect(url).toBe("/api/upload/return-preview");
-  expect(url).not.toContain("tok_live");
-  expect(JSON.parse(String(init.body))).toEqual({
-    ownership: { kind: "token", token: "tok_live" },
-  });
-});
-
-it("uses a signed-in case proof and dashboard links on the dashboard Form", async () => {
-  renderBody({
-    token: undefined,
-    ownership: { kind: "session", leadId: "mine" },
-    reviewHref: "/dashboard/questions?case=mine#expense-review",
-  });
-  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-  expect(url).toBe("/api/upload/return-preview");
-  expect(JSON.parse(String(init.body))).toEqual({
-    ownership: { kind: "session", leadId: "mine" },
-  });
-});
-
-it("explains the route from confirmed figures to PDF boxes beside the preview", async () => {
-  renderBody();
+it("shows the exact calculated refund, flat fee and guarantee with no Form questions or preview", () => {
+  const { container } = renderBody();
+  expect(screen.getByText("Your calculated refund")).toBeTruthy();
+  expect(screen.getByText("£2,500.00")).toBeTruthy();
+  expect(screen.getByText(/One-time PDF download fee: £99/)).toBeTruthy();
   expect(
-    await screen.findByText("How your figures were calculated"),
+    screen.getByText(
+      "Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
+    ),
   ).toBeTruthy();
   expect(
-    screen
-      .getByRole("link", {
-        name: "See how your answers became the figures in this PDF",
-      })
-      .getAttribute("href"),
-  ).toBe("#calculation-explanation");
-  expect(screen.getByText("SA103S box 20")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Net profit.*£25,000/ }));
-  expect(screen.getByText(/£30,000 \+ £0 − £5,000 = £25,000/)).toBeTruthy();
-  expect(
-    screen.getAllByText(/calculation appendix; no SA103S money box/),
-  ).toHaveLength(2);
-});
-
-it("combines the offer and all four declarations in a plain card before the preview", async () => {
-  const { container } = renderBody();
-  const button = (await screen.findByRole("button", {
-    name: "Continue to filing details",
-  })) as HTMLButtonElement;
-  const offer = container.querySelector("[data-slot=return-offer]");
-  const preview = container.querySelector("[data-slot=return-preview]");
-  const nextStep = container.querySelector("#complete-return");
-  const explanation = container.querySelector("#calculation-explanation");
-  if (!offer || !preview || !nextStep || !explanation) {
-    throw new Error("Expected the offer, preview, next step, and explanation");
-  }
-  expect(offer.compareDocumentPosition(preview)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-  expect(offer.contains(button)).toBe(true);
-  expect(offer.querySelectorAll('[role="checkbox"]')).toHaveLength(4);
-  expect(offer.className).toContain("bg-card");
-  expect(offer.className).not.toContain("gradient");
-  expect(
-    screen
-      .getByRole("link", { name: "Review preview PDF" })
-      .getAttribute("href"),
-  ).toBe("#return-preview");
-  expect(button.disabled).toBe(true);
-  const boxes = screen.getAllByRole("checkbox");
-  for (const box of boxes.slice(0, 3)) fireEvent.click(box);
-  expect(button.disabled).toBe(true);
-  fireEvent.click(boxes[3]);
-  expect(button.disabled).toBe(false);
-  expect(preview.compareDocumentPosition(explanation)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-  expect(explanation.compareDocumentPosition(nextStep)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-});
-
-it("stops payment and explains an unsupported preview", async () => {
-  fetchMock.mockResolvedValue({
-    ok: false,
-    status: 409,
-    json: async () => ({ error: "unsupported_form_year" }),
-  });
-  renderBody();
-  await screen.findByText(/only for the 2025\/26 tax year/i);
-  expect(screen.queryByTestId("payment-control")).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Continue to filing details" }),
+    container.querySelector(
+      "object, iframe, input, [data-slot=return-preview]",
+    ),
   ).toBeNull();
-  expect(screen.getByText(/you will not be charged/i)).toBeTruthy();
+  expect(screen.queryByTestId("identity-form")).toBeNull();
+  expect(screen.queryByText("Confirm your declaration")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalledWith(
+    "/api/upload/return-preview",
+    expect.anything(),
+  );
+  expect(
+    screen.getByTestId("payment-control").closest('[data-slot="return-offer"]'),
+  ).toBeTruthy();
 });
-
-it("does not promise a charge for a return with no fee", async () => {
-  renderBody({ needsCard: false, feePence: null });
-  await screen.findByRole("button", { name: "Continue to filing details" });
-  expect(screen.queryByText(/one-off fee shown before payment/i)).toBeNull();
-  expect(screen.getByText(/completed PDF is free/i)).toBeTruthy();
+it("starts the calculation explanation collapsed", () => {
+  renderBody();
+  expect(
+    screen
+      .getByRole("button", { name: "How your figures were calculated" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
 });
-
-it("offers the completed return after a confirmed payment", async () => {
+it.each(["token", "session"])(
+  "downloads automatically only after payment succeeds for %s",
+  async (kind) => {
+    renderBody(
+      kind === "session"
+        ? { token: undefined, ownership: { kind: "session", leadId: "mine" } }
+        : {},
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pay successfully" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/prepared-return?format=pdf",
+        expect.anything(),
+      ),
+    );
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/prepared-return?format=pdf",
+    );
+    if (!call) throw new Error("Missing paid download request");
+    const [, init] = call;
+    expect(JSON.parse(init.body)).toEqual({
+      ownership:
+        kind === "session"
+          ? { kind, leadId: "mine" }
+          : { kind, token: "tok_live" },
+    });
+  },
+);
+it("never downloads after a failed payment", async () => {
+  renderBody();
+  fireEvent.click(screen.getByRole("button", { name: "Payment declined" }));
+  await screen.findByText("Payment was not taken");
+  expect(fetchMock.mock.calls.some(([url]) => url.includes("format=pdf"))).toBe(
+    false,
+  );
+});
+it("keeps pending payment locked", () => {
   renderBody({
     alreadyAuthorized: true,
-    declarationRecorded: true,
-    initialPaymentState: "ready",
+    needsCard: false,
+    initialPaymentState: "payment_pending",
   });
-  await screen.findByRole("link", { name: "View and download your return" });
-  expect(screen.getByText("Payment complete")).toBeTruthy();
-  expect(
-    screen.queryByRole("button", { name: "Continue to filing details" }),
-  ).toBeNull();
+  expect(screen.getByText(/Your bank is confirming/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download my PDF" })).toBeNull();
 });
-
-it("requires declaration and filing details before offering payment, then reveals the paid download", async () => {
-  renderBody();
-  const continueButton = (await screen.findByRole("button", {
-    name: "Continue to filing details",
-  })) as HTMLButtonElement;
+it("offers a paid download after reload without charging or collecting details", async () => {
+  renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
+  fireEvent.click(screen.getByRole("button", { name: "Download my PDF" }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/prepared-return?format=pdf",
+      expect.anything(),
+    ),
+  );
   expect(screen.queryByTestId("identity-form")).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
-
-  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
-  fireEvent.click(continueButton);
-  await waitFor(() => expect(screen.getByText("Before payment")).toBeTruthy());
-  expect(
-    fetchMock.mock.calls.some(([url]) => url === "/api/return-declaration"),
-  ).toBe(true);
-  expect(screen.queryByTestId("payment-control")).toBeNull();
-
-  fireEvent.click(screen.getByText("Check details"));
-  expect(screen.getByTestId("payment-control")).toBeTruthy();
-  expect(screen.getByText(/"fullName":"Test"/)).toBeTruthy();
-  expect(screen.getByText("Read-only ledger")).toBeTruthy();
-  expect(screen.getByText("Pay to download")).toBeTruthy();
-
-  fireEvent.click(screen.getByText("Pay successfully"));
-  expect(screen.getByText("Paid return")).toBeTruthy();
-  expect(screen.getByText("Automatic download")).toBeTruthy();
-});
-
-it("keeps the PDF locked and offers a new card after a decline", async () => {
-  renderBody({ declarationRecorded: true });
-  await screen.findByText("Check details");
-  fireEvent.click(screen.getByText("Check details"));
-  fireEvent.click(screen.getByText("Payment declined"));
-  expect(screen.getByText("Before payment")).toBeTruthy();
-  expect(screen.getByTestId("new-card")).toBeTruthy();
-  expect(screen.queryByText("Paid return")).toBeNull();
-});
-
-it("requires an explicit priced Pay action after saving a replacement card", async () => {
-  renderBody({ declarationRecorded: true });
-  await screen.findByText("Check details");
-  fireEvent.click(screen.getByText("Check details"));
-  fireEvent.click(screen.getByText("Payment declined"));
-
-  fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
-
-  expect(
-    screen.getByRole("button", {
-      name: "Pay £49.00 and download my return",
-    }),
-  ).toBeTruthy();
-  expect(
-    fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
-  ).toBe(false);
-  expect(screen.queryByText("Paid return")).toBeNull();
 });

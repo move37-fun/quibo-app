@@ -1,8 +1,5 @@
 import { CAPITAL_ALLOWANCE_RATES_BY_TAX_YEAR } from "@/config/capital-allowances";
-import {
-  type ExpenseCategoryId,
-  USE_OF_HOME_FLAT_RATE_BANDS,
-} from "@/config/expense-categories";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import { mileageRateTiersFor } from "@/config/live-questions";
 import {
   CLASS4_NIC_BANDS,
@@ -96,8 +93,7 @@ export function formCalculationExplanation(
     e.manualCostsPence -
     e.missingVehiclePence -
     (e.vanPurchasePence ?? 0) -
-    (e.mileagePence ?? 0) -
-    (e.useOfHomePence ?? 0);
+    (e.mileagePence ?? 0);
   const expenseComponents = [
     { label: "Confirmed statement costs", pence: e.confirmedClaimsPence },
     { label: "Extra costs you entered", pence: e.manualCostsPence },
@@ -110,7 +106,6 @@ export function formCalculationExplanation(
       pence: e.vanPurchasePence ?? 0,
     },
     { label: "Business mileage", pence: e.mileagePence ?? 0 },
-    { label: "Working from home flat rate", pence: e.useOfHomePence ?? 0 },
     { label: "Confirmed CIS materials cost", pence: cisMaterialsPence },
   ];
   const expenseInputs = expenseComponents
@@ -181,36 +176,6 @@ export function formCalculationExplanation(
       "motor_and_fuel",
       e.mileagePence,
     );
-  }
-  const homeHours = answers.find(
-    (answer) => answer.kind === "use_of_home_hours",
-  );
-  const homeMonths = answers.find(
-    (answer) => answer.kind === "use_of_home_months",
-  );
-  if (
-    e.useOfHomePence !== null &&
-    homeHours?.kind === "use_of_home_hours" &&
-    homeMonths?.kind === "use_of_home_months"
-  ) {
-    const band = USE_OF_HOME_FLAT_RATE_BANDS.find(
-      (candidate) =>
-        homeHours.hoursPerMonth >= candidate.minHours &&
-        (candidate.maxHours === null ||
-          homeHours.hoursPerMonth <= candidate.maxHours),
-    );
-    if (band) {
-      addExpenseDetail(
-        "home",
-        "Working from home",
-        `${homeHours.hoursPerMonth} hours/month selects ${money(band.monthlyRate)}/month × ${homeMonths.monthsWorkedFromHome} months`,
-        "use_of_home",
-        e.useOfHomePence,
-        e.useOfHomePence === 0
-          ? "You entered no qualifying months worked from home."
-          : null,
-      );
-    }
   }
   for (const answer of answers) {
     if (

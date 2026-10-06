@@ -72,7 +72,7 @@ describe("createMandate cohort resolution", () => {
   // "fabricate attribution" one from lib/leads/store.ts's campaign comment, but the
   // damage has changed shape: a caller that could name its own cohort would now be
   // choosing between £10 and £99 on someone else's card.
-  it("prices a launch-cohort lead at the £10 discount, from the resolved cohort", async () => {
+  it("prices a new launch-cohort purchase at £99", async () => {
     h.cohort.resolveCohortForLead.mockResolvedValue("first-20");
     const result = await createMandate({
       leadId: "lead_1",
@@ -81,9 +81,9 @@ describe("createMandate cohort resolution", () => {
       // comes from the cohort and not from the claim.
       claimPence: 500_000,
     });
-    expect(result).toMatchObject({ ok: true, amountPence: 1_000 });
+    expect(result).toMatchObject({ ok: true, amountPence: 9_900 });
     const [mandate] = h.paymentStore.createMandate.mock.calls[0];
-    expect(mandate.amountPence).toBe(1_000);
+    expect(mandate.amountPence).toBe(9_900);
     expect(mandate.cohort).toBe("first-20");
   });
 
@@ -296,3 +296,18 @@ describe("createMandate — no profile to attach the mandate to", () => {
     expect(mandate.profileId ?? null).toBeNull();
   });
 });
+
+it.each([0, 82900, 500000])(
+  "prices a new paid purchase at £99 for refund %i",
+  async (claimPence) => {
+    const result = await createMandate({
+      leadId: "lead_1",
+      profileId: null,
+      claimPence,
+    });
+    expect(result).toMatchObject({ ok: true, amountPence: 9900 });
+    expect(h.paymentStore.createMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ amountPence: 9900 }),
+    );
+  },
+);

@@ -1,5 +1,46 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { VanSetup } from "@/components/upload/VanSetup";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
+import type { Proposal } from "@/lib/expense-categorize/types";
+import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
+import {
+  REVIEW_COST_GROUPS,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
+import { asWorkUsePercent } from "@/lib/expense-form/percent";
+import {
+  mergeTravelFoodSummaries,
+  reviewGroupSummaries,
+} from "@/lib/expense-form/review-group-summary";
+import {
+  excludedReviewGroups,
+  isAiExcludedCard,
+  mergeTravelFoodGroups,
+  reviewGroupForCard,
+  reviewGroups,
+  TRAVEL_FOOD_LABEL,
+} from "@/lib/expense-form/review-groups";
 /**
  * Rich's page of cards — the whole "check your main work costs" screen.
  *
@@ -36,45 +77,13 @@
  *  - "Anything else?" — always open, always last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
-import { ChevronDown } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
-import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import { VanSetup } from "@/components/upload/VanSetup";
-import type { LedgerRow } from "@/lib/dispositions/ledger";
-import type { DispositionEdit } from "@/lib/dispositions/store";
-import type { Proposal } from "@/lib/expense-categorize/types";
-import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
-import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
-import {
-  REVIEW_COST_GROUPS,
-  type ReviewCostGroupId,
-} from "@/lib/expense-form/manual-costs";
-import {
-  mergeTravelFoodSummaries,
-  reviewGroupSummaries,
-} from "@/lib/expense-form/review-group-summary";
-import {
-  excludedReviewGroups,
-  isAiExcludedCard,
-  mergeTravelFoodGroups,
-  reviewGroupForCard,
-  reviewGroups,
-  TRAVEL_FOOD_LABEL,
-} from "@/lib/expense-form/review-groups";
+import { reviewProgress } from "@/lib/expense-form/review-progress";
 import { reviewTotals } from "@/lib/expense-form/review-totals";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
+  type CardField,
   type ExpenseCard,
   type ExpenseForm,
   type PresentationCategory,
@@ -85,7 +94,11 @@ import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import type { VanDetailsAnswer } from "@/lib/live-questions/van-setup";
 import { CategoryCardGroup } from "./CategoryCardGroup";
-import { ExpenseCardView } from "./ExpenseCardView";
+import {
+  categoryAnswerDraft,
+  confirmAnswerDraft,
+  ExpenseCardView,
+} from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
@@ -133,7 +146,10 @@ export interface ExpenseFormPageProps {
   vanQuestions?: readonly Question[];
   vanPurchasePence?: number;
   manualVanEligible?: boolean;
-  runnerQuestionCount?: number;
+  requiredQuestions?: readonly Question[];
+  remainingQuestions?: readonly Question[];
+  externallyHandledQuestions?: readonly Question[];
+  continuationBlockedReason?: string;
   /** Server-approved destination once every required question is answered. */
   nextStepHref?: string;
   /** Development preview only: stores sample answers in the preview tab. */
@@ -167,33 +183,6 @@ function answersOf(body: AnswersRequest): readonly AnswerDraft[] {
 }
 
 /**
- * Which draft keys a set of answers covers — the fields whose `questionId` the
- * server has just been told about.
- *
- * ⚠️ KEYED BY QUESTION ID, NEVER BY THE CARD THE SAVE CAME FROM. The control
- * that fires a save is not always the field the answer lands on: the
- * home-working toggle has no `questionId` of its own and writes
- * `use_of_home_hours`. Card-scoped clearing looks equivalent and is not — it
- * would clear `additional_expenses:works_from_home` when the customer blurs an
- * ITEM ROW on that same card, so a "Yes" clicked but not yet given its hours
- * would be dropped by the next reseed and the hours field would re-hide. That
- * is this task's own bug, on a different field.
- *
- * A field with a null `questionId` matches nothing here and so stays dirty for
- * the session. `works_from_home` is the only one that can reach that state —
- * `trip_costs` is also null-`questionId` but renders as static text with no
- * `onChange`, so it never becomes dirty at all.
- *
- * The seed can disagree with such a draft only where the customer's own click
- * is the LATER statement, which is why leaving it dirty is the safe direction.
- * There is one reachable disagreement: click "Yes", then type `0` into the
- * hours box. `BoundedNumberControl` accepts 0 and posts `hoursPerMonth: 0`,
- * `buildExpenseForm` derives `worksFromHome` from `hours > 0` and seeds "no",
- * and the dirty draft still says "yes" — so the toggle reads Yes above a 0.
- * DISPLAY-ONLY, no claim effect: the toggle posts nothing by itself, and
- * `useOfHomeMonthlyRate` withholds the allowance below the 25-hour floor on
- * either reading. A reload corrects the display, because `dirtyKeys` is
- * component state and no client state survives a navigation.
  */
 function draftKeysForAnswers(
   form: ExpenseForm,
@@ -246,20 +235,7 @@ function outstandingCardsOf(form: ExpenseForm): readonly ExpenseCard[] {
   );
 }
 
-/**
- * "Anything else?" is never held, however `buildExpenseForm` status-tags it.
- *
- * ⚠️ RESOLUTION 2. `editableAnswers` decides what a subbie may still change by
- * probing `buildQuestions`, and home working is no longer a question there —
- * it is reached only through this card's own `use_of_home_hours` field. If the
- * card disappeared into the collapsed "still being checked" bucket once the
- * rest of the form clears, an hours answer given through it would become
- * WRITE-ONCE: someone who typed 5 hours meaning 50 would have no route back,
- * costing them roughly £216 a year with nothing on screen to say so. The card
- * is optional and never "answered" in the outstanding sense, so it always
- * renders open — also truer to the product owner's page, where it sits at the
- * bottom unconditionally.
- */
+/** Optional extra costs always remain open and editable. */
 function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === ALWAYS_OPEN_CARD_ID;
 }
@@ -276,12 +252,16 @@ export function ExpenseFormPage({
   vanQuestions = [],
   vanPurchasePence = 0,
   manualVanEligible = false,
-  runnerQuestionCount = 0,
+  requiredQuestions = [],
+  remainingQuestions = [],
+  externallyHandledQuestions = [],
+  continuationBlockedReason,
   nextStepHref,
   onSaveRequest,
   onSaveDispositions,
 }: ExpenseFormPageProps) {
   const router = useRouter();
+  const [pendingSaves, setPendingSaves] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [usesVanDraft, setUsesVanDraft] = useState<boolean | null>(
     vanSetup?.decided ? vanSetup.van !== null : null,
@@ -470,6 +450,7 @@ export function ExpenseFormPage({
    */
   async function post(body: AnswersRequest) {
     setError(null);
+    setPendingSaves((count) => count + 1);
     try {
       const ok = onSaveRequest
         ? await onSaveRequest(answersOf(body))
@@ -491,6 +472,8 @@ export function ExpenseFormPage({
         "Network error. Please try again, or come back later and we'll ask again.",
       );
       return false;
+    } finally {
+      setPendingSaves((count) => count - 1);
     }
     // SAVED, so these keys go back to being the server's to own — the refresh
     // below will re-seed them from what actually landed. Only on success: a
@@ -532,6 +515,107 @@ export function ExpenseFormPage({
     await post({ ownership, answers: [confirm, amount] });
   }
 
+  const savePhoneDefault = useEffectEvent(
+    (card: ExpenseCard, confirm: CardField, share: CardField) => {
+      const percent = asWorkUsePercent(50);
+      if (percent === null || !confirm.questionId || !share.questionId) return;
+      handleChange(card, confirm.id, { kind: "choice", value: "some" });
+      handleChange(card, share.id, { kind: "work_use_percent", percent });
+      void handleSavePair(
+        confirmAnswerDraft(card, confirm.questionId, "some"),
+        {
+          questionId: share.questionId,
+          kind: "apportionment_work_use",
+          merchantKey: card.groups[0].merchantKey,
+          workUsePercent: percent,
+        },
+      );
+    },
+  );
+  const appliedPhoneDefaults = useRef(new Set<string>());
+  useEffect(() => {
+    if (presentation !== "review") return;
+    for (const card of form.cards) {
+      if (
+        card.presentationCategory !== "phone" ||
+        card.claimCategory !== "phone_and_internet" ||
+        card.status !== "needs_answer" ||
+        appliedPhoneDefaults.current.has(card.id)
+      )
+        continue;
+      const confirm = card.fields.find(
+        (field) => field.id === "phone_business_use",
+      );
+      const share = card.fields.find(
+        (field) => field.id === "work_use_percent",
+      );
+      if (
+        !confirm?.questionId ||
+        !share?.questionId ||
+        confirm.answer !== null ||
+        share.answer !== null ||
+        confirm.suggestion !== null ||
+        share.suggestion !== null ||
+        dirtyKeys.has(`${card.id}:${confirm.id}`) ||
+        dirtyKeys.has(`${card.id}:${share.id}`)
+      )
+        continue;
+      // The displayed default must become a real, atomic merchant confirmation
+      // and share, so every phone bill counts at 50% without individual ticks.
+      // Attempt once per mount: failures use the normal save error and can be
+      // retried by editing/blurring the percentage, without a refresh loop.
+      appliedPhoneDefaults.current.add(card.id);
+      savePhoneDefault(card, confirm, share);
+    }
+  }, [form, presentation, dirtyKeys]);
+
+  const saveExcludedDefault = useEffectEvent(
+    (card: ExpenseCard, field: CardField) => {
+      if (!field.questionId) return;
+      if (field.control === "cash_withdrawal") {
+        const answer = {
+          kind: "cash_withdrawal" as const,
+          category: null,
+          spentPence: 0,
+        };
+        handleChange(card, field.id, answer);
+        void handleSave({ questionId: field.questionId, ...answer });
+      } else {
+        handleChange(card, field.id, { kind: "category", category: null });
+        void handleSave(categoryAnswerDraft(field.questionId, null));
+      }
+    },
+  );
+  const appliedExclusionDefaults = useRef(new Set<string>());
+  useEffect(() => {
+    if (presentation !== "review") return;
+    for (const card of form.cards) {
+      if (
+        !isAiExcludedCard(card) ||
+        card.status !== "needs_answer" ||
+        appliedExclusionDefaults.current.has(card.id)
+      )
+        continue;
+      const field = card.fields.find(
+        (candidate) =>
+          candidate.control === "category" ||
+          candidate.control === "cash_withdrawal",
+      );
+      if (
+        !field?.questionId ||
+        field.answer !== null ||
+        dirtyKeys.has(`${card.id}:${field.id}`)
+      )
+        continue;
+      // Exclusions require no customer action. Persist the reversible default
+      // through the normal answer path so server questions and the Form gate
+      // agree with the dropdown and count, without claiming any of this spend.
+      // Attempt once, using the standard save error rather than a retry loop.
+      appliedExclusionDefaults.current.add(card.id);
+      saveExcludedDefault(card, field);
+    }
+  }, [form, presentation, dirtyKeys]);
+
   // ⚠️ BUCKETED BY CATEGORY, NOT BY STATUS, AND THAT IS THE FIX — see the
   // module doc for the jump this removes. `presentationCategory` is decided by
   // the classifier and no answer can change it, so a card saved here stays in
@@ -560,8 +644,7 @@ export function ExpenseFormPage({
     // ordering too: it is cross-category by definition (any cost the
     // statements missed), so filing it under one category's heading would
     // state something untrue about it. `isAlwaysOpen` still decides whether it
-    // renders open (see its own doc: a collapsed one makes an hours answer
-    // write-once), and that is unchanged here.
+    // renders open for adding or editing extra costs.
     if (isAlwaysOpen(card)) continue;
     if (!grouped.has(card.presentationCategory)) {
       order.push(card.presentationCategory);
@@ -585,14 +668,6 @@ export function ExpenseFormPage({
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
-  const homePaperworkCard = anythingElseCard
-    ? {
-        ...anythingElseCard,
-        id: "home_paperwork",
-        title: "Working from home",
-        fields: anythingElseCard.fields.filter((field) => field.id !== "items"),
-      }
-    : null;
   const otherCostsCard = anythingElseCard
     ? {
         ...anythingElseCard,
@@ -816,41 +891,52 @@ export function ExpenseFormPage({
       (sum, group) => sum + group.cards.length,
       0,
     );
-    const totals = reviewTotals(form, ledgerRows, vanPurchasePence);
+    // Unsaved corrections are customer work even if the last saved answer was sorted.
+    // Keep money based on saved answers while progress reflects the visible drafts.
+    const progressCards = form.cards.map((card) =>
+      !isAlwaysOpen(card) &&
+      [...dirtyKeys].some((key) => key.startsWith(`${card.id}:`))
+        ? { ...card, status: "needs_answer" as const }
+        : card,
+    );
+    const isUnsorted = (card: ExpenseCard) =>
+      progressCards.some(
+        (candidate) =>
+          candidate.id === card.id && candidate.status === "needs_answer",
+      );
+    const firstReviewOutstandingCard = progressCards.find(
+      (card) => !isAlwaysOpen(card) && card.status === "needs_answer",
+    );
+    const progress = reviewProgress(
+      { ...form, cards: progressCards },
+      requiredQuestions,
+      remainingQuestions,
+      externallyHandledQuestions,
+    );
+    const totals = {
+      ...reviewTotals(form, ledgerRows, vanPurchasePence),
+      totalCount: progress.totalCount,
+      sortedCount: progress.sortedCount,
+    };
+    const belowCount = progress.runnerQuestionCount;
+    const blockedReason =
+      continuationBlockedReason ??
+      (pendingSaves > 0
+        ? "Saving your answers…"
+        : form.cards.some((card) =>
+              card.fields.some(
+                (field) =>
+                  field.questionId !== null &&
+                  dirtyKeys.has(`${card.id}:${field.id}`),
+              ),
+            )
+          ? "Finish and save your changes before continuing."
+          : undefined);
+    const hasRequiredActions = progress.hasRequiredActions || belowCount > 0;
     const filterCounts = {
-      all:
-        allReviewGroups.reduce(
-          (sum, group) => sum + group.cards.length + group.manualCosts.length,
-          0,
-        ) + excludedCount,
-      todo:
-        allReviewGroups.reduce(
-          (sum, group) =>
-            sum +
-            group.cards.filter((card) => card.status === "needs_answer").length,
-          0,
-        ) +
-        allExcludedCategories.reduce(
-          (sum, group) =>
-            sum +
-            group.cards.filter((card) => card.status === "needs_answer").length,
-          0,
-        ),
-      done:
-        allReviewGroups.reduce(
-          (sum, group) =>
-            sum +
-            group.cards.filter((card) => card.status !== "needs_answer")
-              .length +
-            group.manualCosts.length,
-          0,
-        ) +
-        allExcludedCategories.reduce(
-          (sum, group) =>
-            sum +
-            group.cards.filter((card) => card.status !== "needs_answer").length,
-          0,
-        ),
+      all: progress.totalCount,
+      todo: progress.pendingCount,
+      done: progress.sortedCount,
     };
     const query = reviewSearch.trim().toLowerCase();
     const excludedCategories = allExcludedCategories
@@ -858,8 +944,8 @@ export function ExpenseFormPage({
         ...group,
         cards: group.cards.filter(
           (card) =>
-            (reviewFilter !== "todo" || card.status === "needs_answer") &&
-            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (reviewFilter !== "todo" || isUnsorted(card)) &&
+            (reviewFilter !== "done" || !isUnsorted(card)) &&
             (!query ||
               group.title.toLowerCase().includes(query) ||
               card.merchants.some((merchant) =>
@@ -873,8 +959,8 @@ export function ExpenseFormPage({
         ...group,
         cards: group.cards.filter(
           (card) =>
-            (reviewFilter !== "todo" || card.status === "needs_answer") &&
-            (reviewFilter !== "done" || card.status !== "needs_answer") &&
+            (reviewFilter !== "todo" || isUnsorted(card)) &&
+            (reviewFilter !== "done" || !isUnsorted(card)) &&
             (!query ||
               group.title.toLowerCase().includes(query) ||
               card.merchants.some((merchant) =>
@@ -907,7 +993,7 @@ export function ExpenseFormPage({
             <h2 className="text-2xl font-semibold">Check your work costs</h2>
             <p className="text-muted-foreground mt-1 text-sm">
               Open a merchant to check the payments we found. Your answers save
-              as you go.
+              as you go. Spending found is not an approved tax deduction.
             </p>
           </div>
           {error ? (
@@ -940,7 +1026,7 @@ export function ExpenseFormPage({
                   {filter === "all"
                     ? "All"
                     : filter === "todo"
-                      ? "Still to sort"
+                      ? "Not sorted"
                       : "Sorted"}{" "}
                   ({filterCounts[filter]})
                 </Button>
@@ -951,21 +1037,22 @@ export function ExpenseFormPage({
               size="sm"
               variant="outline"
               onClick={() =>
-                firstOutstandingCard &&
-                (isAiExcludedCard(firstOutstandingCard)
-                  ? revealExcluded(firstOutstandingCard.id)
+                firstReviewOutstandingCard &&
+                (isAiExcludedCard(firstReviewOutstandingCard)
+                  ? revealExcluded(firstReviewOutstandingCard.id)
                   : revealGroup(
-                      reviewGroupForCard(firstOutstandingCard),
-                      firstOutstandingCard.id,
+                      reviewGroupForCard(firstReviewOutstandingCard),
+                      firstReviewOutstandingCard.id,
                     ))
               }
-              disabled={!firstOutstandingCard}
+              disabled={!firstReviewOutstandingCard}
             >
               Go to next unsorted
             </Button>
           </div>
           <p className="text-muted-foreground text-sm">
-            {FORM_COPY.amountMeaning}
+            Not sorted means a required answer or payment check is still
+            missing. Merchants left out as personal spending are sorted.
           </p>
           <div ref={cardsRef} className="space-y-4">
             {visibleCategories.length ? (
@@ -1004,7 +1091,7 @@ export function ExpenseFormPage({
                     initiallyOpen={
                       group.id === "van" ||
                       group.id === "travel_and_accommodation"
-                        ? false
+                        ? true
                         : undefined
                     }
                     gate={
@@ -1017,20 +1104,12 @@ export function ExpenseFormPage({
                             onUsesVanChange={setUsesVanDraft}
                           />
                           {usesVanDraft === true && vanQuestions.length > 0 ? (
-                            <section
-                              aria-label="More questions about your van"
-                              className="space-y-4"
-                            >
-                              <Separator />
-                              <h3 className="text-sm font-semibold">
-                                More questions about your van
-                              </h3>
-                              <LiveQuestionsFlow
-                                ownership={ownership}
-                                initialQuestions={vanQuestions}
-                                embedded
-                              />
-                            </section>
+                            <LiveQuestionsFlow
+                              ownership={ownership}
+                              initialQuestions={vanQuestions}
+                              embedded
+                              autoSaveVanMethod
+                            />
                           ) : null}
                         </div>
                       ) : group.id === "travel_and_accommodation" &&
@@ -1077,22 +1156,6 @@ export function ExpenseFormPage({
               </div>
             )}
           </div>
-          {homePaperworkCard && anythingElseCard ? (
-            <ExpenseCardView
-              card={homePaperworkCard}
-              className="border border-border ring-0"
-              values={valuesFor(anythingElseCard)}
-              onChange={(fieldId, value) =>
-                handleChange(anythingElseCard, fieldId, value)
-              }
-              onSave={handleSave}
-              onSavePair={(confirm, amount) =>
-                void handleSavePair(confirm, amount)
-              }
-              ledgerRows={ledgerRows}
-              ownership={ownership}
-            />
-          ) : null}
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
               {/* This shadcn Card defaults to a ring; review surfaces use
@@ -1201,6 +1264,7 @@ export function ExpenseFormPage({
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
           onConfirm={() => {
+            if (hasRequiredActions || blockedReason) return;
             if (nextStepHref) {
               router.push(nextStepHref);
               return;
@@ -1210,12 +1274,13 @@ export function ExpenseFormPage({
           }}
           onJumpToGroup={(id) => revealGroup(id)}
           showConfirmed={
-            pressedWithOutstanding &&
-            outstandingCards.length === 0 &&
-            runnerQuestionCount === 0
+            pressedWithOutstanding && !hasRequiredActions && !blockedReason
           }
-          outstandingCount={outstandingCards.length}
-          runnerQuestionCount={runnerQuestionCount}
+          outstandingCount={progress.pendingCount}
+          costQuestionCount={progress.costQuestionCount}
+          runnerQuestionCount={belowCount}
+          blockedReason={blockedReason}
+          hasRequiredActions={hasRequiredActions}
           vanPurchasePence={vanPurchasePence}
         />
       </div>
@@ -1343,8 +1408,8 @@ export function ExpenseFormPage({
           answerable cards, immediately before the excluded section, and never
           inside a category group (it is cross-category by definition). Still
           always open (`isAlwaysOpen`, unchanged) — see that function's own doc
-          for why: a collapsed one makes an hours answer write-once. */}
-      {anythingElseCard !== null && homePaperworkCard && otherCostsCard ? (
+          for why optional costs remain editable. */}
+      {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
           <ExpenseCardView
@@ -1360,20 +1425,6 @@ export function ExpenseFormPage({
             onSavePair={(confirm, amount) => {
               void handleSavePair(confirm, amount);
             }}
-            ledgerRows={ledgerRows}
-            ownership={ownership}
-          />
-          <ExpenseCardView
-            key={homePaperworkCard.id}
-            card={homePaperworkCard}
-            values={valuesFor(anythingElseCard)}
-            onChange={(fieldId, value) =>
-              handleChange(anythingElseCard, fieldId, value)
-            }
-            onSave={(draft) => void handleSave(draft)}
-            onSavePair={(confirm, amount) =>
-              void handleSavePair(confirm, amount)
-            }
             ledgerRows={ledgerRows}
             ownership={ownership}
           />

@@ -1,77 +1,9 @@
 /**
- * THE CLOSE — the last station of the stepped tokenised journey, and the one
- * that takes money.
- *
- * A subbie gets here holding nothing but their upload link. They see the return
- * we prepared for them, stamped as a preview; they save a card if they have not
- * already; and they authorise their figure, which is the moment
- * `return_authorizations` is written and the filing fee is charged.
- *
- * ---------------------------------------------------------------------------
- * ⛔ POSITION IS NOT EVIDENCE THE FIGURE IS FINISHED
- * ---------------------------------------------------------------------------
- * `positionFromArtifacts` returns the station AFTER the furthest one passed,
- * and the questions station passes at `answerCount > 0`. So ONE answered
- * question puts a subbie's position at `form`, and the redirector at
- * `/upload/[token]` will send them straight here — with eleven questions
- * outstanding and a card form in front of them. The station guard below cannot
- * catch that (`form` is the LAST station, so nothing is ever ahead of it), and
- * the rail cannot either.
- *
- * The figure itself is the gate. `caseFigureFrom` returning anything other than
- * `ready` means there is no number to authorise, and this page sends them back
- * to `/questions` rather than rendering a price.
- *
- * ⚠️ AND IT MIRRORS THE ROUTE, NOT THE QUESTIONS SCREEN. There are two
- * plausible "is it finished" checks and they are not the same thing:
- * `surface.questions.length === 0` is what the questions page uses to decide it
- * has nothing left to ask, and `applied.outstanding.length > 0` is what
- * `POST /api/dashboard/authorize` refuses on with a 409. This page uses the
- * second, which is what `caseFigureFrom` reports as `outstanding` — because a
- * screen that refuses in a different place from the route renders a pay button
- * the route then rejects, and by then the subbie has typed their card in.
- *
- * ---------------------------------------------------------------------------
- * WHICH FLAGS GATE IT
- * ---------------------------------------------------------------------------
- * Three, and each for its own reason. `TOKEN_JOURNEY_STEPPED` because this
- * route only exists in the stepped world. `PAPER_POST_FLOW_ENABLED` because the
- * preview it shows is a real SA100/SA103S, and that flag gates every surface
- * that produces one. `EXPENSE_TAXONOMY_SIGNED_OFF` because the figure is built
- * out of Aaron's nine categories.
- *
- * ⚠️ THE PREVIEW ROUTE CHECKS ONLY TWO OF THEM, and the third is the one that
- * matters. `POST /api/upload/return-preview` gates on `PAPER_POST_FLOW_ENABLED`
- * and `EXPENSE_TAXONOMY_SIGNED_OFF` and NOT on `TOKEN_JOURNEY_STEPPED`, so in
- * production — where that flag is absent from `wrangler.jsonc` — this page 404s
- * while the route is live and will serve a stamped preview to anyone holding an
- * upload token who posts to it directly. That is not a leak: the preview carries
- * no identity by construction (see the route's own header) and the token is the
- * same credential the rest of the journey rests on. It is recorded because the
- * page and the route are NOT interchangeable gates, and reasoning from "they
- * check the same flags" would be wrong in the one environment that takes money.
- *
- * ⚠️ IT IS NOW THE ONLY ONE LEFT UNGATED, and deliberately so. The four other
- * routes this page drives — `POST /api/dashboard/authorize`,
- * `POST /api/billing/setup-intent`, `POST /api/prepared-return` and
- * `POST /api/return-declaration` — each gained `TOKEN_JOURNEY_STEPPED` on their
- * TOKEN BRANCH ONLY on 16 Sep 2026, because without it a holder of any
- * PRODUCTION upload link could have completed the whole paid close with no page
- * and no sign-in. The preview stays open on the reasoning above: it carries no
- * identity and takes no money. Do not read this paragraph as licence to leave
- * the next money-bearing token route ungated.
- *
- * ⚠️ THE FOURTH WAS MISSED ON THE FIRST PASS. `return-declaration` writes no
- * money and no document, so it read as out of scope next to the other three,
- * and this very paragraph said "three" while a fourth token route was still
- * live in production. It writes a legal attestation, which is why it belongs in
- * the list: the test of what needs the gate is whether the token branch is
- * reachable in an environment where the page that drives it is dark, not
- * whether it moves money.
- *
- * ⛔ `CUSTOMER_DASHBOARD_ENABLED` IS DELIBERATELY ABSENT. That is the
- * dashboard's own go-live flag, and riding it would take the campaign's own
- * journey dark whenever the dashboard went dark.
+ * Final stepped token Form. New purchases require a ready server-calculated
+ * figure; existing purchases render from their frozen authorization even after
+ * later document changes. The shared close offers £99 payment and download,
+ * with no preview or filing questionnaire. Token, paper-post and taxonomy gates
+ * are checked before ownership or case data is read.
  */
 
 import type { Metadata } from "next";
@@ -82,19 +14,22 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card } from "@/components/ui/card";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
-import { isBillingEligible } from "@/config/billing";
+import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
+import {
+  authorizedCalculationRows,
+  authorizedRefundPence,
+} from "@/lib/filing/paid-return";
 import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
@@ -103,7 +38,6 @@ import {
   positionFromArtifacts,
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
-import { getLeadStore } from "@/lib/leads/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 
@@ -123,15 +57,6 @@ export const metadata: Metadata = {
  * measure lives on the constant itself.
  */
 const PAGE_SHELL = JOURNEY_PAGE_SHELL;
-
-/**
- * SA103S box 1 on the identity form.
- *
- * The same generic the signed-in dashboard offers (`app/dashboard/return/page.tsx`)
- * and the preview route prints, because a token proves the CASE and nothing about
- * the subbie's trade. The form leaves it editable, so nobody is stuck with it.
- */
-const DEFAULT_BUSINESS_DESCRIPTION = "Construction subcontractor";
 
 /**
  * One panel for anything we could not read on our side.
@@ -185,6 +110,9 @@ export default async function ReturnStepPage({
       ? null
       : await documents.findLeadForUnexpiredToken(token);
 
+  const authorization = leadId
+    ? await getAuthorizationStore().latestForLead(leadId)
+    : null;
   const artifacts = leadId ? await loadCaseArtefacts(leadId) : null;
 
   // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
@@ -194,7 +122,7 @@ export default async function ReturnStepPage({
   // this can only ever return null today. That is exactly why it is not the
   // protection — see the figure gate below. `redirect()` throws `NEXT_REDIRECT`
   // and must stay outside any try/catch; there is none here.
-  if (artifacts) {
+  if (artifacts && !authorization) {
     const target = redirectTargetForStep(
       "form",
       positionFromArtifacts(artifacts),
@@ -208,7 +136,10 @@ export default async function ReturnStepPage({
   // `kind: "lead"` because a token proves the CASE and never the person: the
   // per-person artefacts are lead-scoped here and the tax context comes off the
   // lead row, which is the only source this surface has.
-  const load = leadId ? await loadCaseFigure({ kind: "lead", leadId }) : null;
+  const load =
+    leadId && !authorization
+      ? await loadCaseFigure({ kind: "lead", leadId })
+      : null;
   if (
     load?.kind === "figure" &&
     // `outstanding` is the route's own 409 condition. `missing_input` is
@@ -279,6 +210,28 @@ export default async function ReturnStepPage({
         </p>
       </Card>
     );
+  } else if (leadId && authorization) {
+    const cohort = await resolveCohortForLead(leadId);
+    const mandate = await getPaymentStore().latestMandateForLead(leadId);
+    const pending = await getPaymentStore().pendingPaymentForLead(leadId);
+    body = (
+      <ReturnCloseBody
+        token={token}
+        refundPence={authorizedRefundPence(authorization)}
+        calculationRows={authorizedCalculationRows(authorization)}
+        needsCard={
+          !pending &&
+          (!mandate ||
+            mandate.amountPence !== QUIBO_FEE_AMOUNT ||
+            (mandate.status !== "mandate_saved" &&
+              mandate.status !== "charge_pending"))
+        }
+        feePence={QUIBO_FEE_AMOUNT}
+        billingAvailable={isBillingEligible(cohort)}
+        alreadyAuthorized
+        initialPaymentState={(await returnEntitlement(leadId)).kind}
+      />
+    );
   } else if (!leadId || !load || load.kind === "unreadable") {
     body = <LoadFailureNotice />;
   } else if (load.kind === "awaiting_processing") {
@@ -329,13 +282,6 @@ export default async function ReturnStepPage({
     );
   } else {
     const figure = load.figure;
-    // The calculator captured the full name on the lead. Read only that column
-    // for this token-proved case; the greeting above uses only the first name,
-    // and the stamped preview remains identity-free.
-    const initialFullName = await getLeadStore()
-      .nameFor(leadId)
-      .catch(() => null);
-
     // Has this lead already authorised? Read server-side and passed in: the
     // "done" state otherwise lives only in client memory, so a reload would
     // bring the authorise button back with nothing saying they had already
@@ -355,11 +301,17 @@ export default async function ReturnStepPage({
     // one we DO hold is worth. Reading the row twice would let the two answers
     // disagree about the same person in the same render.
     const mandate = await getPaymentStore().latestMandateForLead(leadId);
-    const needsCard = isBillingEligible(cohort) && mandate === null;
-    // The STORED amount, never a re-derived price. `feeToShowPence` owns both
-    // rules and says why: the stored value is what `chargeFilingFee` bills, and
-    // an ineligible cohort shows nothing even holding a mandate.
-    const feePence = feeToShowPence(cohort, mandate?.amountPence);
+    const pending = await getPaymentStore().pendingPaymentForLead(leadId);
+    // New purchases need a £99 mandate. Pending charges finish at their
+    // existing price; successful historical purchases remain downloadable.
+    const needsCard =
+      !pending &&
+      isBillingEligible(cohort) &&
+      mandate?.status !== "charge_pending" &&
+      (!mandate ||
+        mandate.amountPence !== QUIBO_FEE_AMOUNT ||
+        mandate.status !== "mandate_saved");
+    const feePence = QUIBO_FEE_AMOUNT;
     const initialPaymentState = alreadyAuthorized
       ? (await returnEntitlement(leadId)).kind
       : "card_required";
@@ -367,12 +319,10 @@ export default async function ReturnStepPage({
     // ⛔ PLAIN DATA ONLY ACROSS THIS BOUNDARY. A function passed from a Server
     // Component to a Client Component throws the masked React error #441, and a
     // no-op arrow is still a function.
-    const boxes = figure.result.boxes;
 
     body = (
       <ReturnCloseBody
         token={token}
-        initialFullName={initialFullName}
         result={figure.result}
         applied={figure.applied}
         // Run inside `caseFigureFrom`, so this screen and the authorise route
@@ -389,41 +339,9 @@ export default async function ReturnStepPage({
         )}
         needsCard={needsCard}
         feePence={feePence}
+        billingAvailable={isBillingEligible(cohort)}
         initialPaymentState={initialPaymentState}
         alreadyAuthorized={alreadyAuthorized}
-        // ⛔ DERIVED FROM `return_declarations`, NEVER FROM CLIENT STATE. The
-        // whole stage of this page has to survive a reload: a subbie who
-        // declares, closes the tab and comes back on their link must land where
-        // they actually are, not at the start. `loadCaseArtefacts` already
-        // counts this table for the rail, so it is one read rather than two.
-        //
-        // ⚠️ IT IS A COUNT OF ANY DECLARATION FOR THIS LEAD. That is right while
-        // every producer is a four-statement confirmation of the CURRENT
-        // version about this return — today the dashboard's gate and this page's
-        // (`CisUploadForm`'s has no production mounter). A future door that
-        // recorded a declaration about something else would have to be
-        // distinguished here, or it would let a subbie past this gate without
-        // one about their return.
-        declarationRecorded={(artifacts?.declarationCount ?? 0) > 0}
-        // Display only. `/api/prepared-return` re-reads all three from the
-        // `return_authorizations` snapshot server-side on the token branch, so
-        // what this posts can never change what is printed.
-        figures={{
-          turnover: boxes.box9,
-          totalAllowableExpenses: boxes.box20,
-          cisDeducted: boxes.box38,
-          capitalAllowances: boxes.box25 ?? 0,
-          zeroEmissionCarAllowance: boxes.box24_1 ?? 0,
-          // Display the same disposal income that the preview and authorization carry.
-          otherBusinessIncome: boxes.box10 ?? 0,
-        }}
-        taxYear={load.taxYear}
-        // The region the figure was ACTUALLY computed under, carried out of
-        // `caseFigureFrom` rather than re-derived — the same rule the preview
-        // route states. Supplying it means the form does not re-ask, so a subbie
-        // cannot contradict the region their authorised figure was built on.
-        region={figure.region}
-        businessDescription={DEFAULT_BUSINESS_DESCRIPTION}
       />
     );
   }

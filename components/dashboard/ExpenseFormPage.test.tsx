@@ -19,7 +19,7 @@ import {
   specimenAnswers,
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
-import type { Answer } from "@/lib/live-questions/types";
+import type { Answer, AnswerDraft } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
 
@@ -188,6 +188,299 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("automatically applies the default phone share to all bills and keeps it editable", async () => {
+    const proposals = specimenProposals().filter(
+      (proposal) => proposal.group.merchantKey === "phone",
+    );
+    const build = (answers: readonly Answer[]) =>
+      buildExpenseForm({
+        proposals,
+        answers,
+        taxYear: "2025/26",
+      });
+    const initial = build([]);
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={initial}
+        presentation="review"
+      />,
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls[0][1]?.body),
+    ) as {
+      ownership: unknown;
+      answers: AnswerDraft[];
+    };
+    expect(body.ownership).toEqual({ kind: "token", token: "tok" });
+    expect(body.answers).toEqual([
+      expect.objectContaining({
+        questionId: "confirm_batch:phone",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "phone_and_internet",
+      }),
+      {
+        questionId: "apportionment:phone",
+        kind: "apportionment_work_use",
+        merchantKey: "phone",
+        workUsePercent: 50,
+      },
+    ]);
+    // Rebuild through the actual claim engine using the submitted pair.
+    // The answers API stores private use, converting the submitted work share.
+    const storedAnswers = (drafts: readonly AnswerDraft[]): Answer[] =>
+      drafts.map((draft) => {
+        if (draft.kind === "apportionment_work_use")
+          return {
+            questionId: draft.questionId,
+            kind: "apportionment",
+            privateUsePercent: 100 - draft.workUsePercent,
+          };
+        if (draft.kind === "confirm_batch" || draft.kind === "confirm_group")
+          return draft;
+        throw new Error("unexpected phone answer");
+      });
+    const savedAnswers = storedAnswers(body.answers);
+    const saved = build(savedAnswers);
+    expect(saved.draftTotalPence).toBe(22_800);
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={saved}
+        presentation="review"
+      />,
+    );
+    const phone = document.getElementById("review-phone_and_internet");
+    expect(phone?.textContent).toContain("£228.00 counted");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const input = screen.getByRole("spinbutton", {
+      name: "How much of each bill is for work?",
+    });
+    await userEvent.clear(input);
+    await userEvent.type(input, "75");
+    await userEvent.tab();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    const edited = JSON.parse(
+      String(vi.mocked(fetch).mock.calls[1][1]?.body),
+    ) as {
+      answers: AnswerDraft[];
+    };
+    expect(edited.answers[1]).toEqual(
+      expect.objectContaining({ workUsePercent: 75 }),
+    );
+    expect(build(storedAnswers(edited.answers)).draftTotalPence).toBe(34_200);
+  });
+
+  it.each([0, 80])(
+    "preserves a saved %i%% phone share without applying the default",
+    (workUsePercent) => {
+      const proposals = specimenProposals().filter(
+        (proposal) => proposal.group.merchantKey === "phone",
+      );
+      const saved = buildExpenseForm({
+        proposals,
+        answers: [
+          {
+            questionId: "confirm_batch:phone",
+            kind: "confirm_batch",
+            accepted: workUsePercent > 0,
+            category: "phone_and_internet",
+          },
+          {
+            questionId: "apportionment:phone",
+            kind: "apportionment",
+            privateUsePercent: 100 - workUsePercent,
+          },
+        ],
+        taxYear: "2025/26",
+      });
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "token", token: "tok" }}
+          form={saved}
+          presentation="review"
+        />,
+      );
+      expect(
+        (
+          screen.getByRole("spinbutton", {
+            name: "How much of each bill is for work?",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe(String(workUsePercent));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(saved.draftTotalPence).toBe(
+        Math.round((45_600 * workUsePercent) / 100),
+      );
+    },
+  );
+
+  it("reports a failed automatic phone save without claiming it or retrying in a loop", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response("{}", { status: 500 }));
+    const initial = buildExpenseForm({
+      proposals: specimenProposals().filter(
+        (proposal) => proposal.group.merchantKey === "phone",
+      ),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={initial}
+        presentation="review"
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "We couldn't save that answer",
+      ),
+    );
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={{ ...initial }}
+        presentation="review"
+      />,
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(
+      document.getElementById("review-phone_and_internet")?.textContent,
+    ).toContain("£0.00 counted");
+  });
+
+  it("sorts excluded merchants automatically and lets the customer change their categories", async () => {
+    const proposals: Proposal[] = [
+      asProposal({
+        group: {
+          merchantKey: "personal-shop",
+          exampleDescription: "Personal Shop",
+          lines: [
+            {
+              date: "2025-08-12",
+              description: "Personal Shop",
+              moneyOutPence: 4_000,
+            },
+          ],
+          totalPence: 4_000,
+        },
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Personal shopping.",
+        },
+      }),
+      asProposal({
+        group: {
+          merchantKey: "unknown-shop",
+          exampleDescription: "Unknown Shop",
+          lines: [
+            {
+              date: "2025-08-12",
+              description: "Unknown Shop",
+              moneyOutPence: 3_000,
+            },
+          ],
+          totalPence: 3_000,
+        },
+        outcome: { kind: "unplaceable", reason: "Unknown merchant." },
+      }),
+      asProposal({
+        group: {
+          merchantKey: "cash",
+          exampleDescription: "ATM cash withdrawal",
+          lines: [
+            {
+              date: "2025-08-12",
+              description: "ATM cash withdrawal",
+              moneyOutPence: 2_000,
+            },
+          ],
+          totalPence: 2_000,
+        },
+        outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
+      }),
+    ];
+    const build = (answers: readonly Answer[]) =>
+      buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={build([])}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const answers = vi
+      .mocked(fetch)
+      .mock.calls.map(
+        ([, options]) => JSON.parse(String(options?.body)).answer as Answer,
+      );
+    expect(answers).toEqual(
+      expect.arrayContaining([
+        {
+          questionId: "personal_spend:personal-shop",
+          kind: "personal_spend",
+          category: null,
+        },
+        {
+          questionId: "place_unknown:unknown-shop",
+          kind: "place_unknown",
+          category: null,
+        },
+        {
+          questionId: "cash_withdrawal:cash",
+          kind: "cash_withdrawal",
+          category: null,
+          spentPence: 0,
+        },
+      ]),
+    );
+    const sorted = build(answers);
+    expect(
+      sorted.cards.filter(
+        (card) =>
+          card.status === "needs_answer" && card.id !== "additional_expenses",
+      ),
+    ).toHaveLength(0);
+    expect(sorted.draftTotalPence).toBe(0);
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={sorted}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const next = screen.getByRole("button", { name: "Confirm answers" });
+    expect(next).toHaveProperty("disabled", false);
+    await userEvent.click(next);
+    expect(push).toHaveBeenCalledWith("/upload/tok/return");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Toggle not counted as expenses" }),
+    );
+    const excluded = document.getElementById("review-excluded");
+    if (!excluded) throw new Error("expected excluded merchants");
+    const selectors = within(excluded).getAllByRole("combobox");
+    expect(selectors).toHaveLength(3);
+    for (const selector of selectors)
+      expect(
+        selector.querySelector('[data-slot="select-value"]')?.textContent,
+      ).toBe("Not for the business");
+    chooseSelectOption(selectors[0], "Materials");
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+    const correction = JSON.parse(
+      String(vi.mocked(fetch).mock.calls[3][1]?.body),
+    ).answer;
+    expect(correction.category).toBe("materials");
+    expect(correction.kind).toBe("personal_spend");
+  });
+
   it("keeps van merchants behind the question inside the Van costs card", async () => {
     render(
       <ExpenseFormPage
@@ -207,8 +500,11 @@ describe("ExpenseFormPage", () => {
     expect(category).not.toBeNull();
     if (!category) return;
     const trigger = category.querySelector("[data-category-trigger]");
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(true);
+    await userEvent.click(trigger as HTMLElement);
     expect(trigger?.hasAttribute("data-panel-open")).toBe(false);
     await userEvent.click(trigger as HTMLElement);
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(true);
     expect(
       within(category).getByText("Do you use a van for work?"),
     ).toBeTruthy();
@@ -225,7 +521,7 @@ describe("ExpenseFormPage", () => {
     ).toBeNull();
   });
 
-  it("shows outstanding van follow-ups inside Van costs without a below-cards pointer", async () => {
+  it("saves the fixed van method without showing follow-up questions", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "token", token: "tok" }}
@@ -252,19 +548,24 @@ describe("ExpenseFormPage", () => {
     const category = document.getElementById("review-van");
     expect(category).not.toBeNull();
     if (!category) return;
-    await userEvent.click(
-      category.querySelector("[data-category-trigger]") as HTMLElement,
-    );
     expect(
-      within(category).getByText("More questions about your van"),
-    ).toBeTruthy();
+      category
+        .querySelector("[data-category-trigger]")
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
     expect(
-      within(category).getByText(/We claim your actual running costs/),
-    ).toBeTruthy();
+      within(category).queryByText("More questions about your van"),
+    ).toBeNull();
+    expect(
+      category.querySelector('section[aria-label$=" questions"]'),
+    ).toBeNull();
+    expect(
+      within(category).queryByText(/We claim your actual running costs/),
+    ).toBeNull();
     expect(within(category).queryByText(FORM_COPY.askedBelow)).toBeNull();
-    await userEvent.click(
-      within(category).getByRole("button", { name: "Continue" }),
-    );
+    expect(
+      within(category).queryByRole("button", { name: "Continue" }),
+    ).toBeNull();
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls;
       expect(
@@ -307,11 +608,16 @@ describe("ExpenseFormPage", () => {
     expect(category).not.toBeNull();
     if (!category) return;
     expect(
-      within(category).getByText("Travel, accommodation & food"),
+      within(category).getByRole("button", {
+        name: /^Travel, accommodation & food,/,
+      }),
     ).toBeTruthy();
     const trigger = category.querySelector("[data-category-trigger]");
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(true);
+    await userEvent.click(trigger as HTMLElement);
     expect(trigger?.hasAttribute("data-panel-open")).toBe(false);
     await userEvent.click(trigger as HTMLElement);
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(true);
     expect(
       within(category).getByText("Do you ever stay away for work?"),
     ).toBeTruthy();
@@ -345,9 +651,11 @@ describe("ExpenseFormPage", () => {
     const category = document.getElementById("review-travel_and_accommodation");
     expect(category).not.toBeNull();
     if (!category) return;
-    await userEvent.click(
-      category.querySelector("[data-category-trigger]") as HTMLElement,
-    );
+    expect(
+      category
+        .querySelector("[data-category-trigger]")
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
     expect(
       within(category)
         .getByRole("radio", { name: "No" })
@@ -441,9 +749,7 @@ describe("ExpenseFormPage", () => {
         presentation="review"
       />,
     );
-    expect(
-      screen.getByRole("button", { name: "Still to sort (2)" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not sorted (2)" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: /^Sorted/ }));
     expect(screen.getByText(/Nothing matches/)).toBeTruthy();
     await userEvent.click(
@@ -516,6 +822,95 @@ describe("ExpenseFormPage", () => {
     expect(within(summary).getByRole("status").textContent).toMatch(
       /merchants? still need(s)? an answer/,
     );
+  });
+
+  it("counts return and vehicle questions separately from merchants and blocks progression", () => {
+    const complete = buildExpenseForm({
+      proposals: [],
+      answers: [
+        { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      ],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        requiredQuestions={
+          [
+            { id: "vehicle_roster", kind: "vehicle_roster" },
+            { id: "turnover_declared", kind: "turnover_declared" },
+          ] as import("@/lib/live-questions/types").Question[]
+        }
+        remainingQuestions={
+          [
+            { id: "turnover_declared", kind: "turnover_declared" },
+          ] as import("@/lib/live-questions/types").Question[]
+        }
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    const summary = screen.getByRole("complementary", {
+      name: "Your work costs summary",
+    });
+    expect(within(summary).getByRole("status").textContent).toContain(
+      "1 question in the cost groups still needs an answer",
+    );
+    expect(within(summary).getByRole("status").textContent).toContain(
+      "1 more question is below the cost groups",
+    );
+    expect(within(summary).getByRole("status").textContent).not.toContain(
+      "merchant",
+    );
+    expect(
+      within(summary).getByRole("button", { name: "Confirm answers" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("blocks continuation when a previously sorted merchant has an unsaved correction", async () => {
+    const saved = buildExpenseForm({
+      proposals: specimenProposals().filter(
+        (p) => p.group.merchantKey === "phone",
+      ),
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    // Isolate the already-sorted phone merchant from the fixture's vehicle questions.
+    saved.cards = saved.cards.filter((card) =>
+      card.groups.some((group) => group.merchantKey === "phone"),
+    );
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={saved}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    const confirm = screen.getByRole("button", { name: "Confirm answers" });
+    expect(confirm).toHaveProperty("disabled", false);
+    const input = screen.getByRole("spinbutton", {
+      name: "How much of each bill is for work?",
+    });
+    await userEvent.clear(input);
+    await userEvent.type(input, "25");
+    expect(confirm).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Not sorted (1)" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      "Finish and save your changes",
+    );
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response("failed", { status: 500 }),
+    );
+    await userEvent.tab();
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("couldn't save"),
+    );
+    expect(confirm).toHaveProperty("disabled", true);
+    await userEvent.click(confirm);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("takes a complete review straight to the Form step", async () => {
@@ -1665,7 +2060,7 @@ describe("ExpenseFormPage — excluded cards", () => {
   });
 
   /** A customer's own All personal answer must remain reversible in context. */
-  it("keeps an All personal merchant in its category with a clear zero-claim flag", () => {
+  it("keeps an All personal merchant in its category with zero counted", () => {
     const declinedForm = buildExpenseForm({
       proposals: [
         asProposal({
@@ -1717,19 +2112,30 @@ describe("ExpenseFormPage — excluded cards", () => {
     ).toBeTruthy();
     expect(within(category).getByText("Screwfix")).toBeTruthy();
     expect(
-      within(category).getByText("All personal · not counted"),
-    ).toBeTruthy();
-    expect(
-      within(category)
-        .getByText("All personal · not counted")
-        .getAttribute("data-variant"),
-    ).toBe("destructive");
+      within(category).queryByText("All personal · not counted"),
+    ).toBeNull();
+    const merchantHeading = category.querySelector("[data-merchant-focus]");
+    expect(merchantHeading?.textContent).toContain("£0.00 counted");
     const noneForWork = within(category).getByRole("radio", {
       name: "All personal",
     });
     expect(noneForWork.getAttribute("aria-checked")).toBe("true");
   });
 });
+
+/**
+ * ⛔ THE REPORTED BUG. "Selecting 'Some work' opens an extra input, but
+ * clicking away closes it and the choice resets to 'All work', so the
+ * amount can never be set."
+ *
+ * Clicking away was never the trigger — a radio group cannot even be
+ * dismissed. Selecting "some" USED TO post `confirm{accepted:true}` on the
+ * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
+ * SOME from ALL by whether a `group_work_amount` answer exists — which at that
+ * moment it does not. So the `router.refresh()` that followed handed this
+ * component a form reading "All work", the `when` gate closed, and the box
+ * vanished a beat after the click.
+ */
 
 /**
  * ⚠️ THE "ANYTHING ELSE?" CARD LOST ITEMS ACROSS TWO ORDINARY VISITS. Its three
@@ -1797,72 +2203,7 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
       { label: "Ladder", group: "other", month: "2026-03", workPence: 12_000 },
     ]);
   });
-
-  it("shows a stored home-working figure rather than a blank box", () => {
-    render(
-      <ExpenseFormPage
-        ownership={{ kind: "session", leadId: "lead-1" }}
-        form={formWith([
-          {
-            questionId: "use_of_home_hours",
-            kind: "use_of_home_hours",
-            hoursPerMonth: 50,
-          },
-        ])}
-      />,
-    );
-
-    // The toggle reads "yes" (derived from the answer's existence), which is
-    // what keeps its `when`-gated hours field visible at all...
-    const toggle = screen.getByLabelText("Do you do paperwork at home?");
-    expect(
-      within(toggle)
-        .getByRole("radio", { name: "Yes" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    // ...and the hours carry the recorded figure, so 50 cannot be
-    // overwritten by someone who thinks they are answering it for the first
-    // time.
-    const hours = screen.getByLabelText(
-      "Roughly how many hours a month?",
-    ) as HTMLInputElement;
-    expect(hours.value).toBe("50");
-  });
-
-  it("shows the reference add form once and keeps the home-working questions", () => {
-    render(
-      <ExpenseFormPage
-        ownership={{ kind: "session", leadId: "lead-1" }}
-        form={formWith([
-          {
-            questionId: "use_of_home_hours",
-            kind: "use_of_home_hours",
-            hoursPerMonth: 50,
-          },
-        ])}
-        presentation="review"
-      />,
-    );
-    expect(screen.getByRole("textbox", { name: "What was it?" })).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Add cost" })).toHaveLength(1);
-    expect(screen.getByLabelText("Do you do paperwork at home?")).toBeTruthy();
-    expect(screen.queryByText(/accountant reviews anything added/i)).toBeNull();
-  });
 });
-
-/**
- * ⛔ THE REPORTED BUG. "Selecting 'Some work' opens an extra input, but
- * clicking away closes it and the choice resets to 'All work', so the
- * amount can never be set."
- *
- * Clicking away was never the trigger — a radio group cannot even be
- * dismissed. Selecting "some" USED TO post `confirm{accepted:true}` on the
- * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
- * SOME from ALL by whether a `group_work_amount` answer exists — which at that
- * moment it does not. So the `router.refresh()` that followed handed this
- * component a form reading "All work", the `when` gate closed, and the box
- * vanished a beat after the click.
- */
 describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
   /**
    * ONE tools card, carrying whatever answers the case has — `[]` is the state
@@ -2260,9 +2601,8 @@ describe("ExpenseFormPage — section order", () => {
       ),
     ).map((el) => el.getAttribute("data-card-id") ?? "excluded");
     expect(order.indexOf("additional_expenses")).toBe(
-      order.indexOf("excluded") - 2,
+      order.indexOf("excluded") - 1,
     );
-    expect(order.indexOf("home_paperwork")).toBe(order.indexOf("excluded") - 1);
   });
 });
 
