@@ -203,6 +203,7 @@ vi.mock("@/lib/billing/cohort", () => ({
 }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    pendingPaymentForLead: async () => null,
     latestMandateForLead: async () => state.mandate,
   }),
 }));
@@ -400,187 +401,56 @@ describe("/upload/[token]/return — the rail", () => {
 });
 
 describe("/upload/[token]/return — what the close renders", () => {
-  it("prefills the filing form with the name captured in the calculator", async () => {
-    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
-    const ui = await renderPage("tok");
-
-    expect(
-      (
-        (await within(ui).findByRole("textbox", {
-          name: "Full name",
-        })) as HTMLInputElement
-      ).value,
-    ).toBe("Jane Smith");
-  });
-
-  it("asks for declaration and identity before offering a card", async () => {
-    // Billing eligible with no mandate. Card first: the charge fires when they
-    // authorise, so the mandate has to exist by then.
+  it("offers payment without any identity or declaration questionnaire", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
-    state.mandate = null;
-
     const ui = await renderPage("tok");
-
-    // `findBy`, because nothing that takes money renders until the preview has
-    // arrived — see `canClose` in ReturnCloseBody.
-    expect(
-      await within(ui).findByRole("heading", {
-        name: /confirm your declaration/i,
-      }),
-    ).toBeTruthy();
-    expect(within(ui).queryByTestId("card-form")).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(within(ui).getByText("Your calculated refund")).toBeTruthy();
+    expect(within(ui).getByText(/One-time PDF download fee: £99/)).toBeTruthy();
+    expect(within(ui).getByTestId("card-form")).toBeTruthy();
+    expect(within(ui).queryByRole("textbox", { name: "Full name" })).toBeNull();
+    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
   });
-
-  it("does not take a stored-mandate fee before filing details are checked", async () => {
-    // £10 on the mandate against a £2,768.20 claim, which the £49/£99 bands
-    // would never produce. A re-derived price would read £99 here, and the
-    // stored amount is the one `chargeFilingFee` actually bills.
-    //
-    // ⚠️ THE PRICE IS ON THE BUTTON since 16 Sep 2026. It sat in a substitute
-    // sentence beside it while "Pay £X and see my form" was false here; the
-    // declaration and identity steps below make it true, so the sentence went.
+  it("requires a new card mandate instead of silently charging an old £10 price", async () => {
     resolveCohortForLead.mockResolvedValue(LAUNCH_COHORT);
-    state.mandate = { amountPence: 1_000 };
-
+    state.mandate = { amountPence: 1000 };
     const ui = await renderPage("tok");
-    await within(ui).findByRole("heading", {
-      name: /confirm your declaration/i,
-    });
-    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
-    expect(ui.textContent).not.toContain("£99");
-    // One price on the screen, not two: the old line must not come back beside
-    // the priced button.
-    expect(ui.querySelector('[data-slot="fee-at-authorise"]')).toBeNull();
-    // The card step is behind them, so it must not reappear.
-    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(within(ui).getByTestId("card-form")).toBeTruthy();
+    expect(
+      within(ui).queryByRole("button", { name: "Pay £99 and download my PDF" }),
+    ).toBeNull();
   });
-
-  it("names no fee at all for a cohort we cannot charge", async () => {
-    // A NULL cohort is `resolveCohortForLead`'s fail-closed answer. Showing a
-    // price we are not going to take is the one thing this screen must not do.
+  it("does not offer payment or download when pricing is unavailable", async () => {
     resolveCohortForLead.mockResolvedValue(null);
-    state.mandate = { amountPence: 1_000 };
-
     const ui = await renderPage("tok");
-    // Waited for, so the absence below is a real absence rather than a screen
-    // that had not rendered its money controls yet.
-    await within(ui).findByRole("heading", {
-      name: /confirm your declaration/i,
-    });
-
-    expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
+    expect(
+      within(ui).getByText(/Payments are currently unavailable/),
+    ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(
+      within(ui).queryByRole("button", { name: "Download my PDF" }),
+    ).toBeNull();
   });
-
-  it("shows the already-authorised state, with no second charge control", async () => {
-    // `return_authorizations` is append-only and the route refuses a repeat, so
-    // a reload must not re-offer the button that took the money.
+  it("keeps an already paid return downloadable without declaration or a second charge", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
-    state.mandate = { amountPence: 4_900 };
-    state.authorization = { id: "auth-1" };
-
+    state.mandate = { amountPence: 4900 };
+    state.authorization = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30000,
+      box10: 0,
+      box20: 5000,
+      box38: 6000,
+      box25: null,
+      box24_1: null,
+      overpaidPence: 450000,
+      taxDuePence: 150000,
+    };
     const ui = await renderPage("tok");
-
     expect(
-      within(ui).getByRole("heading", {
-        name: /confirm your declaration/i,
-      }),
+      within(ui).getByRole("button", { name: "Download my PDF" }),
     ).toBeTruthy();
-    expect(within(ui).queryByRole("button", { name: /authorise/i })).toBeNull();
-    expect(within(ui).queryByRole("button", { name: /^pay\b/i })).toBeNull();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
-    // And no price is quoted beside a payment that has already been taken.
-    expect(ui.querySelector('[data-slot="filing-fee"]')).toBeNull();
-  });
-
-  // ── The stage, derived on the server ───────────────────────────────────────
-  // ⛔ WHY THIS IS A PAGE TEST AND NOT ONLY A COMPONENT ONE. The stage has to
-  // survive a reload, which means it has to come out of `return_authorizations`
-  // and `return_declarations` rather than client memory. Each render below IS a
-  // fresh load, so these assert exactly that.
-  it("shows the declaration, and NO identity form, to an authorised case with no declaration", async () => {
-    // ⛔ THE ONE THAT CANNOT BE WRONG. `PrepareReturnForm` hard-codes all four
-    // declaration confirmations to `true` and `/api/prepared-return` re-validates
-    // only version and completeness, which a hard-coded `true` satisfies — so a
-    // form mounted here would silently fabricate a legal attestation.
-    state.authorization = { id: "auth-1" };
-    state.artefacts = { ...ONE_ANSWER, declarationCount: 0 };
-
-    const ui = await renderPage("tok");
-
-    expect(
-      within(ui).getByRole("heading", {
-        name: /confirm your declaration/i,
-      }),
-    ).toBeTruthy();
-    expect(
-      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
-        selector: "label",
-      }),
-    ).toBeNull();
-  });
-
-  it("shows the identity form to an authorised case whose declaration is on record", async () => {
-    state.authorization = { id: "auth-1" };
-    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
-
-    const ui = await renderPage("tok");
-
-    expect(
-      within(ui).getByText("Unique Taxpayer Reference (UTR)", {
-        selector: "label",
-      }),
-    ).toBeTruthy();
-    expect(
-      within(ui).queryByRole("heading", {
-        name: /confirm your declaration/i,
-      }),
-    ).toBeNull();
-  });
-
-  it("shows the declaration before authorization and asks for identity after it", async () => {
-    // Nothing declared and nothing authorised: both must be absent, and the
-    // gate's absence here is the AUTHORISATION's doing — `declarationCount` is
-    // zero, so nothing else could be hiding it.
-    state.authorization = null;
-    state.artefacts = { ...ONE_ANSWER, declarationCount: 0 };
-
-    const ui = await renderPage("tok");
-    // Waited for, so these are real absences and not an unpainted screen.
-    await within(ui).findByRole("heading", {
-      name: /confirm your declaration/i,
-    });
-
-    expect(
-      within(ui).queryByRole("heading", {
-        name: /confirm your declaration/i,
-      }),
-    ).toBeTruthy();
-    expect(
-      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
-        selector: "label",
-      }),
-    ).toBeNull();
-  });
-
-  it("mounts the identity form on a recorded declaration before payment", async () => {
-    // A declaration on record is not a payment. The two gates hold
-    // independently, so a subbie who declared earlier cannot skip authorising.
-    state.authorization = null;
-    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
-
-    const ui = await renderPage("tok");
-    await within(ui).findByText("Unique Taxpayer Reference (UTR)", {
-      selector: "label",
-    });
-
-    expect(
-      within(ui).queryByText("Unique Taxpayer Reference (UTR)", {
-        selector: "label",
-      }),
-    ).toBeTruthy();
+    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
   });
 
   it("does not price a lead whose figure is not finished", async () => {
@@ -644,3 +514,29 @@ describe("/upload/[token]/return — the states with no figure", () => {
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 });
+
+it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
+  "keeps purchased figures and download despite changed live case %s",
+  async (live) => {
+    state.authorization = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30000,
+      box10: 0,
+      box20: 5000,
+      box38: 6000,
+      box25: null,
+      box24_1: null,
+      overpaidPence: 450000,
+      taxDuePence: 150000,
+    };
+    state.load = live;
+    resolveCohortForLead.mockResolvedValue(PAID_COHORT);
+    const ui = await renderPage("tok");
+    expect(within(ui).getByText("£4,500.00")).toBeTruthy();
+    expect(
+      within(ui).getByRole("button", { name: "Download my PDF" }),
+    ).toBeTruthy();
+    expect(redirectMock).not.toHaveBeenCalled();
+  },
+);

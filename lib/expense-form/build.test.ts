@@ -1104,7 +1104,7 @@ describe("buildExpenseForm", () => {
     ).toEqual(["bp", "screwfix"]);
   });
 
-  it("shows each van merchant's own selected claim even while another merchant is unanswered", () => {
+  it("shows selected van claims and treats an untouched merchant with no selected work payments as sorted", () => {
     const shellLines = [
       line("2025-05-01", "SHELL WORK", 5_000),
       line("2025-05-02", "SHELL PERSONAL", 2_000),
@@ -1166,7 +1166,7 @@ describe("buildExpenseForm", () => {
     const van = form.cards.find(
       (card) => card.presentationCategory === "vehicle",
     );
-    expect(van?.status).toBe("needs_answer");
+    expect(van?.status).toBe("ready_for_draft");
     expect(van?.countedPenceByMerchantKey).toEqual({ shell: 5_000, bp: 0 });
   });
 

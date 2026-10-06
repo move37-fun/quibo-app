@@ -3,31 +3,31 @@ import { notFound, redirect } from "next/navigation";
 import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card } from "@/components/ui/card";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
-import { isBillingEligible } from "@/config/billing";
+import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
 import {
+  authorizedCalculationRows,
+  authorizedRefundPence,
+} from "@/lib/filing/paid-return";
+import {
   furthestPosition,
   journeyStationsFrom,
   positionFromArtifacts,
 } from "@/lib/journey/stations";
-import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 
 export const dynamic = "force-dynamic";
-
-const DEFAULT_BUSINESS_DESCRIPTION = "Construction subcontractor";
 
 function Notice({
   title,
@@ -67,21 +67,22 @@ export default async function PreparedReturnPage({
 
   const leadId = selected.leadId;
   const questionsHref = `/dashboard/questions?case=${encodeURIComponent(leadId)}`;
-  const [load, artifacts, authorization, initialFullName] = await Promise.all([
-    loadCaseFigure({
-      kind: "profile",
-      leadId,
-      profileId: profile.id,
-      taxYear: selected.taxYear,
-      taxRegion: selected.taxRegion,
-    }),
+  const authorization = await getAuthorizationStore().latestForLead(leadId);
+  const [load, artifacts] = await Promise.all([
+    authorization
+      ? null
+      : loadCaseFigure({
+          kind: "profile",
+          leadId,
+          profileId: profile.id,
+          taxYear: selected.taxYear,
+          taxRegion: selected.taxRegion,
+        }),
     loadCaseArtefacts(leadId),
-    getAuthorizationStore().latestForLead(leadId),
-    getLeadStore().nameFor(leadId),
   ]);
 
   if (
-    load.kind === "figure" &&
+    load?.kind === "figure" &&
     (load.figure.kind === "outstanding" || load.figure.kind === "missing_input")
   ) {
     redirect(questionsHref);
@@ -102,7 +103,30 @@ export default async function PreparedReturnPage({
     : null;
 
   let body: React.ReactNode;
-  if (load.kind === "unreadable") {
+  if (authorization) {
+    const cohort = await resolveCohortForLead(leadId);
+    const mandate = await getPaymentStore().latestMandateForLead(leadId);
+    const pending = await getPaymentStore().pendingPaymentForLead(leadId);
+    body = (
+      <ReturnCloseBody
+        ownership={{ kind: "session", leadId }}
+        reviewHref={questionsHref}
+        refundPence={authorizedRefundPence(authorization)}
+        calculationRows={authorizedCalculationRows(authorization)}
+        needsCard={
+          !pending &&
+          (!mandate ||
+            mandate.amountPence !== QUIBO_FEE_AMOUNT ||
+            (mandate.status !== "mandate_saved" &&
+              mandate.status !== "charge_pending"))
+        }
+        feePence={QUIBO_FEE_AMOUNT}
+        billingAvailable={isBillingEligible(cohort)}
+        alreadyAuthorized
+        initialPaymentState={(await returnEntitlement(leadId)).kind}
+      />
+    );
+  } else if (!load || load.kind === "unreadable") {
     body = (
       <Notice title="We can’t show your return yet">
         <p>Please reload this page in a few minutes. Your answers are saved.</p>
@@ -139,16 +163,15 @@ export default async function PreparedReturnPage({
     const figure = load.figure;
     const cohort = await resolveCohortForLead(leadId);
     const mandate = await getPaymentStore().latestMandateForLead(leadId);
+    const pending = await getPaymentStore().pendingPaymentForLead(leadId);
     const initialPaymentState = authorization
       ? (await returnEntitlement(leadId)).kind
       : "card_required";
-    const boxes = figure.result.boxes;
 
     body = (
       <ReturnCloseBody
         ownership={{ kind: "session", leadId }}
         reviewHref={questionsHref}
-        initialFullName={initialFullName}
         result={figure.result}
         applied={figure.applied}
         flags={figure.flags}
@@ -160,22 +183,18 @@ export default async function PreparedReturnPage({
           load.scopedAnswers,
           figure.applied,
         )}
-        needsCard={isBillingEligible(cohort) && mandate === null}
-        feePence={feeToShowPence(cohort, mandate?.amountPence)}
+        needsCard={
+          !pending &&
+          isBillingEligible(cohort) &&
+          mandate?.status !== "charge_pending" &&
+          (!mandate ||
+            mandate.amountPence !== QUIBO_FEE_AMOUNT ||
+            mandate.status !== "mandate_saved")
+        }
+        feePence={QUIBO_FEE_AMOUNT}
+        billingAvailable={isBillingEligible(cohort)}
         initialPaymentState={initialPaymentState}
         alreadyAuthorized={authorization !== null}
-        declarationRecorded={(artifacts?.declarationCount ?? 0) > 0}
-        figures={{
-          turnover: boxes.box9,
-          totalAllowableExpenses: boxes.box20,
-          cisDeducted: boxes.box38,
-          capitalAllowances: boxes.box25 ?? 0,
-          zeroEmissionCarAllowance: boxes.box24_1 ?? 0,
-          otherBusinessIncome: boxes.box10 ?? 0,
-        }}
-        taxYear={load.taxYear}
-        region={figure.region}
-        businessDescription={DEFAULT_BUSINESS_DESCRIPTION}
       />
     );
   }

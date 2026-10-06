@@ -1068,7 +1068,9 @@ describe("applyAnswers", () => {
     expect(applied.excluded).toHaveLength(1);
     // Customer-readable and SPECIFIC — this reason ends up in the backup pack,
     // so it has to read as an explanation a subbie could follow.
-    expect(applied.excluded[0]?.reason).toContain("hours you tell us");
+    expect(applied.excluded[0]?.reason).toBe(
+      "Household costs are not included as expenses.",
+    );
   });
 
   it("claims a use-of-home group normally once the customer re-categorises it", () => {
@@ -1784,7 +1786,9 @@ describe("applyAnswers with dispositions", () => {
     // ONE entry, not three: three refused lines sharing a reason are one fact
     // about the group, and this list is rendered verbatim to the customer.
     expect(applied.excluded).toHaveLength(1);
-    expect(applied.excluded[0]?.reason).toContain("Use of home is worked out");
+    expect(applied.excluded[0]?.reason).toBe(
+      "Household costs are not included as expenses.",
+    );
 
     const status = cardStatusFor({
       merchantKeys: ["screwfix"],

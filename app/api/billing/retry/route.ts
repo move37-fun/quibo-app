@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { isBillingEligible } from "@/config/billing";
+import { POST as prepareReturn } from "@/app/api/prepared-return/route";
+import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
@@ -61,6 +62,25 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  const cohort = await getLeadStore().cohortFor(leadId);
+  if (!isBillingEligible(cohort)) {
+    return NextResponse.json({ error: "not_chargeable" }, { status: 409 });
+  }
+  const store = getPaymentStore();
+  if (await store.successfulPaymentForLead(leadId)) {
+    return NextResponse.json({ error: "already_paid" }, { status: 409 });
+  }
+  const pending = await store.pendingPaymentForLead(leadId);
+  if (pending?.stripePaymentIntentId) {
+    return NextResponse.json({ error: "payment_pending" }, { status: 409 });
+  }
+  const payment = pending ?? (await store.latestMandateForLead(leadId));
+  if (!payment || (!pending && payment.status !== "mandate_saved")) {
+    return NextResponse.json({ error: "new_card_required" }, { status: 409 });
+  }
+  if (!pending && payment.amountPence !== QUIBO_FEE_AMOUNT) {
+    return NextResponse.json({ error: "new_card_required" }, { status: 409 });
+  }
   const authorized = await getAuthorizationStore().latestForLead(leadId);
   const artifactId = authorized
     ? await getAuthorizationStore().latestPreparedArtifactId(leadId)
@@ -70,29 +90,47 @@ export async function POST(request: Request) {
   }
   const digest = authorized ? await preparedArtifactDigest(authorized) : null;
   const artifactStore = getPreparedArtifactStore();
-  if (
-    !authorized ||
-    !digest ||
-    !(
-      (artifactId
-        ? await artifactStore.readyById(artifactId, leadId, digest)
-        : null) ??
-      (await artifactStore.latestReady(leadId, digest, artifactId ?? undefined))
-    )
-  ) {
+  if (!authorized || !digest) {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
   }
-  const cohort = await getLeadStore().cohortFor(leadId);
-  if (!isBillingEligible(cohort)) {
-    return NextResponse.json({ error: "not_chargeable" }, { status: 409 });
-  }
-  const store = getPaymentStore();
-  if (await store.successfulPaymentForLead(leadId)) {
-    return NextResponse.json({ error: "already_paid" }, { status: 409 });
-  }
-  const payment = await store.latestMandateForLead(leadId);
-  if (payment?.status !== "mandate_saved") {
-    return NextResponse.json({ error: "new_card_required" }, { status: 409 });
+  let ready =
+    (artifactId
+      ? await artifactStore.readyById(artifactId, leadId, digest)
+      : null) ??
+    (await artifactStore.latestReady(leadId, digest, artifactId ?? undefined));
+  if (!ready) {
+    // Recover from the frozen authorization, never from a changed live case or PII draft.
+    const proof = ownership ?? {
+      kind: "token",
+      token: typeof body?.token === "string" ? body.token : "",
+    };
+    const response = await prepareReturn(
+      new Request(
+        new URL("/api/prepared-return?format=preflight", request.url),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ownership: proof }),
+        },
+      ),
+    );
+    const recovered = (await response.json().catch(() => null)) as {
+      artifactId?: string;
+      figureDigest?: string;
+    } | null;
+    if (
+      response.ok &&
+      recovered?.artifactId &&
+      recovered.figureDigest === digest
+    ) {
+      ready = await artifactStore.readyById(
+        recovered.artifactId,
+        leadId,
+        digest,
+      );
+    }
+    if (!ready)
+      return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
   }
   const charge = await chargeFilingFee({ paymentId: payment.id });
   return NextResponse.json(

@@ -1171,9 +1171,7 @@ describe("CategoryCardGroup", () => {
       />,
     );
 
-    expect(screen.getByRole("note").textContent).toMatch(
-      /you told us you did not use a van/i,
-    );
+    expect(screen.queryByRole("note")).toBeNull();
     const sections = document.querySelectorAll(
       '[data-slot="vehicle-merchant-section"]',
     );
@@ -1288,9 +1286,7 @@ describe("CategoryCardGroup", () => {
         ownership={OWNERSHIP}
       />,
     );
-    expect(screen.getByRole("note").textContent).toMatch(
-      /earlier vehicle answer/i,
-    );
+    expect(screen.queryByRole("note")).toBeNull();
     expect(
       screen.getAllByRole("combobox", { name: /^Category for / }),
     ).toHaveLength(3);

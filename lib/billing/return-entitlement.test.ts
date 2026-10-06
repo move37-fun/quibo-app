@@ -14,6 +14,7 @@ vi.mock("@/lib/leads/store", () => ({
 }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    pendingPaymentForLead: async () => null,
     successfulPaymentForLead: async () =>
       state.previousSuccess ? { status: "succeeded" } : null,
     latestMandateForLead: async () =>
@@ -45,9 +46,12 @@ describe("returnEntitlement", () => {
     state.status = null;
     expect(await returnEntitlement("lead")).toEqual({ kind: "card_required" });
   });
-  it("allows an explicitly free cohort and fails closed on an unknown one", async () => {
+  it("requires payment even for a former free cohort and fails closed on unknown ones", async () => {
     state.cohort = "free";
-    expect(await returnEntitlement("lead")).toEqual({ kind: "ready" });
+    state.status = null;
+    expect(await returnEntitlement("lead")).toEqual({
+      kind: "payment_pending",
+    });
     state.cohort = null;
     expect(await returnEntitlement("lead")).toEqual({
       kind: "payment_pending",
@@ -57,4 +61,11 @@ describe("returnEntitlement", () => {
       kind: "payment_pending",
     });
   });
+});
+
+it("preserves a successful historical payment when billing or its cohort is closed", async () => {
+  state.cohort = "free";
+  state.previousSuccess = true;
+  state.status = null;
+  expect(await returnEntitlement("lead")).toEqual({ kind: "ready" });
 });

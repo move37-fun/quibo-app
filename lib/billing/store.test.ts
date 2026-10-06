@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { MemoryPaymentStore } from "./store";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryPaymentStore, SupabasePaymentStore } from "./store";
 
 describe("MemoryPaymentStore — profile_id", () => {
   it("persists and reads back the profile a mandate belongs to", async () => {
@@ -110,4 +111,53 @@ it("finds a confirmed charge even after a newer mandate exists", async () => {
   );
   expect((await store.successfulPaymentForLead("lead-1"))?.id).toBe(first.id);
   expect(await store.successfulPaymentForLead("lead-2")).toBeNull();
+});
+
+describe("one purchase across replacement cards", () => {
+  const mandate = {
+    leadId: "one-lead",
+    cohort: "test-2",
+    stripeCustomerId: "cus",
+    stripeSetupIntentId: "seti",
+    amountPence: 9900,
+    currency: "gbp",
+  };
+  it("allows only one concurrent charge claim across two saved cards", async () => {
+    const store = new MemoryPaymentStore();
+    const a = (await store.createMandate(mandate)).id ?? "missing-test-mandate";
+    const b = (await store.createMandate(mandate)).id ?? "missing-test-mandate";
+    await store.attachPaymentMethod(a, "pm_a");
+    await store.attachPaymentMethod(b, "pm_b");
+    expect(
+      await Promise.all([store.claimCharge(a), store.claimCharge(b)]),
+    ).toEqual([true, false]);
+    expect((await store.pendingPaymentForLead("one-lead"))?.id).toBe(a);
+    await store.recordChargeAttempt(a, "pi_a");
+    await store.updateChargeStatus("pi_a", "succeeded");
+    expect(await store.claimCharge(b)).toBe(false);
+  });
+  it("permits replacement only after a definitive decline", async () => {
+    const store = new MemoryPaymentStore();
+    const a = (await store.createMandate(mandate)).id ?? "missing-test-mandate";
+    const b = (await store.createMandate(mandate)).id ?? "missing-test-mandate";
+    await store.attachPaymentMethod(a, "pm_a");
+    await store.attachPaymentMethod(b, "pm_b");
+    await store.claimCharge(a);
+    await store.recordChargeAttempt(a, "pi_a");
+    await store.updateChargeStatus("pi_a", "failed");
+    expect(await store.claimCharge(b)).toBe(true);
+  });
+});
+
+describe("Supabase purchase reservation", () => {
+  it.each([
+    { data: null, error: { message: "RPC missing" } },
+    { data: false, error: null },
+  ])("fails closed without an atomic claim: %s", async (response) => {
+    const rpc = vi.fn().mockResolvedValue(response);
+    const store = new SupabasePaymentStore({
+      rpc,
+    } as unknown as SupabaseClient);
+    expect(await store.claimCharge("payment-id")).toBe(false);
+  });
 });

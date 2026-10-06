@@ -105,7 +105,11 @@ describe("ChangeAnswerPanel", () => {
       screen.getByText("Materials on your CIS statements: £25.00"),
     ).toBeTruthy();
     // The question component itself, not a stand-in.
-    expect(screen.getByRole("spinbutton")).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+    ).toBeTruthy();
   });
 
   it("saves the new answer against the same question, then re-derives", async () => {
@@ -118,9 +122,14 @@ describe("ChangeAnswerPanel", () => {
         name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
@@ -183,16 +192,25 @@ describe("ChangeAnswerPanel", () => {
         name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(
       screen.getByText(/nothing you've already answered has been lost/i),
     ).toBeTruthy();
-    expect(screen.getByRole("spinbutton")).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+    ).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -216,9 +234,14 @@ describe("ChangeAnswerPanel", () => {
         name: "Change: Materials on your CIS statements",
       }),
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "60" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "60" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     const alert = await screen.findByRole("alert");

@@ -978,10 +978,19 @@ describe("QuestionRunner", () => {
         onAnswer={async () => true}
       />,
     );
-    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    expect(
+      screen.getByText(
+        "How much of that was for materials, on your CIS statements?",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     expect(
       await screen.findByText(/plant and equipment supplier/i),
@@ -999,13 +1008,22 @@ describe("QuestionRunner", () => {
         onAnswer={onAnswer}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "How much of that was for materials, on your CIS statements?",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
   });
 
@@ -1019,9 +1037,14 @@ describe("QuestionRunner", () => {
         onAnswer={async () => true}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
     await screen.findByText(/plant and equipment supplier/i);
 
@@ -1044,7 +1067,11 @@ describe("QuestionRunner", () => {
       />,
     );
     expect(screen.getByText(/quick/i)).toBeTruthy();
-    expect(screen.queryByText(/materials.*CIS statements/i)).toBeNull();
+    expect(
+      screen.queryByText(
+        "How much of that was for materials, on your CIS statements?",
+      ),
+    ).toBeNull();
   });
 
   it("renders a calm empty state with no crash when there is nothing to ask", () => {
@@ -1099,9 +1126,14 @@ describe("LiveQuestionsFlow", () => {
         initialQuestions={[materialsQuestion]}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1135,9 +1167,14 @@ describe("LiveQuestionsFlow", () => {
         initialQuestions={[materialsQuestion]}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
@@ -1154,15 +1191,24 @@ describe("LiveQuestionsFlow", () => {
         initialQuestions={[materialsQuestion, secondGroupQuestion]}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await screen.findByRole("alert");
     // The unsaved answer keeps its question on screen — buildQuestions is
     // resumable, but skipping ahead would report progress that was not made.
-    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "How much of that was for materials, on your CIS statements?",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -1180,9 +1226,14 @@ describe("LiveQuestionsFlow", () => {
         initialQuestions={[materialsQuestion]}
       />,
     );
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "10" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: "10" },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
 
     await screen.findByRole("alert");
@@ -1314,9 +1365,14 @@ describe("QuestionRunner back-navigation", () => {
 
   /** Answer the CIS materials question with a pound amount. */
   function answerMaterials(amount: string) {
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: amount },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "Materials shown on your CIS statements",
+      }),
+      {
+        target: { value: amount },
+      },
+    );
     fireEvent.click(screen.getByText("Continue"));
   }
 
@@ -1461,7 +1517,9 @@ describe("QuestionRunner back-navigation", () => {
     fireEvent.click(screen.getByText("Continue"));
 
     // The next question arrives, and there is nothing on the Back path.
-    await screen.findByRole("spinbutton");
+    await screen.findByRole("textbox", {
+      name: "Materials shown on your CIS statements",
+    });
     expect(backButton()).toBeNull();
     expect(screen.getByText(/vehicles stay on your account/i)).toBeTruthy();
   });

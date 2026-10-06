@@ -452,7 +452,7 @@ beforeEach(() => {
   sessionGate.calls = 0;
 });
 
-it("requires filing details and a prepared PDF for a signed-in case before authorisation", async () => {
+it("prepares a PDF without client filing details for a signed-in case before authorisation", async () => {
   const missing = await POST(
     new Request("http://localhost/api/dashboard/authorize", {
       method: "POST",
@@ -462,11 +462,12 @@ it("requires filing details and a prepared PDF for a signed-in case before autho
       }),
     }),
   );
-  expect(missing.status).toBe(409);
-  await expect(missing.json()).resolves.toMatchObject({
-    error: "filing_details_required",
-  });
-  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(missing.status).toBe(201);
+  expect(preflight).toHaveBeenCalled();
+  const call = preflight.mock.calls[0] as unknown as [Request];
+  const sent = await call[0].json();
+  expect(sent).toEqual({ ownership: { kind: "session", leadId: "lead-1" } });
+  expect(saveAuthorization).toHaveBeenCalled();
 });
 
 describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
@@ -489,7 +490,7 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
     // `chargeFilingFee` reads the stored mandate and would create another
     // PaymentIntent quite happily.
     latestForLead.mockResolvedValue({ leadId: "lead-1" });
-    state.mandate = { id: "pay-1", amountPence: 1000 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ leadId: "lead-1" }));
 
@@ -546,7 +547,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
   });
 
   it("charges the mandate found from the lead, never an id from the body", async () => {
-    state.mandate = { id: "pay_real", amountPence: 1000 };
+    state.mandate = { id: "pay_real", amountPence: 9900 };
     // A caller trying to point the charge at someone else's mandate.
     const res = await POST(
       post({ leadId: "lead-1", paymentId: "pay_someone_else" }),
@@ -559,7 +560,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
   it("records the authorisation even when the card is declined", async () => {
     // The customer authorised — that is a fact, and losing it because a card
     // failed would be the worse outcome. The decline is reported, not thrown.
-    state.mandate = { id: "pay_1", amountPence: 1000 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     chargeFilingFee.mockResolvedValueOnce({
       status: "failed" as const,
       paymentIntentId: "pi_declined",
@@ -575,12 +576,12 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     // stored value. Reporting anything re-derived from config here would let the
     // receipt quote a price the customer never authorised — and the introductory
     // £10 override means config and the row genuinely can differ.
-    state.mandate = { id: "pay_1", amountPence: 4900 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toMatchObject({
       charge: "succeeded",
-      feePence: 4900,
+      feePence: 9900,
     });
   });
 
@@ -596,7 +597,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
 
   it("does not charge when the authorisation could not be saved", async () => {
     // No handover, no charge — the order in the route is what guarantees this.
-    state.mandate = { id: "pay_1", amountPence: 1000 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     state.saveResult = false;
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);
@@ -604,7 +605,7 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
   });
 
   it("refuses and does not charge when a document changed during recompute", async () => {
-    state.mandate = { id: "pay_1", amountPence: 1000 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     documentRemovalRevision.mockResolvedValue(2);
     state.saveResult = "stale_documents";
     const res = await POST(post({ leadId: "lead-1" }));
@@ -1045,7 +1046,7 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
-  it("refuses unsupported filing details before authorization or charge", async () => {
+  it("refuses failed PDF preparation before authorization or charge", async () => {
     preflight.mockImplementationOnce(
       async () =>
         new Response(
@@ -1055,7 +1056,7 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     );
     const response = await POST(post({ ownership: TOKEN }));
     expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe("filing_details_invalid");
+    expect((await response.json()).error).toBe("pdf_unavailable");
     expect(saveAuthorization).not.toHaveBeenCalled();
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
@@ -1292,7 +1293,7 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     // the token stays live for 90 days and nothing on the page remembers that
     // the customer already pressed the button.
     latestForLead.mockResolvedValue({ leadId: "lead-from-token" });
-    state.mandate = { id: "pay-1", amountPence: 1000 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ ownership: TOKEN }));
 
@@ -1723,7 +1724,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     // being chargeable.
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ ownership: TOKEN }));
 
@@ -1738,7 +1739,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     // request.
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     await POST(post({ leadId: "lead-1" }));
 
@@ -1748,7 +1749,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
   it("prices the lead the SERVER resolved, never one named in the body", async () => {
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     await POST(
       post({ ownership: TOKEN, leadId: "lead-belonging-to-someone-else" }),
@@ -1775,4 +1776,14 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     });
     expect(resolveCohortForLead).not.toHaveBeenCalled();
   });
+});
+
+it("requires a new £99 mandate before a discounted unpaid purchase can charge", async () => {
+  billing.enabled = true;
+  state.mandate = { id: "old-price", amountPence: 1000 };
+  const response = await POST(post({ leadId: "lead-1" }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "new_card_required" });
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+  expect(saveAuthorization).not.toHaveBeenCalled();
 });

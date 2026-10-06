@@ -7,9 +7,11 @@ const state = vi.hoisted(() => ({
   authorization: "present" as "present" | "absent" | "unavailable",
   cohort: "paid" as string | null,
   previousSuccess: false,
-  mandate: { id: "pay-2", status: "mandate_saved" } as {
+  pending: false,
+  mandate: { id: "pay-2", status: "mandate_saved", amountPence: 9900 } as {
     id: string;
     status: string;
+    amountPence: number;
   } | null,
 }));
 vi.mock("@/config/customer-dashboard", () => ({
@@ -28,6 +30,7 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 const charge = vi.hoisted(() => vi.fn(async () => ({ status: "succeeded" })));
 vi.mock("@/config/token-journey", () => ({ TOKEN_JOURNEY_STEPPED: true }));
 vi.mock("@/config/billing", () => ({
+  QUIBO_FEE_AMOUNT: 9900,
   isBillingEligible: (cohort: string | null) => cohort === "paid",
 }));
 vi.mock("@/lib/cis-documents/store", () => ({
@@ -57,12 +60,23 @@ vi.mock("@/lib/leads/store", () => ({
 }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    pendingPaymentForLead: async () =>
+      state.pending
+        ? {
+            id: "pay-older",
+            status: "charge_pending",
+            stripePaymentIntentId: "pi_older",
+          }
+        : null,
     latestMandateForLead: async () => state.mandate,
     successfulPaymentForLead: async () =>
       state.previousSuccess ? { id: "pay-1", status: "succeeded" } : null,
   }),
 }));
 vi.mock("@/lib/billing/charge", () => ({ chargeFilingFee: charge }));
+
+const preflight = vi.hoisted(() => vi.fn());
+vi.mock("@/app/api/prepared-return/route", () => ({ POST: preflight }));
 
 import { POST } from "./route";
 
@@ -80,9 +94,14 @@ beforeEach(() => {
   state.authorization = "present";
   state.cohort = "paid";
   state.previousSuccess = false;
-  state.mandate = { id: "pay-2", status: "mandate_saved" };
+  state.pending = false;
+  state.mandate = { id: "pay-2", status: "mandate_saved", amountPence: 9900 };
   artifact.ready = true;
   charge.mockClear();
+  preflight.mockReset();
+  preflight.mockResolvedValue(
+    new Response(JSON.stringify({ error: "pdf_unavailable" }), { status: 503 }),
+  );
 });
 
 it("retries an owned dashboard case without an upload token", async () => {
@@ -113,7 +132,7 @@ it("refuses a dashboard case outside the session", async () => {
   expect(charge).not.toHaveBeenCalled();
 });
 
-it("refuses a retry when the prepared PDF has disappeared", async () => {
+it("refuses a retry when the prepared PDF cannot be rebuilt", async () => {
   artifact.ready = false;
   expect((await POST(request())).status).toBe(409);
   expect(charge).not.toHaveBeenCalled();
@@ -135,7 +154,7 @@ it("charges a newly saved card against the token's authorized case", async () =>
 it.each(["charge_pending", "succeeded", "failed", "mandate_pending"])(
   "never retries a %s mandate",
   async (status) => {
-    state.mandate = { id: "pay-2", status };
+    state.mandate = { id: "pay-2", status, amountPence: 9900 };
     expect((await POST(request())).status).toBe(409);
     expect(charge).not.toHaveBeenCalled();
   },
@@ -148,4 +167,40 @@ it("refuses an unknown token or missing authorization before charging", async ()
   state.authorization = "absent";
   expect((await POST(request())).status).toBe(409);
   expect(charge).not.toHaveBeenCalled();
+});
+
+it("rebuilds an expired PDF privately from authorization before retrying", async () => {
+  artifact.ready = false;
+  preflight.mockImplementationOnce(async (request: Request) => {
+    expect(await request.json()).toEqual({
+      ownership: { kind: "token", token: "tok_live" },
+    });
+    artifact.ready = true;
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        artifactId: "artifact-1",
+        figureDigest: "figure-digest",
+      }),
+    );
+  });
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
+});
+it("requires a new mandate for an old unpaid price", async () => {
+  state.mandate = { id: "old", status: "mandate_saved", amountPence: 4900 };
+  const response = await POST(request());
+  expect(response.status).toBe(409);
+  expect(charge).not.toHaveBeenCalled();
+  expect(await response.json()).toMatchObject({ error: "new_card_required" });
+});
+
+it("blocks a replacement mandate when an older charge is still pending", async () => {
+  state.pending = true;
+  const response = await POST(request());
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "payment_pending" });
+  expect(charge).not.toHaveBeenCalled();
+  expect(preflight).not.toHaveBeenCalled();
 });

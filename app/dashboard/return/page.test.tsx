@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
     taxYear: string;
     taxRegion: string;
   }[],
+  authorization: null as unknown,
   figureKind: "ready" as "ready" | "outstanding" | "refused",
 }));
 const loadFigure = vi.hoisted(() => vi.fn());
@@ -55,26 +56,40 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ nameFor: async () => "Jane Smith" }),
 }));
 vi.mock("@/lib/recompute/authorization-store", () => ({
-  getAuthorizationStore: () => ({ latestForLead: async () => null }),
+  getAuthorizationStore: () => ({
+    latestForLead: async () => state.authorization,
+  }),
+}));
+vi.mock("@/lib/billing/return-entitlement", () => ({
+  returnEntitlement: async () => ({ kind: "ready" }),
 }));
 vi.mock("@/lib/billing/cohort", () => ({
   resolveCohortForLead: async () => "paid",
 }));
-vi.mock("@/config/billing", () => ({ isBillingEligible: () => true }));
+vi.mock("@/config/billing", () => ({
+  QUIBO_FEE_AMOUNT: 9900,
+  isBillingEligible: () => true,
+}));
 vi.mock("@/lib/billing/fee-to-show", () => ({ feeToShowPence: () => null }));
 vi.mock("@/lib/billing/store", () => ({
-  getPaymentStore: () => ({ latestMandateForLead: async () => null }),
+  getPaymentStore: () => ({
+    pendingPaymentForLead: async () => null,
+    latestMandateForLead: async () => null,
+  }),
 }));
 vi.mock("@/components/upload/ReturnCloseBody", () => ({
   ReturnCloseBody: ({
     ownership,
     reviewHref,
+    refundPence,
   }: {
     ownership: { kind: string; leadId: string };
     reviewHref: string;
+    refundPence?: number;
   }) => (
     <div>
       Form for {ownership.kind}:{ownership.leadId}; back to {reviewHref}
+      {refundPence !== undefined && <span>saved refund {refundPence}</span>}
     </div>
   ),
 }));
@@ -86,6 +101,7 @@ beforeEach(() => {
     { leadId: "mine", taxYear: "2025/26", taxRegion: "rest_of_uk" },
   ];
   state.figureKind = "ready";
+  state.authorization = null;
   loadFigure.mockReset().mockImplementation(async () => ({
     kind: "figure",
     taxYear: "2025/26",
@@ -144,3 +160,27 @@ describe("dashboard Form step", () => {
     ).rejects.toThrow("NEXT_REDIRECT:/dashboard/questions?case=mine");
   });
 });
+
+it.each(["outstanding", "processing", "changed-ready"])(
+  "serves the purchased snapshot when the live case is %s",
+  async () => {
+    state.authorization = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30000,
+      box10: 0,
+      box20: 5000,
+      box38: 6000,
+      box25: null,
+      box24_1: null,
+      overpaidPence: 450000,
+      taxDuePence: 150000,
+    };
+    loadFigure.mockResolvedValue({ kind: "awaiting_processing" });
+    render(
+      await ReturnPage({ searchParams: Promise.resolve({ case: "mine" }) }),
+    );
+    expect(screen.getByText("saved refund 450000")).toBeTruthy();
+    expect(loadFigure).not.toHaveBeenCalled();
+  },
+);

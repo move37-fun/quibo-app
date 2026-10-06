@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import "../../../test/dom-stubs";
+import { ReturnPreviewFixture } from "./preview";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("simulates payment locally and downloads only after confirmation", async () => {
+  const transport = vi.fn(
+    async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
+  );
+  vi.stubGlobal("fetch", transport);
+  vi.stubGlobal("URL", {
+    ...URL,
+    createObjectURL: () => "blob:paid",
+    revokeObjectURL: vi.fn(),
+  });
+  render(<ReturnPreviewFixture />);
+  expect(screen.getByText(/no real payment/i)).toBeTruthy();
+  expect(transport).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+  );
+  await waitFor(() =>
+    expect(transport).toHaveBeenCalledWith("/dev/return-preview/pdf"),
+  );
+  expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "How your figures were calculated" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+});

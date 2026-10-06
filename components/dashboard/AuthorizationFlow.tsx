@@ -46,7 +46,19 @@ function RefreshingAuthorizationSummary(
 }
 
 /** Avoid requiring a router when there is no editable ledger to refresh. */
-function FlowSummary(props: ComponentProps<typeof AuthorizationSummary>) {
+function FlowSummary({
+  compact,
+  ...props
+}: ComponentProps<typeof AuthorizationSummary> & { compact?: boolean }) {
+  // The final Form already owns a collapsed calculation explanation.
+  if (compact)
+    return props.onAuthorize ? (
+      <Button className="w-full" onClick={props.onAuthorize}>
+        {props.savedFeePence === 9900
+          ? "Pay £99 and download my PDF"
+          : `Pay ${formatPence(props.savedFeePence ?? 0)} and download my PDF`}
+      </Button>
+    ) : null;
   return props.ledgerRows && props.ledgerRows.length > 0 ? (
     <RefreshingAuthorizationSummary {...props} />
   ) : (
@@ -84,6 +96,7 @@ export function AuthorizationFlow({
   ledgerRows = [],
   ledgerEditable = true,
   payToDownload = false,
+  compact = false,
   onCardSaved,
   reviewHref,
   onAuthorized,
@@ -177,6 +190,8 @@ export function AuthorizationFlow({
   ledgerEditable?: boolean;
   /** On the token Form page, a successful charge unlocks the prepared PDF. */
   payToDownload?: boolean;
+  /** Payment controls only; the parent supplies its own calculation explanation. */
+  compact?: boolean;
   /** Gives the page the exact fee returned by the saved mandate. */
   onCardSaved?: (amountPence: number) => void;
   /** Review surface for group-wide corrections. */
@@ -436,6 +451,7 @@ export function AuthorizationFlow({
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
@@ -451,6 +467,7 @@ export function AuthorizationFlow({
     return (
       <div className="flex flex-col gap-4">
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
@@ -587,6 +604,7 @@ export function AuthorizationFlow({
           </Button>
         )}
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
@@ -608,6 +626,7 @@ export function AuthorizationFlow({
         </p>
       )}
       <FlowSummary
+        compact={compact}
         result={result}
         applied={applied}
         flags={flags}
