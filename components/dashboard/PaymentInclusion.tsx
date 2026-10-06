@@ -32,7 +32,7 @@ function selected(row: LedgerRow): boolean {
  * One checkbox per bank payment, for pulling ONE wrong payment back out of an
  * otherwise-accepted merchant group (materials, tools & equipment, clothing,
  * phone, professional fees, "other"). Unticking the final payment, or using
- * bulk "Untick all", declines the merchant when that choice is available,
+ * the header checkbox, declines the merchant when that choice is available,
  * just like selecting "All personal" on the card above.
  *
  * Partial selections write the same `POST /api/dashboard/dispositions` shape
@@ -166,7 +166,7 @@ export function PaymentInclusion({
   }
 
   /**
-   * Tick every correctable payment in one disposition batch. Untick all uses
+   * Tick every correctable payment in one disposition batch. Clearing all uses
    * the merchant's All personal answer when available; elsewhere it retains
    * the same single-batch disposition fallback.
    */
@@ -217,7 +217,15 @@ export function PaymentInclusion({
     }
   }
 
-  const correctable = rows.filter((r) => r.notEditableReason === null);
+  const correctable = rows.filter(
+    (r) => onSelectionChange || r.notEditableReason === null,
+  );
+  const selectedCorrectableCount = correctable.filter(
+    (row) =>
+      selectedLineKeys?.has(row.lineKey) ??
+      overrides.get(row.lineKey) ??
+      selected(row),
+  ).length;
 
   return (
     <div className="mt-3 space-y-2">
@@ -227,26 +235,6 @@ export function PaymentInclusion({
             ? "Tick each payment that was wholly for work."
             : "Untick anything here that was not for work."}
         </p>
-        {!selectionLocked && correctable.length > 1 ? (
-          <div className="flex shrink-0 gap-2">
-            <Button
-              type="button"
-              variant="subtle-link"
-              size="xs"
-              onClick={() => void setAll(true)}
-            >
-              Tick all
-            </Button>
-            <Button
-              type="button"
-              variant="subtle-link"
-              size="xs"
-              onClick={() => void setAll(false)}
-            >
-              Untick all
-            </Button>
-          </div>
-        ) : null}
       </div>
       {error ? (
         <p role="alert" className="text-destructive text-sm">
@@ -255,6 +243,18 @@ export function PaymentInclusion({
       ) : null}
       <ExpenseTable
         caption={`Payments from ${merchantName ?? "this merchant"}`}
+        selectAll={
+          !selectionLocked && correctable.length > 0
+            ? {
+                checked: selectedCorrectableCount === correctable.length,
+                indeterminate:
+                  selectedCorrectableCount > 0 &&
+                  selectedCorrectableCount < correctable.length,
+                disabled: saving.size > 0,
+                onCheckedChange: (checked) => void setAll(checked),
+              }
+            : undefined
+        }
       >
         {rows.map((row) => (
           <InclusionRow

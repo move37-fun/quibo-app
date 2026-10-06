@@ -17,6 +17,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
@@ -26,6 +27,7 @@ import {
   manualCostMonthLabel,
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
+import { requiresPaymentSelection } from "@/lib/expense-form/payment-selection";
 import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
 import { sourceFamiliesForCard } from "@/lib/expense-form/source-families";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
@@ -33,6 +35,7 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import { PAYMENT_SELECTION_INSTRUCTION } from "./PaymentSelection";
 import {
   useStatementFileFamilies,
   useStatementFileFamiliesByBatch,
@@ -118,6 +121,10 @@ export interface CategoryCardGroupProps {
   ownership: AnswerOwnership;
   paymentSelection?: boolean;
   financeProvider?: string | null;
+  gate?: React.ReactNode;
+  vehicleQuestionsHere?: boolean;
+  showDetails?: boolean;
+  initiallyOpen?: boolean;
 }
 
 export function CategoryCardGroup({
@@ -141,13 +148,18 @@ export function CategoryCardGroup({
   ownership,
   paymentSelection = false,
   financeProvider = null,
+  gate,
+  vehicleQuestionsHere = false,
+  showDetails = true,
+  initiallyOpen,
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
   const [open, setOpen] = useState(
     () =>
-      Boolean(reviewGroupId) ||
-      cards.some((card) => card.status === "needs_answer"),
+      initiallyOpen ??
+      (Boolean(reviewGroupId) ||
+        cards.some((card) => card.status === "needs_answer")),
   );
   useEffect(() => {
     if (forceOpen) setOpen(true);
@@ -201,6 +213,12 @@ export function CategoryCardGroup({
   const isFood = cards.some(
     (card) => card.presentationCategory === "subsistence",
   );
+  const firstFoodIndex = cards.findIndex(
+    (card) => card.presentationCategory === "subsistence",
+  );
+  const hasPaymentSelection =
+    paymentSelection &&
+    cards.some((card) => requiresPaymentSelection(card.claimCategory));
 
   // ⚠️ NEVER AN EMPTY STRING. A closed row showing only a title and a total
   // reads as a static summary line rather than a control, which is what the
@@ -269,13 +287,11 @@ export function CategoryCardGroup({
       onSaveDispositions={onSaveDispositions}
       ownership={ownership}
       paymentSelection={paymentSelection}
+      showSelectionInstruction={!hasPaymentSelection}
+      showQuestionBelowHint={!vehicleQuestionsHere}
       financeProvider={financeProvider}
-      // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
-      // category title (`CARD_TITLES[presentationCategory]`), so repeating it
-      // under this group's own trigger is pure noise — but a VEHICLE card
-      // titles itself "Van costs" or "Car costs" (`vehicleCardTitle`) against
-      // a generic "Vehicle costs" group, and hiding that would delete the one
-      // word telling a subbie which vehicle they are looking at.
+      // Outside review mode, a vehicle title can distinguish the vehicle from
+      // a generic group title. Review mode supplies the Van costs heading.
       hideTitle={card.title === title}
       compact={Boolean(reviewGroupId)}
       paymentDisclosureOpen={paymentDisclosureOpen}
@@ -418,68 +434,101 @@ export function CategoryCardGroup({
         ) : null}
       </div>
       <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
-        {reviewGroupId === "food" && !excluded ? (
-          <Alert role="note">
-            <Info aria-hidden="true" />
-            <AlertDescription>
-              Tick only food expenses that happened while you stayed overnight.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {description ? (
-          <p
-            data-slot="category-description"
-            className="text-muted-foreground text-sm leading-relaxed"
-          >
-            {description}
-          </p>
-        ) : null}
-        {cards.map((card) => (
-          <MerchantSection
-            key={card.id}
-            card={card}
-            flatten={flatten}
-            review={Boolean(reviewGroupId)}
-            excluded={excluded}
-            excludedSummary={excludedRows.find((row) =>
-              card.groups.some(
-                (group) => group.merchantKey === row.merchantKey,
-              ),
-            )}
-            forceOpen={revealCardId === card.id}
-          >
-            {(paymentDisclosureOpen, openPayments, merchantHeading) =>
-              view(card, paymentDisclosureOpen, openPayments, merchantHeading)
-            }
-          </MerchantSection>
-        ))}
-        {manualCosts.map((item) => (
-          <div
-            id={`manual-cost-${item.id}`}
-            data-manual-cost-id={item.id}
-            tabIndex={-1}
-            key={item.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
-          >
-            <div className="min-w-0">
-              <p className="font-medium">{item.label}</p>
-              <p className="text-muted-foreground">
-                {manualCostMonthLabel(item.month)} ·{" "}
-                <Badge variant="secondary">Added by you</Badge>
+        {gate}
+        {showDetails ? (
+          <>
+            {reviewGroupId === "van" && gate && cards.length > 0 ? (
+              <Separator />
+            ) : null}
+            {hasPaymentSelection ? (
+              reviewGroupId === "van" ? (
+                <Alert role="note" className="-mb-2">
+                  <Info aria-hidden="true" />
+                  <AlertDescription>
+                    {PAYMENT_SELECTION_INSTRUCTION}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  {PAYMENT_SELECTION_INSTRUCTION}
+                </p>
+              )
+            ) : null}
+            {description ? (
+              <p
+                data-slot="category-description"
+                className="text-muted-foreground text-sm leading-relaxed"
+              >
+                {description}
               </p>
-            </div>
-            <span className="font-semibold tabular-nums">
-              {formatPence(item.workPence)} counted
-            </span>
-          </div>
-        ))}
-        {vanPurchasePence > 0 ? (
-          <div className="border-border bg-muted/30 flex items-center justify-between gap-3 rounded-lg border px-3 py-3 text-sm">
-            <span>Van bought outright, after its work-use share</span>
-            <strong className="shrink-0 tabular-nums">
-              {formatPence(vanPurchasePence)}
-            </strong>
-          </div>
+            ) : null}
+            {cards.map((card, index) => (
+              <div key={card.id} className="space-y-4">
+                {index === firstFoodIndex && !excluded ? (
+                  <Alert role="note">
+                    <Info aria-hidden="true" />
+                    <AlertDescription>
+                      Tick only food expenses that happened while you stayed
+                      overnight.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <MerchantSection
+                  card={card}
+                  flatten={flatten}
+                  flatVehicleReview={
+                    reviewGroupId === "van" &&
+                    card.presentationCategory === "vehicle"
+                  }
+                  review={Boolean(reviewGroupId)}
+                  excluded={excluded}
+                  excludedSummary={excludedRows.find((row) =>
+                    card.groups.some(
+                      (group) => group.merchantKey === row.merchantKey,
+                    ),
+                  )}
+                  forceOpen={revealCardId === card.id}
+                >
+                  {(paymentDisclosureOpen, openPayments, merchantHeading) =>
+                    view(
+                      card,
+                      paymentDisclosureOpen,
+                      openPayments,
+                      merchantHeading,
+                    )
+                  }
+                </MerchantSection>
+              </div>
+            ))}
+            {manualCosts.map((item) => (
+              <div
+                id={`manual-cost-${item.id}`}
+                data-manual-cost-id={item.id}
+                tabIndex={-1}
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium">{item.label}</p>
+                  <p className="text-muted-foreground">
+                    {manualCostMonthLabel(item.month)} ·{" "}
+                    <Badge variant="secondary">Added by you</Badge>
+                  </p>
+                </div>
+                <span className="font-semibold tabular-nums">
+                  {formatPence(item.workPence)} counted
+                </span>
+              </div>
+            ))}
+            {vanPurchasePence > 0 ? (
+              <div className="border-border bg-muted/30 flex items-center justify-between gap-3 rounded-lg border px-3 py-3 text-sm">
+                <span>Van bought outright, after its work-use share</span>
+                <strong className="shrink-0 tabular-nums">
+                  {formatPence(vanPurchasePence)}
+                </strong>
+              </div>
+            ) : null}
+          </>
         ) : null}
       </CollapsibleContent>
     </Collapsible>
@@ -489,9 +538,11 @@ export function CategoryCardGroup({
 /**
  * One merchant's payment disclosure, nested inside its category.
  *
- * Review mode always shows the answer controls and places the payment trigger
- * after them. In non-review mode, `flatten` suppresses the merchant trigger
- * when a category has one card; its `Collapsible` stays mounted and open.
+ * Review mode shows the answer controls and places the payment trigger after
+ * them. The van's aggregated card has no extra merchant header or surface;
+ * its individual merchants sit below the setup divider. In non-review mode,
+ * `flatten` suppresses the merchant trigger when a category has one card;
+ * its `Collapsible` stays mounted and open.
  *
  * ⚠️ THAT IS THE WHOLE POINT, NOT A DETAIL. A category's card count moves in
  * BOTH directions while mounted. Answering "not a business cost" pushes a
@@ -511,6 +562,7 @@ export function CategoryCardGroup({
 function MerchantSection({
   card,
   flatten,
+  flatVehicleReview = false,
   review = false,
   excluded = false,
   excludedSummary,
@@ -519,6 +571,7 @@ function MerchantSection({
 }: {
   card: ExpenseCard;
   flatten: boolean;
+  flatVehicleReview?: boolean;
   review?: boolean;
   excluded?: boolean;
   excludedSummary?: ExcludedMerchantSummary;
@@ -639,15 +692,19 @@ function MerchantSection({
     );
     return (
       <Collapsible
-        open={flatten || forceOpen || open}
+        open={flatVehicleReview || flatten || forceOpen || open}
         onOpenChange={setOpen}
         data-slot="merchant-section"
-        className="border-border bg-card rounded-lg border p-4"
+        className={
+          flatVehicleReview
+            ? "border-0 bg-transparent p-0"
+            : "border-border bg-card rounded-lg border p-4"
+        }
       >
         {children(
-          flatten || forceOpen || open,
+          flatVehicleReview || flatten || forceOpen || open,
           () => setOpen(true),
-          merchantHeading,
+          flatVehicleReview ? undefined : merchantHeading,
         )}
       </Collapsible>
     );

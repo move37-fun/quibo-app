@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -98,16 +99,30 @@ it("recalculates the preview from selected merchant payments", async () => {
   await waitFor(() =>
     expect(within(summary).getAllByText("£2,659.20").length).toBeGreaterThan(0),
   );
-  const payment = screen.getByRole("checkbox", {
-    name: /Count TRAVIS PERKINS BUILDERS MERCHANT on 2025-04-09 as a work payment/,
-  });
-  await userEvent.click(payment);
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: /Count TRAVIS PERKINS BUILDERS MERCHANT on 2025-04-09 as a work payment/,
+    }),
+  );
   await waitFor(() =>
     expect(within(summary).getAllByText("£3,379.20").length).toBeGreaterThan(0),
   );
   expect(fetchMock).not.toHaveBeenCalled();
 
-  await userEvent.click(payment);
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("checkbox", {
+          name: /Count TRAVIS PERKINS BUILDERS MERCHANT on 2025-04-09 as a work payment/,
+        })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
+  );
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: /Count TRAVIS PERKINS BUILDERS MERCHANT on 2025-04-09 as a work payment/,
+    }),
+  );
   await waitFor(() =>
     expect(within(summary).getAllByText("£2,659.20").length).toBeGreaterThan(0),
   );

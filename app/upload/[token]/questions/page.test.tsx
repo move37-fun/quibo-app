@@ -169,11 +169,6 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 // were they handed, and which questions did the runner get?
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
-vi.mock("@/components/upload/VanSetup", () => ({
-  VanSetup: ({ ownership }: { ownership: { kind: string } }) => (
-    <div data-testid="van-setup" data-owner={ownership.kind} />
-  ),
-}));
 vi.mock("@/components/dashboard/StatementOpener", () => ({
   StatementOpenerProvider: ({
     children,
@@ -198,6 +193,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     manualVanEligible,
     runnerQuestionCount,
     nextStepHref,
+    vanSetup,
   }: {
     ownership: { kind: string; token?: string };
     presentation?: string;
@@ -205,6 +201,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     manualVanEligible?: boolean;
     runnerQuestionCount?: number;
     nextStepHref?: string;
+    vanSetup?: { decided: boolean };
   }) => (
     <div
       data-testid="expense-form"
@@ -218,6 +215,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
       data-van-eligible={String(manualVanEligible)}
       data-runner-count={runnerQuestionCount}
       data-next-step={nextStepHref ?? ""}
+      data-van-decided={String(vanSetup?.decided)}
     />
   ),
   statementSweepCards: (form: {
@@ -502,7 +500,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     // is written against the LEAD.
     await renderPage();
 
-    expect(screen.getByTestId("van-setup").dataset.owner).toBe("token");
+    expect(screen.getByTestId("expense-form").dataset.kind).toBe("token");
+    expect(screen.getByTestId("expense-form").dataset.vanDecided).toBe("false");
 
     const kinds =
       screen.getByTestId("runner").getAttribute("data-kinds")?.split(",") ?? [];
@@ -1032,7 +1031,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         declarationCount: 0,
       };
       await renderPage();
-      expect(screen.getByTestId("van-setup")).toBeTruthy();
+      expect(screen.getByTestId("expense-form").dataset.vanDecided).toBe(
+        "false",
+      );
     });
 
     it("redirects to documents when no statement batch exists", async () => {

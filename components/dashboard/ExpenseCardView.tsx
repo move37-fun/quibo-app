@@ -66,10 +66,7 @@ import {
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
-import {
-  categoryForReviewGroup,
-  REVIEW_COST_GROUPS,
-} from "@/lib/expense-form/manual-costs";
+import { categoryForReviewGroup } from "@/lib/expense-form/manual-costs";
 import {
   excludablePaymentCategory,
   requiresPaymentSelection,
@@ -80,7 +77,10 @@ import {
   type WorkUsePercent,
   workUseFromPence,
 } from "@/lib/expense-form/percent";
-import { reviewGroupForCard } from "@/lib/expense-form/review-groups";
+import {
+  REVIEW_CATEGORY_OPTIONS,
+  reviewGroupForCard,
+} from "@/lib/expense-form/review-groups";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import {
   ALWAYS_OPEN_CARD_ID,
@@ -102,9 +102,9 @@ import {
 } from "./MerchantPaymentDisclosure";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
-import { TransactionLedger } from "./TransactionLedger";
+import { StatementCell, TransactionLedger } from "./TransactionLedger";
 
-/** Food and travel remain separate on screen while sharing one tax category. */
+/** Food and travel share a visible category while retaining their tax context. */
 function reviewGroupOnAnswer(group: ReviewCostGroupId) {
   return group === "food" || group === "travel_and_accommodation"
     ? group
@@ -187,6 +187,8 @@ export interface ExpenseCardViewProps {
    */
   hideTitle?: boolean;
   paymentSelection?: boolean;
+  showSelectionInstruction?: boolean;
+  showQuestionBelowHint?: boolean;
   financeProvider?: string | null;
   /** Review layout replaces the legacy item rows while keeping home-working fields. */
   manualCostsControl?: ReactNode;
@@ -311,14 +313,24 @@ function GroupLedgerDisclosure({
   }
   if (readOnlyPayments) {
     return (
-      <ExpenseTable caption={`Payments from ${group.exampleDescription}`}>
+      <ExpenseTable
+        caption={`Payments from ${group.exampleDescription}`}
+        showSelectionColumn={false}
+      >
         {rows
           .filter((row) => row.merchantKey === group.merchantKey)
           .map((row) => (
             <ExpenseTableRow
               key={row.lineKey}
+              showSelectionColumn={false}
               date={row.date}
               description={row.description}
+              source={
+                <StatementCell
+                  fileIndex={row.sourceFileIndex}
+                  sourceBatchId={row.sourceBatchId}
+                />
+              }
               amountPence={row.amountPence}
               countedPence={
                 counted
@@ -1633,7 +1645,13 @@ function WorkUsePercentControl({
       );
     }
     const share = workUsePercentAnswerDraft(field.questionId, percent);
-    if (pendingConfirm !== null) onSavePair(pendingConfirm, share);
+    if (
+      (pendingConfirm?.kind === "confirm_batch" ||
+        pendingConfirm?.kind === "confirm_group") &&
+      !pendingConfirm.accepted
+    ) {
+      onSave(pendingConfirm);
+    } else if (pendingConfirm !== null) onSavePair(pendingConfirm, share);
     else onSave(share);
   };
 
@@ -1709,7 +1727,7 @@ function WorkUsePercentControl({
         </div>
         {showCountedSummary && percent !== null && total !== undefined && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
-            {percent}% of every ticked payment counts:{" "}
+            {percent}% of the included payments counts:{" "}
             {formatPence(
               linkedAmountForShare(total, percent, selectedPaymentAmountsPence),
             )}{" "}
@@ -2226,7 +2244,9 @@ function FieldRow({
           {percentageQuestion
             ? card.presentationCategory === "accountancy"
               ? "Enter the share for business accounts or bookkeeping."
-              : "Use one percentage for this merchant. Untick any payment that should not count."
+              : card.presentationCategory === "phone"
+                ? "Use one percentage for this merchant's phone and internet bills."
+                : "Use one percentage for this merchant. Untick any payment that should not count."
             : field.help}
         </FieldDescription>
       )}
@@ -2361,17 +2381,16 @@ function cardStatusLine(card: ExpenseCard): string {
  * choice control is still right there). `null` for every other reason,
  * including a claimable card, so this renders nothing by default.
  */
-function exclusionOnlyCopy(card: ExpenseCard): string | null {
+function exclusionOnlyCopy(
+  card: ExpenseCard,
+  showQuestionBelowHint: boolean,
+): string | null {
   if (card.exclusionReason === "claimed_elsewhere") {
     return FORM_COPY.claimedElsewhere;
   }
-  // ⚠️ THE GENERAL CASE, CHECKED LAST so the reason above keeps its own
-  // sharper wording. `askedBelow` is true whenever a question holding this card
-  // open has no field here — a rescued group's `apportionment`, the vehicle
-  // card's `motor_method`/`vehicle_attribution` — which the card must say, or
-  // the "Needs your answer" badge and the outstanding count both point at
-  // controls that are not on it. See `ExpenseCard.askedBelow`.
-  if (card.askedBelow) return FORM_COPY.askedBelow;
+  // `askedBelow` also covers a case-wide gate that temporarily withholds this
+  // merchant's own question. Only a concrete runner question warrants this copy.
+  if (showQuestionBelowHint && card.questionBelow) return FORM_COPY.askedBelow;
   return null;
 }
 
@@ -2436,6 +2455,8 @@ export function ExpenseCardView({
   ownership,
   hideTitle = false,
   paymentSelection = false,
+  showSelectionInstruction = true,
+  showQuestionBelowHint = true,
   financeProvider = null,
   manualCostsControl,
   compact = false,
@@ -2451,7 +2472,21 @@ export function ExpenseCardView({
     card.groups.length === 1 &&
     card.groups[0].lines.length > 0 &&
     ledgerRows.some((row) => row.merchantKey === card.groups[0].merchantKey);
+  const cardReviewGroup = reviewGroupForCard(card);
+  const displayReviewGroup =
+    cardReviewGroup === "food" ? "travel_and_accommodation" : cardReviewGroup;
+  const [selectedCategory, setSelectedCategory] =
+    useState<ReviewCostGroupId>(displayReviewGroup);
+  const phonePercentageMode =
+    compact &&
+    card.presentationCategory === "phone" &&
+    categoryForReviewGroup(selectedCategory) === "phone_and_internet";
   const visible = visibleCardFields(card.fields, values).filter((field) => {
+    if (compact && card.presentationCategory === "phone") {
+      if (field.id === "phone_business_use" && phonePercentageMode)
+        return false;
+      if (field.id === "work_use_percent") return phonePercentageMode;
+    }
     if (manualCostsControl && field.control === "item_amount_rows")
       return false;
     if (
@@ -2485,14 +2520,6 @@ export function ExpenseCardView({
         field.questionId?.startsWith("confirm_group:"))
     )
       return false;
-    if (
-      compact &&
-      card.presentationCategory === "phone" &&
-      field.id === "work_use_percent"
-    ) {
-      const choice = values.get("phone_business_use");
-      return choice?.kind === "choice" && choice.value === "some";
-    }
     // A corrected full-work answer retains its amount for save validation,
     // but the compact review has no percentage left to ask the customer for.
     const gate = field.when && values.get(field.when.field);
@@ -2509,8 +2536,6 @@ export function ExpenseCardView({
   // Computed once for the card, from the SAME draft map `visibleCardFields`
   // reads — so the box the "some" draft reveals is the box that carries that
   // draft's confirmation to the server.
-  const pendingConfirm = pendingConfirmDraft(card, values);
-  const outstanding = needsAnswer(card);
   const confirmField = card.fields.find(
     (field) =>
       field.control === "choice" &&
@@ -2518,6 +2543,22 @@ export function ExpenseCardView({
       (field.questionId?.startsWith("confirm_batch:") ||
         field.questionId?.startsWith("confirm_group:")),
   );
+  const phoneShare = values.get("work_use_percent");
+  const pendingConfirm =
+    phonePercentageMode &&
+    confirmField?.questionId &&
+    phoneShare?.kind === "work_use_percent"
+      ? confirmAnswerDraft(
+          card,
+          confirmField.questionId,
+          phoneShare.percent === 0
+            ? "none"
+            : phoneShare.percent === 100
+              ? "all"
+              : "some",
+        )
+      : pendingConfirmDraft(card, values);
+  const outstanding = needsAnswer(card);
   const paymentConfirmQuestionId = confirmField?.questionId;
   const canChangeMerchantCategory =
     compact &&
@@ -2530,9 +2571,6 @@ export function ExpenseCardView({
     card.groups.length > 0;
   const vehicleMerchantBlocked =
     vehicleMerchantReview && card.exclusionReason === "claimed_elsewhere";
-  const cardReviewGroup = reviewGroupForCard(card);
-  const [selectedCategory, setSelectedCategory] =
-    useState<ReviewCostGroupId>(cardReviewGroup);
   const [vanCategories, setVanCategories] = useState<
     ReadonlyMap<string, ReviewCostGroupId>
   >(() => new Map());
@@ -2575,6 +2613,7 @@ export function ExpenseCardView({
     merchantRows.length > 0;
   async function saveMerchantSelection(
     keys: readonly string[],
+    pendingSome = false,
   ): Promise<boolean> {
     if (!confirmField?.questionId) return false;
     if (selectionSaveInFlight.current) return false;
@@ -2583,8 +2622,9 @@ export function ExpenseCardView({
     try {
       const allKeys = merchantRows.map((row) => row.lineKey);
       const selected = new Set(keys);
-      const mode =
-        selected.size === 0
+      const mode = pendingSome
+        ? "some"
+        : selected.size === 0
           ? "none"
           : selected.size === allKeys.length
             ? "all"
@@ -2626,7 +2666,10 @@ export function ExpenseCardView({
       setSelectionSaving(false);
     }
   }
-  useEffect(() => setSelectedCategory(cardReviewGroup), [cardReviewGroup]);
+  useEffect(
+    () => setSelectedCategory(displayReviewGroup),
+    [displayReviewGroup],
+  );
   const saveVanMerchantCategory = (
     draft: AnswerDraft,
     selected: ReviewCostGroupId,
@@ -2760,9 +2803,7 @@ export function ExpenseCardView({
             onValueChange={(mode) => {
               if (mode === "some") {
                 onRequestOpenPayments?.();
-                void saveMerchantSelection([]).then((saved) => {
-                  if (saved) setMerchantMode("some");
-                });
+                void saveMerchantSelection([], true);
               } else {
                 void saveMerchantSelection(
                   mode === "all" ? merchantRows.map((row) => row.lineKey) : [],
@@ -2789,6 +2830,11 @@ export function ExpenseCardView({
               </Field>
             ))}
           </RadioGroup>
+          {merchantMode === "some" && selectedMerchantLines.size === 0 ? (
+            <FieldDescription role="status">
+              Tick at least one payment below to continue.
+            </FieldDescription>
+          ) : null}
         </Field>
       );
     }
@@ -2955,13 +3001,15 @@ export function ExpenseCardView({
                       : (paymentConfirmQuestionId ?? ""),
                     "yes",
                   ),
-                  paymentsConfirmed: true,
+                  ...(vehicleMerchantReview ? {} : { paymentsConfirmed: true }),
                 }),
               )) !== false
           : undefined
       }
       inline={compact}
-      showSelectionInstruction={!vehicleMerchantReview}
+      showSelectionInstruction={
+        showSelectionInstruction && !vehicleMerchantReview
+      }
       paymentCategory={
         paymentSelection &&
         requiresPaymentSelection(card.claimCategory) &&
@@ -2997,9 +3045,7 @@ export function ExpenseCardView({
           ? saveMerchantSelection
           : undefined
       }
-      selectionLocked={
-        ordinaryMerchantSelection && (merchantMode === "all" || selectionSaving)
-      }
+      selectionLocked={ordinaryMerchantSelection && selectionSaving}
       // A pointer is useful only where this card has a focusable question.
       ownerCardId={visible.length === 0 ? undefined : card.id}
     />
@@ -3086,9 +3132,9 @@ export function ExpenseCardView({
               it incorrectly.
             </AlertDescription>
           </Alert>
-        ) : exclusionOnlyCopy(card) !== null ? (
+        ) : exclusionOnlyCopy(card, showQuestionBelowHint) !== null ? (
           <p className="text-sm text-muted-foreground">
-            {exclusionOnlyCopy(card)}
+            {exclusionOnlyCopy(card, showQuestionBelowHint)}
           </p>
         ) : null}
         <div
@@ -3110,7 +3156,7 @@ export function ExpenseCardView({
                   </FieldLabel>
                   <Select
                     value={selectedCategory}
-                    items={REVIEW_COST_GROUPS.map((category) => ({
+                    items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                       value: category.id,
                       label: category.label,
                     }))}
@@ -3119,7 +3165,7 @@ export function ExpenseCardView({
                       const category = raw as ReviewCostGroupId;
                       setSelectedCategory(category);
                       if (card.stayAwayExcluded) return;
-                      if (category === cardReviewGroup) return;
+                      if (category === displayReviewGroup) return;
                       const saved = confirmField.answer;
                       const local = values.get(confirmField.id);
                       if (
@@ -3236,14 +3282,14 @@ export function ExpenseCardView({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {REVIEW_COST_GROUPS.map((category) => (
+                      {REVIEW_CATEGORY_OPTIONS.map((category) => (
                         <SelectItem key={category.id} value={category.id}>
                           {category.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  {selectedCategory !== cardReviewGroup &&
+                  {selectedCategory !== displayReviewGroup &&
                   (confirmField.answer === null ||
                     (card.presentationCategory === "phone" &&
                       fixedWorkCategory(
@@ -3256,7 +3302,7 @@ export function ExpenseCardView({
                     </p>
                   ) : null}
                   {card.stayAwayExcluded &&
-                  selectedCategory !== cardReviewGroup &&
+                  selectedCategory !== displayReviewGroup &&
                   confirmField.questionId ? (
                     <Button
                       type="button"
@@ -3282,7 +3328,7 @@ export function ExpenseCardView({
                     >
                       Move to{" "}
                       {
-                        REVIEW_COST_GROUPS.find(
+                        REVIEW_CATEGORY_OPTIONS.find(
                           (group) => group.id === selectedCategory,
                         )?.label
                       }
@@ -3303,7 +3349,7 @@ export function ExpenseCardView({
               merchantName={merchantName}
               id={card.id}
             />
-            <CollapsibleContent className="border-border border-t">
+            <CollapsibleContent className="border-border border-t pt-4">
               <div className="flex flex-col gap-4">{paymentDetails}</div>
             </CollapsibleContent>
           </>
@@ -3349,7 +3395,7 @@ export function ExpenseCardView({
                       </FieldLabel>
                       <Select
                         value={chosenCategory ?? "van"}
-                        items={REVIEW_COST_GROUPS.map((category) => ({
+                        items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                           value: category.id,
                           label: category.label,
                         }))}
@@ -3388,7 +3434,7 @@ export function ExpenseCardView({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {REVIEW_COST_GROUPS.map((category) => (
+                          {REVIEW_CATEGORY_OPTIONS.map((category) => (
                             <SelectItem key={category.id} value={category.id}>
                               {category.label}
                             </SelectItem>
@@ -3416,7 +3462,7 @@ export function ExpenseCardView({
                         >
                           Move {group.exampleDescription} to{" "}
                           {
-                            REVIEW_COST_GROUPS.find(
+                            REVIEW_CATEGORY_OPTIONS.find(
                               (category) => category.id === chosenCategory,
                             )?.label
                           }

@@ -35,6 +35,47 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("uses the table header checkbox to select and clear every editable payment", async () => {
+    const onSelectionChange = vi.fn(async () => true);
+    const rows = [
+      row({ lineKey: "a", category: null }),
+      row({ lineKey: "b", category: null, description: "Second payment" }),
+    ];
+    const { rerender } = render(
+      <PaymentSelection
+        rows={rows}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        selectedLineKeys={new Set(["a"])}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+
+    const header = within(
+      screen.getByRole("columnheader", { name: "Select payment" }),
+    ).getByRole("checkbox", { name: "Select all payments" });
+    expect(header.getAttribute("aria-checked")).toBe("mixed");
+    expect(header.querySelector(".lucide-minus")).toBeTruthy();
+    fireEvent.click(header);
+    await waitFor(() =>
+      expect(onSelectionChange).toHaveBeenCalledWith(["a", "b"]),
+    );
+
+    rerender(
+      <PaymentSelection
+        rows={rows}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        selectedLineKeys={new Set(["a", "b"])}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Deselect all payments" }),
+    );
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith([]));
+    expect(screen.queryByRole("button", { name: "Tick all" })).toBeNull();
+  });
   it("uses the one van share for a selected line even if its old line share was 100%", async () => {
     const onSave = vi.fn(async () => true);
     render(
@@ -103,9 +144,11 @@ describe("PaymentSelection private-use guidance", () => {
       />,
     );
 
-    expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Confirm these payments" }),
+    ).toBeNull();
     fireEvent.click(screen.getByLabelText(/Count Work payment/));
-    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledOnce());
     expect(onSave).toHaveBeenCalledWith([
       expect.objectContaining({
         lineKey: "a",
@@ -113,26 +156,72 @@ describe("PaymentSelection private-use guidance", () => {
       }),
       expect.objectContaining({ lineKey: "b", category: null }),
     ]);
-    expect(screen.queryByText("Nothing here is ticked yet.")).toBeNull();
   });
 
-  it("can confirm that an unanswered travel merchant has no work payments", async () => {
+  it("leaves an untouched van merchant unticked without a confirmation button", () => {
+    const onConfirm = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[row({ category: null, source: "suggested" })]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered={false}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/payments ticked|Nothing here is ticked/),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Confirm these payments|Yes, that is right/,
+      }),
+    ).toBeNull();
+  });
+
+  it("accepts a van merchant automatically when its first payment is ticked", async () => {
     const onConfirm = vi.fn(async () => true);
     const onSave = vi.fn(async () => true);
     render(
       <PaymentSelection
-        rows={[row({ category: null, source: "suggested" })]}
-        category="travel_and_subsistence"
+        rows={[
+          row({ lineKey: "a", category: null, source: "suggested" }),
+          row({ lineKey: "b", category: null, source: "suggested" }),
+        ]}
+        category="motor_and_fuel"
         ownership={{ kind: "token", token: "tok" }}
         confirmationAnswered={false}
         onConfirm={onConfirm}
         onSave={onSave}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Yes, that is right" }));
-    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getAllByLabelText(/Count Work payment/)[0]);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledOnce());
     expect(onSave).toHaveBeenCalledWith([
-      expect.objectContaining({ category: null }),
+      expect.objectContaining({ lineKey: "a", category: "motor_and_fuel" }),
+      expect.objectContaining({ lineKey: "b", category: null }),
+    ]);
+  });
+
+  it("saves a zero claim without another merchant answer when the last van payment is unticked", async () => {
+    const onConfirm = vi.fn(async () => true);
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[row({ category: "motor_and_fuel" })]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        confirmationAnswered
+        onConfirm={onConfirm}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({ lineKey: "a", category: null }),
     ]);
   });
 
@@ -252,7 +341,7 @@ describe("PaymentSelection private-use guidance", () => {
     expect(screen.queryByText(/Private use is taken off/)).toBeNull();
   });
 
-  it("keeps the finance cue, bulk controls, and statement opener together", () => {
+  it("keeps the finance cue, header selection, and statement opener together", () => {
     render(
       <StatementOpenerProvider
         ownership={{ kind: "token", token: "tok" }}
@@ -274,8 +363,9 @@ describe("PaymentSelection private-use guidance", () => {
     );
 
     expect(screen.getByText("Finance")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Tick all" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Untick all" })).toBeTruthy();
+    expect(
+      screen.getByRole("checkbox", { name: "Deselect all payments" }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Statement" })).toBeTruthy();
     expect(
       screen

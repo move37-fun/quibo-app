@@ -14,8 +14,9 @@
  * `ExpenseFormPage` here, but did NOT remove `QuestionRunner`/`LiveQuestionsFlow`
  * — `ChangeAnswerPanel` below still uses its `SingleQuestion` renderer for
  * back-editing on the all-answered branch, AND `LiveQuestionsFlow` itself is
- * STILL RENDERED, below `ExpenseFormPage`, for the REMAINDER: every outstanding
- * `Question` no `CardField` can answer. `buildExpenseForm`'s cards cover every
+ * STILL RENDERED for the REMAINDER: every outstanding `Question` no
+ * `CardField` can answer. Van follow-ups now render inside Van costs; other
+ * questions render below `ExpenseFormPage`. Its cards cover every
  * per-merchant and per-vehicle question the fields library actually builds
  * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
  * vehicle_finance_type, "Anything else?"'s three fields), but a good deal more
@@ -55,7 +56,6 @@ import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
-import { VanSetup } from "@/components/upload/VanSetup";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
@@ -494,14 +494,6 @@ export default async function QuestionsPage({
     const correctionForm = (nextStepHref?: string) =>
       alreadyAuthorized ? null : (
         <div id="expense-review">
-          <VanSetup
-            ownership={sessionOwnership}
-            van={vanSetup.van}
-            decided={vanSetup.decided}
-            privateUsePercent={vanSetup.privateUsePercent}
-            details={vanSetup.details}
-            taxYear={selectedCase.taxYear}
-          />
           <CisFiguresSummary draft={cisDraft} />
           {loaded.kind === "ready" ? (
             <StatementCoverage
@@ -517,6 +509,7 @@ export default async function QuestionsPage({
             applied={applied}
             ledgerRows={ledgerRows}
             presentation="review"
+            vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
             nextStepHref={nextStepHref}
             manualVanEligible={canAddVanCost}
             runnerQuestionCount={surface.questions.length}
@@ -690,12 +683,9 @@ export default async function QuestionsPage({
     );
   }
 
-  // THE REMAINDER — every outstanding old-style Question no card field on
-  // this form can answer (see the module doc above for the full list). Asked
-  // through the OLD runner, on the SAME page, below the cards, rather than
-  // stranding the customer: every brand-new lead has turnover_declared etc.
-  // outstanding, and any lead with a vehicle has at least motor_method.
-  const { runnerQuestions } = surface;
+  // Only the non-van remainder stays below the cards. The same runner saves
+  // van follow-ups inside Van costs through ExpenseFormPage.
+  const runnerQuestions = surface.remainingRunnerQuestions;
 
   return (
     <main className={PAGE_SHELL}>
@@ -736,14 +726,6 @@ export default async function QuestionsPage({
         sourceBatches={sourceBatches}
         fileFamilies={sourceFileFamilies}
       >
-        <VanSetup
-          ownership={sessionOwnership}
-          van={vanSetup.van}
-          decided={vanSetup.decided}
-          privateUsePercent={vanSetup.privateUsePercent}
-          details={vanSetup.details}
-          taxYear={selectedCase.taxYear}
-        />
         <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
           <StatementCoverage
@@ -759,6 +741,8 @@ export default async function QuestionsPage({
           applied={applied}
           ledgerRows={ledgerRows}
           presentation="review"
+          vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+          vanQuestions={surface.vanRunnerQuestions}
           manualVanEligible={canAddVanCost}
           runnerQuestionCount={surface.questions.length}
           vanPurchasePence={vanPurchasePence}

@@ -78,6 +78,7 @@ import {
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
+import { cn } from "@/lib/utils";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { CurrencyInput } from "./CurrencyInput";
 import { GroupLines } from "./GroupLines";
@@ -86,6 +87,8 @@ import { StayAwayQuestion } from "./StayAwayQuestion";
 export interface QuestionRunnerProps {
   /** The OUTSTANDING set — already-answered questions must not appear here. */
   questions: readonly Question[];
+  /** Flatten the runner's cards when its questions live inside a category. */
+  embedded?: boolean;
   /**
    * Called once per answer produced. Never batched into a single call for a
    * screen.
@@ -214,7 +217,11 @@ function buildSteps(questions: readonly Question[]): Step[] {
   return steps;
 }
 
-export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
+export function QuestionRunner({
+  questions,
+  onAnswer,
+  embedded = false,
+}: QuestionRunnerProps) {
   const steps = useMemo(() => buildSteps(questions), [questions]);
   const [index, setIndex] = useState(0);
   const advance = () => setIndex((i) => i + 1);
@@ -379,9 +386,11 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
         className="space-y-3"
         aria-label={`${step.vehicle.label} questions`}
       >
-        <p className="text-muted-foreground text-sm">
-          Tell us everything about this vehicle in one place.
-        </p>
+        {embedded ? null : (
+          <p className="text-muted-foreground text-sm">
+            Tell us everything about this vehicle in one place.
+          </p>
+        )}
         {step.questions.map((question) => (
           <SingleQuestion
             key={question.id}
@@ -463,8 +472,14 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     : 0;
 
   return (
-    <div className="flex flex-col gap-3">
-      {totalSteps > 0 ? (
+    <div
+      className={cn(
+        "flex flex-col gap-3",
+        embedded &&
+          "[&_[data-slot=card]]:overflow-visible [&_[data-slot=card]]:rounded-none [&_[data-slot=card]]:bg-transparent [&_[data-slot=card]]:py-0 [&_[data-slot=card]]:ring-0 [&_[data-slot=card-header]]:px-0 [&_[data-slot=card-content]]:px-0 [&_[data-slot=card-footer]]:rounded-none [&_[data-slot=card-footer]]:border-0 [&_[data-slot=card-footer]]:bg-transparent [&_[data-slot=card-footer]]:px-0",
+      )}
+    >
+      {!embedded && totalSteps > 0 ? (
         <div className="flex items-center justify-between gap-3 text-sm font-medium">
           <span>
             {currentPosition} of {totalSteps}
@@ -2462,6 +2477,7 @@ export interface LiveQuestionsFlowProps {
    * `router.refresh()` and this prop arrives re-derived.
    */
   initialQuestions: readonly Question[];
+  embedded?: boolean;
 }
 
 /**
@@ -2489,6 +2505,7 @@ export interface LiveQuestionsFlowProps {
 export function LiveQuestionsFlow({
   ownership,
   initialQuestions,
+  embedded = false,
 }: LiveQuestionsFlowProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -2525,7 +2542,11 @@ export function LiveQuestionsFlow({
           {error}
         </p>
       )}
-      <QuestionRunner questions={initialQuestions} onAnswer={handleAnswer} />
+      <QuestionRunner
+        questions={initialQuestions}
+        onAnswer={handleAnswer}
+        embedded={embedded}
+      />
     </div>
   );
 }

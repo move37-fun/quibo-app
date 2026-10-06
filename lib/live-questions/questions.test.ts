@@ -98,6 +98,65 @@ function ask(
 const actuals = "actuals" as const;
 
 describe("buildQuestions", () => {
+  it.each([
+    "materials",
+    "tools_and_equipment",
+    "protective_clothing",
+    "professional_fees",
+    "other",
+  ] as const)(
+    "keeps a %s merchant outstanding while Some work has no selected payments",
+    (category) => {
+      const expense = proposal("merchant", {
+        kind: "proposed",
+        category,
+        confidence: "high",
+        reason: "Work expense.",
+      });
+      const pending: Answer = {
+        questionId: "confirm_batch:merchant",
+        kind: "confirm_batch",
+        accepted: true,
+        category,
+        selectedLineKeys: [],
+      };
+      expect(
+        buildCurrentQuestions([expense], [pending]).some(
+          (question) => question.id === pending.questionId,
+        ),
+      ).toBe(true);
+      expect(
+        buildCurrentQuestions(
+          [expense],
+          [{ ...pending, selectedLineKeys: ["selected-payment"] }],
+        ).some((question) => question.id === pending.questionId),
+      ).toBe(false);
+      expect(
+        buildCurrentQuestions(
+          [expense],
+          [{ ...pending, accepted: false }],
+        ).some((question) => question.id === pending.questionId),
+      ).toBe(false);
+    },
+  );
+
+  it("treats unticked payments for a saved single van as a zero claim", () => {
+    const answers = [
+      rosterAnswer(VAN),
+      methodAnswer(VAN, "actuals"),
+      privateUseAnswer(VAN, 30),
+    ];
+    const questions = buildCurrentQuestions([motor], answers);
+    expect(
+      questions.some((question) => question.id === "confirm_batch:shell"),
+    ).toBe(false);
+    expect(
+      buildQuestions([motor], answers).some(
+        (question) => question.id === "confirm_batch:shell",
+      ),
+    ).toBe(true);
+  });
+
   it("asks whether the customer stays away before asking about travel spending", () => {
     const travel = proposal("hotel", {
       kind: "proposed",

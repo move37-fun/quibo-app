@@ -159,7 +159,7 @@ export function PaymentSelection({
         ))
       )
         throw new Error("save_failed");
-      await confirmSelection();
+      if (checked) await confirmSelection();
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -239,7 +239,7 @@ export function PaymentSelection({
         ))
       )
         throw new Error("save_failed");
-      await confirmSelection();
+      if (checked) await confirmSelection();
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
@@ -256,19 +256,15 @@ export function PaymentSelection({
     }
   }
 
-  const correctable = rows.filter((r) => r.notEditableReason === null);
-  const selectedCount = rows.filter(
+  const correctable = rows.filter(
+    (r) => onSelectionChange || r.notEditableReason === null,
+  );
+  const selectedCorrectableCount = correctable.filter(
     (row) =>
       selectedLineKeys?.has(row.lineKey) ??
       overrides.get(row.lineKey) ??
       selected(row, category, financeProvider),
   ).length;
-  const needsConfirmation =
-    !onSelectionChange &&
-    onConfirm !== undefined &&
-    !confirmationAnswered &&
-    !confirmedLocally;
-
   return (
     <div className="mt-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -277,60 +273,26 @@ export function PaymentSelection({
             {PAYMENT_SELECTION_INSTRUCTION}
           </p>
         ) : null}
-        {correctable.length > 1 ? (
-          <div className="flex shrink-0 gap-2">
-            <Button
-              type="button"
-              variant="subtle-link"
-              size="xs"
-              onClick={() => void setAll(true)}
-            >
-              Tick all
-            </Button>
-            <Button
-              type="button"
-              variant="subtle-link"
-              size="xs"
-              onClick={() => void setAll(false)}
-            >
-              Untick all
-            </Button>
-          </div>
-        ) : null}
       </div>
       {error ? (
         <p role="alert" className="text-destructive text-sm">
           {error}
         </p>
       ) : null}
-      {needsConfirmation ? (
-        <div className="bg-muted/50 flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-3">
-          <div className="text-sm">
-            <p className="font-semibold">
-              {selectedCount === 0
-                ? "Nothing here is ticked yet."
-                : `${selectedCount} payment${selectedCount === 1 ? "" : "s"} ticked.`}
-            </p>
-            <p className="text-muted-foreground">
-              Tick anything that really was for work, then confirm.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            disabled={confirming || saving.size > 0}
-            onClick={() =>
-              void (selectedCount === 0 ? setAll(false) : confirmSelection())
-            }
-          >
-            {selectedCount === 0
-              ? "Yes, that is right"
-              : "Confirm these payments"}
-          </Button>
-        </div>
-      ) : null}
       <ExpenseTable
         caption={`Payments from ${merchantName ?? "this merchant"}`}
+        selectAll={
+          correctable.length > 0
+            ? {
+                checked: selectedCorrectableCount === correctable.length,
+                indeterminate:
+                  selectedCorrectableCount > 0 &&
+                  selectedCorrectableCount < correctable.length,
+                disabled: confirming || saving.size > 0,
+                onCheckedChange: (checked) => void setAll(checked),
+              }
+            : undefined
+        }
       >
         {rows.map((row) => (
           <PaymentRow
@@ -347,7 +309,8 @@ export function PaymentSelection({
             disabled={
               (onSelectionChange === undefined &&
                 row.notEditableReason !== null) ||
-              saving.has(row.lineKey)
+              confirming ||
+              saving.size > 0
             }
             onToggle={(checked) => void toggle(row, checked)}
           />

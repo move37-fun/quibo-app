@@ -87,6 +87,17 @@ describe("exclusionReasonFor", () => {
     );
   });
 
+  it("keeps an empty Some work selection editable", () => {
+    const pending: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+      selectedLineKeys: [],
+    };
+    expect(exclusionReasonFor(proposed, pending, false, true)).toBeNull();
+  });
+
   it("reads an unanswered proposal applyAnswers already excluded (a mileage lock, before any answer) as claimed_elsewhere", () => {
     expect(exclusionReasonFor(proposed, undefined, false, true)).toBe(
       "claimed_elsewhere",

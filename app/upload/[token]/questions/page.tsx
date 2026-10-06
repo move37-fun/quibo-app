@@ -58,7 +58,6 @@ import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { VanSetup } from "@/components/upload/VanSetup";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -323,7 +322,7 @@ export default async function TokenQuestionsPage({
       (cisDraft?.status === "ready" && cisDraft.confirmed));
   const stations = stationsFor(formReady);
   const visibleRunnerQuestions =
-    surface?.runnerQuestions.filter(
+    surface?.remainingRunnerQuestions.filter(
       (question) =>
         !cisReviewOwnsFigures ||
         (question.kind !== "turnover_declared" &&
@@ -524,16 +523,6 @@ export default async function TokenQuestionsPage({
               }
               fileFamilies={loaded.kind === "ready" ? loaded.fileFamilies : []}
             >
-              {vanSetup ? (
-                <VanSetup
-                  ownership={ownership}
-                  van={vanSetup.van}
-                  decided={vanSetup.decided}
-                  privateUsePercent={vanSetup.privateUsePercent}
-                  details={vanSetup.details}
-                  taxYear={taxYear}
-                />
-              ) : null}
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
                   totals it qualifies, and excludes the always-open card by id
@@ -561,6 +550,8 @@ export default async function TokenQuestionsPage({
                   applied={applied ?? undefined}
                   ledgerRows={ledgerRows}
                   presentation="review"
+                  vanSetup={vanSetup ? { ...vanSetup, taxYear } : undefined}
+                  vanQuestions={surface.vanRunnerQuestions}
                   nextStepHref={
                     formReady &&
                     !staleManualVanCost &&

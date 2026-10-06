@@ -142,6 +142,40 @@ function formWithScopes(input: {
 }
 
 describe("buildExpenseForm", () => {
+  it("reads an empty Some work selection as incomplete and keeps the Form step gated", () => {
+    const expense = proposalWithLines("screwfix", "materials", [
+      line("2025-08-12", "SCREWFIX", 4_200),
+      line("2025-08-13", "SCREWFIX", 3_000),
+    ]);
+    const answer: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+      selectedLineKeys: [],
+    };
+    const pending = buildExpenseForm({
+      proposals: [expense],
+      answers: [answer],
+      taxYear: TAX_YEAR,
+    });
+    const card = pending.cards.find((candidate) => candidate.id === "screwfix");
+    expect(
+      card?.fields.find((field) => field.id === "business_use")?.answer,
+    ).toEqual({ kind: "choice", value: "some" });
+    expect(card?.status).toBe("needs_answer");
+    expect(pending.draftTotalPence).toBe(0);
+
+    const selected = buildExpenseForm({
+      proposals: [expense],
+      answers: [{ ...answer, selectedLineKeys: ["selected-payment"] }],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      selected.cards.find((candidate) => candidate.id === "screwfix")?.status,
+    ).toBe("ready_for_draft");
+  });
+
   it("keeps the van card unanswered while the vehicle roster is missing, even if a merchant was confirmed", () => {
     const motor = proposal("shell", "motor_and_fuel", 18_600);
     const confirmed: Answer = {
@@ -224,6 +258,29 @@ describe("buildExpenseForm", () => {
     expect(card?.presentationCategory).toBe("subsistence");
     expect(card?.status).toBe("needs_answer");
     expect(card?.paymentSelectionConfirmed).toBe(false);
+  });
+  it("recognizes a saved positive van merchant answer without a payment confirmation flag", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        proposalWithLines("shell", "motor_and_fuel", [
+          line("2025-08-12", "SHELL", 4_200),
+        ]),
+      ],
+      answers: [
+        {
+          questionId: questionId("confirm_batch", "shell"),
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "van-1", label: "Van", kind: "van" }],
+      taxYear: "2025/26",
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.paymentSelectionConfirmedByMerchantKey?.shell).toBe(true);
   });
   it("always appends the optional Anything else? card, even with no spend", () => {
     const form = buildExpenseForm({
@@ -617,6 +674,7 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "ee");
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
+    expect(card?.questionBelow).toBe(true);
   });
 
   it("says nothing of the sort for a card that carries its own question", () => {
@@ -638,10 +696,9 @@ describe("buildExpenseForm", () => {
   // badges it `needs_answer` with an EMPTY outstanding set, and the old
   // `.some()` over that empty set returned false: the card was counted in
   // "N questions still to answer, they're in the list above" while carrying no
-  // control that could clear it AND no sentence saying where the question had
-  // gone. An empty outstanding set on a `needs_answer` card is the strongest
-  // case for the pointer, not the weakest.
-  it("says so when the card's own question is withheld by the motor-method gate", () => {
+  // control that could clear it. It still needs the routing flag, but cannot
+  // claim a specific question lives below the card.
+  it("holds a card behind the motor-method gate without pointing the user below", () => {
     const vehicleId = "11111111-2222-3333-4444-555555555555";
     const form = buildExpenseForm({
       proposals: [proposal("screwfix", "materials", 50_000)],
@@ -658,6 +715,7 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "screwfix");
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
+    expect(card?.questionBelow).toBe(false);
   });
 
   it("labels a van merchant's decision Van or Other", () => {
@@ -699,6 +757,35 @@ describe("buildExpenseForm", () => {
     );
     // Nothing about this card is asked below any more.
     expect(card?.askedBelow).toBe(false);
+  });
+
+  it("reads a declined phone merchant back as 0% even if an older share remains", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 50,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((candidate) => candidate.id === "vodafone");
+    expect(card?.status).toBe("excluded");
+    expect(form.draftTotalPence).toBe(0);
+    expect(
+      card?.fields.find((field) => field.id === "work_use_percent")?.answer,
+    ).toEqual({
+      kind: "work_use_percent",
+      percent: 0,
+    });
   });
 
   it("clears a phone card once its own two controls are answered", () => {

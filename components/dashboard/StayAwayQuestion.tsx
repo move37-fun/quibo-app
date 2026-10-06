@@ -8,9 +8,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 export function StayAwayQuestion({
   value,
   onSave,
+  embedded = false,
+  onChosenChange,
 }: {
   value: boolean | null;
   onSave: (value: boolean) => Promise<boolean>;
+  embedded?: boolean;
+  onChosenChange?: (value: boolean | null) => void;
 }) {
   const [chosen, setChosen] = useState<boolean | null>(value);
   const [saving, setSaving] = useState(false);
@@ -19,27 +23,28 @@ export function StayAwayQuestion({
 
   async function choose(next: boolean) {
     setChosen(next);
+    onChosenChange?.(next);
     setError(false);
     setSaving(true);
     try {
       if (!(await onSave(next))) {
         setError(true);
         setChosen(value);
+        onChosenChange?.(value);
       }
     } catch {
       setError(true);
       setChosen(value);
+      onChosenChange?.(value);
     } finally {
       setSaving(false);
     }
   }
 
-  return (
-    <Card data-slot="stay-away-question">
-      <CardHeader>
-        <CardTitle>Do you ever stay away for work?</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+  const content = (
+    <>
+      <p className="text-sm font-medium">Do you ever stay away for work?</p>
+      <div className="mt-3 space-y-3">
         <RadioGroup
           aria-label="Do you ever stay away for work?"
           value={chosen === null ? null : chosen ? "yes" : "no"}
@@ -65,7 +70,17 @@ export function StayAwayQuestion({
             We couldn't save that answer. Please try again.
           </p>
         ) : null}
-      </CardContent>
+      </div>
+    </>
+  );
+  return embedded ? (
+    <div data-slot="stay-away-question">{content}</div>
+  ) : (
+    <Card data-slot="stay-away-question">
+      <CardHeader>
+        <CardTitle>Travel, accommodation & food</CardTitle>
+      </CardHeader>
+      <CardContent>{content}</CardContent>
     </Card>
   );
 }

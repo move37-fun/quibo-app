@@ -188,6 +188,176 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("keeps van merchants behind the question inside the Van costs card", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+        vanSetup={{
+          van: null,
+          decided: false,
+          privateUsePercent: null,
+          details: null,
+          taxYear: "2025/26",
+        }}
+      />,
+    );
+    const category = document.getElementById("review-van");
+    expect(category).not.toBeNull();
+    if (!category) return;
+    const trigger = category.querySelector("[data-category-trigger]");
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(false);
+    await userEvent.click(trigger as HTMLElement);
+    expect(
+      within(category).getByText("Do you use a van for work?"),
+    ).toBeTruthy();
+    expect(
+      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+    ).toBeNull();
+    await userEvent.click(within(category).getByRole("radio", { name: "Yes" }));
+    expect(
+      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+    ).not.toBeNull();
+    await userEvent.click(within(category).getByRole("radio", { name: "No" }));
+    expect(
+      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+    ).toBeNull();
+  });
+
+  it("shows outstanding van follow-ups inside Van costs without a below-cards pointer", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+        vanSetup={{
+          van: SPECIMEN_VAN,
+          decided: true,
+          privateUsePercent: 20,
+          details: null,
+          taxYear: "2025/26",
+        }}
+        vanQuestions={[
+          {
+            id: "motor_method:specimen-van",
+            kind: "motor_method",
+            vehicle: SPECIMEN_VAN,
+            locked: null,
+          },
+        ]}
+      />,
+    );
+
+    const category = document.getElementById("review-van");
+    expect(category).not.toBeNull();
+    if (!category) return;
+    await userEvent.click(
+      category.querySelector("[data-category-trigger]") as HTMLElement,
+    );
+    expect(
+      within(category).getByText("More questions about your van"),
+    ).toBeTruthy();
+    expect(
+      within(category).getByText(/We claim your actual running costs/),
+    ).toBeTruthy();
+    expect(within(category).queryByText(FORM_COPY.askedBelow)).toBeNull();
+    await userEvent.click(
+      within(category).getByRole("button", { name: "Continue" }),
+    );
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      expect(
+        calls.some(([url, options]) => {
+          if (url !== "/api/dashboard/answers" || !options?.body) return false;
+          const body = JSON.parse(String(options.body)) as {
+            answer?: { kind?: string; method?: string };
+          };
+          return (
+            body.answer?.kind === "motor_method" &&
+            body.answer.method === "actuals"
+          );
+        }),
+      ).toBe(true);
+    });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("merges Travel and Food behind one stay-away question", async () => {
+    const stayAway = {
+      questionId: "stays_away",
+      kind: "stays_away" as const,
+      staysAway: true,
+    };
+    const reviewForm = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: [...specimenAnswers(), stayAway],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    expect(document.getElementById("review-food")).toBeNull();
+    const category = document.getElementById("review-travel_and_accommodation");
+    expect(category).not.toBeNull();
+    if (!category) return;
+    expect(
+      within(category).getByText("Travel, accommodation & food"),
+    ).toBeTruthy();
+    const trigger = category.querySelector("[data-category-trigger]");
+    expect(trigger?.hasAttribute("data-panel-open")).toBe(false);
+    await userEvent.click(trigger as HTMLElement);
+    expect(
+      within(category).getByText("Do you ever stay away for work?"),
+    ).toBeTruthy();
+    expect(
+      category.querySelector('[data-slot="merchant-review-header"]'),
+    ).not.toBeNull();
+    expect(
+      within(category).getByText(
+        "Tick only food expenses that happened while you stayed overnight.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows no Travel or Food merchants after a No answer", async () => {
+    const reviewForm = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: [
+        ...specimenAnswers(),
+        { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      ],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={reviewForm}
+        presentation="review"
+      />,
+    );
+    const category = document.getElementById("review-travel_and_accommodation");
+    expect(category).not.toBeNull();
+    if (!category) return;
+    await userEvent.click(
+      category.querySelector("[data-category-trigger]") as HTMLElement,
+    );
+    expect(
+      within(category)
+        .getByRole("radio", { name: "No" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      category.querySelector('[data-slot="merchant-review-header"]'),
+    ).toBeNull();
+  });
+
   it("shows tools and materials in separate reference groups on the one-page review", () => {
     const reviewForm = buildExpenseForm({
       proposals: twoMaterialsProposals(),
@@ -370,6 +540,58 @@ describe("ExpenseFormPage", () => {
     );
     expect(push).toHaveBeenCalledWith("/upload/tok/return");
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("blocks the Form step while Some work has no selected payments", async () => {
+    const proposal = asProposal({
+      group: {
+        merchantKey: "merchant-pending-some",
+        exampleDescription: "Builder Supply",
+        lines: [
+          {
+            date: "2025-08-12",
+            description: "Builder Supply materials",
+            moneyOutPence: 4_200,
+          },
+        ],
+        totalPence: 4_200,
+      },
+      outcome: {
+        kind: "proposed",
+        category: "materials",
+        confidence: "high",
+        reason: "Building materials.",
+      },
+    });
+    const pending = buildExpenseForm({
+      proposals: [proposal],
+      answers: [
+        {
+          questionId: "confirm_batch:merchant-pending-some",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+          selectedLineKeys: [],
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    expect(
+      pending.cards.find((card) => card.id === "merchant-pending-some")?.status,
+    ).toBe("needs_answer");
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={pending}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Confirm answers" });
+    expect(button).toHaveProperty("disabled", true);
+    await userEvent.click(button);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("includes an outright van purchase in the review total and names its source", () => {

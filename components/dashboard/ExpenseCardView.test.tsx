@@ -31,6 +31,7 @@ import {
 } from "@/lib/live-questions/types";
 import { chooseSelectOption, openSelect } from "@/test/select-option";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { StatementOpenerProvider } from "./StatementOpener";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -1104,6 +1105,25 @@ describe("ExpenseCardView", () => {
       />,
     );
     expect(screen.getByText(FORM_COPY.askedBelow)).toBeTruthy();
+  });
+
+  it("does not point every merchant below while a case-wide van answer is pending", () => {
+    const card = {
+      ...toolsCard(),
+      status: "needs_answer" as const,
+      askedBelow: true,
+      questionBelow: false,
+    };
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByText(FORM_COPY.askedBelow)).toBeNull();
   });
 
   // ── Task 15: highlight the cards that still need an answer ───────────────
@@ -2415,20 +2435,15 @@ function selectedPayment(
 }
 
 describe("linked amount after excluding a merchant payment", () => {
-  it("shows the phone percentage only for Some work and saves All work as a full share", async () => {
+  it("uses only a 0–100% phone share and saves zero as no claim", async () => {
     const card = phoneCard();
     const onSave = vi.fn();
     const onSavePair = vi.fn();
     render(
       <Harness card={card} onSave={onSave} onSavePair={onSavePair} compact />,
     );
-    const choice = screen.getByLabelText("Do you use this for work?");
     const shareLabel = "How much of each bill is for work?";
-    expect(screen.queryByLabelText(shareLabel)).toBeNull();
-
-    await userEvent.click(
-      within(choice).getByRole("radio", { name: "Some work" }),
-    );
+    expect(screen.queryByRole("radio")).toBeNull();
     const share = screen.getByLabelText(shareLabel);
     await userEvent.type(share, "50");
     fireEvent.blur(share);
@@ -2440,10 +2455,9 @@ describe("linked amount after excluding a merchant payment", () => {
       }),
     );
 
-    await userEvent.click(
-      within(choice).getByRole("radio", { name: "All work" }),
-    );
-    expect(screen.queryByLabelText(shareLabel)).toBeNull();
+    await userEvent.clear(share);
+    await userEvent.type(share, "100");
+    fireEvent.blur(share);
     expect(onSavePair).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "confirm_batch", accepted: true }),
       expect.objectContaining({
@@ -2452,19 +2466,13 @@ describe("linked amount after excluding a merchant payment", () => {
       }),
     );
 
-    await userEvent.click(
-      within(choice).getByRole("radio", { name: "Some work" }),
-    );
-    expect((screen.getByLabelText(shareLabel) as HTMLInputElement).value).toBe(
-      "50",
-    );
-    await userEvent.click(
-      within(choice).getByRole("radio", { name: "All personal" }),
-    );
-    expect(screen.queryByLabelText(shareLabel)).toBeNull();
+    await userEvent.clear(share);
+    await userEvent.type(share, "0");
+    fireEvent.blur(share);
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "confirm_batch", accepted: false }),
     );
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 
   it("hides the compact percentage after changing a saved partial merchant to All work", async () => {
@@ -2872,7 +2880,11 @@ describe("payment-by-payment merchant decisions", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /View 1 payment/ }),
     );
-    const payment = screen.getByRole("checkbox");
+    const payment = within(screen.getByRole("table"))
+      .getAllByRole("row")[1]
+      .querySelector('[role="checkbox"]');
+    expect(payment).toBeTruthy();
+    if (!payment) return;
     expect(payment.getAttribute("aria-checked")).toBe("false");
     await userEvent.click(payment);
     await waitFor(() =>
@@ -2889,7 +2901,7 @@ describe("payment-by-payment merchant decisions", () => {
 });
 
 describe("merchant category choices", () => {
-  it("offers every review cost group and stores Food separately from Travel", async () => {
+  it("offers one merged Travel, accommodation & food category", async () => {
     const form = buildExpenseForm({
       proposals: specimenProposals(),
       answers: [
@@ -2921,24 +2933,24 @@ describe("merchant category choices", () => {
       name: "Category for Travis Perkins",
     });
     openSelect(trigger);
-    expect(screen.getAllByRole("option")).toHaveLength(9);
+    expect(screen.getAllByRole("option")).toHaveLength(8);
     expect(screen.getByRole("option", { name: "Van costs" })).toBeTruthy();
     expect(
       screen.getByRole("option", { name: "Phone & internet" }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("option", { name: "Travel & accommodation" }),
-    ).toBeTruthy();
-    const food = screen.getByRole("option", { name: "Food" });
-    fireEvent.pointerDown(food);
-    fireEvent.pointerUp(food);
-    fireEvent.click(food);
+    const travelAndFood = screen.getByRole("option", {
+      name: "Travel, accommodation & food",
+    });
+    expect(screen.queryByRole("option", { name: "Food" })).toBeNull();
+    fireEvent.pointerDown(travelAndFood);
+    fireEvent.pointerUp(travelAndFood);
+    fireEvent.click(travelAndFood);
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: "confirm_batch",
           category: "travel_and_subsistence",
-          reviewGroup: "food",
+          reviewGroup: "travel_and_accommodation",
           paymentsConfirmed: false,
         }),
       ),
@@ -2958,10 +2970,12 @@ describe("merchant category choices", () => {
         compact
       />,
     );
+    expect(screen.queryByRole("radio")).toBeNull();
     chooseSelectOption(
       screen.getByRole("combobox", { name: "Category for Vodafone" }),
       "Materials",
     );
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
     await waitFor(() => expect(onSavePair).toHaveBeenCalledTimes(1));
     expect(onSavePair.mock.calls[0][0]).toEqual(
       expect.objectContaining({ category: "materials", accepted: true }),
@@ -2971,7 +2985,29 @@ describe("merchant category choices", () => {
     );
   });
 
-  it("keeps payment confirmation pending when switching Food to Travel", async () => {
+  it("lets a new phone merchant change category before giving a phone percentage", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={phoneCard()}
+        onSave={noop}
+        onSavePair={onSavePair}
+        compact
+      />,
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /Category for/ }),
+      "Materials",
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ category: "materials", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount" }),
+    );
+  });
+
+  it("shows a saved Food merchant under the merged category choice", () => {
     const form = buildExpenseForm({
       proposals: [
         asProposal({
@@ -3003,29 +3039,22 @@ describe("merchant category choices", () => {
     });
     const card = form.cards.find((candidate) => candidate.id === "corner shop");
     if (!card) throw new Error("missing Food card");
-    const onSave = vi.fn(async () => true);
     render(
       <ExpenseCardView
         card={card}
         values={seededValues(card)}
         onChange={noop}
-        onSave={onSave}
+        onSave={noop}
         onSavePair={noop}
         compact
       />,
     );
-    chooseSelectOption(
-      screen.getByRole("combobox", { name: "Category for Corner Shop" }),
-      "Travel & accommodation",
-    );
-    await waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          reviewGroup: "travel_and_accommodation",
-          paymentsConfirmed: false,
-        }),
-      ),
-    );
+    const trigger = screen.getByRole("combobox", {
+      name: "Category for Corner Shop",
+    });
+    expect(trigger.textContent).toContain("Travel, accommodation & food");
+    openSelect(trigger);
+    expect(screen.queryByRole("option", { name: "Food" })).toBeNull();
   });
 });
 
@@ -3400,11 +3429,13 @@ describe("ExpenseCardView payment disclosure", () => {
           date: "2025-04-21",
           description: "VODAFONE APR",
           moneyOutPence: 10_000,
+          sourceFileIndex: 0,
         },
         {
           date: "2025-05-21",
           description: "VODAFONE MAY",
           moneyOutPence: 10_000,
+          sourceFileIndex: 1,
         },
       ],
       totalPence: 20_000,
@@ -3448,20 +3479,26 @@ describe("ExpenseCardView payment disclosure", () => {
     );
     const onSaveDispositions = vi.fn(async () => true);
     render(
-      <Collapsible>
-        <ExpenseCardView
-          card={card}
-          values={seededValues(card)}
-          onChange={noop}
-          onSave={noop}
-          onSavePair={noop}
-          ledgerRows={rows}
-          onSaveDispositions={onSaveDispositions}
-          ownership={{ kind: "session", leadId: "lead-1" }}
-          compact
-          paymentSelection
-        />
-      </Collapsible>,
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+        fileNames={["phone-apr.pdf", "phone-may.pdf"]}
+      >
+        <Collapsible>
+          <ExpenseCardView
+            card={card}
+            values={seededValues(card)}
+            onChange={noop}
+            onSave={noop}
+            onSavePair={noop}
+            ledgerRows={rows}
+            onSaveDispositions={onSaveDispositions}
+            ownership={{ kind: "session", leadId: "lead-1" }}
+            compact
+            paymentSelection
+          />
+        </Collapsible>
+      </StatementOpenerProvider>,
     );
 
     fireEvent.click(
@@ -3469,6 +3506,27 @@ describe("ExpenseCardView payment disclosure", () => {
     );
     const table = screen.getByRole("table");
     expect(within(table).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(
+      within(table).getByRole("button", { name: "Open phone-apr.pdf" }),
+    ).toBeTruthy();
+    expect(
+      within(table).getByRole("button", { name: "Open phone-may.pdf" }),
+    ).toBeTruthy();
+    expect(within(table).queryByText("No source")).toBeNull();
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent?.trim()),
+    ).toEqual(["Date", "As printed on your statement", "Source", "Amount"]);
+    expect(
+      within(table).queryByRole("columnheader", { name: "Select payment" }),
+    ).toBeNull();
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .every((row) => within(row).getAllByRole("cell").length === 4),
+    ).toBe(true);
     expect(within(table).queryByRole("combobox")).toBeNull();
     expect(onSaveDispositions).not.toHaveBeenCalled();
   });
@@ -3496,13 +3554,20 @@ describe("ExpenseCardView payment disclosure", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Some work" }));
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ accepted: false, selectedLineKeys: [] }),
+        expect.objectContaining({ accepted: true, selectedLineKeys: [] }),
       ),
     );
+    expect(
+      screen
+        .getByRole("radio", { name: "Some work" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     const table = screen.getByRole("table", {
       name: "Payments from Screwfix 402",
     });
-    fireEvent.click(within(table).getAllByRole("checkbox")[0]);
+    fireEvent.click(
+      within(within(table).getAllByRole("row")[1]).getByRole("checkbox"),
+    );
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -3511,6 +3576,165 @@ describe("ExpenseCardView payment disclosure", () => {
         }),
       ),
     );
+  });
+
+  it("keeps the Workwear header checkbox visible in All work and Some work", async () => {
+    const group = {
+      merchantKey: "arco",
+      exampleDescription: "ARCO",
+      lines: [
+        { date: "2025-08-12", description: "ARCO BOOTS", moneyOutPence: 4_200 },
+        {
+          date: "2025-08-13",
+          description: "ARCO GLOVES",
+          moneyOutPence: 3_000,
+        },
+      ],
+      totalPence: 7_200,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "protective_clothing",
+        confidence: "high",
+        reason: "Workwear.",
+      },
+    });
+    const card = buildExpenseForm({
+      proposals: [proposal],
+      answers: [
+        {
+          questionId: "confirm_batch:arco",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: "2025/26",
+    }).cards.find((candidate) => candidate.id === "arco");
+    if (!card) throw new Error("fixture missing Workwear card");
+    const rows = buildLedger(
+      [group],
+      new Map([[group.merchantKey, proposal]]),
+      new Map(),
+      {
+        lineEditableMerchantKeys: new Set([group.merchantKey]),
+        groupWorkShareByMerchantKey: new Map(),
+      },
+    );
+    const onSave = vi.fn(async (_draft: AnswerDraft) => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const table = screen.getByRole("table", { name: "Payments from ARCO" });
+    expect(
+      within(table).getByRole("checkbox", { name: "Deselect all payments" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accepted: true,
+          selectedLineKeys: [
+            rows.find((row) => row.description === "ARCO GLOVES")?.lineKey,
+          ],
+        }),
+      ),
+    );
+    expect(
+      within(table).getByRole("checkbox", { name: "Select all payments" }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: "Select all payments" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: "Deselect all payments" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All personal" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: false,
+      selectedLineKeys: [],
+    });
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "Some work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO GLOVES/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: true,
+      selectedLineKeys: expect.arrayContaining(rows.map((row) => row.lineKey)),
+    });
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "Some work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO GLOVES/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All personal" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: false,
+      selectedLineKeys: [],
+    });
   });
 
   it("opens an EDITABLE ledger, not a read-only list", () => {

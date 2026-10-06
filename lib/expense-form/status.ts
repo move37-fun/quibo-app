@@ -173,6 +173,18 @@ export function cardStatusFor(input: StatusInput): StatusResult {
     };
   }
 
+  // The one-van payment table starts entirely unticked. Once the vehicle
+  // questions are answered there is no merchant question to confirm a zero;
+  // leave the card visible as excluded until a payment is selected.
+  if (input.ownsVehicleRoster && input.merchantKeys.length > 0) {
+    return {
+      status: "excluded",
+      claimablePence: null,
+      possiblePence: null,
+      outstandingQuestionIds: [],
+    };
+  }
+
   // Nothing asked, nothing claimed, nothing excluded, nothing under review. The
   // group reached the form but produced no question — treat it as still needing
   // an answer rather than silently dropping it, since a card that vanishes is

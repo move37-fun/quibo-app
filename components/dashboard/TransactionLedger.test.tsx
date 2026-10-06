@@ -68,6 +68,9 @@ describe("TransactionLedger", () => {
     );
     const table = screen.getByRole("table", { name: "Payments from Screwfix" });
     expect(within(table).getAllByRole("columnheader")).toHaveLength(5);
+    expect(
+      within(table).queryByRole("checkbox", { name: /all payments/i }),
+    ).toBeNull();
     const cells = within(table).getAllByRole("cell");
     expect(cells).toHaveLength(5);
     expect(within(cells[4]).getByText("£48.20")).toBeTruthy();

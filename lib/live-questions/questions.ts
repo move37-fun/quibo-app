@@ -28,6 +28,7 @@ import {
 } from "@/config/expense-categories";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import { excludablePaymentCategory } from "@/lib/expense-form/payment-selection";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
@@ -477,10 +478,28 @@ export function buildQuestions(
         ? dispositionFor(group.merchantKey)
         : null;
 
+    // For the one-van journey, answering Yes to using a van leaves each
+    // untouched payment at zero by default. A tick still requires a
+    // saved merchant answer before it can reach the claim. Keep older
+    // multi-vehicle cases on their existing confirmation path.
+    if (
+      oneVan &&
+      category === "motor_and_fuel" &&
+      !answer &&
+      !dispositionKeys(group.lines).some((key) =>
+        Boolean(dispositions.get(key)?.category),
+      )
+    )
+      continue;
+
     if (
       !answered.has(id) ||
       ((answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
-        answer.paymentsConfirmed === false)
+        (answer.paymentsConfirmed === false ||
+          (answer.accepted &&
+            answer.selectedLineKeys?.length === 0 &&
+            category !== null &&
+            excludablePaymentCategory(category))))
     ) {
       questions.push({
         id,

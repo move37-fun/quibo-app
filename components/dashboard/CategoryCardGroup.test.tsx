@@ -613,7 +613,12 @@ describe("CategoryCardGroup", () => {
       />,
     );
 
-    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "All work" })).toBeNull();
+    expect(
+      screen.getByRole("spinbutton", {
+        name: "How much of each bill is for work?",
+      }),
+    ).toBeTruthy();
     expect(screen.getByRole("combobox", { name: /Category for/ })).toBeTruthy();
     expect(
       screen.queryByText(
@@ -1206,6 +1211,45 @@ describe("CategoryCardGroup", () => {
     );
   });
 
+  it("separates van setup from merchants without an inner Vehicle costs card", () => {
+    const van = multiMerchantVehicleCard();
+    const { container } = render(
+      <CategoryCardGroup
+        title="Van costs"
+        cards={[van]}
+        reviewGroupId="van"
+        gate={<button type="button">Save</button>}
+        valuesFor={() => new Map<string, CardAnswerValue>()}
+        onChange={() => {}}
+        onSave={() => {}}
+        onSavePair={() => {}}
+        ownership={OWNERSHIP}
+      />,
+    );
+
+    const category = container.querySelector('[data-slot="category-group"]');
+    const divider = category?.querySelector('[data-slot="separator"]');
+    const save = screen.getByRole("button", { name: "Save" });
+    const firstMerchant = category?.querySelector(
+      '[data-slot="vehicle-merchant-section"]',
+    );
+    expect(divider).toBeTruthy();
+    expect(firstMerchant).toBeTruthy();
+    if (!(category instanceof HTMLElement) || !divider || !firstMerchant)
+      throw new Error("van setup divider or merchant list missing");
+    expect(
+      save.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      divider.compareDocumentPosition(firstMerchant) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(category).queryByText("Vehicle costs")).toBeNull();
+    expect(
+      category.querySelector('[data-slot="merchant-section"]')?.className,
+    ).not.toContain("border p-4");
+  });
+
   it("keeps merchant categories available when mileage already covers van running costs", () => {
     const mileage = multiMerchantVehicleCard([
       {
@@ -1310,23 +1354,28 @@ describe("CategoryCardGroup", () => {
         name: "Payments from SHELL",
       }),
     ).toBeTruthy();
-    expect(
-      within(shellSection).getByText(
-        "Tick only the individual payments that were for work.",
-      ),
-    ).toBeTruthy();
     expect(within(kwikFitSection).getByRole("table")).toBeTruthy();
     expect(within(dvlaSection).getByRole("table")).toBeTruthy();
     expect(
-      within(kwikFitSection).getByText(
+      screen.getAllByText(
         "Tick only the individual payments that were for work.",
       ),
-    ).toBeTruthy();
+    ).toHaveLength(1);
     expect(
-      within(dvlaSection).getByText(
+      screen
+        .getByText("Tick only the individual payments that were for work.")
+        .closest('[data-slot="alert"]')
+        ?.getAttribute("role"),
+    ).toBe("note");
+    expect(screen.queryByText(/payments ticked\./)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Confirm these payments" }),
+    ).toBeNull();
+    expect(
+      within(shellSection).queryByText(
         "Tick only the individual payments that were for work.",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     const shell = document.querySelector(
       '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
     ) as HTMLElement;
@@ -1349,6 +1398,7 @@ describe("CategoryCardGroup", () => {
         accepted: true,
       }),
     );
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty("paymentsConfirmed");
   });
 
   it("lets a van merchant change category without changing another merchant", async () => {

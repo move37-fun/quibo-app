@@ -45,6 +45,17 @@ export interface ExcludedReviewGroup {
   cards: readonly ExpenseCard[];
 }
 
+export const TRAVEL_FOOD_LABEL = "Travel, accommodation & food";
+
+/** Merchant category choices mirror the visible Questions cards. */
+export const REVIEW_CATEGORY_OPTIONS = REVIEW_COST_GROUPS.filter(
+  (group) => group.id !== "food",
+).map((group) =>
+  group.id === "travel_and_accommodation"
+    ? { ...group, label: TRAVEL_FOOD_LABEL }
+    : group,
+);
+
 function excludedGroupIdForCard(
   card: ExpenseCard,
 ): ExcludedReviewGroup["id"] | null {
@@ -102,6 +113,30 @@ export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {
     ),
     manualCosts: form.manualCosts.filter((item) => item.group === group.id),
   })).filter((group) => group.cards.length > 0 || group.manualCosts.length > 0);
+}
+
+/** One visible card while retaining distinct Food and Travel merchant categories. */
+export function mergeTravelFoodGroups(
+  groups: readonly ReviewGroup[],
+): readonly ReviewGroup[] {
+  const travel = groups.find(
+    (group) => group.id === "travel_and_accommodation",
+  );
+  const food = groups.find((group) => group.id === "food");
+  if (!travel && !food) return groups;
+  const merged: ReviewGroup = {
+    id: "travel_and_accommodation",
+    title: TRAVEL_FOOD_LABEL,
+    cards: [...(travel?.cards ?? []), ...(food?.cards ?? [])],
+    manualCosts: [...(travel?.manualCosts ?? []), ...(food?.manualCosts ?? [])],
+  };
+  return travel
+    ? groups
+        .filter((group) => group.id !== "food")
+        .map((group) =>
+          group.id === "travel_and_accommodation" ? merged : group,
+        )
+    : groups.map((group) => (group.id === "food" ? merged : group));
 }
 
 /** AI-left-out merchants follow the reference's reason groups, not tax categories. */

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
   TableBody,
@@ -42,17 +43,49 @@ export function ExpenseTableFrame({
 export function ExpenseTable({
   caption,
   children,
+  selectAll,
+  showSelectionColumn = true,
 }: {
   caption: string;
   children: ReactNode;
+  showSelectionColumn?: boolean;
+  selectAll?: {
+    checked: boolean;
+    indeterminate: boolean;
+    disabled: boolean;
+    onCheckedChange: (checked: boolean) => void;
+  };
 }) {
   return (
-    <ExpenseTableFrame caption={caption}>
+    <ExpenseTableFrame
+      caption={caption}
+      tableClassName={showSelectionColumn ? undefined : "min-w-[32rem]"}
+    >
       <TableHeader className="bg-muted/60">
         <TableRow className="hover:bg-transparent">
-          <TableHead className="w-8 px-2 text-xs uppercase tracking-wide text-muted-foreground">
-            <span className="sr-only">Select payment</span>
-          </TableHead>
+          {showSelectionColumn ? (
+            <TableHead
+              aria-label="Select payment"
+              className="w-8 px-2 text-xs uppercase tracking-wide text-muted-foreground"
+            >
+              <span className="sr-only">Select payment</span>
+              {selectAll ? (
+                <Checkbox
+                  aria-label={
+                    selectAll.checked
+                      ? "Deselect all payments"
+                      : "Select all payments"
+                  }
+                  checked={selectAll.checked}
+                  indeterminate={selectAll.indeterminate}
+                  disabled={selectAll.disabled}
+                  onCheckedChange={(checked) =>
+                    selectAll.onCheckedChange(checked === true)
+                  }
+                />
+              ) : null}
+            </TableHead>
+          ) : null}
           <TableHead className="w-20 px-2 text-xs uppercase tracking-wide text-muted-foreground">
             Date
           </TableHead>
@@ -86,6 +119,7 @@ function displayDate(date: string): string {
 
 export function ExpenseTableRow({
   selection,
+  showSelectionColumn = true,
   date,
   description,
   descriptionDetail,
@@ -95,6 +129,7 @@ export function ExpenseTableRow({
   testId,
 }: {
   selection?: ReactNode;
+  showSelectionColumn?: boolean;
   date: string;
   description: ReactNode;
   descriptionDetail?: ReactNode;
@@ -109,7 +144,9 @@ export function ExpenseTableRow({
       data-testid={testId}
       className={cn(leftOut && "text-muted-foreground")}
     >
-      <TableCell className="px-2 py-2 align-top">{selection}</TableCell>
+      {showSelectionColumn ? (
+        <TableCell className="px-2 py-2 align-top">{selection}</TableCell>
+      ) : null}
       <TableCell className="px-2 py-2 align-top tabular-nums">
         {displayDate(date)}
       </TableCell>
