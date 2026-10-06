@@ -91,12 +91,19 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
           above the fold, and this page has already had that complaint: see the
           note on ParseProgressList's `familiesDefaultOpen={false}` mount. */}
       <Stepper orientation="horizontal">
+        {/* The final station anchors the right edge; preceding stations
+            divide the remaining width and carry the separators. */}
         <StepperNav className="gap-1.5">
           {stations.map((entry, index) => (
             <StepperItem
               key={entry.station}
               state={entry.state}
               current={entry.state === "current"}
+              className={
+                index === stations.length - 1
+                  ? "flex-none items-end text-right"
+                  : undefined
+              }
               data-station={entry.station}
             >
               <StationBody entry={entry} position={index + 1} />
