@@ -78,9 +78,6 @@ describe("mapExportRow", () => {
       campaign: "Quibo_UK_First20_Leads",
       product: "other",
       ref: "fb",
-      cisStatus: "yes",
-      incomeBand: "£20–35k",
-      alreadyFiled: "no",
     });
   });
 
@@ -103,24 +100,11 @@ describe("mapExportRow", () => {
     );
   });
 
-  it("passes the question answers through verbatim", () => {
-    // These strings are stored as-is (note the inconsistent underscore/en-dash forms
-    // the form itself produces); re-spelling them would fork the vocabulary.
-    const mapped = mapExportRow(
-      row({ "roughly_what_did_you_earn_under_cis?": "under_£20k" }),
-    );
-    expect(mapped.incomeBand).toBe("under_£20k");
-  });
-
-  it("turns blank answers into null rather than empty strings", () => {
-    const mapped = mapExportRow(
-      row({
-        "did_you_work_under_cis_last_tax_year?": "",
-        "roughly_what_did_you_earn_under_cis?": "   ",
-      }),
-    );
-    expect(mapped.cisStatus).toBeNull();
-    expect(mapped.incomeBand).toBeNull();
+  it("ignores retired form answers in older exports", () => {
+    const mapped = mapExportRow(row());
+    expect(mapped).not.toHaveProperty("cisStatus");
+    expect(mapped).not.toHaveProperty("alreadyFiled");
+    expect(mapped).not.toHaveProperty("incomeBand");
   });
 
   it("rejects a row missing a required field", () => {

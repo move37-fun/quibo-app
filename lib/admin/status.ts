@@ -28,10 +28,6 @@ export interface StatusStyle {
 }
 
 // Buckets of raw status strings that share styling. Compared case-insensitively.
-// Lead pipeline stages (lib/admin/lead-status.ts) are folded into these buckets so
-// the leads table and lead detail get meaningful badges for free. `new` is absent
-// deliberately — it falls through to the neutral outline default, which is exactly
-// right for "nothing has happened yet".
 const POSITIVE = new Set([
   "succeeded",
   "success",
@@ -43,9 +39,6 @@ const POSITIVE = new Set([
   "sent",
   "delivered",
   "read",
-  // Lead pipeline: the two outcomes worth celebrating.
-  "filed",
-  "refund_received",
 ]);
 const NEGATIVE = new Set([
   "failed",
@@ -67,16 +60,8 @@ const NEUTRAL_INFLIGHT = new Set([
   "queued",
   "sending",
   "in_progress",
-  // Lead pipeline: every mid-flight stage. They share styling and are told apart
-  // by their label — the single-hue constraint above rules out a colour per stage.
-  "contacted",
-  "docs_requested",
-  "docs_received",
-  "ready_to_file",
 ]);
-// `dead` (a lost lead) belongs here rather than in NEGATIVE: it is an outcome we
-// chose, not a failure — so Ban/secondary, not destructive.
-const CANCELED = new Set(["canceled", "cancelled", "void", "revoked", "dead"]);
+const CANCELED = new Set(["canceled", "cancelled", "void", "revoked"]);
 
 /** Title-case a snake/kebab/lower status for display ("requires_action" → "Requires Action"). */
 function titleCase(raw: string): string {

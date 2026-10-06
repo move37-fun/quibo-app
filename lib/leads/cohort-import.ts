@@ -6,7 +6,7 @@
  * The input is the CSV the Meta → Google Sheets connector produces, whose header is:
  *
  *   id, created_time, ad_id, ad_name, adset_id, adset_name, campaign_id, campaign_name,
- *   form_id, form_name, is_organic, platform, <three question columns>, email,
+ *   form_id, form_name, is_organic, platform, <form question columns>, email,
  *   full_name, phone_number, …ops workflow columns…
  *
  * Two things about that format matter and are handled here:
@@ -37,9 +37,6 @@ const COL = {
   email: "email",
   fullName: "full_name",
   phone: "phone_number",
-  cisStatus: "did_you_work_under_cis_last_tax_year?",
-  incomeBand: "roughly_what_did_you_earn_under_cis?",
-  alreadyFiled: "have_you_already_filed_that_year's_return?",
 } as const;
 
 /** A raw export row, as parsed from CSV (every value a string). */
@@ -77,10 +74,6 @@ export interface MappedLead {
   product: string;
   /** 'fb' | 'ig' — the placement, mirroring what `?ref=` does for web captures. */
   ref: string;
-  /** Follow-up metadata, passed through verbatim. Never used in the estimate. */
-  cisStatus: string | null;
-  incomeBand: string | null;
-  alreadyFiled: string | null;
 }
 
 /** Product value for imported cohorts — they never chose a trade. */
@@ -207,9 +200,6 @@ export function mapExportRow(row: ExportRow, rowNumber = 1): MappedLead {
     campaign: required(row, COL.campaignName, rowNumber),
     product: IMPORTED_PRODUCT,
     ref: required(row, COL.platform, rowNumber),
-    cisStatus: orNull(row[COL.cisStatus]),
-    incomeBand: orNull(row[COL.incomeBand]),
-    alreadyFiled: orNull(row[COL.alreadyFiled]),
   };
 }
 

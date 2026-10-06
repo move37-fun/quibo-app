@@ -83,14 +83,12 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     icon: Users,
     orderBy: "created_at",
     select:
-      "id, created_at, name, email, mobile, product, source, campaign, cis_status, income_band, consent, consent_method, status, assigned_to",
+      "id, created_at, name, email, mobile, product, source, campaign, consent, consent_method, assigned_to",
     rowHrefBase: "/admin/leads",
     profileLabels: { column: "assigned_to", as: "assigned_to_label" },
     columns: [
       { key: "created_at", label: "Captured", kind: "datetime" },
       { key: "name", label: "Name" },
-      // Workflow columns sit up front — this is the work queue, not an archive.
-      { key: "status", label: "Status", kind: "status" },
       { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
@@ -98,8 +96,6 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       // Which paid cohort a lead came from. `source` is fetched but not shown: for an
       // import it is just the channel, and for a web capture it restates the trade.
       { key: "campaign", label: "Campaign" },
-      { key: "cis_status", label: "CIS?" },
-      { key: "income_band", label: "Income band" },
       { key: "consent", label: "Consent", kind: "bool" },
       // The boolean alone can't be defended — this says where it came from.
       { key: "consent_method", label: "Consent via" },

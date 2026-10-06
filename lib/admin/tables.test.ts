@@ -60,6 +60,15 @@ describe("TABLE_VIEWS profileLabels", () => {
 });
 
 describe("TABLE_VIEWS", () => {
+  it("keeps removed lead fields out of the Leads query and columns", () => {
+    const leads = TABLE_VIEWS.leads;
+    const columns = leads.columns.map((column) => column.key);
+    for (const field of ["cis_status", "already_filed"]) {
+      expect(selected(leads.select)).not.toContain(field);
+      expect(columns).not.toContain(field);
+    }
+  });
+
   for (const [key, view] of Object.entries(TABLE_VIEWS)) {
     describe(key, () => {
       it("orders by a column it projects", () => {

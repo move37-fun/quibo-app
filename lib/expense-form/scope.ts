@@ -90,7 +90,7 @@ export function scopeStillCovers(
  * categorise them differently — the exact defect this whole change exists to fix.
  *
  * `lineKeys` ALSO HAS STORED CONSUMERS. Its output is already hashed into
- * `live_question_answers.scope_digest` rows in production. Changing it would not
+ * `question_submissions` scope digests. Changing it would not
  * fail a test; it would silently invalidate every stored scope and re-ask every
  * answered question, which reads as the staleness feature working.
  *

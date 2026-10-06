@@ -51,7 +51,7 @@ const REPLACEABLE: Replaceability = { replaceable: true };
  *    history and could be put on the other method. Adding a vehicle is a forward
  *    action, not an edit.
  *
- * Everything else is genuinely replaceable: `live_question_answers` is append-only
+ * Everything else is genuinely replaceable: `question_submissions` is append-only
  * and read latest-per-question, so a second answer supersedes the first with no
  * migration and nothing to clean up.
  */

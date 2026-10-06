@@ -137,6 +137,9 @@ function CaptureStep({
   taxYear,
   region,
   monthlyPay,
+  cisDeducted,
+  materials,
+  expenses,
   assetPurchases,
   assetDisposals,
   onBack,
@@ -162,6 +165,10 @@ function CaptureStep({
    * session with no submitted figures), which /api/leads treats as absent.
    */
   monthlyPay: string;
+  /** Optional advanced figures the customer entered; absent means not answered. */
+  cisDeducted?: number;
+  materials?: number;
+  expenses?: number;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
   assetDisposals?: number;
@@ -247,6 +254,9 @@ function CaptureStep({
           // estimate and upload links for a returning subbie. "" (no submitted
           // figures to restore from) is read there as absent, not as zero.
           monthlyPay,
+          cisDeducted,
+          materials,
+          expenses,
           // Capture-only: which tax year the subbie is claiming for. Never affects
           // the estimate (always computed on the signed-off 2025/26 rates).
           taxYear,

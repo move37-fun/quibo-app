@@ -16,7 +16,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
-import { statusStyle } from "@/lib/admin/status";
 
 // The card calls router.refresh() after a successful save; nothing here saves, but the
 // hook still has to resolve outside a Next router context.
@@ -30,11 +29,8 @@ function renderCard() {
   return render(
     <LeadWorkflowCard
       leadId="lead-1"
-      status="docs_requested"
       assignedTo={OWNER_ID}
       owners={[{ id: OWNER_ID, name: "Aaron Fletcher" }]}
-      notes={[]}
-      noteMaxLength={2000}
     />,
   );
 }
@@ -42,15 +38,6 @@ function renderCard() {
 afterEach(cleanup);
 
 describe("LeadWorkflowCard", () => {
-  it("shows the status label, not the raw pipeline key", () => {
-    renderCard();
-    const trigger = screen.getByLabelText("Status");
-    // Read the wording from statusStyle rather than restating it, so the badge copy
-    // stays free to change — the point is that it is the label and not the key.
-    expect(trigger.textContent).toContain(statusStyle("docs_requested").label);
-    expect(trigger.textContent).not.toContain("docs_requested");
-  });
-
   it("shows the owner's name, not their profile UUID", () => {
     renderCard();
     const trigger = screen.getByLabelText("Owner");

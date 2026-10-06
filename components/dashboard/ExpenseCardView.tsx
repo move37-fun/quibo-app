@@ -360,7 +360,7 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  * otherwise — so the saved `Answer.kind` must match the id it is stored under,
  * the same discipline `QuestionRunner`'s `ConfirmQuestion` follows. Sending
  * the wrong kind under the right id would make the append-only
- * `live_question_answers` row lie about which question it answers.
+ * `question_submissions` entry lie about which question it answers.
  *
  * ⚠️ `accepted` IS DECIDED BY `isChoiceNoneValue`, NEVER a hardcoded
  * `"none"`/`"no"` literal (Task 19). Every presentation's decline value is
@@ -822,7 +822,7 @@ function categoryAnswerDraft(
       // Unreachable for any field `fieldsFor` actually builds — see the doc
       // above. Throwing rather than silently coercing to one of the three
       // means a future fourth `category` field is caught here, not by a wrong
-      // row landing on `live_question_answers`.
+      // entry landing in `question_submissions`.
       throw new Error(
         `unexpected category-control questionId: ${fieldQuestionId}`,
       );
@@ -2255,7 +2255,7 @@ function primaryChoiceValue(card: ExpenseCard): string | null {
  * A share ALREADY stored as this presentation's some-equivalent (confirmation
  * and amount both on record) still matches, so re-editing the amount re-posts
  * the identical confirmation. That is harmless rather than intended:
- * `live_question_answers` is append-only and latest-wins per question id, so
+ * `question_submissions` is append-only and latest-wins per question id, so
  * an unchanged value cannot change anything, and MoneyControl's blur already
  * re-saves an unchanged amount the same way.
  */

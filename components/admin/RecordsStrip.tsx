@@ -4,7 +4,7 @@
  * Replaces the seven full-size metric tiles that used to head the page. A row count
  * is navigation and a sanity check ("is that table populated?"), not a question anyone
  * opens the dashboard to ask — so it keeps the link and the degradation-to-"–" the
- * tiles gave, at a fraction of the vertical space, below the funnel and the queue.
+ * tiles gave, at a fraction of the vertical space, below the funnels.
  *
  * Server-safe: plain Links.
  */

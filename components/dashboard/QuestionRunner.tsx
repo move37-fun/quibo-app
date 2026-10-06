@@ -133,7 +133,7 @@ type AnsweredStep =
  * Why this step cannot be re-answered, or null when it can.
  *
  * A sweep is always replaceable: every answer it produces is a `confirm_batch` or
- * `personal_spend`, and `live_question_answers` is append-only read
+ * `personal_spend`, and `question_submissions` is append-only read
  * latest-per-question, so a second pass supersedes the first. Only two single
  * answers are fixed — see `replaceability` for which, and why the rule lives
  * outside this component.
@@ -1604,7 +1604,7 @@ function ConfirmQuestion({
               // an answered question. A force re-categorise that moves this merchant
               // to another category would therefore file the claim under something
               // the customer never saw, silently. Sending it explicitly also makes
-              // the append-only live_question_answers row self-describing, which is
+              // the append-only question submission self-describing, which is
               // what the HMRC-enquiry backup pack needs of it: a row reading
               // `{accepted: true, category: null}` cannot say WHICH proposal was
               // accepted. A future "pick a different one" control simply sends a

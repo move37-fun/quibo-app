@@ -1,19 +1,17 @@
 "use client";
 
 /**
- * A lead's workflow timeline: human notes and system status-change entries,
- * newest first, plus a composer that appends a note.
+ * A lead's notes timeline, newest first, plus a composer that appends a note.
  *
  * Notes are append-only — there is deliberately no edit or delete, so the trail
- * can't be quietly rewritten. `status_change` entries render muted and without a
- * composer-style bubble so a human note never reads like a system statement.
+ * can't be quietly rewritten. Historical system entries remain readable as text.
  *
  * Props are structurally compatible with lib/admin/lead-workflow.ts `LeadNote`, but
  * declared locally on purpose: that module is `server-only`, and the ChatThread
  * precedent is for the page to hand a client component a plain serialisable shape.
  */
 
-import { ArrowRight, MessageSquarePlus } from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +20,6 @@ import { Textarea } from "@/components/ui/textarea";
 
 export interface TimelineNote {
   id: string;
-  kind: "note" | "status_change";
   body: string;
   createdAt: string | null;
   authorName: string | null;
@@ -112,36 +109,20 @@ export function LeadNotes({
       </form>
 
       {notes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No notes yet. Status changes will also appear here.
-        </p>
+        <p className="text-sm text-muted-foreground">No notes yet.</p>
       ) : (
         <ol className="space-y-3">
-          {notes.map((n) =>
-            n.kind === "status_change" ? (
-              <li
-                key={n.id}
-                className="flex items-center gap-2 text-xs text-muted-foreground"
-              >
-                <ArrowRight className="size-3.5 shrink-0" />
-                <span>{n.body}</span>
-                <span className="ml-auto shrink-0">
-                  {n.authorName ?? "–"} · {when(n.createdAt)}
-                </span>
-              </li>
-            ) : (
-              <li
-                key={n.id}
-                className="rounded-md border border-border p-3 text-sm"
-              >
-                {/* Preserve the admin's line breaks — notes are typed prose. */}
-                <p className="whitespace-pre-wrap">{n.body}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {n.authorName ?? "–"} · {when(n.createdAt)}
-                </p>
-              </li>
-            ),
-          )}
+          {notes.map((n) => (
+            <li
+              key={n.id}
+              className="rounded-md border border-border p-3 text-sm"
+            >
+              <p className="whitespace-pre-wrap">{n.body}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {n.authorName ?? "–"} · {when(n.createdAt)}
+              </p>
+            </li>
+          ))}
         </ol>
       )}
     </div>

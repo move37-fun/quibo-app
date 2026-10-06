@@ -225,6 +225,11 @@ export async function POST(request: Request) {
     // parsedMonthlyPay). Undefined (→ null on save) when the request sent none —
     // the estimate page reads that as "ask them", never as zero.
     declaredMonthlyPay: monthlyPay.value,
+    // These optional advanced figures were previously lost after capture: the
+    // analytics event is anonymous and cannot serve as this lead's answer record.
+    cisDeducted: asOptionalNumber(body.cisDeducted),
+    materials: asOptionalNumber(body.materials),
+    expenses: asOptionalNumber(body.expenses),
   };
 
   const result = await getLeadStore().save(lead);

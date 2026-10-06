@@ -255,7 +255,7 @@ export default async function TokenQuestionsPage({
 
   // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
   // the year is never shown on screen, so guessing would stamp the wrong year
-  // onto every answer and onto `expense_method_locks.first_tax_year` — the sole
+  // onto every answer and onto the vehicle method-choice submission — the sole
   // record of which year a mileage-vs-actuals choice was locked for. The same
   // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
   // question the route would then reject.

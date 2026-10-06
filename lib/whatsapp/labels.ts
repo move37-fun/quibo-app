@@ -7,12 +7,8 @@
 /**
  * The label for a conversation: the lead's name when there is one, else the E.164 contact.
  *
- * Deliberately NOT leadLabel() from lib/admin/action-queue.ts, whose precedence is
- * name → email → mobile → "Lead abc12345". That is right for the action queue, where a
- * lead row may be all you have, and wrong here in two ways: it would print an EMAIL
- * ADDRESS as the label for a WhatsApp thread whose owner has no name on file, and its id
- * fallback is unreachable because `contact` is always known. Do not "unify" the two —
- * they answer different questions.
+ * A message thread always has a contact number. When the matched lead has no name,
+ * show that number rather than an email address or an opaque lead id.
  */
 export function conversationLabel({
   leadName,

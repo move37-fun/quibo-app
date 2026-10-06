@@ -43,8 +43,13 @@ function isRedeemableType(value: string | null): value is RedeemableType {
   return (REDEEMABLE_TYPES as readonly string[]).includes(value ?? "");
 }
 
+/** Keep the browser's host: Next dev can expose localhost in request.url for 127.0.0.1. */
+function redirectToPath(path: string): NextResponse {
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
+
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
 
   // Either dashboard being lit keeps this door open — see config/auth-surface.ts.
   // Gating on ADMIN_DASHBOARD_ENABLED alone made a customer-only environment
@@ -60,25 +65,25 @@ export async function GET(request: NextRequest) {
   // Tag kept as missing_code for continuity — it means "no credential at all", and
   // nothing reads the value.
   if (!code && !tokenHash) {
-    return NextResponse.redirect(`${origin}/login?error=missing_code`);
+    return redirectToPath("/login?error=missing_code");
   }
 
   const auth = await createAuthServerClient();
   if (!auth) {
-    return NextResponse.redirect(`${origin}/login?error=unconfigured`);
+    return redirectToPath("/login?error=unconfigured");
   }
 
   if (code) {
     const { error } = await auth.auth.exchangeCodeForSession(code);
     if (error) {
-      return NextResponse.redirect(`${origin}/login?error=exchange_failed`);
+      return redirectToPath("/login?error=exchange_failed");
     }
   } else if (tokenHash) {
     const type = searchParams.get("type");
     // Checked before the call, not inside it: an unrecognised type means a malformed or
     // hand-crafted link, and the right answer is to not ask GoTrue at all.
     if (!isRedeemableType(type)) {
-      return NextResponse.redirect(`${origin}/login?error=invalid_type`);
+      return redirectToPath("/login?error=invalid_type");
     }
     const { error } = await auth.auth.verifyOtp({
       token_hash: tokenHash,
@@ -87,7 +92,7 @@ export async function GET(request: NextRequest) {
     if (error) {
       // Expired, already-used and forged tokens all land here on the same coarse tag, so
       // the URL never tells someone which of the three they are holding.
-      return NextResponse.redirect(`${origin}/login?error=exchange_failed`);
+      return redirectToPath("/login?error=exchange_failed");
     }
   }
 
@@ -114,5 +119,5 @@ export async function GET(request: NextRequest) {
   // environment, and a successful sign-in that lands on a 404 reads as a broken
   // link. The profileless fallback goes through it too, for the same reason.
   const dest = signedInHomePath(profile?.role ?? "user");
-  return NextResponse.redirect(`${origin}${dest}`);
+  return redirectToPath(dest);
 }

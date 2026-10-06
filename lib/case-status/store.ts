@@ -71,7 +71,9 @@ async function readCaseArtefacts(
     counted("categorize_proposals").eq("lead_id", leadId),
     // Append-only (lib/live-questions/store.ts only selects and inserts), so
     // this count is monotone like the other three.
-    counted("live_question_answers").eq("lead_id", leadId),
+    counted("question_submissions")
+      .eq("lead_id", leadId)
+      .eq("source", "questions"),
     counted("return_declarations").eq("lead_id", leadId),
     counted("statement_review_completions").eq("lead_id", leadId),
   ]);
