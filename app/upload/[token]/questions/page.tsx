@@ -97,11 +97,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * The same body width as the other token journey steps, with a flex layout
+ * The same wide body as the other token journey steps, with a flex layout
  * that can center the empty-state card.
  */
 const PAGE_SHELL =
-  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * One retry card for any read this page cannot proceed without — the categorise
@@ -165,41 +165,15 @@ export default async function TokenQuestionsPage({
   const artifacts = await loadCaseArtefacts(leadId);
 
   // ⛔ NAVIGATION RULE: a request ahead of the current station normally
-  // redirects to the station the artefacts support. One deliberate exception
-  // lets the customer reach Questions while parsing continues, once documents
-  // are submitted and the van setup is complete. `redirect()` throws
+  // redirects to the station the artefacts support. Questions can be opened
+  // while parsing continues once statements exist; van setup happens here.
+  // `redirect()` throws
   // `NEXT_REDIRECT` and must stay outside any try/catch.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
     const position = positionFromArtifacts(artifacts);
     const target = redirectTargetForStep("questions", position, token);
     if (target) {
-      let vanSetupReady = false;
-      if (position === "ai_review" && artifacts.statementBatchCount > 0) {
-        try {
-          const questionStore = getLiveQuestionStore();
-          const [vanAnswers, vehicles] = await Promise.all([
-            questionStore.listAnswers(leadId),
-            questionStore.listVehicles({ kind: "lead", leadId }),
-          ]);
-          vanSetupReady = vanSetupState(vanAnswers, vehicles).ready;
-        } catch (error) {
-          console.error(
-            "[questions] van setup gate read failed",
-            error instanceof Error ? error.message : "unknown error",
-          );
-        }
-      }
-
-      // Van answers are independent of categorization. Once the subbie has
-      // completed setup, they can answer the questions already available while
-      // the AI continues reading statements in the background.
-      if (
-        !(
-          position === "ai_review" &&
-          artifacts.statementBatchCount > 0 &&
-          vanSetupReady
-        )
-      ) {
+      if (!(position === "ai_review" && artifacts.statementBatchCount > 0)) {
         redirect(target);
       }
     }
@@ -347,7 +321,7 @@ export default async function TokenQuestionsPage({
       (cisDraft?.status === "ready" && cisDraft.confirmed));
   const stations = stationsFor(formReady);
   const visibleRunnerQuestions =
-    surface?.runnerQuestions.filter(
+    surface?.remainingRunnerQuestions.filter(
       (question) =>
         !cisReviewOwnsFigures ||
         (question.kind !== "turnover_declared" &&
@@ -358,6 +332,12 @@ export default async function TokenQuestionsPage({
   );
   const financeProvider =
     vanDetails?.kind === "van_details" ? vanDetails.financeProvider : null;
+  const vanSetup = surface
+    ? vanSetupState(
+        surface.scopedAnswers,
+        knownVehicles as NonNullable<typeof knownVehicles>,
+      )
+    : null;
   const staleManualVanCost =
     Boolean(
       surface?.expenseForm.manualCosts.some((item) => item.group === "van"),
@@ -563,11 +543,21 @@ export default async function TokenQuestionsPage({
                   applied={applied ?? undefined}
                   ledgerRows={ledgerRows}
                   presentation="review"
+                  vanSetup={vanSetup ? { ...vanSetup, taxYear } : undefined}
+                  vanQuestions={surface.vanRunnerQuestions}
+                  nextStepHref={
+                    formReady &&
+                    !staleManualVanCost &&
+                    TOKEN_JOURNEY_STEPPED &&
+                    PAPER_POST_FLOW_ENABLED
+                      ? `/upload/${token}/return`
+                      : undefined
+                  }
                   manualVanEligible={manualVanEligible(
                     knownVehicles as NonNullable<typeof knownVehicles>,
                     methodsFromAnswers(surface.scopedAnswers),
                   )}
-                  runnerQuestionCount={surface.runnerQuestions.length}
+                  runnerQuestionCount={surface.questions.length}
                   vanPurchasePence={vanPurchaseClaimPence(
                     surface.scopedAnswers,
                     taxYear,

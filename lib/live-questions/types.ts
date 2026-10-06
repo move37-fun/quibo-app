@@ -63,6 +63,7 @@ export type QuestionKind =
   | "personal_spend"
   | "apportionment"
   | "use_of_home_hours"
+  | "stays_away"
   | "use_of_home_months"
   | "missing_vehicle_costs"
   | "turnover_declared"
@@ -269,6 +270,7 @@ export type Question =
       locked: ExpenseMethod | null;
     }
   | { id: string; kind: "use_of_home_hours" }
+  | { id: string; kind: "stays_away" }
   | { id: string; kind: "use_of_home_months" }
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
@@ -346,6 +348,7 @@ export type Answer =
   /** Which vehicle a motor merchant group belongs to. Only asked on mixed methods. */
   | { questionId: string; kind: "vehicle_attribution"; vehicleId: string }
   | { questionId: string; kind: "use_of_home_hours"; hoursPerMonth: number }
+  | { questionId: string; kind: "stays_away"; staysAway: boolean }
   /**
    * How many months of the tax year they worked from home for at least the
    * qualifying hours. SEPARATE from the hours answer because HMRC's flat rate is
@@ -432,6 +435,8 @@ export type Answer =
       reviewGroup?: "food" | "travel_and_accommodation";
       /** A category move into payment-by-payment review still owes the ticks. */
       paymentsConfirmed?: boolean;
+      /** Exact work payments selected for this merchant; all others stay out. */
+      selectedLineKeys?: readonly string[];
     }
   | {
       questionId: string;

@@ -9,7 +9,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { PAYMENT_SELECTION_INSTRUCTION } from "./PaymentSelection";
 
 /** Shared trigger for ordinary merchant cards and each merchant inside Van costs. */
 export function MerchantPaymentButton({
@@ -53,7 +52,7 @@ export function VehicleMerchantPayments({
   count: number;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   if (count === 0) return null;
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -64,9 +63,6 @@ export function VehicleMerchantPayments({
         id={merchantKey}
       />
       <CollapsibleContent className="border-border mt-2 space-y-2 border-t pt-3">
-        <p className="text-muted-foreground text-sm">
-          {PAYMENT_SELECTION_INSTRUCTION}
-        </p>
         {children}
       </CollapsibleContent>
     </Collapsible>

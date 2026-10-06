@@ -87,21 +87,21 @@ function selectedLine(
 }
 
 describe("individual payment defaults", () => {
-  it("starts van finance selected and other van payments unselected", () => {
+  it("starts every van payment unselected, including finance", () => {
     expect(
       isDefaultSelectedPayment(
         "motor_and_fuel",
         "Close Brothers Motor Fin",
         "Close Brothers",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isDefaultSelectedPayment(
         "motor_and_fuel",
         "Black Horse Finance",
         "Black Horse",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isDefaultSelectedPayment(
         "motor_and_fuel",
@@ -111,14 +111,14 @@ describe("individual payment defaults", () => {
     ).toBe(false);
     expect(
       isDefaultSelectedPayment("motor_and_fuel", "Close Brothers Motor Fin"),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isDefaultSelectedPayment(
         "motor_and_fuel",
         "Black Horse Finance",
         "Close Brothers",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("starts accommodation, travel and food payments unselected", () => {
@@ -129,7 +129,7 @@ describe("individual payment defaults", () => {
     }
   });
 
-  it("counts Finance by van share while leaving unselected fuel out", () => {
+  it("counts only ticked van payments at the saved van share", () => {
     const proposal = proposedPayments("van-payments", "motor_and_fuel", [
       ["Close Brothers Motor Fin", 12_000],
       ["BP Fuel Card", 10_000],
@@ -143,7 +143,7 @@ describe("individual payment defaults", () => {
         (sum, claim) => sum + claim.claimablePence,
         0,
       ),
-    ).toBe(9_600);
+    ).toBe(0);
 
     const fuel = selectedLine(proposal, 1, "motor_and_fuel");
     const withFuel = applyAnswers(
@@ -155,7 +155,20 @@ describe("individual payment defaults", () => {
     );
     expect(
       withFuel.confirmed.reduce((sum, claim) => sum + claim.claimablePence, 0),
-    ).toBe(17_600);
+    ).toBe(8_000);
+    const oldLineShare = applyAnswers(
+      [proposal],
+      [...vanAnswers, accepted(proposal)],
+      [],
+      [],
+      new Map([[fuel.lineKey, { ...fuel, workUsePercent: 50 }]]),
+    );
+    expect(
+      oldLineShare.confirmed.reduce(
+        (sum, claim) => sum + claim.claimablePence,
+        0,
+      ),
+    ).toBe(8_000);
   });
 
   it("counts only selected travel and food payments without a percentage", () => {
@@ -163,7 +176,15 @@ describe("individual payment defaults", () => {
       ["Premier Inn", 15_000],
       ["Tesco", 2_000],
     ]);
-    const unselected = applyAnswers([proposal], [accepted(proposal)]);
+    const stayAnswer: Answer = {
+      questionId: "stays_away",
+      kind: "stays_away",
+      staysAway: true,
+    };
+    const unselected = applyAnswers(
+      [proposal],
+      [stayAnswer, accepted(proposal)],
+    );
     expect(
       unselected.confirmed.reduce(
         (sum, claim) => sum + claim.claimablePence,
@@ -174,7 +195,7 @@ describe("individual payment defaults", () => {
     const hotel = selectedLine(proposal, 0, "travel_and_subsistence");
     const selected = applyAnswers(
       [proposal],
-      [accepted(proposal)],
+      [stayAnswer, accepted(proposal)],
       [],
       [],
       new Map([[hotel.lineKey, hotel]]),
@@ -186,12 +207,11 @@ describe("individual payment defaults", () => {
 });
 
 describe("excludablePaymentCategory", () => {
-  it("covers phone and ordinary merchant costs, never motor or travel", () => {
+  it("covers ordinary merchant costs, never phone, motor or travel", () => {
     const excludable: readonly ExpenseCategoryId[] = [
       "materials",
       "tools_and_equipment",
       "protective_clothing",
-      "phone_and_internet",
       "professional_fees",
       "other",
     ];
@@ -204,11 +224,14 @@ describe("excludablePaymentCategory", () => {
       expect(requiresPaymentSelection(category)).toBe(false);
     }
     for (const category of [
+      "phone_and_internet",
       "motor_and_fuel",
       "travel_and_subsistence",
     ] as const) {
       expect(excludablePaymentCategory(category)).toBe(false);
-      expect(requiresPaymentSelection(category)).toBe(true);
+      expect(requiresPaymentSelection(category)).toBe(
+        category !== "phone_and_internet",
+      );
     }
   });
 });

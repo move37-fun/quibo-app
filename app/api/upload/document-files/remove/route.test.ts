@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  profile: { email: "mine@example.com" } as { email: string } | null,
+  cases: [{ leadId: "lead-1" }] as { leadId: string }[],
   leadForToken: vi.fn(),
   listBatchIds: vi.fn(),
   getBatch: vi.fn(),
@@ -9,6 +11,13 @@ const h = vi.hoisted(() => ({
   kickoff: vi.fn(),
   removeObject: vi.fn(),
   listCisFiles: vi.fn(),
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () =>
+    h.profile ? { status: "ok", profile: h.profile } : { status: "signed-out" },
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => h.cases,
 }));
 
 vi.mock("@/lib/admin/files", () => ({ listCisFiles: h.listCisFiles }));
@@ -52,6 +61,8 @@ const request = (fileRef: string, token = "valid-token") =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.profile = { email: "mine@example.com" };
+  h.cases = [{ leadId: "lead-1" }];
   h.leadForToken.mockResolvedValue("lead-1");
   h.cisRows.mockResolvedValue({ data: [], error: null });
   h.listBatchIds.mockResolvedValue([]);
@@ -62,6 +73,41 @@ beforeEach(() => {
 });
 
 describe("customer document removal", () => {
+  it("accepts a verified dashboard case without an upload token", async () => {
+    h.cisRows.mockResolvedValue({
+      data: [{ id: "doc-1", files: [{ path: "lead-1/cis.pdf" }] }],
+      error: null,
+    });
+    const response = await POST(
+      new Request("http://localhost/api/upload/document-files/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "lead-1" },
+          fileRef: "lead-1:doc-1:lead-1/cis.pdf",
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(h.leadForToken).not.toHaveBeenCalled();
+    expect(h.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a dashboard case not owned by the verified session", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/upload/document-files/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "theirs" },
+          fileRef: "anything",
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(h.cisRows).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
   it("refuses a token that does not own a lead before looking for documents", async () => {
     h.leadForToken.mockResolvedValue(null);
     const response = await POST(request("valid-token:doc-1:lead-1/cis.pdf"));

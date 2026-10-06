@@ -25,9 +25,9 @@
  * by URL, because `clampStep` deliberately never restores `prepare_return` (see the
  * declaration comment in `requestBody`).
  *
- * PII HANDLING: the token journey now stores its completed PDF privately for 30 days before
- * payment, so a successful charge unlocks the exact file and a reload can retrieve it.
- * Other entry points remain stateless. Details are never sent to analytics or logs.
+ * PII HANDLING: both case journeys save filing details and the completed PDF
+ * privately for 30 days. A successful charge unlocks the exact file; a reload
+ * restores the filing draft and review stage. Details never enter analytics or logs.
  *
  * Mirrors CaptureForm's react-hook-form + zod conventions so it stays in the existing
  * design language.
@@ -43,6 +43,7 @@ import {
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
 import { ReturnReadyView } from "@/components/file-help/ReturnReady";
+import { DateOfBirthField } from "@/components/forms/DateField";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,7 @@ import {
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
 import {
+  FILING_DRAFT_RETENTION_DAYS,
   isRetainedForCustomer,
   PREPARED_RETURN_PDF_RETENTION_DAYS,
   RETURN_RECORD_RETENTION_PERIOD,
@@ -98,6 +100,7 @@ import {
 import { tr2HintFor } from "@/config/tr2-hints";
 import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import { parseFilingDraftValues } from "@/lib/filing/filing-draft-values";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
@@ -119,7 +122,7 @@ const digitsOnly = (v: string) => v.replace(/[\s-]/g, "");
 /**
  * A date inside the tax year the form covers — mirrors the route's `asTradingDate` so the
  * client and server agree on what SA103S boxes 5 and 6 will accept. ISO dates compare as
- * strings, and `<input type="date">` already gives us the ISO shape.
+ * strings, and the shared date picker emits the same ISO shape.
  */
 const isTradingDate = (v: string | undefined): boolean =>
   Boolean(
@@ -146,7 +149,7 @@ const prepareSchema = z
     nino: z.string().trim().refine(isValidNino, {
       message: "That National Insurance number doesn't look right.",
     }),
-    // <input type="date"> gives us ISO "YYYY-MM-DD" already; the route re-checks it is a real
+    // The date picker gives us ISO "YYYY-MM-DD"; the route re-checks it is a real
     // calendar date and a plausible age.
     dateOfBirth: z
       .string()
@@ -328,6 +331,7 @@ export function PrepareReturnForm({
   taxYear,
   region,
   businessDescription,
+  initialFullName,
   onBack,
   pane,
   onPane,
@@ -392,6 +396,8 @@ export function PrepareReturnForm({
   region?: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
+  /** Captured lead name when available. A starting value only; the customer can correct it. */
+  initialFullName?: string | null;
   /** Go back a step. The only current caller, PreparedReturnFlow, returns to the dashboard case page. */
   onBack: () => void;
   /**
@@ -402,9 +408,9 @@ export function PrepareReturnForm({
   /** Move between panes. The parent pushes history; this component never does. */
   onPane: (next: PreparePane | null) => void;
   /**
-   * Reports whether the form holds typed, unsaved answers, so the parent can
-   * cancel a Back that would destroy them. This form persists NOTHING by design
-   * (resume.ts's no-PII allow-list), so there is nothing to restore afterwards.
+   * Reports typed answers that have not yet been saved, so the parent can
+   * cancel a Back that would destroy them. Case-owned forms save a private,
+   * short-lived draft; the anonymous form remains in memory only.
    */
   onDirtyChange?: (dirty: boolean) => void;
   /**
@@ -429,7 +435,7 @@ export function PrepareReturnForm({
       // UNANSWERED — never rest-of-UK. Reusing CHOICE_UNANSWERED rather than "" so the
       // sentinel has one definition across every unanswered question on this form.
       region: region ?? CHOICE_UNANSWERED,
-      fullName: "",
+      fullName: initialFullName?.trim() ?? "",
       utr: "",
       nino: "",
       dateOfBirth: "",
@@ -474,6 +480,117 @@ export function PrepareReturnForm({
   const hadPreflightThisVisit = useRef(false);
   const attemptedStoredDownload = useRef(false);
   const formElement = useRef<HTMLFormElement>(null);
+  const detailsReviewHeading = useRef<HTMLDivElement>(null);
+  const [draftStatus, setDraftStatus] = useState<
+    "loading" | "saved" | "saving" | "error"
+  >(ownership && preflightOnly ? "loading" : "saved");
+  const draftLoaded = useRef(false);
+  const reviewPhase = useRef(false);
+  const pendingSave = useRef<Promise<void> | null>(null);
+  const saveFailed = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftRevision = useRef(0);
+  const ownershipKind = ownership?.kind;
+  const ownershipKey =
+    ownership?.kind === "token" ? ownership.token : ownership?.leadId;
+
+  // Restore only after the server verifies this case. A failed read must not
+  // display blank fields that could overwrite a previously saved draft.
+  useEffect(() => {
+    if (!preflightOnly || !ownershipKind || !ownershipKey) return;
+    let canceled = false;
+    void (async () => {
+      try {
+        const proof =
+          ownershipKind === "token"
+            ? { kind: "token", token: ownershipKey }
+            : { kind: "session", leadId: ownershipKey };
+        const response = await fetch("/api/filing-draft", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "load", ownership: proof }),
+        });
+        const body = (await response.json()) as {
+          draft?: { values?: unknown; reviewed?: boolean } | null;
+        };
+        if (!response.ok) throw new Error("draft_read_failed");
+        const values =
+          body.draft?.values === undefined
+            ? null
+            : parseFilingDraftValues(body.draft.values);
+        if (body.draft && !values) throw new Error("draft_invalid");
+        if (canceled) return;
+        reviewPhase.current = Boolean(body.draft?.reviewed);
+        if (values) {
+          form.reset(values);
+          if (body.draft?.reviewed) {
+            setReviewedValues(values);
+            setPreflightSubmitted(true);
+          }
+        }
+        draftLoaded.current = true;
+        saveFailed.current = false;
+        setDraftStatus("saved");
+      } catch {
+        if (!canceled) setDraftStatus("error");
+      }
+    })();
+    return () => {
+      canceled = true;
+    };
+  }, [preflightOnly, ownershipKind, ownershipKey, form]);
+
+  useEffect(() => {
+    if (!preflightOnly || !ownershipKind || !ownershipKey) return;
+    const proof =
+      ownershipKind === "token"
+        ? { kind: "token", token: ownershipKey }
+        : { kind: "session", leadId: ownershipKey };
+    const subscription = form.watch((rawValues) => {
+      if (!draftLoaded.current || reviewPhase.current) return;
+      const values = parseFilingDraftValues(rawValues);
+      if (!values) return;
+      const revision = ++draftRevision.current;
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      setDraftStatus("saving");
+      saveTimer.current = setTimeout(() => {
+        const previous = pendingSave.current ?? Promise.resolve();
+        pendingSave.current = previous.then(async () => {
+          try {
+            const response = await fetch("/api/filing-draft", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                action: "save",
+                ownership: proof,
+                values,
+              }),
+            });
+            if (revision === draftRevision.current) {
+              saveFailed.current = !response.ok;
+              setDraftStatus(response.ok ? "saved" : "error");
+            }
+          } catch {
+            if (revision === draftRevision.current) {
+              saveFailed.current = true;
+              setDraftStatus("error");
+            }
+          }
+        });
+      }, 450);
+    });
+    return () => {
+      subscription.unsubscribe();
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [preflightOnly, ownershipKind, ownershipKey, form]);
+
+  useEffect(() => {
+    if (!preflightOnly || !preflightSubmitted || !reviewedValues) return;
+    const heading = detailsReviewHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [preflightOnly, preflightSubmitted, reviewedValues]);
 
   const { isDirty } = form.formState;
 
@@ -499,18 +616,18 @@ export function PrepareReturnForm({
   // that would leave the step. Reported rather than acted on here: the parent
   // owns the history, and one decision point beats two racing listeners.
   useEffect(() => {
-    onDirtyChange?.(isDirty);
+    onDirtyChange?.(isDirty && (!ownership || draftStatus !== "saved"));
     // On unmount there is nothing left to protect — a stale `true` would block a
     // later Back on a step that no longer holds anything.
     return () => onDirtyChange?.(false);
-  }, [isDirty, onDirtyChange]);
+  }, [isDirty, onDirtyChange, ownership, draftStatus]);
 
   // The other half of the same guard, for the exits history cannot see: a reload,
   // a closed tab, a typed URL. `beforeunload` does NOT fire for this flow's own
   // navigation (it moves by pushState), which is why the popstate veto above
   // exists separately rather than as a fallback.
   useEffect(() => {
-    if (!isDirty) return;
+    if (!isDirty || (ownership && draftStatus === "saved")) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       // Still required by some browsers to trigger the prompt; the string itself
@@ -519,7 +636,7 @@ export function PrepareReturnForm({
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [isDirty]);
+  }, [isDirty, ownership, draftStatus]);
 
   // Returning to the form — by the in-page Back or the browser's — invalidates the
   // prepared figures, because the subbie can now edit a field. Re-showing box rows
@@ -629,16 +746,41 @@ export function PrepareReturnForm({
     setPdfError(null);
 
     if (preflightOnly) {
+      reviewPhase.current = true;
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (pendingSave.current) await pendingSave.current;
+      // The last edit can still be inside the debounce window. Persist the
+      // submitted values before generating the PDF, including after an older
+      // autosave failed, so a failed preflight never discards that edit.
+      const draftResponse = await fetch("/api/filing-draft", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          ownership,
+          values,
+        }),
+      }).catch(() => null);
+      saveFailed.current = !draftResponse?.ok;
+      setDraftStatus(draftResponse?.ok ? "saved" : "error");
+      if (saveFailed.current) {
+        reviewPhase.current = false;
+        setServerError(
+          "Your details could not be saved. Please try again before continuing.",
+        );
+        return;
+      }
       try {
         const response = await fetch("/api/prepared-return?format=preflight", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestBody(values)),
+          body: JSON.stringify({ ...requestBody(values), draftValues: values }),
         });
         const outcome = (await response.json().catch(() => null)) as {
           error?: string;
         } | null;
         if (!response.ok) {
+          reviewPhase.current = false;
           setServerError(
             outcome?.error ?? "Please check your details and try again.",
           );
@@ -648,6 +790,7 @@ export function PrepareReturnForm({
         setReviewedValues(values);
         hadPreflightThisVisit.current = true;
       } catch {
+        reviewPhase.current = false;
         setServerError("Network error. Please try again.");
       }
       return;
@@ -796,6 +939,26 @@ export function PrepareReturnForm({
     );
   }
 
+  if (preflightOnly && draftStatus === "loading") {
+    return (
+      <Card className="p-6">
+        <p className="text-sm text-muted-foreground" role="status">
+          Loading your saved filing details…
+        </p>
+      </Card>
+    );
+  }
+  if (preflightOnly && draftStatus === "error" && !draftLoaded.current) {
+    return (
+      <Card className="p-6">
+        <p className="text-sm text-destructive" role="alert">
+          We couldn&apos;t load your saved filing details. Reload to retry
+          before continuing.
+        </p>
+      </Card>
+    );
+  }
+
   // Which screen shows is decided by the PANE, so the finished return has its own history
   // entry and Back walks ready → form. It still requires `handover`: a pane restored or
   // forward-navigated without prepared figures falls through to the form rather than
@@ -859,7 +1022,15 @@ export function PrepareReturnForm({
     return (
       <Card data-slot="filing-details-checked">
         <CardHeader>
-          <CardTitle>Check the details on your return</CardTitle>
+          <CardTitle
+            ref={detailsReviewHeading}
+            role="heading"
+            aria-level={2}
+            tabIndex={-1}
+            className="scroll-mt-6"
+          >
+            Check the details on your return
+          </CardTitle>
           <CardDescription>
             Your PDF has been prepared. Check these details carefully before you
             continue.
@@ -926,6 +1097,7 @@ export function PrepareReturnForm({
               type="button"
               variant="outline"
               onClick={() => {
+                reviewPhase.current = false;
                 setPreflightSubmitted(false);
                 setSummaryConfirmed(false);
                 onPreflight?.(null);
@@ -948,6 +1120,51 @@ export function PrepareReturnForm({
     <Form {...form}>
       <form ref={formElement} onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
+        {preflightOnly && draftStatus === "saving" && (
+          <p role="status" className="mb-4 text-sm text-muted-foreground">
+            Saving your details…
+          </p>
+        )}
+        {preflightOnly && draftStatus === "error" && (
+          <div role="alert" className="mb-4 space-y-2 text-sm text-destructive">
+            <p>
+              Your details are still on this page, but we couldn&apos;t save
+              them. Try again before leaving or continuing.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                if (!ownershipKind || !ownershipKey) return;
+                const values = parseFilingDraftValues(form.getValues());
+                if (!values) return;
+                const proof =
+                  ownershipKind === "token"
+                    ? { kind: "token", token: ownershipKey }
+                    : { kind: "session", leadId: ownershipKey };
+                setDraftStatus("saving");
+                try {
+                  const response = await fetch("/api/filing-draft", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      action: "save",
+                      ownership: proof,
+                      values,
+                    }),
+                  });
+                  saveFailed.current = !response.ok;
+                  setDraftStatus(response.ok ? "saved" : "error");
+                } catch {
+                  saveFailed.current = true;
+                  setDraftStatus("error");
+                }
+              }}
+            >
+              Retry saving
+            </Button>
+          </div>
+        )}
 
         {/* Route-neutral: the subbie hasn't picked a way to file yet — both are offered
             together once the return is prepared (ReturnReadyView) — so this screen names
@@ -1069,9 +1286,11 @@ export function PrepareReturnForm({
             address because HMRC requires them on your tax return. We can&apos;t
             prepare the return without them.
           </p>
-          {ownership?.kind === "token" && (
+          {ownership && (
             <p className="text-muted-foreground mt-2">
-              We store your completed PDF privately for up to{" "}
+              We save your filing details privately for up to{" "}
+              {FILING_DRAFT_RETENTION_DAYS} days so you can resume this form. We
+              store your completed PDF privately for up to{" "}
               {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can download it
               after payment or return to it if your browser closes. It includes
               the personal and repayment details you enter below.
@@ -1135,14 +1354,12 @@ export function PrepareReturnForm({
               placeholder="e.g. AB123456C"
               autoComplete="off"
             />
-            {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
-                already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
-            <TextField
+            {/* HMRC asks for date of birth on SA100 box 1. The shared picker emits ISO
+                without a locale-dependent DD/MM vs MM/DD conversion. */}
+            <DateOfBirthField
               control={form.control}
               name="dateOfBirth"
               label="Date of birth"
-              type="date"
-              autoComplete="bday"
             />
           </FieldGroup>
         </FieldSet>

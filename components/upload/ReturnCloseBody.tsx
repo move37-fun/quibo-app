@@ -10,7 +10,7 @@
  *
  * ⛔ DELIBERATELY THIN. Everything about deciding WHO may authorise, WHAT the
  * figure is, WHETHER a card is needed and HOW FAR this case has already got
- * happens on the server, in `app/upload/[token]/return/page.tsx`, and arrives
+ * happens on the server, in the token or dashboard return page, and arrives
  * here as plain data. Both stage facts are read from `return_authorizations` and
  * `return_declarations` on every load, so a reload lands on the same stage; this
  * component's own state only ever moves them forward within one visit.
@@ -48,6 +48,7 @@ import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /**
  * What the preview fetch has got to.
@@ -66,11 +67,15 @@ type PreviewState =
   | { kind: "failed" };
 
 function ReturnOffer({
+  ownership,
   paymentRequired,
   feePence,
   paymentState,
   authorized,
+  declared,
+  onDeclared,
 }: {
+  ownership: CaseOwnership;
   paymentRequired: boolean;
   feePence: number | null;
   paymentState:
@@ -79,6 +84,8 @@ function ReturnOffer({
     | "payment_failed"
     | "payment_pending";
   authorized: boolean;
+  declared: boolean;
+  onDeclared: () => void;
 }) {
   const paid = paymentState === "ready";
   const paymentInProgress = authorized && !paid;
@@ -88,14 +95,12 @@ function ReturnOffer({
       ? paymentState === "payment_pending"
         ? "Check payment status"
         : "Finish payment"
-      : paymentRequired
-        ? "Continue to payment"
-        : "Complete your return";
+      : "Continue to filing details";
 
   return (
     <Card
       data-slot="return-offer"
-      className="rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card p-6 ring-0 sm:p-8"
+      className="rounded-3xl border border-border bg-card p-6 ring-0 sm:p-8"
     >
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant={paid ? "success" : "warning"}>
@@ -114,27 +119,15 @@ function ReturnOffer({
         )}
       </div>
       <h2 className="font-heading max-w-2xl text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
-        {paid
-          ? "Your completed return is ready"
-          : paymentInProgress
-            ? "One last step to get your return"
-            : "Your return is prepared. Get the finished PDF."}
+        {!declared
+          ? "Your return is prepared"
+          : paid
+            ? "Your completed return is ready"
+            : paymentInProgress
+              ? "One last step to get your return"
+              : "Continue to your filing details"}
       </h2>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Button size="lg" render={<a href="#complete-return" />}>
-          {action}
-          <ArrowRight data-icon="inline-end" aria-hidden="true" />
-        </Button>
-        {!paid && !paymentInProgress && (
-          <a
-            href="#return-preview"
-            className="text-sm font-medium text-foreground underline underline-offset-4"
-          >
-            Check the preview first
-          </a>
-        )}
-      </div>
-      <p className="max-w-2xl text-base leading-relaxed text-foreground/80">
+      <p className="text-sm leading-relaxed text-muted-foreground">
         {paid
           ? "Your completed PDF is available below. Check it, then file it with HMRC yourself."
           : paymentInProgress
@@ -142,25 +135,33 @@ function ReturnOffer({
               ? "Your bank is confirming payment. Your completed PDF will be available once it succeeds."
               : "Your details are saved. Finish payment to unlock the completed PDF."
             : paymentRequired
-              ? "Check the stamped preview, confirm your details, and pay the one-off fee. Your completed PDF downloads automatically after payment. You can then file it with HMRC yourself."
-              : "Check the stamped preview and confirm your details. Your completed PDF will download automatically when you finish. You can then file it with HMRC yourself."}
+              ? "Confirm your declaration and filing details. Your completed PDF downloads automatically after payment; you then file it with HMRC yourself."
+              : "Your completed PDF is free and downloads automatically when you finish; you then file it with HMRC yourself."}
       </p>
-      {!paid && !paymentInProgress && paymentRequired && (
-        <p className="text-xs text-muted-foreground">
-          Confirm your declaration and filing details first. You will see the
-          fee before any charge.
-        </p>
+      {!paid && (
+        <Button variant="outline" render={<a href="#return-preview" />}>
+          Review preview PDF
+        </Button>
       )}
-      {!paid && !paymentInProgress && (
-        <div className="grid gap-3 border-t border-border/70 pt-4 text-sm sm:grid-cols-3">
-          <span>Official SA100 and SA103S forms</span>
-          <span>Your confirmed figures and calculations</span>
-          <span>
-            {paymentRequired
-              ? "Clean PDF after payment"
-              : "Clean PDF when you finish"}
-          </span>
+      {!declared ? (
+        <div className="border-t border-border pt-4">
+          <DeclarationGate
+            heading="Confirm your declaration"
+            intro="Confirm all four statements to continue."
+            ctaLabel="Continue to filing details"
+            ownership={ownership}
+            source={
+              ownership.kind === "token" ? "upload_token_return" : "dashboard"
+            }
+            onConfirmed={onDeclared}
+            framed={false}
+          />
         </div>
+      ) : (
+        <Button size="lg" render={<a href="#complete-return" />}>
+          {action}
+          <ArrowRight data-icon="inline-end" aria-hidden="true" />
+        </Button>
       )}
     </Card>
   );
@@ -172,8 +173,11 @@ function ReturnOffer({
  * ⚠️ REVOKED ON UNMOUNT. An object URL pins the whole PDF in memory for the life
  * of the document, and this page is one a subbie moves back and forth on.
  */
-function useReturnPreview(token: string): PreviewState {
+function useReturnPreview(ownership: CaseOwnership): PreviewState {
   const [state, setState] = useState<PreviewState>({ kind: "loading" });
+  const ownershipKind = ownership.kind;
+  const ownershipKey =
+    ownership.kind === "token" ? ownership.token : ownership.leadId;
 
   useEffect(() => {
     let canceled = false;
@@ -187,7 +191,12 @@ function useReturnPreview(token: string): PreviewState {
           // The shared ownership discriminant, exactly as every other
           // token-capable route takes it. No lead id: there is nothing here for
           // a caller to assert.
-          body: JSON.stringify({ ownership: { kind: "token", token } }),
+          body: JSON.stringify({
+            ownership:
+              ownershipKind === "token"
+                ? { kind: "token", token: ownershipKey }
+                : { kind: "session", leadId: ownershipKey },
+          }),
         });
         if (!res.ok) {
           if (!canceled) {
@@ -218,7 +227,7 @@ function useReturnPreview(token: string): PreviewState {
       canceled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [token]);
+  }, [ownershipKey, ownershipKind]);
 
   return state;
 }
@@ -232,10 +241,10 @@ function useReturnPreview(token: string): PreviewState {
  */
 function ReturnPreview({
   preview,
-  token,
+  reviewHref,
 }: {
   preview: PreviewState;
-  token: string;
+  reviewHref: string;
 }) {
   return (
     <Card
@@ -294,10 +303,7 @@ function ReturnPreview({
           {(preview.reason === "questions_outstanding" ||
             preview.reason === "turnover_declared" ||
             preview.reason === "return_incomplete") && (
-            <a
-              href={`/upload/${encodeURIComponent(token)}/questions`}
-              className="mt-2 inline-block underline"
-            >
+            <a href={reviewHref} className="mt-2 inline-block underline">
               Review your answers
             </a>
           )}
@@ -357,6 +363,8 @@ function ReturnPreview({
  */
 export function ReturnCloseBody({
   token,
+  ownership,
+  reviewHref,
   result,
   applied,
   flags,
@@ -368,11 +376,14 @@ export function ReturnCloseBody({
   taxYear,
   region,
   businessDescription,
+  initialFullName,
   ledgerRows = [],
   calculationRows,
   initialPaymentState = "card_required",
 }: {
-  token: string;
+  token?: string;
+  ownership?: CaseOwnership;
+  reviewHref?: string;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
@@ -413,6 +424,8 @@ export function ReturnCloseBody({
    */
   region: TaxRegion;
   businessDescription: string;
+  /** The calculator name saved on this lead, for the editable SA100 name field. */
+  initialFullName: string | null;
   ledgerRows?: readonly LedgerRow[];
   /** Server-built explanation of the exact figure sent to PDF preparation. */
   calculationRows: readonly FormCalculationRow[];
@@ -422,7 +435,14 @@ export function ReturnCloseBody({
     | "payment_failed"
     | "payment_pending";
 }) {
-  const preview = useReturnPreview(token);
+  const caseOwnership: CaseOwnership = ownership ?? {
+    kind: "token",
+    token: token ?? "",
+  };
+  const questionsHref =
+    reviewHref ??
+    (token ? `/upload/${encodeURIComponent(token)}/questions` : "/dashboard");
+  const preview = useReturnPreview(caseOwnership);
   /**
    * The two facts that decide the stage, each seeded from the server and only
    * ever moved forward by this session's own success.
@@ -447,6 +467,10 @@ export function ReturnCloseBody({
     unknown
   > | null>(null);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
+  const [newMandateFeePence, setNewMandateFeePence] = useState<number | null>(
+    null,
+  );
+  const [retryFeePence, setRetryFeePence] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -454,6 +478,14 @@ export function ReturnCloseBody({
   const declared = declarationRecorded || justDeclared;
   const paid = paymentState === "ready";
   const paymentRequired = needsCard || feePence !== null;
+  const amountToPayPence = retryFeePence ?? feePence ?? newMandateFeePence;
+
+  useEffect(() => {
+    if (!filingDetails || authorized) return;
+    const paymentStep = document.getElementById("payment-step");
+    paymentStep?.focus({ preventScroll: true });
+    paymentStep?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [filingDetails, authorized]);
 
   async function retryPayment() {
     setRetrying(true);
@@ -462,7 +494,11 @@ export function ReturnCloseBody({
       const response = await fetch("/api/billing/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(
+          caseOwnership.kind === "token"
+            ? { token: caseOwnership.token }
+            : { ownership: caseOwnership },
+        ),
       });
       const body = (await response.json()) as {
         charge?: string;
@@ -470,6 +506,7 @@ export function ReturnCloseBody({
       };
       if (!response.ok) {
         setPaymentState("payment_failed");
+        setRetryFeePence(null);
         setRetryError(
           body.error === "pdf_unavailable"
             ? "Your prepared PDF is no longer available. Confirm your filing details again above, then save a card to retry payment."
@@ -484,8 +521,13 @@ export function ReturnCloseBody({
             ? "payment_failed"
             : "payment_pending",
       );
+      if (body.charge === "failed") {
+        setRetryFeePence(null);
+        setRetryError("We couldn't charge that card. Please try another card.");
+      }
     } catch {
       setPaymentState("payment_failed");
+      setRetryFeePence(null);
       setRetryError("Network error. Please try again.");
     } finally {
       setRetrying(false);
@@ -514,13 +556,24 @@ export function ReturnCloseBody({
     <div className="flex flex-col gap-6">
       {canClose && (
         <ReturnOffer
+          ownership={caseOwnership}
           paymentRequired={paymentRequired}
-          feePence={feePence}
+          feePence={amountToPayPence}
           paymentState={paymentState}
           authorized={authorized}
+          declared={declared}
+          onDeclared={() => {
+            setJustDeclared(true);
+            document.getElementById("complete-return")?.scrollIntoView?.({
+              behavior: "smooth",
+            });
+          }}
         />
       )}
-      <ReturnPreview preview={preview} token={token} />
+      <ReturnPreview preview={preview} reviewHref={questionsHref} />
+      {preview.kind === "ready" && (
+        <ReturnCalculationExplanation rows={calculationRows} />
+      )}
 
       {canClose && (
         <section
@@ -528,89 +581,77 @@ export function ReturnCloseBody({
           className="scroll-mt-6 space-y-6"
           aria-label="Complete your return"
         >
-          {!declared && (
-            <DeclarationGate
-              heading="Confirm your declaration"
-              intro={
-                paymentRequired
-                  ? "Confirm these statements before you enter your filing details and pay."
-                  : "Confirm these statements before you enter your filing details."
-              }
-              ctaLabel="Confirm and continue"
-              ownership={{ kind: "token", token }}
-              source="upload_token_return"
-              onConfirmed={() => setJustDeclared(true)}
-            />
-          )}
-
           {declared && (
             <PrepareReturnForm
               figures={figures}
-              ownership={{ kind: "token", token }}
+              ownership={caseOwnership}
               taxYear={taxYear}
               region={region}
               businessDescription={businessDescription}
+              initialFullName={initialFullName}
               pane={pane}
               onPane={setPane}
               preflightOnly={!paid}
               onPreflight={setFilingDetails}
               autoDownloadWhenReady
-              onBack={() =>
-                window.location.assign(
-                  `/upload/${encodeURIComponent(token)}/questions`,
-                )
-              }
+              onBack={() => window.location.assign(questionsHref)}
             />
           )}
 
           {declared && filingDetails && !authorized && (
-            <AuthorizationFlow
-              // The token is the whole proof. The route resolves the lead from it
-              // server-side, so nothing here names a case.
-              ownership={{ kind: "token", token }}
-              result={result}
-              applied={applied}
-              flags={flags}
-              ledgerRows={ledgerRows}
-              reviewHref={`/upload/${encodeURIComponent(token)}/questions#expense-review`}
-              needsCard={needsCard}
-              alreadyAuthorized={alreadyAuthorized}
-              // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
-              //
-              // ⚠️ THIS SCREEN CARRIED A SUBSTITUTE SENTENCE UNTIL 16 SEP 2026, and
-              // the reason it did is now gone. The priced button reads "Pay £X and
-              // see my form", which was FALSE here while authorising led only to
-              // "we'll be in touch" — an instruction the screen gave no way to
-              // follow. The declaration and identity steps below make it true, so
-              // the substitute line is deleted rather than kept: two places naming
-              // one price is exactly how a screen ends up quoting two.
-              savedFeePence={feePence}
-              // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
-              // and it is what makes the done sentence honest here. The dashboard
-              // hands the case back to us and says so; this page hands the return
-              // over on the spot, so "we'll be in touch" would be a promise of the
-              // wrong thing to somebody who has just paid to see their form.
-              onwardStepFollows
-              // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
-              // to a separate page, and there is no separate page here: the onward
-              // step renders below, on this one. A href pointing anywhere would
-              // either leave the journey or reload the screen they are already on.
-              preparedReturnHref={null}
-              // Reveals the declaration below without a round trip. The same fact
-              // is read from `return_authorizations` on every load, so a reload
-              // lands in the same place rather than back at the button.
-              onAuthorized={() => setJustAuthorized(true)}
-              filingDetails={filingDetails}
-              onCharge={(charge) =>
-                setPaymentState(
-                  charge === "succeeded" || charge === "none"
-                    ? "ready"
-                    : charge === "failed"
-                      ? "payment_failed"
-                      : "payment_pending",
-                )
-              }
-            />
+            <section
+              id="payment-step"
+              className="scroll-mt-6"
+              tabIndex={-1}
+              aria-label="Payment"
+            >
+              <AuthorizationFlow
+                // The token is the whole proof. The route resolves the lead from it
+                // server-side, so nothing here names a case.
+                ownership={caseOwnership}
+                result={result}
+                applied={applied}
+                flags={flags}
+                ledgerRows={ledgerRows}
+                ledgerEditable={false}
+                payToDownload
+                reviewHref={`${questionsHref}#expense-review`}
+                needsCard={needsCard}
+                alreadyAuthorized={alreadyAuthorized}
+                // THE PRICE AT THE MOMENT OF THE CLICK, on the button itself.
+                //
+                // The final button names the stored amount and the automatic PDF
+                // handover. The setup-intent response also updates this amount in
+                // the current visit, before the server has rendered a fresh page.
+                savedFeePence={amountToPayPence}
+                onCardSaved={setNewMandateFeePence}
+                // ⛔ TRUE BECAUSE THE DECLARATION AND THE IDENTITY FORM RENDER BELOW,
+                // and it is what makes the done sentence honest here. The dashboard
+                // hands the case back to us and says so; this page hands the return
+                // over on the spot, so "we'll be in touch" would be a promise of the
+                // wrong thing to somebody who has just paid to see their form.
+                onwardStepFollows
+                // ⛔ STILL NULL, and not an oversight. `preparedReturnHref` is a LINK
+                // to a separate page, and there is no separate page here: the onward
+                // step renders below, on this one. A href pointing anywhere would
+                // either leave the journey or reload the screen they are already on.
+                preparedReturnHref={null}
+                // Reveals the declaration below without a round trip. The same fact
+                // is read from `return_authorizations` on every load, so a reload
+                // lands in the same place rather than back at the button.
+                onAuthorized={() => setJustAuthorized(true)}
+                filingDetails={filingDetails}
+                onCharge={(charge) =>
+                  setPaymentState(
+                    charge === "succeeded" || charge === "none"
+                      ? "ready"
+                      : charge === "failed"
+                        ? "payment_failed"
+                        : "payment_pending",
+                  )
+                }
+              />
+            </section>
           )}
 
           {/* A failed charge leaves the authorization intact. A replacement card
@@ -621,11 +662,38 @@ export function ReturnCloseBody({
                 Finish payment to get your return
               </h2>
               {paymentState === "payment_failed" ? (
-                <CardMandateForm
-                  ownership={{ kind: "token", token }}
-                  claimPence={result.overpaidPence}
-                  onSaved={() => void retryPayment()}
-                />
+                retryFeePence === null ? (
+                  <CardMandateForm
+                    ownership={caseOwnership}
+                    claimPence={result.overpaidPence}
+                    onSaved={(_paymentId, amountPence) => {
+                      setRetryError(null);
+                      setRetryFeePence(amountPence);
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Your replacement card is ready. Confirm the one-off fee
+                      below to unlock your completed PDF.
+                    </p>
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={retrying}
+                      onClick={() => void retryPayment()}
+                    >
+                      Pay {formatPence(retryFeePence)} and download my return
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setRetryFeePence(null)}
+                    >
+                      Use a different card
+                    </Button>
+                  </div>
+                )
               ) : (
                 <p className="mt-2 text-sm">
                   Your bank is confirming the payment. Your return will be
@@ -649,9 +717,6 @@ export function ReturnCloseBody({
             </Card>
           )}
         </section>
-      )}
-      {preview.kind === "ready" && (
-        <ReturnCalculationExplanation rows={calculationRows} />
       )}
     </div>
   );

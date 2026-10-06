@@ -23,6 +23,20 @@ function card(
 }
 
 describe("review groups", () => {
+  it("keeps travel and food merchants in Not counted when staying away is No", () => {
+    const hotel = {
+      ...card("hotel", "travel_and_subsistence", "accommodation"),
+      stayAwayExcluded: true,
+      status: "excluded",
+    } as ExpenseCard;
+    const form = { cards: [hotel], manualCosts: [] } as unknown as ExpenseForm;
+    expect(reviewGroups(form)).toEqual([]);
+    expect(
+      excludedReviewGroups(form).map((group) =>
+        group.cards.map((item) => item.id),
+      ),
+    ).toEqual([["hotel"]]);
+  });
   it("splits tools from materials and food from travel without changing tax categories", () => {
     expect(
       reviewGroupForCard(

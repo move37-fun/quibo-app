@@ -525,7 +525,7 @@ describe("/dashboard", () => {
   // stopped at its second step. The other two doors cannot serve them: the
   // session door needs the anonymous calculator session a returning visitor no
   // longer has, and the token door needs a staff-minted link.
-  it("gives a signed-in customer somewhere to send their statements", async () => {
+  it("links a signed-in customer to the shared Documents step", async () => {
     // Rendered regardless of case state — batches are many-per-lead, so there is
     // no "already uploaded" state to hide it behind. `none` is the state a brand
     // new customer is in, and precisely when they most need this.
@@ -533,11 +533,10 @@ describe("/dashboard", () => {
     const element = await DashboardPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
-    const { container } = render(element);
-    // The control itself, not the heading: the claim is that a real upload
-    // surface is mounted, and the heading text appears in both the card and the
-    // form beneath it.
-    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+    render(element);
+    expect(
+      screen.getByRole("link", { name: /documents/i }).getAttribute("href"),
+    ).toBe("/dashboard/documents?case=lead-1");
   });
 
   it("gives an unmatched email BOTH routes it names, not just one", async () => {

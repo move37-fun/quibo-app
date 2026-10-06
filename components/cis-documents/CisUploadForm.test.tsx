@@ -37,6 +37,13 @@ function renderForm() {
 }
 
 describe("CisUploadForm file selection", () => {
+  it("uses the shared date picker for date of birth", () => {
+    renderForm();
+    const birth = screen.getByRole("button", { name: "Date of birth" });
+    expect(birth.getAttribute("data-slot")).toBe("form-control");
+    expect(document.querySelector('input[type="date"]')).toBeNull();
+  });
+
   it("shows nothing before a file is picked", () => {
     renderForm();
     expect(screen.queryByText(/ready to send/i)).toBeNull();

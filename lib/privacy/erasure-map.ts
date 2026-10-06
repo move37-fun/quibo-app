@@ -213,6 +213,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Metadata for short-lived filled PDFs. The private Storage object needs a separate removal call.",
   },
   {
+    name: "filing_drafts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Short-lived identity and optional repayment details entered before payment; remove the row for an eligible erasure request.",
+  },
+  {
     name: "tr2_refusals",
     kind: "table",
     linkedBy: "lead_id (no FK)",

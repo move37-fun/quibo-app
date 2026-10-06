@@ -1,6 +1,6 @@
 # Admin Lead Answers: grouped current view and submission history
 
-**Date:** 2026-10-06  
+**Date:** 2026-10-06
 **Status:** Design approved in conversation; awaiting written-spec approval before planning.
 
 ## Problem

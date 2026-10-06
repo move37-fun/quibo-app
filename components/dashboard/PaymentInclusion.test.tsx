@@ -49,6 +49,30 @@ const stubFetch = (ok: boolean) => {
 };
 
 describe("PaymentInclusion", () => {
+  it("places a mixed select-all checkbox in the table header", async () => {
+    const onSelectionChange = vi.fn(async () => true);
+    render(
+      <PaymentInclusion
+        rows={[
+          row({ lineKey: "a" }),
+          row({ lineKey: "b", description: "Second payment" }),
+        ]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        selectedLineKeys={new Set(["a"])}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    const header = within(
+      screen.getByRole("columnheader", { name: "Select payment" }),
+    ).getByRole("checkbox", { name: "Select all payments" });
+    expect(header.getAttribute("aria-checked")).toBe("mixed");
+    fireEvent.click(header);
+    await vi.waitFor(() =>
+      expect(onSelectionChange).toHaveBeenCalledWith(["a", "b"]),
+    );
+    expect(screen.queryByRole("button", { name: "Tick all" })).toBeNull();
+  });
   it("shows counted money within the amount column and updates it when unticked", () => {
     render(
       <PaymentInclusion
@@ -202,21 +226,41 @@ describe("PaymentInclusion", () => {
     expect(
       screen.getByLabelText(/Count SCREWFIX 402/).hasAttribute("data-disabled"),
     ).toBe(true);
+    expect(
+      within(
+        screen.getByRole("columnheader", { name: "Select payment" }),
+      ).queryByRole("checkbox"),
+    ).toBeNull();
+  });
+
+  it("omits the header checkbox when payment selection is locked", () => {
+    render(
+      <PaymentInclusion
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        selectionLocked
+      />,
+    );
+    expect(
+      within(
+        screen.getByRole("columnheader", { name: "Select payment" }),
+      ).queryByRole("checkbox"),
+    ).toBeNull();
   });
 
   it("ticks or unticks every correctable payment in one batched request", async () => {
     const fetchMock = stubFetch(true);
     render(
       <PaymentInclusion
-        rows={[
-          row({ lineKey: "a" }),
-          row({ lineKey: "b", category: null, workUsePercent: 0 }),
-        ]}
+        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
         category="materials"
         ownership={TOKEN_OWNERSHIP}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Deselect all payments" }),
+    );
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.edits).toHaveLength(2);
@@ -237,7 +281,9 @@ describe("PaymentInclusion", () => {
         onDeclineMerchant={onDeclineMerchant}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Deselect all payments" }),
+    );
     await vi.waitFor(() => expect(onDeclineMerchant).toHaveBeenCalledOnce());
     expect(onSave).not.toHaveBeenCalled();
   });
@@ -254,7 +300,9 @@ describe("PaymentInclusion", () => {
         onDeclineMerchant={onDeclineMerchant}
       />,
     );
-    const payments = screen.getAllByRole("checkbox");
+    const payments = screen.getAllByLabelText(
+      /Count SCREWFIX 402.*a work payment/,
+    );
     fireEvent.click(payments[0]);
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     fireEvent.click(payments[1]);

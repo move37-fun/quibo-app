@@ -20,6 +20,7 @@ import {
 } from "@/config/hmrc-pdf-layout";
 
 const flags = vi.hoisted(() => ({
+  customerDashboardEnabled: true,
   paperPostEnabled: true,
   taxonomySignedOff: true,
   /**
@@ -34,6 +35,11 @@ const flags = vi.hoisted(() => ({
    * it is constructed here rather than written off as dead code.
    */
   formTemplateVersion: null as string | null,
+}));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return flags.customerDashboardEnabled;
+  },
 }));
 vi.mock("@/config/hmrc-pdf-layout", async (importOriginal) => {
   const actual =
@@ -92,6 +98,12 @@ const COMPLETE_ANSWERS = vi.hoisted((): unknown[] => [
 ]);
 
 const state = vi.hoisted(() => ({
+  sessionEmail: "owned@example.com" as string | null,
+  sessionCases: [{ leadId: "lead-1", taxYear: "2025/26", taxRegion: null }] as {
+    leadId: string;
+    taxYear: string;
+    taxRegion: null;
+  }[],
   /** Null is the store's documented collapse of unknown / expired / revoked. */
   leadFromToken: "lead-from-token" as string | null,
   /** Null means the lead row could not be read at all, never "rest of UK". */
@@ -105,6 +117,18 @@ const state = vi.hoisted(() => ({
     string,
     string | null
   > | null,
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () =>
+    state.sessionEmail
+      ? {
+          status: "ok",
+          profile: { id: "profile-1", email: state.sessionEmail },
+        }
+      : { status: "signed-out" },
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => state.sessionCases,
 }));
 
 const findLeadForUnexpiredToken = vi.fn(
@@ -294,6 +318,11 @@ const SES1_OUTPUT_PAGE = 9;
 const DOB_OUTPUT_PAGE = SA100_DOB_COMB.page - SA100_RETURN_FIRST_PAGE + 1;
 
 beforeEach(() => {
+  flags.customerDashboardEnabled = true;
+  state.sessionEmail = "owned@example.com";
+  state.sessionCases = [
+    { leadId: "lead-1", taxYear: "2025/26", taxRegion: null },
+  ];
   flags.paperPostEnabled = true;
   flags.taxonomySignedOff = true;
   flags.formTemplateVersion = null;
@@ -484,16 +513,25 @@ describe("POST /api/upload/return-preview", () => {
     }
   });
 
-  it("refuses a session claim: this door is the token's", async () => {
-    // A signed-in customer's preview is the dashboard's prepared-return path, which validates
-    // a full identity this route deliberately does not hold. Refused as a malformed body so
-    // the branch says nothing about whether any token exists.
+  it("renders the same preview for a verified dashboard case", async () => {
     const response = await POST(
       post({ ownership: { kind: "session", leadId: "lead-1" } }),
     );
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "bad_request" });
+    expect(response.status).toBe(200);
     expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+  });
+
+  it("refuses a dashboard case outside the verified session", async () => {
+    const response = await POST(
+      post({ ownership: { kind: "session", leadId: "theirs" } }),
+    );
+    expect(response.status).toBe(404);
+    expect(findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(listAnswers).not.toHaveBeenCalled();
   });
 
   it("refuses a body with no ownership proof at all", async () => {

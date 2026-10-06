@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  sessionEmail: "owned@example.com" as string | null,
+  sessionCases: [{ leadId: "lead-1" }] as { leadId: string }[],
   tokenLead: "lead-1" as string | null,
   authorization: "present" as "present" | "absent" | "unavailable",
   cohort: "paid" as string | null,
@@ -9,6 +11,19 @@ const state = vi.hoisted(() => ({
     id: string;
     status: string;
   } | null,
+}));
+vi.mock("@/config/customer-dashboard", () => ({
+  CUSTOMER_DASHBOARD_ENABLED: true,
+}));
+vi.mock("@/config/paper-post", () => ({ PAPER_POST_FLOW_ENABLED: true }));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () =>
+    state.sessionEmail
+      ? { status: "ok", profile: { email: state.sessionEmail } }
+      : { status: "signed-out" },
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => state.sessionCases,
 }));
 const charge = vi.hoisted(() => vi.fn(async () => ({ status: "succeeded" })));
 vi.mock("@/config/token-journey", () => ({ TOKEN_JOURNEY_STEPPED: true }));
@@ -59,6 +74,8 @@ const request = () =>
   });
 
 beforeEach(() => {
+  state.sessionEmail = "owned@example.com";
+  state.sessionCases = [{ leadId: "lead-1" }];
   state.tokenLead = "lead-1";
   state.authorization = "present";
   state.cohort = "paid";
@@ -66,6 +83,34 @@ beforeEach(() => {
   state.mandate = { id: "pay-2", status: "mandate_saved" };
   artifact.ready = true;
   charge.mockClear();
+});
+
+it("retries an owned dashboard case without an upload token", async () => {
+  const response = await POST(
+    new Request("http://localhost/api/billing/retry", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "session", leadId: "lead-1" },
+      }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
+});
+
+it("refuses a dashboard case outside the session", async () => {
+  const response = await POST(
+    new Request("http://localhost/api/billing/retry", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "session", leadId: "theirs" },
+      }),
+    }),
+  );
+  expect(response.status).toBe(404);
+  expect(charge).not.toHaveBeenCalled();
 });
 
 it("refuses a retry when the prepared PDF has disappeared", async () => {

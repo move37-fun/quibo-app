@@ -561,10 +561,10 @@ export async function POST(request: Request) {
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 
-  if (ownership.kind === "token") {
+  if (ownership.kind === "token" || ownership.kind === "session") {
     // The same server validation that fills the official PDF must succeed
     // before an authorization row or charge is created. The supplied figures
-    // are ignored by preflight; it reloads this token's live case.
+    // are ignored by preflight; it reloads the verified case's live figure.
     const details = body.filingDetails;
     if (typeof details !== "object" || details === null) {
       return NextResponse.json(

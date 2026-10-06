@@ -1212,7 +1212,7 @@ function provenanceLabel(source: LedgerRow["source"]): string {
  * audited disclosure — a link would mean minting one per row on every page
  * load.
  */
-function StatementCell({
+export function StatementCell({
   fileIndex,
   sourceBatchId,
 }: {

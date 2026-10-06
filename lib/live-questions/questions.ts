@@ -28,6 +28,7 @@ import {
 } from "@/config/expense-categories";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import { excludablePaymentCategory } from "@/lib/expense-form/payment-selection";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
@@ -151,6 +152,19 @@ export function buildQuestions(
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const questions: Question[] = [];
   const motorSpend = hasMotorSpend(proposals, byId);
+  const staysAwayAnswer = byId.get(questionId("stays_away"));
+  const staysAway =
+    staysAwayAnswer?.kind === "stays_away" ? staysAwayAnswer.staysAway : null;
+  if (
+    staysAway === null &&
+    proposals.some(
+      (proposal) =>
+        effectiveCategory(proposal.outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence",
+    )
+  ) {
+    questions.push({ id: questionId("stays_away"), kind: "stays_away" });
+  }
 
   // FIRST: which vehicles, then a method for each. Both gate every motor
   // question below, and neither can be skipped — HMRC's rule is per vehicle, so
@@ -335,6 +349,12 @@ export function buildQuestions(
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    if (
+      staysAway !== true &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence"
+    )
+      continue;
     // A customer who says they have no van must not be asked to confirm fuel
     // as a work cost. The one-van journey leaves those payments out.
     if (
@@ -458,10 +478,28 @@ export function buildQuestions(
         ? dispositionFor(group.merchantKey)
         : null;
 
+    // For the one-van journey, answering Yes to using a van leaves each
+    // untouched payment at zero by default. A tick still requires a
+    // saved merchant answer before it can reach the claim. Keep older
+    // multi-vehicle cases on their existing confirmation path.
+    if (
+      oneVan &&
+      category === "motor_and_fuel" &&
+      !answer &&
+      !dispositionKeys(group.lines).some((key) =>
+        Boolean(dispositions.get(key)?.category),
+      )
+    )
+      continue;
+
     if (
       !answered.has(id) ||
       ((answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
-        answer.paymentsConfirmed === false)
+        (answer.paymentsConfirmed === false ||
+          (answer.accepted &&
+            answer.selectedLineKeys?.length === 0 &&
+            category !== null &&
+            excludablePaymentCategory(category))))
     ) {
       questions.push({
         id,

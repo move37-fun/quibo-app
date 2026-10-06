@@ -33,6 +33,17 @@ import { AuthorizationFlow } from "./AuthorizationFlow";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/components/billing/CardMandateForm", () => ({
+  CardMandateForm: ({
+    onSaved,
+  }: {
+    onSaved: (paymentId: string, amountPence: number) => void;
+  }) => (
+    <button type="button" onClick={() => onSaved("payment-1", 4900)}>
+      Save test card
+    </button>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -295,6 +306,20 @@ describe("AuthorizationFlow", () => {
     ).toBeNull();
   });
 
+  it("shows the exact saved-card fee on the final payment button", () => {
+    const onCardSaved = vi.fn();
+    renderFlow({ needsCard: true, payToDownload: true, onCardSaved });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
+
+    expect(onCardSaved).toHaveBeenCalledWith(4900);
+    expect(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    ).toBeTruthy();
+  });
+
   it("sends ONLY the proof of ownership — never a figure", async () => {
     const fetchMock = stubAuthorize({
       ok: true,
@@ -470,6 +495,30 @@ describe("AuthorizationFlow — token authorise code", () => {
     expect(await screen.findByLabelText(/6-digit code/i)).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /send me a code/i }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the fee visible when a phone code is required before charging", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(409, { error: "code_required" })),
+    );
+    renderFlow({
+      ownership: TOKEN_OWNERSHIP,
+      savedFeePence: 4900,
+      payToDownload: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Confirm code and pay £49.00",
+      }),
     ).toBeTruthy();
   });
 
@@ -700,6 +749,23 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     expect(container.querySelector('[data-slot="authorise-error"]')).toBeNull();
     expect(
       screen.getByText(/expenses are high compared with what you were paid/i),
+    ).toBeTruthy();
+  });
+
+  it("names the fee on the final confirmation after a second check", async () => {
+    stubFlaggedThenOk();
+    renderFlow({ savedFeePence: 4900, payToDownload: true });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "I've checked these. Pay £49.00 and download my return",
+      }),
     ).toBeTruthy();
   });
 

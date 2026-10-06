@@ -11,9 +11,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
-import { CaseDocuments } from "@/components/dashboard/CaseDocuments";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
-import { CaseStatementUpload } from "@/components/dashboard/CaseStatementUpload";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +26,6 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
-import { loadCaseDocuments } from "@/lib/dashboard/documents";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -169,7 +166,6 @@ export default async function DashboardPage({
     locks,
     knownVehicles,
     authorization,
-    documents,
     dispositions,
   ] = await Promise.all([
     // ⚠️ `loaded.blockedFamilies` IS DELIBERATELY UNREAD HERE, AND THAT IS
@@ -202,10 +198,6 @@ export default async function DashboardPage({
     // same round-trip as the four above, so the overview costs no extra
     // latency for knowing where the customer actually is.
     getAuthorizationStore().latestForLead(selectedCase.leadId),
-    // What they have already sent us. In the same round-trip as the rest, so the
-    // list costs no extra latency, and it never throws — a failed read renders as
-    // "we couldn't load these", never as "you have sent us nothing".
-    loadCaseDocuments(selectedCase.leadId),
     // ⚠️ THE PER-LINE DECISIONS, for the same reason the scopes are read here:
     // this count must match the questions page's. `buildQuestions` asks
     // `vehicle_attribution` for a group only some of whose LINES are motor
@@ -276,21 +268,16 @@ export default async function DashboardPage({
             : null
         }
       />
-      {/*
-        BELOW the overview, not above it: someone mid-questions is here to answer
-        them, and someone with nothing to answer reads down to this and finds the
-        thing to do next. Always rendered — see CaseStatementUpload on why there
-        is no "already uploaded" state to hide it behind.
-      */}
-      {/*
-        ABOVE the upload form, because it answers the question a returning subbie
-        actually arrives with — "did my statements get through, and which months
-        have I already done?" — and that answer changes whether they upload again.
-        Renders nothing when they have sent nothing and no read failed, so it never
-        sits above the upload card as an empty box.
-      */}
-      <CaseDocuments leadId={selectedCase.leadId} documents={documents} />
-      <CaseStatementUpload leadId={selectedCase.leadId} />
+      <Button
+        variant="outline"
+        render={
+          <Link
+            href={`/dashboard/documents?case=${encodeURIComponent(selectedCase.leadId)}`}
+          />
+        }
+      >
+        View and add documents
+      </Button>
     </main>
   );
 }

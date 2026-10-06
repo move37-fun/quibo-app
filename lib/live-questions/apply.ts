@@ -381,6 +381,18 @@ function groupWorkSharePercent(
   byId: ReadonlyMap<string, Answer>,
   categoryChanged = false,
 ): number | null {
+  const confirmation =
+    byId.get(questionId("confirm_batch", group.merchantKey)) ??
+    byId.get(questionId("confirm_group", group.merchantKey));
+  if (
+    (confirmation?.kind === "confirm_batch" ||
+      confirmation?.kind === "confirm_group") &&
+    confirmation.selectedLineKeys !== undefined &&
+    category !== "motor_and_fuel" &&
+    category !== "travel_and_subsistence" &&
+    category !== "phone_and_internet"
+  )
+    return null;
   if (category === "motor_and_fuel") {
     const roster = byId.get(questionId("vehicle_roster"));
     if (roster?.kind === "vehicle_roster" && roster.vehicles.length === 1) {
@@ -509,10 +521,14 @@ function reconcileGroupLines(
         };
       }
       // The van's work-use share applies to every selected van payment.
-      if (groupCategory === "motor_and_fuel" && expected !== null) {
+      if (
+        groupCategory === "motor_and_fuel" &&
+        line.category === "motor_and_fuel" &&
+        expected !== null
+      ) {
         return {
           ...line,
-          workUsePercent: Math.min(line.workUsePercent, expected),
+          workUsePercent: expected,
         };
       }
       return groupCategory === "travel_and_subsistence" &&
@@ -637,6 +653,7 @@ export function applyAnswers(
   // either. questions.ts derives the identical set, which is what stops the two
   // from drifting.
   const rosterAnswer = byId.get(questionId("vehicle_roster"));
+  const staysAwayAnswer = byId.get(questionId("stays_away"));
   const roster: readonly Vehicle[] =
     rosterAnswer?.kind === "vehicle_roster" ? rosterAnswer.vehicles : [];
   const oneVan =
@@ -776,6 +793,19 @@ export function applyAnswers(
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    if (
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence" &&
+      (staysAwayAnswer?.kind !== "stays_away" || !staysAwayAnswer.staysAway)
+    ) {
+      if (staysAwayAnswer?.kind === "stays_away") {
+        excluded.push({
+          group,
+          reason: "You told us you did not stay away for work.",
+        });
+      }
+      continue;
+    }
     if (
       rosterAnswer?.kind === "vehicle_roster" &&
       roster.length === 0 &&

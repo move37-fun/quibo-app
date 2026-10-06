@@ -27,6 +27,7 @@
 import "server-only";
 import { listCisFiles } from "@/lib/admin/files";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 
 /** One file inside a group, named for display and addressed by its index. */
 export interface CaseDocumentFile {
@@ -35,6 +36,8 @@ export interface CaseDocumentFile {
   sizeBytes: number | null;
   /** Position in the group's own ordering — what the download route indexes on. */
   index: number;
+  /** Opaque reference for a verified session to remove this exact file. */
+  removeRef: string | null;
 }
 
 /** A bank-statement batch: one upload action, one account, one or more files. */
@@ -137,6 +140,7 @@ export async function loadCaseDocuments(
       const files = (row.files ?? []) as {
         name?: string;
         size?: number;
+        path?: string;
       }[];
       return {
         id: String(row.id),
@@ -151,6 +155,9 @@ export async function loadCaseDocuments(
           name: file.name ? String(file.name) : `Document ${index + 1}`,
           sizeBytes: typeof file.size === "number" ? file.size : null,
           index,
+          removeRef: file.path
+            ? documentRemovalReference(leadId, String(row.id), file.path)
+            : null,
         })),
       };
     });
@@ -168,6 +175,9 @@ export async function loadCaseDocuments(
             name: file.name,
             sizeBytes: null,
             index,
+            removeRef: file.path
+              ? documentRemovalReference(leadId, String(row.id), file.path)
+              : null,
           }));
         } catch (err) {
           // A storage listing failure must not hide the submission itself — the row

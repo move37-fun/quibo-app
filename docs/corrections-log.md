@@ -227,6 +227,29 @@ Gabriel could see the preview PDF and calculation explanation but could not tell
 
 Gabriel pointed out that the Allowable expenses card showed each merchant and adjustment as a long bordered sentence. The source, calculation, and amount claimed had no shared alignment, so a user had to read every line to find partial and zero claims. The explanation builder now supplies these as structured fields, and the card uses a shadcn table on desktop with stacked rows on narrow screens. The underlying expense totals and PDF figures are unchanged; focused tests cover the structured values and the table, and the affected live return was inspected at desktop and phone widths.
 
+## 2 Oct 2026: Zero expense claims lacked a reason and a category recap
+
+Gabriel found that the Form explanation showed TRAVELODGE MANCHESTER as £69.00 spent and £0.00 claimed without saying why. A zero can result from several distinct confirmed decisions, so the amount alone cannot justify calling it personal or ineligible. The table now uses confirmed basis and exclusion reasons where available, states when no work payment was selected, groups expenses by their effective category, and shows category subtotals plus the exact pre-rounding total. Box 20's whole-pound amount remains separate.
+
+## 2 Oct 2026: The Form offer duplicated the declaration card
+
+Gabriel asked for the offer and four required confirmations to be one plain card. The earlier offer linked to a separate declaration card and used a payment label even though filing details still had to be entered. The merged card now presents the PDF review link, the four confirmations, and one primary action that remains disabled until all four are checked. Its label names the filing-details step reached after saving the declaration.
+
+## 2 Oct 2026: The SA100 name field repeated the calculator question
+
+Gabriel asked for Full name to carry forward from the calculator. Capture had already saved the answer in `leads.name`, but the filing form always initialized the field to empty. The token Form page now reads that saved name for the resolved case and passes it as an editable default. An absent name leaves the field blank; the stamped preview still contains no identity.
+
+## 2 Oct 2026: Date fields mixed browser controls with the shadcn picker
+
+Gabriel asked for consistent shadcn date pickers after the final trading date used the browser's native date input. The same native control also appeared for trading start and date of birth in the filing and CIS forms, while bank-statement dates already used the shared Calendar and Popover picker. The forms now use one picker with UK display dates, ISO values for existing validators, birth-date and tax-year bounds, and the existing form labels and error wiring.
+
+## 6 Oct 2026: Saved no-van answer looked unsaved after refresh
+
+Gabriel reported that selecting the no-van answer did not save. The live POST returned 201 and the test database held repeated empty `vehicle_roster` answers, but the card rebuilt its radio from per-vehicle answers only. With no vehicle row, that radio rendered unselected on every visit. The vehicle card now seeds its selected choice from the stored empty roster. The same case had a confirmed CIS review whose `turnover_declared` and `cis_materials_declared` submissions had been discarded by the clean-slate question-store migration. Those hidden questions still blocked Form. Reconfirming the already confirmed CIS figures through the existing route restored the two submissions; a fresh browser visit showed the no-van choice selected and Confirm answers opened Form.
+
+## 6 Oct 2026: Questions rendered with six schema errors after a test database cutover
+
+Gabriel reported `leads.declared_monthly_pay` missing on the token Questions page and five further console errors. The shared test project had already applied the `question_submissions` cutover: it removed `live_question_answers`, `transaction_dispositions`, `expense_method_locks`, `vehicles.label`, and the old declared-pay column. The calculator feature worktree still ran the old readers against that new schema, so the page returned 200 while logging six errors and losing question state. Merging the matching submission-store work into the feature worktree removed the errors; a real browser visit and server log check confirmed the page rendered cleanly. The test project's additive `filing_drafts` migration was then applied, and local development switched from process memory to the database for drafts.
 ## 6 Oct 2026: Local Messages tab could not switch to SMS
 
 Gabriel reported that the WhatsApp/SMS channel picker on a lead profile did not switch. The lead page correctly passed `isSmsConfigured()`, but the local Next dev process does not load Cloudflare bindings from `wrangler.jsonc`; `TWILIO_SMS_FROM` was therefore absent, and `ChannelToggle` disabled SMS before its state handler could run. Both choices are now selectable. When SMS is unconfigured, selecting it shows an explicit notice and does not render a send form; configured environments retain the existing SMS send path. A regression test reproduces the local unconfigured state, selects SMS, and checks the notice.

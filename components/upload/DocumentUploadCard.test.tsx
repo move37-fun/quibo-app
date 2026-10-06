@@ -31,6 +31,55 @@ function renderCard(
 }
 
 describe("DocumentUploadCard", () => {
+  it("allows a further bank batch when CIS statements are already stored", () => {
+    renderCard({ cisStatementsReceived: true });
+    fireEvent.click(screen.getByRole("checkbox"));
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "That's everything I've got",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+  it("uses signed-in upload doors for all three document families", async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _options: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCard({
+      ownership: { kind: "session", leadId: "mine" },
+      reviewHref: undefined,
+    });
+    pick(screen.getByLabelText("Bank statements") as HTMLInputElement, [
+      pdf("bank.pdf"),
+    ]);
+    pick(screen.getByLabelText("CIS statements") as HTMLInputElement, [
+      pdf("cis.pdf", 2048, 2),
+    ]);
+    pick(screen.getByLabelText("Credit card statements") as HTMLInputElement, [
+      pdf("card.pdf", 2048, 3),
+    ]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "That's everything I've got" }),
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/dashboard/bank-statements/submit",
+      "/api/dashboard/bank-statements/submit",
+      "/api/dashboard/cis-documents/submit",
+    ]);
+    for (const [, options] of fetchMock.mock.calls) {
+      const body = options.body as FormData;
+      expect(body.get("leadId")).toBe("mine");
+      expect(body.get("token")).toBeNull();
+    }
+  });
   it("acknowledges each account's own file count after a multi-account send", async () => {
     vi.stubGlobal(
       "fetch",

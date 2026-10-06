@@ -14,8 +14,9 @@
  * `ExpenseFormPage` here, but did NOT remove `QuestionRunner`/`LiveQuestionsFlow`
  * — `ChangeAnswerPanel` below still uses its `SingleQuestion` renderer for
  * back-editing on the all-answered branch, AND `LiveQuestionsFlow` itself is
- * STILL RENDERED, below `ExpenseFormPage`, for the REMAINDER: every outstanding
- * `Question` no `CardField` can answer. `buildExpenseForm`'s cards cover every
+ * STILL RENDERED for the REMAINDER: every outstanding `Question` no
+ * `CardField` can answer. Van follow-ups now render inside Van costs; other
+ * questions render below `ExpenseFormPage`. Its cards cover every
  * per-merchant and per-vehicle question the fields library actually builds
  * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
  * vehicle_finance_type, "Anything else?"'s three fields), but a good deal more
@@ -32,7 +33,7 @@
  *
  * ⚠️ `ExpenseFormPage` RENDERS ON BOTH BRANCHES. On the outstanding branch it
  * is the main action; on the ALL-ANSWERED branch it is a correction path below
- * the figure and the authorise control — `correctionForm` there. It used to be
+ * the figure and the Form link — `correctionForm` there. It used to be
  * absent from that branch entirely, which closed the accepted optional-claims
  * route ("Anything else?": home working, and a work cost no statement shows —
  * spec §10) exactly where a subbie sits looking at their figure, and made a
@@ -43,7 +44,7 @@
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { AuthorizationSummary } from "@/components/dashboard/AuthorizationSummary";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
@@ -55,16 +56,11 @@ import { JourneyRail } from "@/components/journey/JourneyRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
-import { VanSetup } from "@/components/upload/VanSetup";
-import { isBillingEligible } from "@/config/billing";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
-import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { feeToShowPence } from "@/lib/billing/fee-to-show";
-import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { buildLedger } from "@/lib/dispositions/ledger";
@@ -341,7 +337,7 @@ export default async function QuestionsPage({
   //
   // What must NOT survive this state is the FIGURE: a recompute here would omit
   // every bank-derived expense and understate the refund without the customer
-  // ever seeing anything was missing. So `AuthorizationFlow` is withheld and
+  // ever seeing anything was missing. So the Form handoff is withheld and
   // the same "checking" progress copy the pre-account upload link already uses
   // stands in its place, explaining why. The server-side guard in
   // POST /api/dashboard/authorize refuses this state too — that is the backstop,
@@ -442,9 +438,8 @@ export default async function QuestionsPage({
 
   if (questions.length === 0) {
     // Has this lead already authorised? Read ONCE for the whole all-answered
-    // branch, because it gates two different things now: the authorise control
-    // (a second press would write a duplicate row and take a second payment) and
-    // the change-an-answer panel below.
+    // branch, because it gates the change-an-answer panel below. The Form step
+    // owns authorisation and payment.
     //
     // ⚠️ WHY IT GATES EDITING TOO. `return_authorizations` SNAPSHOTS the figures
     // at the moment of authorisation. Changing an answer afterwards cannot alter
@@ -496,44 +491,37 @@ export default async function QuestionsPage({
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
-    const correctionForm = alreadyAuthorized ? null : (
-      <div id="expense-review">
-        {vanSetup.decided ? (
-          <VanSetup
+    const correctionForm = (nextStepHref?: string) =>
+      alreadyAuthorized ? null : (
+        <div id="expense-review">
+          <CisFiguresSummary draft={cisDraft} />
+          {loaded.kind === "ready" ? (
+            <StatementCoverage
+              files={loaded.coverageFiles}
+              taxYear={selectedCase.taxYear ?? ""}
+              ownership={sessionOwnership}
+            />
+          ) : null}
+          <ExpenseFormPage
             ownership={sessionOwnership}
-            van={vanSetup.van}
-            decided={vanSetup.decided}
-            privateUsePercent={vanSetup.privateUsePercent}
-            details={vanSetup.details}
-            taxYear={selectedCase.taxYear}
+            form={expenseForm}
+            proposals={proposals}
+            applied={applied}
+            ledgerRows={ledgerRows}
+            presentation="review"
+            vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+            nextStepHref={nextStepHref}
+            manualVanEligible={canAddVanCost}
+            runnerQuestionCount={surface.questions.length}
+            vanPurchasePence={vanPurchasePence}
+            financeProvider={
+              vanSetup.details?.onFinance
+                ? vanSetup.details.financeProvider
+                : null
+            }
           />
-        ) : null}
-        <CisFiguresSummary draft={cisDraft} />
-        {loaded.kind === "ready" ? (
-          <StatementCoverage
-            files={loaded.coverageFiles}
-            taxYear={selectedCase.taxYear ?? ""}
-            ownership={sessionOwnership}
-          />
-        ) : null}
-        <ExpenseFormPage
-          ownership={sessionOwnership}
-          form={expenseForm}
-          proposals={proposals}
-          applied={applied}
-          ledgerRows={ledgerRows}
-          presentation="review"
-          manualVanEligible={canAddVanCost}
-          runnerQuestionCount={surface.runnerQuestions.length}
-          vanPurchasePence={vanPurchasePence}
-          financeProvider={
-            vanSetup.details?.onFinance
-              ? vanSetup.details.financeProvider
-              : null
-          }
-        />
-      </div>
-    );
+        </div>
+      );
 
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
@@ -561,7 +549,7 @@ export default async function QuestionsPage({
             fileFamilies={sourceFileFamilies}
           >
             {changePanel}
-            {correctionForm}
+            {correctionForm()}
           </StatementOpenerProvider>
         </main>
       );
@@ -604,37 +592,11 @@ export default async function QuestionsPage({
     // only runs when that list is empty — but it maps to the same fallback so
     // the impossible state cannot produce a figure either.
     if (figure.kind === "ready") {
-      // Does this customer have to save a card before authorising? Decided here,
-      // server-side, and only at the point they are actually about to authorise —
-      // which is also where their cohort is first assigned, so their price is
-      // fixed the moment they reach this step rather than drifting with the
-      // served-client count afterwards. Anyone not billing-eligible (billing
-      // switched off, or a cohort we have not priced) gets `false` and sees the
-      // no-card screen. Since 19 Aug 2026 the launch cohort IS eligible, at £10, so
-      // this is where a first-20 customer is first asked for a card.
-      const cohort = await resolveCohortForLead(selectedCase.leadId);
-      // ONE read, two answers: `needsCard` asks whether a mandate is still missing,
-      // and `savedFeePence` is the fee the mandate we DO hold carries. This used to
-      // read the row inline inside the `needsCard` expression and throw the row
-      // away; reading it twice instead would let the two answers disagree about the
-      // same person in the same render.
-      const mandate = await getPaymentStore().latestMandateForLead(
-        selectedCase.leadId,
-      );
-      const needsCard = isBillingEligible(cohort) && mandate === null;
-
-      // What the customer is TOLD they will pay, from the amount stored on the
-      // mandate — never re-derived from config. `feeToShowPence` owns both rules and
-      // says why: the stored value is what `chargeFilingFee` bills, and an
-      // ineligible cohort shows nothing even holding a mandate.
-      const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
-
-      // The "done" state lived only in AuthorizationFlow's client state, so a
-      // reload used to bring the authorise button back with no sign the customer
-      // had already authorised and been charged — and pressing it again took a
-      // second payment. `alreadyAuthorized` is read once at the top of this
-      // branch and passed in: the component never queries anything.
-
+      const readyReturnHref = PAPER_POST_FLOW_ENABLED
+        ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+        : undefined;
+      // Questions shows the figure and corrections. Form owns the price,
+      // filing details, authorisation, payment and finished PDF.
       return (
         <main className={PAGE_SHELL}>
           {stations && <JourneyRail stations={stations} />}
@@ -652,47 +614,21 @@ export default async function QuestionsPage({
             sourceBatches={sourceBatches}
             fileFamilies={sourceFileFamilies}
           >
-            <AuthorizationFlow
-              // The session proof, spelled out. `AuthorizationFlow` now serves
-              // the tokenised close as well, so which credential it is acting
-              // on is named at the mount point rather than implied by a bare
-              // lead id. Behaviour here is unchanged: the route reads this
-              // exactly as it read the legacy `{ leadId }` body.
-              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+            <AuthorizationSummary
               result={figure.result}
               applied={figure.applied}
-              // Run inside `caseFigureFrom`, not in the component, which never
-              // runs the check itself — and not here either, so the screen and
-              // the authorise route fire the SAME flags on the same case, which
-              // is what makes `acknowledgedFlagCodes` comparable at all.
-              // SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
-              // live rather than always-empty: a case whose claims trip Aaron's
-              // thresholds gets the "please double-check these" screen in place of
-              // the authorise button, and answering it is what lets the charge fire.
               flags={figure.flags}
               ledgerRows={ledgerRows}
               reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
-              needsCard={needsCard}
-              // Resolved HERE, server-side, exactly like `needsCard` — the component
-              // never works out who is chargeable or what they pay.
-              savedFeePence={savedFeePence}
-              alreadyAuthorized={alreadyAuthorized}
-              // The onward step, offered only once the paper-post flow is live —
-              // the flag is read HERE, server-side, because the component never
-              // reads one. Null keeps the post-authorise screen exactly as it was.
-              preparedReturnHref={
-                PAPER_POST_FLOW_ENABLED
-                  ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-                  : null
-              }
+              nextStepHref={readyReturnHref}
             />
-            {/* BELOW the figure, and below the authorise control. Both are
+            {/* BELOW the figure and Form link. Both are
                 correction paths, not the main action — and both are absent
                 entirely once authorised, since the snapshot cannot be re-cut.
                 The panel first (it names the exact answers to revisit), then
                 the cards, which also carry "Anything else?". */}
             {changePanel}
-            {correctionForm}
+            {correctionForm(readyReturnHref)}
           </StatementOpenerProvider>
         </main>
       );
@@ -741,18 +677,15 @@ export default async function QuestionsPage({
           fileFamilies={sourceFileFamilies}
         >
           {changePanel}
-          {correctionForm}
+          {correctionForm()}
         </StatementOpenerProvider>
       </main>
     );
   }
 
-  // THE REMAINDER — every outstanding old-style Question no card field on
-  // this form can answer (see the module doc above for the full list). Asked
-  // through the OLD runner, on the SAME page, below the cards, rather than
-  // stranding the customer: every brand-new lead has turnover_declared etc.
-  // outstanding, and any lead with a vehicle has at least motor_method.
-  const { runnerQuestions } = surface;
+  // Only the non-van remainder stays below the cards. The same runner saves
+  // van follow-ups inside Van costs through ExpenseFormPage.
+  const runnerQuestions = surface.remainingRunnerQuestions;
 
   return (
     <main className={PAGE_SHELL}>
@@ -793,16 +726,6 @@ export default async function QuestionsPage({
         sourceBatches={sourceBatches}
         fileFamilies={sourceFileFamilies}
       >
-        {vanSetup.decided ? (
-          <VanSetup
-            ownership={sessionOwnership}
-            van={vanSetup.van}
-            decided={vanSetup.decided}
-            privateUsePercent={vanSetup.privateUsePercent}
-            details={vanSetup.details}
-            taxYear={selectedCase.taxYear}
-          />
-        ) : null}
         <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
           <StatementCoverage
@@ -818,8 +741,10 @@ export default async function QuestionsPage({
           applied={applied}
           ledgerRows={ledgerRows}
           presentation="review"
+          vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+          vanQuestions={surface.vanRunnerQuestions}
           manualVanEligible={canAddVanCost}
-          runnerQuestionCount={surface.runnerQuestions.length}
+          runnerQuestionCount={surface.questions.length}
           vanPurchasePence={vanPurchasePence}
           financeProvider={
             vanSetup.details?.onFinance

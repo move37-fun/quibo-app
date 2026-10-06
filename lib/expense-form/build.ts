@@ -8,6 +8,8 @@
  * `buildQuestions` instead of reconstructing question shapes, and a parameter
  * would let a caller hand in an outstanding set inconsistent with the answers.
  */
+
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
@@ -30,9 +32,11 @@ import {
 import { fieldsFor } from "./fields";
 import { manualCostsFromAnswers, manualCostTotal } from "./manual-costs";
 import { matchSubsistenceSuppression } from "./matchers";
+import { excludablePaymentCategory } from "./payment-selection";
 import {
   applyWorkUse,
   asPrivateUsePercent,
+  asWorkUsePercent,
   workUsePercentFromPrivate,
 } from "./percent";
 import { presentationCategoryFor } from "./presentation-category";
@@ -328,8 +332,10 @@ export function canPostGroupWorkAmount(
 function priorAnswersForGroup(
   merchantKey: string,
   presentation: PresentationCategory,
+  category: ExpenseCategoryId,
   confirmQuestionId: string,
   statementTotalPence: Pence,
+  lineCount: number,
   byId: ReadonlyMap<string, Answer>,
 ): ReadonlyMap<string, CardAnswerValue> {
   const out = new Map<string, CardAnswerValue>();
@@ -363,7 +369,12 @@ function priorAnswersForGroup(
     // back as ALL needed `CardField.when`'s `equalsIfAnswered` alongside it,
     // not on its own. No confirm answer at all leaves the field unset, which
     // `fieldsFor`'s `field()` reads back as `null` — pending, never coerced.
-    const isPartial = hasAmount && amount.workPence < statementTotalPence;
+    const isPartial =
+      confirm.selectedLineKeys !== undefined
+        ? (confirm.selectedLineKeys.length > 0 ||
+            (confirm.accepted && excludablePaymentCategory(category))) &&
+          confirm.selectedLineKeys.length < lineCount
+        : hasAmount && amount.workPence < statementTotalPence;
     const value = !confirm.accepted
       ? spec.none
       : presentation === "phone"
@@ -383,7 +394,15 @@ function priorAnswersForGroup(
   // ⚠️ Stored PRIVATE, rendered as the WORK share Rich asks for. The conversion
   // is the whole reason `percent.ts` exists; do not read `privateUsePercent`
   // straight into a field labelled "work use".
-  if (privateShare !== null) {
+  if (
+    presentation === "phone" &&
+    (confirm?.kind === "confirm_group" || confirm?.kind === "confirm_batch") &&
+    !confirm.accepted
+  ) {
+    const zero = asWorkUsePercent(0);
+    if (zero !== null)
+      out.set("work_use_percent", { kind: "work_use_percent", percent: zero });
+  } else if (privateShare !== null) {
     out.set("work_use_percent", {
       kind: "work_use_percent",
       percent: workUsePercentFromPrivate(privateShare),
@@ -507,12 +526,12 @@ function withCategoryAnswers(
 }
 
 /**
- * `ExpenseCard.askedBelow` — is at least one question holding this card open
- * asked somewhere OTHER than on the card?
+ * `ExpenseCard.askedBelow` — is this card waiting on a question it cannot
+ * currently collect? The question may be withheld by a case-wide gate.
  *
  * The same walk `reachableQuestionIds` (review-surface.ts) performs to decide
  * the runner's remainder, applied to ONE card: a question id no field on this
- * card writes to is, by that derivation, a question the runner below is asking.
+ * card writes to is, by that derivation, a question outside this card.
  * Derived rather than listed per reason, so a card stops claiming to hold a
  * question the moment `fields.ts` grows a field for it — the same property that
  * keeps the runner's remainder shrinking on its own.
@@ -528,21 +547,20 @@ function askedBelowFrom(
     fields.flatMap((f) => (f.questionId === null ? [] : [f.questionId])),
   );
 
-  // ⚠️ AN EMPTY OUTSTANDING SET IS THE STRONGEST CASE FOR THE POINTER, NOT THE
-  // WEAKEST, and reading it as "nothing is asked below" is the bug a real
+  // ⚠️ AN EMPTY OUTSTANDING SET STILL MATTERS FOR ROUTING, and reading it as
+  // "nothing is held elsewhere" is the bug a real
   // tester hit (11 Sep 2026). A `needs_answer` card with no outstanding
   // question reached that status through `cardStatusFor`'s fall-through, which
   // fires when the card's own questions are WITHHELD rather than absent — today
   // by `buildQuestions`' motor-method and vehicle-roster early returns, which
   // suppress every other question until the roster is named and each rostered
-  // vehicle has a method. The questions are real and are asked below; this card
-  // simply cannot see them. Falling through to the `.some()` below returned
+  // vehicle has a method. The questions are real but currently withheld; this
+  // card simply cannot see them. Falling through to the `.some()` below returned
   // false on the empty set, so the card was badged "Needs your answer", counted
   // in "they're in the list above", and said nothing about where the question
   // actually was.
   //
-  // ⛔ BUT "BELOW" HAS TO BE SOMEWHERE, AND FOR THE CARD HOLDING THE WITHHELD
-  // QUESTION IT IS THIS CARD (21 Sep 2026). The early return that suppresses
+  // ⛔ THE HELD QUESTION CAN ALSO BE ON THIS CARD (21 Sep 2026). The early return that suppresses
   // everything else also leaves the suppressing question itself outstanding —
   // `vehicle_roster` — and that one IS answerable here, on the vehicle card.
   // Claiming it was asked below sent the card into every "we ask this
@@ -552,7 +570,7 @@ function askedBelowFrom(
   // branch empty, the runner empty, and finally the lone "Anything else?" card
   // — a screen with nothing on it to answer while one question was genuinely
   // outstanding, reported from staging with the case fully parsed and
-  // categorised. So the pointer is withheld when the case's own outstanding set
+  // categorised. So the routing flag is withheld when the case's outstanding set
   // is answerable HERE, and every other card (materials, tools) still gets it,
   // because none of their fields can write to the roster question.
   if (status.outstandingQuestionIds.length === 0) {
@@ -567,6 +585,20 @@ function askedBelowFrom(
     return true;
   }
 
+  return status.outstandingQuestionIds.some((id) => !answerableHere.has(id));
+}
+
+/** A concrete outstanding question for this card is in the runner below. */
+function questionBelowFrom(
+  status: StatusResult,
+  fields: readonly CardField[],
+): boolean {
+  if (status.status !== "needs_answer") return false;
+  const answerableHere = new Set(
+    fields.flatMap((field) =>
+      field.questionId === null ? [] : [field.questionId],
+    ),
+  );
   return status.outstandingQuestionIds.some((id) => !answerableHere.has(id));
 }
 
@@ -706,6 +738,7 @@ function excludedCard(
     // Cash's category and work amount are answered together on this card;
     // any other outstanding follow-up still appears below.
     askedBelow: askedBelowFrom(status, fields, caseOutstandingQuestionIds),
+    questionBelow: questionBelowFrom(status, fields),
     exclusionReason: reason,
     aiExclusionOrigin: aiExclusionOriginFor(p, isCashWithdrawal(p.group)),
     // Both null in every branch `cardStatusFor` can reach from here: this card
@@ -826,6 +859,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const noVanAnswer =
     vehicleRoster?.kind === "vehicle_roster" &&
     vehicleRoster.vehicles.length === 0;
+  const stayAnswer = byId.get(questionId("stays_away"));
+  const staysAway =
+    stayAnswer?.kind === "stays_away" ? stayAnswer.staysAway : null;
+  const doesNotStayAway = staysAway === false;
 
   const cards: ExpenseCard[] = [];
   // Accumulated below, in proposal order, as the loop decides each group's
@@ -880,8 +917,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // even on a decline, because the decline lives in `accepted: false` while
     // the category stays stamped on the answer for the evidence row. Reading
     // only `effective` would render a declined card as claimable.
+    const stayAwayExcluded =
+      doesNotStayAway && effective === "travel_and_subsistence";
     const reason =
-      effective === null || excludedByApply
+      !stayAwayExcluded && (effective === null || excludedByApply)
         ? exclusionReasonFor(
             p.outcome,
             deciding,
@@ -1045,8 +1084,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       ? priorAnswersForGroup(
           p.group.merchantKey,
           presentation,
+          claimCategory,
           confirmQuestionId,
           p.group.totalPence,
+          p.group.lines.length,
           byId,
         )
       : new Map<string, CardAnswerValue>();
@@ -1058,8 +1099,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       ? priorAnswersForGroup(
           p.group.merchantKey,
           presentation,
+          claimCategory,
           confirmQuestionId,
           p.group.totalPence,
+          p.group.lines.length,
           staleAnswers,
         )
       : new Map<string, CardAnswerValue>();
@@ -1154,6 +1197,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
 
     cards.push({
       id: p.group.merchantKey,
+      stayAwayExcluded,
       presentationCategory: presentation,
       claimCategory,
       title: CARD_TITLES[presentation],
@@ -1170,6 +1214,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // `pushCategoryFollowUps` asks through the runner while this card
       // carries no field able to answer it.
       askedBelow: askedBelowFrom(status, fields, outstandingQuestionIds),
+      questionBelow: questionBelowFrom(status, fields),
       // `reason` here: `null`, `"declined"`, or `"claimed_elsewhere"` — see
       // the guard's comment above the loop for the authoritative derivation
       // of that set (not repeated at each of its three use sites).
@@ -1201,7 +1246,11 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // to guess.
     const vehicle = knownVehicles.length === 1 ? knownVehicles[0] : null;
     const total = sumPence(groups);
-    const prior = priorAnswersForVehicle(vehicle?.id ?? null, byId);
+    const prior = new Map(priorAnswersForVehicle(vehicle?.id ?? null, byId));
+    // An empty roster is a saved "no van" answer. Keep its choice selected
+    // while the vehicle card remains visible for merchant corrections.
+    if (noVanAnswer)
+      prior.set("vehicle_kind", { kind: "choice", value: "none" });
     const arrangement =
       vehicle !== null &&
       byId.get(questionId("vehicle_finance_type", vehicle.id))?.kind ===
@@ -1210,6 +1259,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     const status = cardStatusFor({
       merchantKeys: groups.map((g) => g.merchantKey),
       vehicleId: vehicle?.id ?? null,
+      ownsVehicleRoster: true,
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,
@@ -1310,11 +1360,23 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
       noVanAnswer,
+      paymentSelectionConfirmedByMerchantKey: Object.fromEntries(
+        groupConfirmFields.map((field) => {
+          const answer = field.questionId ? byId.get(field.questionId) : null;
+          return [
+            field.id.slice("motor_confirm:".length),
+            (answer?.kind === "confirm_batch" ||
+              answer?.kind === "confirm_group") &&
+              answer.accepted,
+          ];
+        }),
+      ),
       // Routinely true here, and it was never visible before: this card holds
       // a vehicle's work-use percentage and its finance type, while
       // `motor_method`, `vehicle_attribution`, `missing_vehicle_costs` and
       // every capital-allowance question are asked by the runner below.
       askedBelow: askedBelowFrom(status, fields, outstandingQuestionIds),
+      questionBelow: questionBelowFrom(status, fields),
       // ⚠️ NOT "always null" — a vehicle card never goes through the
       // `excludedCard` HELPER, but it can still land on `status: "excluded"`.
       // ⚠️ CORRECTED: NOT always `claimed_elsewhere` either. A mileage lock
@@ -1389,6 +1451,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // question anyone is waiting on, so there is nothing for the runner to be
     // asking instead. It is excluded from the badge for the same reason.
     askedBelow: false,
+    questionBelow: false,
     // Optional, never excluded — there is nothing here to have a reason.
     exclusionReason: null,
     aiExclusionOrigin: null,
@@ -1494,6 +1557,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   return {
     taxYear,
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
+    staysAway,
+    stayAwayRelevant: cards.some(
+      (card) => card.claimCategory === "travel_and_subsistence",
+    ),
     isSpecimen: input.isSpecimen ?? false,
     cards,
     manualCosts,

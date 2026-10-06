@@ -131,6 +131,7 @@ const state = vi.hoisted(() => ({
   authorization: null as unknown,
   cohort: null as string | null,
   mandate: null as { amountPence: number } | null,
+  capturedName: "Jane Smith" as string | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -200,6 +201,9 @@ vi.mock("@/lib/billing/store", () => ({
     latestMandateForLead: async () => state.mandate,
   }),
 }));
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ nameFor: async () => state.capturedName }),
+}));
 
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
@@ -230,16 +234,23 @@ beforeEach(() => {
   state.load = READY;
   state.authorization = null;
   state.mandate = null;
+  state.capturedName = "Jane Smith";
   resolveCohortForLead.mockClear();
   resolveCohortForLead.mockResolvedValue(null);
 
   // `ReturnCloseBody` fetches the preview PDF on mount. jsdom has no
   // `createObjectURL`, so both ends of that are stubbed.
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue({
-    ok: true,
-    blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
-  } as unknown as Response);
+  fetchMock.mockImplementation(async (url: string) =>
+    url === "/api/filing-draft"
+      ? new Response(JSON.stringify({ ok: true, draft: null }), {
+          headers: { "content-type": "application/json" },
+        })
+      : ({
+          ok: true,
+          blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+        } as unknown as Response),
+  );
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("URL", {
     ...URL,
@@ -384,6 +395,19 @@ describe("/upload/[token]/return — the rail", () => {
 });
 
 describe("/upload/[token]/return — what the close renders", () => {
+  it("prefills the filing form with the name captured in the calculator", async () => {
+    state.artefacts = { ...ONE_ANSWER, declarationCount: 1 };
+    const ui = await renderPage("tok");
+
+    expect(
+      (
+        (await within(ui).findByRole("textbox", {
+          name: "Full name",
+        })) as HTMLInputElement
+      ).value,
+    ).toBe("Jane Smith");
+  });
+
   it("asks for declaration and identity before offering a card", async () => {
     // Billing eligible with no mandate. Card first: the charge fires when they
     // authorise, so the mandate has to exist by then.

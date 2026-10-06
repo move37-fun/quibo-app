@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 /** Customer correction on Documents, before the return is authorised. */
 export function RemoveUploadedStatement({
   token,
+  ownership,
   fileRef,
   name,
   onRemoved,
 }: {
-  token: string;
+  token?: string;
+  ownership?: { kind: "session"; leadId: string };
   fileRef: string;
   name: string;
   onRemoved: () => void;
@@ -26,7 +28,9 @@ export function RemoveUploadedStatement({
       const response = await fetch("/api/upload/document-files/remove", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, fileRef }),
+        body: JSON.stringify(
+          ownership ? { ownership, fileRef } : { token, fileRef },
+        ),
       });
       const body = (await response.json().catch(() => null)) as {
         ok?: boolean;

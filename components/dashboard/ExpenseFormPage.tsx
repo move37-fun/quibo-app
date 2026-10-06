@@ -38,7 +38,8 @@
  */
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -47,6 +48,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { VanSetup } from "@/components/upload/VanSetup";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
@@ -56,12 +58,17 @@ import {
   REVIEW_COST_GROUPS,
   type ReviewCostGroupId,
 } from "@/lib/expense-form/manual-costs";
-import { reviewGroupSummaries } from "@/lib/expense-form/review-group-summary";
+import {
+  mergeTravelFoodSummaries,
+  reviewGroupSummaries,
+} from "@/lib/expense-form/review-group-summary";
 import {
   excludedReviewGroups,
   isAiExcludedCard,
+  mergeTravelFoodGroups,
   reviewGroupForCard,
   reviewGroups,
+  TRAVEL_FOOD_LABEL,
 } from "@/lib/expense-form/review-groups";
 import { reviewTotals } from "@/lib/expense-form/review-totals";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
@@ -74,12 +81,15 @@ import {
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
-import type { AnswerDraft } from "@/lib/live-questions/types";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
+import type { AnswerDraft, Question } from "@/lib/live-questions/types";
+import type { VanDetailsAnswer } from "@/lib/live-questions/van-setup";
 import { CategoryCardGroup } from "./CategoryCardGroup";
 import { ExpenseCardView } from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
+import { StayAwayQuestion } from "./StayAwayQuestion";
 
 export interface ExpenseFormPageProps {
   /**
@@ -112,9 +122,20 @@ export interface ExpenseFormPageProps {
   /** The HTML-inspired single-page review shares the existing card and answer logic. */
   presentation?: "cards" | "sweep" | "interview" | "review";
   financeProvider?: string | null;
+  vanSetup?: {
+    van: Vehicle | null;
+    decided: boolean;
+    privateUsePercent: number | null;
+    details: VanDetailsAnswer | null;
+    taxYear: string | null;
+  };
+  /** Outstanding van follow-ups, placed inside Van costs instead of the lower runner. */
+  vanQuestions?: readonly Question[];
   vanPurchasePence?: number;
   manualVanEligible?: boolean;
   runnerQuestionCount?: number;
+  /** Server-approved destination once every required question is answered. */
+  nextStepHref?: string;
   /** Development preview only: stores sample answers in the preview tab. */
   onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
   /** Development preview only: saves sample payment corrections in browser state. */
@@ -251,14 +272,27 @@ export function ExpenseFormPage({
   ledgerRows = [],
   presentation = "cards",
   financeProvider = null,
+  vanSetup,
+  vanQuestions = [],
   vanPurchasePence = 0,
   manualVanEligible = false,
   runnerQuestionCount = 0,
+  nextStepHref,
   onSaveRequest,
   onSaveDispositions,
 }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [usesVanDraft, setUsesVanDraft] = useState<boolean | null>(
+    vanSetup?.decided ? vanSetup.van !== null : null,
+  );
+  const [staysAwayDraft, setStaysAwayDraft] = useState<boolean | null>(
+    form.staysAway ?? null,
+  );
+  useEffect(() => {
+    setUsesVanDraft(vanSetup?.decided ? vanSetup.van !== null : null);
+  }, [vanSetup?.decided, vanSetup?.van]);
+  useEffect(() => setStaysAwayDraft(form.staysAway ?? null), [form.staysAway]);
   /**
    * Whether "Confirm answers" has been pressed since outstanding work last
    * went to zero. The VISIBLE message is a derived value below
@@ -551,6 +585,20 @@ export function ExpenseFormPage({
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  const homePaperworkCard = anythingElseCard
+    ? {
+        ...anythingElseCard,
+        id: "home_paperwork",
+        title: "Working from home",
+        fields: anythingElseCard.fields.filter((field) => field.id !== "items"),
+      }
+    : null;
+  const otherCostsCard = anythingElseCard
+    ? {
+        ...anythingElseCard,
+        fields: anythingElseCard.fields.filter((field) => field.id === "items"),
+      }
+    : null;
   const outstandingCards = outstandingCardsOf(form);
   /**
    * How many cards in a set still need an answer.
@@ -734,23 +782,35 @@ export function ExpenseFormPage({
   if (presentation === "review") {
     const excludedSummary =
       proposals && applied ? excludedReviewSummary(proposals, applied) : null;
-    const groupSummaries = reviewGroupSummaries(
-      form,
-      vanPurchasePence,
-      excludedSummary ?? undefined,
+    const groupSummaries = mergeTravelFoodSummaries(
+      reviewGroupSummaries(
+        form,
+        vanPurchasePence,
+        excludedSummary ?? undefined,
+      ),
     );
-    const existingGroups = reviewGroups(form);
-    const allReviewGroups = groupSummaries.map(
-      (summary) =>
-        existingGroups.find((group) => group.id === summary.id) ?? {
-          id: summary.id,
+    const existingGroups = mergeTravelFoodGroups(reviewGroups(form));
+    const allReviewGroups = REVIEW_COST_GROUPS.filter(
+      (group) => group.id !== "food",
+    ).flatMap((group) => {
+      const existing = existingGroups.find((item) => item.id === group.id);
+      const summary = groupSummaries.find((item) => item.id === group.id);
+      const hasGate =
+        (group.id === "van" && vanSetup !== undefined) ||
+        (group.id === "travel_and_accommodation" && form.stayAwayRelevant);
+      if (!existing && !summary && !hasGate) return [];
+      return [
+        existing ?? {
+          id: group.id,
           title:
-            REVIEW_COST_GROUPS.find((group) => group.id === summary.id)
-              ?.label ?? summary.id,
+            group.id === "travel_and_accommodation"
+              ? TRAVEL_FOOD_LABEL
+              : group.label,
           cards: [],
           manualCosts: [],
         },
-    );
+      ];
+    });
     const allExcludedCategories = excludedReviewGroups(form);
     const excludedCount = allExcludedCategories.reduce(
       (sum, group) => sum + group.cards.length,
@@ -833,6 +893,8 @@ export function ExpenseFormPage({
         (group) =>
           group.cards.length > 0 ||
           group.manualCosts.length > 0 ||
+          (group.id === "van" && vanSetup !== undefined) ||
+          (group.id === "travel_and_accommodation" && form.stayAwayRelevant) ||
           (group.id === "van" &&
             vanPurchasePence > 0 &&
             reviewFilter !== "todo" &&
@@ -936,6 +998,64 @@ export function ExpenseFormPage({
                     ownership={ownership}
                     paymentSelection
                     financeProvider={financeProvider}
+                    vehicleQuestionsHere={
+                      group.id === "van" && vanQuestions.length > 0
+                    }
+                    initiallyOpen={
+                      group.id === "van" ||
+                      group.id === "travel_and_accommodation"
+                        ? false
+                        : undefined
+                    }
+                    gate={
+                      group.id === "van" && vanSetup ? (
+                        <div className="space-y-5">
+                          <VanSetup
+                            ownership={ownership}
+                            {...vanSetup}
+                            embedded
+                            onUsesVanChange={setUsesVanDraft}
+                          />
+                          {usesVanDraft === true && vanQuestions.length > 0 ? (
+                            <section
+                              aria-label="More questions about your van"
+                              className="space-y-4"
+                            >
+                              <Separator />
+                              <h3 className="text-sm font-semibold">
+                                More questions about your van
+                              </h3>
+                              <LiveQuestionsFlow
+                                ownership={ownership}
+                                initialQuestions={vanQuestions}
+                                embedded
+                              />
+                            </section>
+                          ) : null}
+                        </div>
+                      ) : group.id === "travel_and_accommodation" &&
+                        form.stayAwayRelevant ? (
+                        <StayAwayQuestion
+                          value={form.staysAway ?? null}
+                          embedded
+                          onChosenChange={setStaysAwayDraft}
+                          onSave={(staysAway) =>
+                            handleSave({
+                              questionId: "stays_away",
+                              kind: "stays_away",
+                              staysAway,
+                            })
+                          }
+                        />
+                      ) : undefined
+                    }
+                    showDetails={
+                      group.id === "van"
+                        ? usesVanDraft === true
+                        : group.id === "travel_and_accommodation"
+                          ? staysAwayDraft === true
+                          : true
+                    }
                   />
                 </div>
               ))
@@ -957,12 +1077,28 @@ export function ExpenseFormPage({
               </div>
             )}
           </div>
-          {anythingElseCard ? (
+          {homePaperworkCard && anythingElseCard ? (
+            <ExpenseCardView
+              card={homePaperworkCard}
+              className="border border-border ring-0"
+              values={valuesFor(anythingElseCard)}
+              onChange={(fieldId, value) =>
+                handleChange(anythingElseCard, fieldId, value)
+              }
+              onSave={handleSave}
+              onSavePair={(confirm, amount) =>
+                void handleSavePair(confirm, amount)
+              }
+              ledgerRows={ledgerRows}
+              ownership={ownership}
+            />
+          ) : null}
+          {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
               {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
               <ExpenseCardView
-                card={anythingElseCard}
+                card={otherCostsCard}
                 className="border border-border ring-0"
                 values={valuesFor(anythingElseCard)}
                 onChange={(fieldId, value) =>
@@ -1065,6 +1201,10 @@ export function ExpenseFormPage({
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
           onConfirm={() => {
+            if (nextStepHref) {
+              router.push(nextStepHref);
+              return;
+            }
             router.refresh();
             setPressedWithOutstanding(true);
           }}
@@ -1204,12 +1344,12 @@ export function ExpenseFormPage({
           inside a category group (it is cross-category by definition). Still
           always open (`isAlwaysOpen`, unchanged) — see that function's own doc
           for why: a collapsed one makes an hours answer write-once. */}
-      {anythingElseCard !== null ? (
+      {anythingElseCard !== null && homePaperworkCard && otherCostsCard ? (
         <>
           <Separator />
           <ExpenseCardView
             key={anythingElseCard.id}
-            card={anythingElseCard}
+            card={otherCostsCard}
             values={valuesFor(anythingElseCard)}
             onChange={(fieldId, value) =>
               handleChange(anythingElseCard, fieldId, value)
@@ -1220,6 +1360,20 @@ export function ExpenseFormPage({
             onSavePair={(confirm, amount) => {
               void handleSavePair(confirm, amount);
             }}
+            ledgerRows={ledgerRows}
+            ownership={ownership}
+          />
+          <ExpenseCardView
+            key={homePaperworkCard.id}
+            card={homePaperworkCard}
+            values={valuesFor(anythingElseCard)}
+            onChange={(fieldId, value) =>
+              handleChange(anythingElseCard, fieldId, value)
+            }
+            onSave={(draft) => void handleSave(draft)}
+            onSavePair={(confirm, amount) =>
+              void handleSavePair(confirm, amount)
+            }
             ledgerRows={ledgerRows}
             ownership={ownership}
           />

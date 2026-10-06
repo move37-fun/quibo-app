@@ -5,7 +5,6 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { VanSetup } from "@/components/upload/VanSetup";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
@@ -22,8 +21,6 @@ import {
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
-import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { vanSetupState } from "@/lib/live-questions/van-setup";
 
 // Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -46,7 +43,7 @@ export const metadata: Metadata = {
  * its own read `done` for the whole of the common returning state, which made
  * both document steps' own onward links visible no-ops (see the removal note
  * on `ParseProgressList.tsx`). This page is the wait itself, made into a place,
- * with its own path to answer questions, available as soon as van setup is saved.
+ * with its own path to answer questions. Van setup now belongs to Questions.
  *
  * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly, not
  * only via the redirector at `/upload/[token]`, so it must 404 the same way its
@@ -84,17 +81,6 @@ export default async function ReviewStepPage({
   const taxYear = progressLeadId
     ? await getLeadStore().taxYearFor(progressLeadId)
     : null;
-  const vanState = progressLeadId
-    ? await Promise.all([
-        getLiveQuestionStore().listAnswers(progressLeadId),
-        getLiveQuestionStore().listVehicles({
-          kind: "lead",
-          leadId: progressLeadId,
-        }),
-      ])
-    : null;
-  const vanSetup = vanState ? vanSetupState(vanState[0], vanState[1]) : null;
-  const vanReady = vanSetup?.ready ?? false;
 
   let canTextWhenReady = false;
   if (progressLeadId) {
@@ -177,12 +163,8 @@ export default async function ReviewStepPage({
           header={header}
           stations={stations}
           step="AI review"
-          title={vanReady ? "Your statements" : "Tell us about your van"}
-          description={
-            vanReady
-              ? "Our AI reads what you sent and groups payments for you to check before anything goes on your return."
-              : "A few details help us show your van payments at the right work-use share."
-          }
+          title="Your statements"
+          description="Our AI reads what you sent and groups payments for you to check before anything goes on your return."
           detail={
             result.status !== "expired" ? (
               <p>
@@ -207,38 +189,22 @@ export default async function ReviewStepPage({
             </p>
           </div>
         ) : (
-          <>
-            {vanSetup ? (
-              <VanSetup
-                ownership={{ kind: "token", token }}
-                van={vanSetup.van}
-                decided={vanSetup.decided}
-                privateUsePercent={vanSetup.privateUsePercent}
-                details={vanSetup.details}
-                taxYear={taxYear}
-              />
-            ) : null}
-            {/* Parsing continues beside the van setup. Once those answers are
-                saved, the customer can open Questions while the remaining
-                documents are still being read. */}
-            {/* Account additions and document uploads stay available during van setup. */}
-            <div className="mb-10">
-              <ParseProgressList
-                token={token}
-                presentation="destination"
-                taxYear={taxYear}
-                showAddMore
-                showSorting={vanReady}
-                documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
-                nextHref={
-                  stepPathFor("questions", token, {
-                    stepped: true,
-                    formReachable: PAPER_POST_FLOW_ENABLED,
-                  }) ?? `/upload/${encodeURIComponent(token)}/questions`
-                }
-              />
-            </div>
-          </>
+          <div className="mb-10">
+            <ParseProgressList
+              token={token}
+              presentation="destination"
+              taxYear={taxYear}
+              showAddMore
+              showSorting
+              documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
+              nextHref={
+                stepPathFor("questions", token, {
+                  stepped: true,
+                  formReachable: PAPER_POST_FLOW_ENABLED,
+                }) ?? `/upload/${encodeURIComponent(token)}/questions`
+              }
+            />
+          </div>
         )}
 
         {/*

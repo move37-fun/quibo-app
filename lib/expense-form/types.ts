@@ -205,8 +205,12 @@ export interface ExpenseCard {
   status: CardStatus;
   /** The customer explicitly answered that they used no vehicle for work this year. */
   noVanAnswer?: boolean;
+  /** A saved No to staying away excludes this travel or food merchant. */
+  stayAwayExcluded?: boolean;
   /** False after a category move into Food/Travel until payment ticks are confirmed. */
   paymentSelectionConfirmed?: boolean;
+  /** Vehicle card: confirmation is per merchant, not per aggregated vehicle. */
+  paymentSelectionConfirmedByMerchantKey?: Readonly<Record<string, boolean>>;
   /**
    * WHY this card is not claimed, or null when it is claimable.
    *
@@ -237,25 +241,18 @@ export interface ExpenseCard {
    */
   matchedPhrase: string | null;
   /**
-   * At least one outstanding question keeping this card `needs_answer` has NO
-   * field on the card, so it is asked by the still-mounted question runner
-   * BELOW the form rather than here.
+   * The card is waiting on an answer it cannot currently collect. This also
+   * covers a case-wide gate that temporarily withholds the card's own question.
    *
-   * ⚠️ WHY THE CARD HAS TO SAY THIS. `needs_answer` means "something is
-   * outstanding", never "there is a control here for it", and the two come
-   * apart routinely: a rescued group's `apportionment` has no field here,
-   * and the vehicle card carries nothing for `motor_method` or
-   * `vehicle_attribution`. Such a card is
-   * badged "Needs your answer" and counted in "{n} questions still to answer
-   * — they're in the list above" while offering nothing (or nothing relevant)
-   * to answer, which reads as a broken card. `ExpenseCardView` renders
-   * `FORM_COPY.askedBelow` for it. Cash withdrawals now carry their own
-   * combined category and amount control instead.
+   * Used for routing/sweep decisions. For customer-facing copy, use the
+   * narrower `questionBelow`: a withheld question may live in another card.
    *
    * False for every card that is not `needs_answer`, and for one whose fields
    * cover every question touching it.
    */
   askedBelow: boolean;
+  /** A specific unresolved question for this card is in the runner below. */
+  questionBelow: boolean;
   /**
    * What it WOULD claim, shown separately while held. Null when the card is not
    * held — and ALSO null when held but not yet quantifiable: Arco with no
@@ -275,6 +272,9 @@ export interface ExpenseCard {
 export interface ExpenseForm {
   taxYear: string;
   ruleVersion: string;
+  /** Saved answer to the case-level travel and food gate. */
+  staysAway?: boolean | null;
+  stayAwayRelevant?: boolean;
   /** True for Rich's specimen. Blocks authorisation. */
   isSpecimen: boolean;
   cards: readonly ExpenseCard[];

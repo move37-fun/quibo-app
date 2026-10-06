@@ -157,6 +157,16 @@ export function exclusionReasonFor(
   ) {
     return "declined";
   }
+  // Choosing Some work before ticking a payment creates a deliberately
+  // incomplete answer. applyAnswers excludes every line for now, but nothing
+  // has been claimed elsewhere; the merchant must retain its choice controls.
+  if (
+    (answer?.kind === "confirm_group" || answer?.kind === "confirm_batch") &&
+    answer.accepted &&
+    answer.selectedLineKeys?.length === 0
+  ) {
+    return null;
+  }
   // ⛔ A RESCUE OVERRULES THE CLASSIFIER'S REASON, so the reason must not
   // outlive it. A `personal`/`unplaceable`/`never_allowable` group the customer
   // has put into a REAL category (`effectiveCategory` non-null) is no longer

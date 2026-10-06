@@ -122,12 +122,12 @@ async function fillAndSubmit(
   props?: Partial<ComponentProps<typeof PrepareReturnForm>>,
 ) {
   const view = renderForm(props);
+  await screen.findByText("Full name", { selector: "label" });
 
   for (const [label, value] of [
     ["Full name", "Dave Smith"],
     ["Unique Taxpayer Reference (UTR)", "1234567890"],
     ["National Insurance number", "AB123456C"],
-    ["Date of birth", "1985-06-01"],
     ["Address line 1", "1 Example Street"],
     ["Town or city", "Newcastle"],
     ["Postcode", "NE1 4ST"],
@@ -138,6 +138,18 @@ async function fillAndSubmit(
       target: { value },
     });
   }
+
+  // The shared date picker stores the same ISO value as the former native input.
+  fireEvent.click(labeled("Date of birth") as HTMLButtonElement);
+  const calendar = document.querySelector(
+    '[data-slot="calendar"]',
+  ) as HTMLElement;
+  const dropdowns = within(calendar).getAllByRole("combobox");
+  fireEvent.change(dropdowns[0], { target: { value: "5" } });
+  fireEvent.change(dropdowns[1], { target: { value: "1985" } });
+  fireEvent.click(
+    within(calendar).getByRole("button", { name: "Saturday, 1 June 1985" }),
+  );
 
   // SA103S 5Q/6Q — traded the whole year, which leaves boxes 5/6 blank.
   answer("Did this business start after 5 April 2025?", "No");
@@ -188,11 +200,16 @@ it("preflights all filing details before offering the paid return", async () => 
   fireEvent.click(
     screen.getByRole("button", { name: /these details are correct/i }),
   );
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls[0]?.[0]).toBe(
-    "/api/prepared-return?format=preflight",
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  const preflightCall = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/prepared-return?format=preflight",
   );
-  const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(preflightCall?.[0]).toBe("/api/prepared-return?format=preflight");
+  const body = JSON.parse(String(preflightCall?.[1]?.body));
   expect(body.personal.supplementaryPages.selfEmployment).toBe(true);
   expect(body.personal.supplementaryPages.ukProperty).toBe(false);
   expect(onPreflight).toHaveBeenCalledWith(
@@ -201,6 +218,85 @@ it("preflights all filing details before offering the paid return", async () => 
     }),
   );
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+});
+
+it("moves focus and scrolls to the details review after preparation", async () => {
+  const scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ ok: true }),
+    })),
+  );
+  Element.prototype.scrollIntoView = scrollIntoView;
+
+  await fillAndSubmit({
+    ownership: { kind: "token", token: "tok_live" },
+    preflightOnly: true,
+  });
+
+  const heading = await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(scrollIntoView).toHaveBeenCalledWith({
+    behavior: "smooth",
+    block: "start",
+  });
+});
+
+it("restores the prepared details review after a reload without another preflight", async () => {
+  let savedValues: Record<string, string> | null = null;
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "/api/filing-draft") {
+      const body = JSON.parse(String(init.body));
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          draft:
+            body.action === "load" && savedValues
+              ? { values: savedValues, reviewed: true }
+              : null,
+        }),
+      };
+    }
+    if (url === "/api/prepared-return?format=preflight") {
+      savedValues = JSON.parse(String(init.body)).draftValues;
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const props = {
+    ownership: { kind: "session" as const, leadId: "lead-1" },
+    preflightOnly: true,
+  };
+  const first = await fillAndSubmit(props);
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  first.unmount();
+
+  const onPreflight = vi.fn();
+  renderForm({ ...props, onPreflight });
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  expect(screen.getByText("Dave Smith")).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  fireEvent.click(
+    screen.getByRole("button", { name: /these details are correct/i }),
+  );
+  expect(onPreflight).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownership: { kind: "session", leadId: "lead-1" },
+    }),
+  );
 });
 
 describe("PrepareReturnForm — the nine TR2 questions", () => {
@@ -299,6 +395,20 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
 });
 
 describe("PrepareReturnForm — the personal details", () => {
+  it("prefills the captured full name and lets the customer correct it", () => {
+    renderForm({ initialFullName: "  Jane Smith  " });
+    const name = labeled("Full name") as HTMLInputElement;
+    expect(name.value).toBe("Jane Smith");
+
+    fireEvent.change(name, { target: { value: "Jane A. Smith" } });
+    expect(name.value).toBe("Jane A. Smith");
+  });
+
+  it("leaves the full name blank when the captured name is unavailable", () => {
+    renderForm({ initialFullName: null });
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("");
+  });
+
   it("groups the fields under named sections", () => {
     renderForm();
     for (const legend of [
@@ -318,7 +428,6 @@ describe("PrepareReturnForm — the personal details", () => {
       "Full name",
       "Unique Taxpayer Reference (UTR)",
       "National Insurance number",
-      "Date of birth",
       "Address line 1",
       "Address line 2 (optional)",
       "Town or city",
@@ -328,6 +437,32 @@ describe("PrepareReturnForm — the personal details", () => {
     ]) {
       expect(labeled(label)?.tagName).toBe("INPUT");
     }
+    expect(screen.getByRole("button", { name: "Date of birth" })).toBeTruthy();
+  });
+
+  it("uses the shared date picker for birth and trading dates", () => {
+    renderForm();
+    const birth = screen.getByRole("button", { name: "Date of birth" });
+    expect(birth.getAttribute("data-slot")).toBe("form-control");
+    expect(birth.getAttribute("aria-describedby")).toBeTruthy();
+
+    fireEvent.click(
+      within(
+        questionControl("Did this business start after 5 April 2025?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    fireEvent.click(
+      within(
+        questionControl("Did this business cease before 6 April 2026?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Date your business started" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Your final date of trading" }),
+    ).toBeTruthy();
+    expect(document.querySelector('input[type="date"]')).toBeNull();
   });
 
   it("still prefills the business postcode from the home postcode, and never overwrites", () => {
@@ -486,6 +621,8 @@ describe("PrepareReturnForm — the finished return", () => {
   it("automatically requests the paid boxes and PDF after preflight and payment", async () => {
     const fetchMock = vi
       .fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true, draft: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
       .mockResolvedValueOnce(jsonResponse({ ok: true }))
       .mockResolvedValueOnce(preparedResponse())
       .mockResolvedValueOnce(pdfResponse());
@@ -501,8 +638,10 @@ describe("PrepareReturnForm — the finished return", () => {
     );
 
     view.rerender(<PaneHost {...props} preflightOnly={false} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/filing-draft",
+      "/api/filing-draft",
       "/api/prepared-return?format=preflight",
       "/api/prepared-return?format=boxes",
       "/api/prepared-return?format=pdf",

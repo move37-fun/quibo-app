@@ -113,13 +113,18 @@ function accountLabel(family: DocumentFamily, account: number): string {
  */
 export function DocumentUploadCard({
   token: _token,
+  ownership,
   reviewHref: _reviewHref,
   bankStatementsReceived,
+  cisStatementsReceived = false,
   onSubmitted,
 }: {
-  token: string;
+  token?: string;
+  /** Signed-in case proof; the upload routes verify it against the session. */
+  ownership?: { kind: "session"; leadId: string };
   reviewHref?: string;
   bankStatementsReceived: boolean;
+  cisStatementsReceived?: boolean;
   onSubmitted?: () => void;
 }) {
   const [documents, setDocuments] = useState<UploadDocument[]>([]);
@@ -321,14 +326,17 @@ export function DocumentUploadCard({
 
       for (const batch of batches) {
         const body = new FormData();
-        body.set("token", _token);
+        if (ownership) body.set("leadId", ownership.leadId);
+        else if (_token) body.set("token", _token);
         body.set("consent", consent ? "true" : "false");
         body.set("accountLabel", batch.label);
         for (const file of batch.files) body.append(batch.field, file);
 
         const result = await post(
           body,
-          "/api/bank-statements/submit-by-token",
+          ownership
+            ? "/api/dashboard/bank-statements/submit"
+            : "/api/bank-statements/submit-by-token",
           "We couldn't send your bank statements. Please try again.",
         );
         if (!result.ok) {
@@ -361,13 +369,16 @@ export function DocumentUploadCard({
 
     if (sentCisCount === null && cis.length > 0) {
       const body = new FormData();
-      body.set("token", _token);
+      if (ownership) body.set("leadId", ownership.leadId);
+      else if (_token) body.set("token", _token);
       body.set("consent", consent ? "true" : "false");
       for (const item of cis) body.append("files", item.file);
 
       const result = await post(
         body,
-        "/api/cis-documents/statements-by-token",
+        ownership
+          ? "/api/dashboard/cis-documents/submit"
+          : "/api/cis-documents/statements-by-token",
         "We couldn't send your CIS statements. Please try again.",
       );
       if (!result.ok) {
@@ -540,7 +551,8 @@ export function DocumentUploadCard({
    * works. Nothing is recorded that would make the refusal permanent, which is
    * exactly the trap the deleted `cis_skipped_at` control fell into.
    */
-  const cisReady = sentCisCount !== null || hasFiles("cis");
+  const cisReady =
+    cisStatementsReceived || sentCisCount !== null || hasFiles("cis");
 
   // Every zone has been replaced by a sent panel, so there is nothing left for
   // the send button to post and "send more" is the only action that does

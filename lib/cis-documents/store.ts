@@ -119,7 +119,7 @@ export interface SubmitInput {
   // SA100 page TR 1 personal details — return-quality identity, captured fresh (not
   // reused from the marketing lead). All PII, encrypted server-side via the RPC.
   fullName: string;
-  dateOfBirth: string; // ISO "YYYY-MM-DD" (from an <input type="date">)
+  dateOfBirth: string; // ISO "YYYY-MM-DD" (from DatePicker)
   address: string;
   postcode: string;
   phone: string;
@@ -165,6 +165,12 @@ export interface RecordStatementsByTokenInput {
   files: UploadFile[];
 }
 
+/** The route has already verified this lead against the customer's session. */
+export type RecordStatementsForVerifiedCaseInput = Omit<
+  RecordStatementsInput,
+  "sessionId"
+>;
+
 export interface RecordStatementsResult extends UploadReceipt {
   ok: boolean;
   error?: string;
@@ -201,6 +207,10 @@ export interface CisDocumentStore {
    */
   recordStatements(
     input: RecordStatementsInput,
+  ): Promise<RecordStatementsResult>;
+
+  recordStatementsForVerifiedCase(
+    input: RecordStatementsForVerifiedCaseInput,
   ): Promise<RecordStatementsResult>;
 
   /**
@@ -464,6 +474,12 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       : undefined;
     if (mintedEntry) mintedEntry.statementsReceivedAt = input.consentAt;
     return { ok: true };
+  }
+
+  async recordStatementsForVerifiedCase(
+    input: RecordStatementsForVerifiedCaseInput,
+  ): Promise<RecordStatementsResult> {
+    return this.recordStatements({ ...input, sessionId: "verified-case" });
   }
 
   async recordStatementsByToken(
@@ -799,6 +815,18 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
           "We couldn't match this upload to your session. Please start again.",
       };
     }
+
+    return this.recordStatementsForVerifiedCase(input);
+  }
+
+  async recordStatementsForVerifiedCase(
+    input: RecordStatementsForVerifiedCaseInput,
+  ): Promise<RecordStatementsResult> {
+    const validationError = validateStatementsOnly({
+      ...input,
+      sessionId: "verified-case",
+    });
+    if (validationError) return { ok: false, error: validationError };
 
     // The row to fill: the most recent live link for this lead. Nothing dedupes
     // unspent tokens, so "most recent unexpired and unrevoked" is the rule — a

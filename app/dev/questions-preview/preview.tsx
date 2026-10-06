@@ -13,6 +13,7 @@ import type { Disposition, DispositionEdit } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { manualVanEligible } from "@/lib/expense-form/manual-costs";
+import { dispositionKeys } from "@/lib/expense-form/scope";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
@@ -80,6 +81,39 @@ export function QuestionsPreview({
   );
   async function save(drafts: readonly AnswerDraft[]): Promise<boolean> {
     const saved = drafts.map(savedAnswer);
+    setDispositions((current) => {
+      const next = new Map(current);
+      for (const answer of saved) {
+        if (
+          (answer.kind !== "confirm_batch" &&
+            answer.kind !== "confirm_group") ||
+          answer.selectedLineKeys === undefined
+        )
+          continue;
+        const merchantKey = answer.questionId.slice(
+          answer.questionId.indexOf(":") + 1,
+        );
+        const group = proposals.find(
+          (proposal) => proposal.group.merchantKey === merchantKey,
+        )?.group;
+        if (!group) continue;
+        const selected = new Set(answer.selectedLineKeys);
+        for (const lineKey of dispositionKeys(group.lines)) {
+          const counted = answer.accepted && selected.has(lineKey);
+          next.set(lineKey, {
+            lineKey,
+            merchantKey,
+            category: counted ? answer.category : null,
+            workUsePercent: counted ? 100 : 0,
+            exclusionReason: counted ? null : "declined",
+            decidedBy:
+              answer.category === "travel_and_subsistence" ? "line" : "bulk",
+            decidedAt: new Date().toISOString(),
+          });
+        }
+      }
+      return next;
+    });
     setAnswers((current) => [
       ...current.filter(
         (answer) =>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,8 @@ export function VanSetup({
   privateUsePercent,
   details,
   taxYear,
+  embedded = false,
+  onUsesVanChange,
 }: {
   ownership: AnswerOwnership;
   van: Vehicle | null;
@@ -49,22 +52,18 @@ export function VanSetup({
   privateUsePercent: number | null;
   details: VanDetailsAnswer | null;
   taxYear: string | null;
+  embedded?: boolean;
+  onUsesVanChange?: (usesVan: boolean) => void;
 }) {
+  const router = useRouter();
   const [usesVan, setUsesVan] = useState<boolean | null>(
     decided ? van !== null : null,
   );
   const [nickname, setNickname] = useState(
     van?.label === "Your van" ? "" : (van?.label ?? ""),
   );
-  const [use, setUse] = useState<"work_only" | "mixed" | null>(
-    privateUsePercent === null
-      ? null
-      : privateUsePercent === 0
-        ? "work_only"
-        : "mixed",
-  );
   const [workPercent, setWorkPercent] = useState(
-    privateUsePercent === null ? "" : String(100 - privateUsePercent),
+    privateUsePercent === null ? "100" : String(100 - privateUsePercent),
   );
   const [onFinance, setOnFinance] = useState<boolean | null>(
     details?.onFinance ?? null,
@@ -99,7 +98,28 @@ export function VanSetup({
         body: JSON.stringify({ ownership, answer }),
       });
       if (!response.ok) throw new Error("save_failed");
-      window.location.reload();
+      if ((answer as { kind?: string }).kind === "vehicle_roster" && usesVan) {
+        const result = (await response.json()) as { vehicleId?: string };
+        if (!result.vehicleId) throw new Error("missing_vehicle_id");
+        const useResponse = await fetch("/api/dashboard/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ownership,
+            answer: {
+              questionId: questionId("vehicle_private_use", result.vehicleId),
+              kind: "vehicle_private_use",
+              vehicleId: result.vehicleId,
+              privateUsePercent: 100 - Number(workPercent),
+            },
+          }),
+        });
+        if (!useResponse.ok) {
+          router.refresh();
+          return;
+        }
+      }
+      router.refresh();
     } catch {
       setError("We couldn't save your van details. Please try again.");
     } finally {
@@ -112,14 +132,12 @@ export function VanSetup({
     workPercent.trim() !== "" &&
     Number.isInteger(percentage) &&
     percentage >= 1 &&
-    percentage <= 99;
+    percentage <= 100;
   const workUseChanged =
     van !== null &&
     decided &&
-    use !== null &&
-    (use === "work_only"
-      ? privateUsePercent !== 0
-      : validPercentage && privateUsePercent !== 100 - percentage);
+    validPercentage &&
+    privateUsePercent !== 100 - percentage;
   const validPrice =
     /^\d+(?:\.\d{1,2})?$/.test(purchasePrice) && Number(purchasePrice) > 0;
   const validDetails =
@@ -151,19 +169,33 @@ export function VanSetup({
       details.financeProvider !== detailAnswer.financeProvider ||
       details.boughtMonth !== detailAnswer.boughtMonth ||
       details.purchasePence !== detailAnswer.purchasePence);
+  const showRosterAction =
+    usesVan !== null &&
+    (!decided ||
+      (usesVan && van?.label !== (nickname.trim() || "Your van")) ||
+      usesVan !== (van !== null));
+  const showFooter = usesVan !== null && (usesVan || showRosterAction);
 
   return (
-    <Card className="mb-10 border-primary/40 shadow-sm">
-      <CardHeader>
-        <p className="text-primary text-xs font-semibold uppercase tracking-widest">
-          Before we review your statements
-        </p>
-        <CardTitle className="text-2xl">Tell us about your van</CardTitle>
-        <CardDescription>
-          We use your answer when you select individual van payments for work.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <Card
+      className={
+        embedded
+          ? "overflow-visible rounded-none border-0 bg-transparent py-0 shadow-none ring-0 [--card-spacing:0]"
+          : "mb-10 border-primary/40 shadow-sm"
+      }
+    >
+      {!embedded ? (
+        <CardHeader>
+          <p className="text-primary text-xs font-semibold uppercase tracking-widest">
+            Your work costs
+          </p>
+          <CardTitle className="text-2xl">Tell us about your van</CardTitle>
+          <CardDescription>
+            We use your answer when you select individual van payments for work.
+          </CardDescription>
+        </CardHeader>
+      ) : null}
+      <CardContent className={embedded ? "space-y-6 px-0" : "space-y-6"}>
         {error ? (
           <p role="alert" className="text-destructive text-sm">
             {error}
@@ -174,7 +206,11 @@ export function VanSetup({
           <RadioGroup
             aria-label="Do you use a van for work?"
             value={usesVan === null ? null : usesVan ? "yes" : "no"}
-            onValueChange={(value) => setUsesVan(value === "yes")}
+            onValueChange={(value) => {
+              const next = value === "yes";
+              setUsesVan(next);
+              onUsesVanChange?.(next);
+            }}
             className="flex flex-wrap items-center gap-x-4 gap-y-2"
           >
             <div className="flex items-center gap-2">
@@ -207,46 +243,33 @@ export function VanSetup({
                 placeholder="e.g. White Transit"
               />
             </div>
-            {van && decided ? (
+            {usesVan ? (
               <div>
-                <p className="mb-2 text-sm font-medium">
-                  How much do you use it for work?
-                </p>
-                <RadioGroup
-                  aria-label="Van work use"
-                  value={use}
-                  onValueChange={(value) =>
-                    setUse(value as "work_only" | "mixed")
-                  }
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                <label
+                  htmlFor="van-work-percent"
+                  className="mb-2 block text-sm font-medium"
                 >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem
-                      id="van-setup-work-only"
-                      value="work_only"
-                    />
-                    <Label htmlFor="van-setup-work-only">Work only</Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id="van-setup-mixed" value="mixed" />
-                    <Label htmlFor="van-setup-mixed">Work and personal</Label>
-                  </div>
-                </RadioGroup>
-                {use === "mixed" ? (
-                  <div className="mt-3 flex items-center gap-2">
-                    <Input
-                      aria-label="Van work-use percentage"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={99}
-                      value={workPercent}
-                      onChange={(event) => setWorkPercent(event.target.value)}
-                      className="w-24"
-                    />
-                    <span className="text-sm">% used for work</span>
-                  </div>
-                ) : null}
+                  What percentage do you use your van for work?
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="van-work-percent"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100}
+                    value={workPercent}
+                    onChange={(event) => {
+                      setWorkPercent(event.target.value);
+                      if (event.target.value === "0") {
+                        setUsesVan(false);
+                        onUsesVanChange?.(false);
+                      }
+                    }}
+                    className="w-24"
+                  />
+                  <span className="text-sm">% used for work</span>
+                </div>
               </div>
             ) : null}
             {van && decided && privateUsePercent !== null ? (
@@ -356,62 +379,68 @@ export function VanSetup({
           </>
         ) : null}
       </CardContent>
-      <CardFooter className="justify-end">
-        {!decided ||
-        (van?.label !== (nickname.trim() || "Your van") && usesVan) ||
-        usesVan !== (van !== null) ? (
-          <Button
-            disabled={saving || usesVan === null}
-            onClick={() =>
-              void save({
-                questionId: questionId("vehicle_roster"),
-                kind: "vehicle_roster",
-                vehicles: usesVan
-                  ? [
-                      {
-                        id: van?.id ?? null,
-                        label: nickname.trim() || "Your van",
-                        kind: "van",
-                      },
-                    ]
-                  : [],
-              })
-            }
-          >
-            Save van
-          </Button>
-        ) : van &&
-          (privateUsePercent === null ||
-            workUseChanged ||
-            (use === "mixed" && !validPercentage)) ? (
-          <Button
-            disabled={
-              saving || use === null || (use === "mixed" && !validPercentage)
-            }
-            onClick={() =>
-              void save({
-                questionId: questionId("vehicle_private_use", van.id),
-                kind: "vehicle_private_use",
-                vehicleId: van.id,
-                privateUsePercent: use === "work_only" ? 0 : 100 - percentage,
-              })
-            }
-          >
-            Save work use
-          </Button>
-        ) : van && (details === null || detailsChanged) ? (
-          <Button
-            disabled={saving || detailAnswer === null}
-            onClick={() => detailAnswer && void save(detailAnswer)}
-          >
-            Save van purchase details
-          </Button>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            Van details saved. You can continue with your statements.
-          </p>
-        )}
-      </CardFooter>
+      {showFooter ? (
+        <CardFooter
+          className={
+            embedded
+              ? "justify-start rounded-none border-0 bg-transparent px-0 pt-4 pb-0"
+              : "justify-end"
+          }
+        >
+          {showRosterAction ? (
+            <Button
+              disabled={
+                saving || usesVan === null || (usesVan && !validPercentage)
+              }
+              onClick={() =>
+                void save({
+                  questionId: questionId("vehicle_roster"),
+                  kind: "vehicle_roster",
+                  vehicles: usesVan
+                    ? [
+                        {
+                          id: van?.id ?? null,
+                          label: nickname.trim() || "Your van",
+                          kind: "van",
+                        },
+                      ]
+                    : [],
+                })
+              }
+            >
+              Save
+            </Button>
+          ) : van &&
+            (privateUsePercent === null ||
+              workUseChanged ||
+              !validPercentage) ? (
+            <Button
+              disabled={saving || !validPercentage}
+              onClick={() =>
+                void save({
+                  questionId: questionId("vehicle_private_use", van.id),
+                  kind: "vehicle_private_use",
+                  vehicleId: van.id,
+                  privateUsePercent: 100 - percentage,
+                })
+              }
+            >
+              Save
+            </Button>
+          ) : van && (details === null || detailsChanged) ? (
+            <Button
+              disabled={saving || detailAnswer === null}
+              onClick={() => detailAnswer && void save(detailAnswer)}
+            >
+              Save
+            </Button>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              Van details saved. You can continue with your statements.
+            </p>
+          )}
+        </CardFooter>
+      ) : null}
     </Card>
   );
 }

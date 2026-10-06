@@ -104,3 +104,28 @@ export function reviewGroupSummaries(
     ];
   });
 }
+
+/** Combine the two travel tax subgroups into one Questions card and sidebar row. */
+export function mergeTravelFoodSummaries(
+  summaries: readonly ReviewGroupSummary[],
+): readonly ReviewGroupSummary[] {
+  const travel = summaries.find(
+    (item) => item.id === "travel_and_accommodation",
+  );
+  const food = summaries.find((item) => item.id === "food");
+  if (!food) return summaries;
+  const foundPence = (travel?.foundPence ?? 0) + food.foundPence;
+  const countedPence = (travel?.countedPence ?? 0) + food.countedPence;
+  const merged: ReviewGroupSummary = {
+    id: "travel_and_accommodation",
+    foundPence,
+    countedPence,
+    waitingPence: (travel?.waitingPence ?? 0) + food.waitingPence,
+    countedPercentLabel: countedPercentLabel(foundPence, countedPence),
+  };
+  return travel
+    ? summaries
+        .filter((item) => item.id !== "food")
+        .map((item) => (item.id === "travel_and_accommodation" ? merged : item))
+    : summaries.map((item) => (item.id === "food" ? merged : item));
+}

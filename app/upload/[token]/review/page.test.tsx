@@ -201,6 +201,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/review", () => {
+  it("does not ask customer questions while showing AI progress", async () => {
+    setFlag(true);
+    const ui = await renderPage("tok");
+    expect(
+      within(ui).queryByRole("radiogroup", { name: /use a van/i }),
+    ).toBeNull();
+    expect(
+      within(ui).queryByRole("heading", { name: /tell us about your van/i }),
+    ).toBeNull();
+  });
   it("404s while the stepped journey is off", async () => {
     setFlag(false);
     await expect(renderPage("tok")).rejects.toThrow("NEXT_NOT_FOUND");

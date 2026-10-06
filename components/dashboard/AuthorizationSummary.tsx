@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -244,7 +245,9 @@ export function AuthorizationSummary({
   applied,
   flags,
   onAuthorize,
+  nextStepHref,
   savedFeePence,
+  payToDownload = false,
   ledgerRows = [],
   ledgerOwnership,
   reviewHref,
@@ -262,6 +265,8 @@ export function AuthorizationSummary({
    * purpose is that the customer can trust what it says.
    */
   onAuthorize?: () => void;
+  /** Route to the shared Form step when this is the Questions recap. */
+  nextStepHref?: string;
   /**
    * The filing fee to show against the authorise action, in pence, or null/absent
    * when there is none to show.
@@ -279,6 +284,7 @@ export function AuthorizationSummary({
    * with no mandate yet — `CardMandateForm` shows the figure on that path instead.
    */
   savedFeePence?: number | null;
+  payToDownload?: boolean;
   /** The case-wide ledger behind the category totals. */
   ledgerRows?: readonly LedgerRow[];
   /** Present only while corrections are still allowed. */
@@ -463,6 +469,14 @@ export function AuthorizationSummary({
           </>
         )}
         <CardDescription>Estimate: confirm before you file.</CardDescription>
+        {reviewHref && !ledgerOwnership && (
+          <a
+            href={reviewHref}
+            className="text-sm font-medium underline underline-offset-4"
+          >
+            Edit answers and expenses in Questions
+          </a>
+        )}
       </CardHeader>
 
       <CardContent className="flex flex-col gap-6">
@@ -771,7 +785,9 @@ export function AuthorizationSummary({
               </span>
             </CollapsibleTrigger>
             <p className="mt-1 text-muted-foreground text-sm">
-              We left these out, and why. You can change any that are wrong.
+              {reviewHref && !ledgerOwnership
+                ? "We left these out, and why. Review your answers in Questions if any are wrong."
+                : "We left these out, and why. You can change any that are wrong."}
             </p>
             <CollapsibleContent className="flex flex-col gap-3 pt-3">
               <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
@@ -803,7 +819,7 @@ export function AuthorizationSummary({
                   />
                 ))
               )}
-              {reviewHref ? (
+              {reviewHref && ledgerOwnership ? (
                 <a
                   href={reviewHref}
                   className="text-sm underline underline-offset-4"
@@ -827,6 +843,10 @@ export function AuthorizationSummary({
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
           </p>
+        ) : nextStepHref ? (
+          <Button render={<Link href={nextStepHref} />} className="w-full">
+            Continue to Form
+          </Button>
         ) : flags.length > 0 ? (
           // A second-check flag BLOCKS, it does not annotate. A check that
           // gates nothing is decorative, and these flags exist to catch a total
@@ -865,7 +885,8 @@ export function AuthorizationSummary({
               </span>
             </div>
             <Button onClick={onAuthorize} className="w-full">
-              Pay {formatPence(savedFeePence)} and see my form
+              Pay {formatPence(savedFeePence)} and{" "}
+              {payToDownload ? "download my return" : "see my form"}
             </Button>
           </div>
         ) : onAuthorize ? (

@@ -192,12 +192,16 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
     form,
     manualVanEligible,
     runnerQuestionCount,
+    nextStepHref,
+    vanSetup,
   }: {
     ownership: { kind: string; token?: string };
     presentation?: string;
     form: { manualCosts: readonly { workPence: number }[] };
     manualVanEligible?: boolean;
     runnerQuestionCount?: number;
+    nextStepHref?: string;
+    vanSetup?: { decided: boolean };
   }) => (
     <div
       data-testid="expense-form"
@@ -210,6 +214,8 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
       )}
       data-van-eligible={String(manualVanEligible)}
       data-runner-count={runnerQuestionCount}
+      data-next-step={nextStepHref ?? ""}
+      data-van-decided={String(vanSetup?.decided)}
     />
   ),
   statementSweepCards: (form: {
@@ -494,6 +500,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     // is written against the LEAD.
     await renderPage();
 
+    expect(screen.getByTestId("expense-form").dataset.kind).toBe("token");
+    expect(screen.getByTestId("expense-form").dataset.vanDecided).toBe("false");
+
     const kinds =
       screen.getByTestId("runner").getAttribute("data-kinds")?.split(",") ?? [];
     expect(kinds).toContain("vehicle_roster");
@@ -650,6 +659,9 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       // pointing at the wrong step reads identically on screen.
       const next = screen.getByRole("link", { name: /next/i });
       expect(next.getAttribute("href")).toBe("/upload/tok-good/return");
+      expect(screen.getByTestId("expense-form").dataset.nextStep).toBe(
+        "/upload/tok-good/return",
+      );
       // One door onward, never two: the sign-in panel offered the dashboard as
       // the only route to a price, and there is now a nearer one.
       expect(screen.queryByTestId("next-steps")).toBeNull();
@@ -1009,10 +1021,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
    * always the real position, never a hardcoded later station.
    */
   describe("the step-ahead/step-behind navigation guard", () => {
-    it("redirects to the review step when the position has not reached questions yet", async () => {
+    it("opens questions during AI review even before van setup is answered", async () => {
       state.stepped = true;
-      // Nothing categorised yet, so the position stays at `ai_review` — one
-      // station behind this page's own `questions`.
       state.artefacts = {
         cisDocumentsReceived: true,
         statementBatchCount: 1,
@@ -1020,8 +1030,23 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         answerCount: 0,
         declarationCount: 0,
       };
+      await renderPage();
+      expect(screen.getByTestId("expense-form").dataset.vanDecided).toBe(
+        "false",
+      );
+    });
+
+    it("redirects to documents when no statement batch exists", async () => {
+      state.stepped = true;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 0,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
       await expect(renderPage()).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok-good/review",
+        "NEXT_REDIRECT:/upload/tok-good/documents",
       );
     });
 
@@ -1037,7 +1062,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       state.stepped = true;
       state.artefacts = {
         cisDocumentsReceived: true,
-        statementBatchCount: 1,
+        statementBatchCount: 0,
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,

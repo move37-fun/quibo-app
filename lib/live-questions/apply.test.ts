@@ -132,6 +132,29 @@ function applyWith(
 }
 
 describe("applyAnswers", () => {
+  it("does not claim travel spending when the customer did not stay away", () => {
+    const hotel = proposal("hotel", {
+      kind: "proposed",
+      category: "travel_and_subsistence",
+      confidence: "high",
+      reason: "Hotel payment.",
+    });
+    const answers: Answer[] = [
+      rosterAnswer(),
+      { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      {
+        questionId: "confirm_batch:hotel",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "travel_and_subsistence",
+      },
+    ];
+    const result = applyAnswers([hotel], answers);
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toMatchObject([
+      { group: { merchantKey: "hotel" } },
+    ]);
+  });
   it("keeps 'said no' distinct from 'not asked yet'", () => {
     // Collapsing these makes an unasked question read as a declined claim — a
     // silent UNDER-claim, as invisible as the over-claim direction.

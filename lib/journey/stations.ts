@@ -57,11 +57,9 @@ export type JourneyStationNav = { kind: "href"; href: string };
  * about which credential it is handing over, and a second credential would be
  * added here rather than by widening the object.
  */
-export type JourneyNavSource = {
-  kind: "token";
-  token: string;
-  here: JourneyStation;
-};
+export type JourneyNavSource =
+  | { kind: "token"; token: string; here: JourneyStation }
+  | { kind: "session"; leadId: string; here: JourneyStation };
 
 /** What we actually hold for this lead. Counts, never contents. */
 export interface JourneyArtifacts {
@@ -377,12 +375,13 @@ function navFor(
   // Form is always drawn, but stepPathFor withholds its link while the flow is
   // unavailable. Keeping that decision here prevents an upcoming station from
   // advertising a route that will 404.
-  const href = stepPathFor(station, source.token, { stepped, formReachable });
+  const pathFor = (target: JourneyStation) =>
+    source.kind === "token"
+      ? stepPathFor(target, source.token, { stepped, formReachable })
+      : sessionStepPathFor(target, source.leadId, formReachable);
+  const href = pathFor(station);
   if (!href) return undefined;
-  const currentHref = stepPathFor(source.here, source.token, {
-    stepped,
-    formReachable,
-  });
+  const currentHref = pathFor(source.here);
   if (currentHref === href) return undefined;
   const ahead =
     JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
@@ -392,6 +391,26 @@ function navFor(
   // No self-link: this is the page being drawn.
   if (source.here === station) return undefined;
   return { kind: "href", href };
+}
+
+/** Signed-in URLs carry only a case selector, which each page rechecks. */
+function sessionStepPathFor(
+  station: JourneyStation,
+  leadId: string,
+  formReachable: boolean,
+): string | null {
+  const query = `?case=${encodeURIComponent(leadId)}`;
+  switch (station) {
+    case "documents":
+      return `/dashboard/documents${query}`;
+    case "questions":
+      return `/dashboard/questions${query}`;
+    case "form":
+      return formReachable ? `/dashboard/return${query}` : null;
+    case "estimate":
+    case "ai_review":
+      return null;
+  }
 }
 
 /**

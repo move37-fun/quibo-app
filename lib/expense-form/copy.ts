@@ -192,8 +192,8 @@ export const FORM_COPY = {
   // withdrawal's own category. Without a sentence saying so, such a card reads
   // as broken — the customer opens it, finds nothing to answer (or nothing that
   // clears the badge), and has no reason to scroll. Driven off
-  // `ExpenseCard.askedBelow`, which walks the card's OWN fields against the
-  // outstanding set, so it stops showing the moment a field can answer it.
+  // `ExpenseCard.questionBelow`, which requires a concrete unresolved question
+  // for this card in the runner, not a case-wide gate in another category.
   askedBelow:
     "One of the questions about this is further down the page, below these cards.",
   // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
@@ -311,7 +311,10 @@ export const CHOICE_OPTIONS = {
     { value: "ordinary_rental", label: "Rent / lease: I return the van" },
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
-  vehicleKind: [{ value: "van", label: "A van" }],
+  vehicleKind: [
+    { value: "van", label: "Yes, I used a van for work" },
+    { value: "none", label: "I don't use a van for work" },
+  ],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },

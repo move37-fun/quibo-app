@@ -126,6 +126,11 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "use_of_home_hours":
       return `${plural(answer.hoursPerMonth, "hour", "hours")} a month`;
 
+    case "stays_away":
+      return answer.staysAway
+        ? "I stay away for work"
+        : "I do not stay away for work";
+
     case "use_of_home_months":
       return `${plural(answer.monthsWorkedFromHome, "month", "months")} of the year`;
 

@@ -11,6 +11,26 @@ beforeEach(() => {
 });
 
 describe("RemoveUploadedStatement", () => {
+  it("sends a session case proof when removing from the dashboard", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    render(
+      <RemoveUploadedStatement
+        ownership={{ kind: "session", leadId: "mine" }}
+        fileRef="opaque-ref"
+        name="wrong.pdf"
+        onRemoved={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove from this return" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove statement" }));
+    await screen.findByRole("button", { name: "Remove from this return" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      ownership: { kind: "session", leadId: "mine" },
+      fileRef: "opaque-ref",
+    });
+  });
   it("requires a second, explicit choice before removing a stored file", async () => {
     const onRemoved = vi.fn();
     fetchMock.mockResolvedValue({

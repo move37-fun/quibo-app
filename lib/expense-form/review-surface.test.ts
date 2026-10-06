@@ -2,7 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { questionId } from "@/lib/live-questions/types";
-import { deriveReviewSurface, reachableQuestionIds } from "./review-surface";
+import {
+  deriveReviewSurface,
+  reachableQuestionIds,
+  splitVanRunnerQuestions,
+} from "./review-surface";
+import { SPECIMEN_VAN, specimenAnswers } from "./specimen-fixture";
 
 const TAX_YEAR = "2025-26";
 
@@ -213,4 +218,71 @@ describe("every outstanding question is reachable on screen", () => {
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
   });
+});
+
+it("routes a van's remaining questions into Van costs and leaves return questions below", () => {
+  const review = deriveReviewSurface({
+    proposals: [motorProposal],
+    answers: specimenAnswers(),
+    answerScopes: new Map(),
+    locks: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: TAX_YEAR,
+  });
+
+  expect(review.vanRunnerQuestions.map((question) => question.kind)).toContain(
+    "motor_method",
+  );
+  expect(
+    review.remainingRunnerQuestions.some(
+      (question) => question.kind === "motor_method",
+    ),
+  ).toBe(false);
+  expect(
+    review.vanRunnerQuestions.length + review.remainingRunnerQuestions.length,
+  ).toBe(review.runnerQuestions.length);
+  expect(
+    surface().remainingRunnerQuestions.some(
+      (question) => question.kind === "turnover_declared",
+    ),
+  ).toBe(true);
+});
+
+it("keeps a car's questions in the lower runner when there is no van", () => {
+  const car = { id: "car-1", label: "Car", kind: "car" as const };
+  const split = splitVanRunnerQuestions([
+    {
+      id: "motor_method:car-1",
+      kind: "motor_method",
+      vehicle: car,
+      locked: null,
+    },
+  ]);
+
+  expect(split.vanQuestions).toHaveLength(0);
+  expect(split.remainingQuestions.map((question) => question.kind)).toEqual([
+    "motor_method",
+  ]);
+});
+
+it("puts a mixed-vehicle merchant assignment in Van costs when a van is a choice", () => {
+  const split = splitVanRunnerQuestions([
+    {
+      id: "vehicle_attribution:shell",
+      kind: "vehicle_attribution",
+      group: motorProposal.group,
+      choices: [
+        { vehicle: SPECIMEN_VAN, method: "actuals" },
+        {
+          vehicle: { id: "car-1", label: "Car", kind: "car" },
+          method: "mileage",
+        },
+      ],
+    },
+  ]);
+
+  expect(split.vanQuestions.map((question) => question.kind)).toEqual([
+    "vehicle_attribution",
+  ]);
+  expect(split.remainingQuestions).toHaveLength(0);
 });

@@ -1492,6 +1492,30 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     );
   }
 
+  it("stores a boolean stay-away answer and rejects a string", async () => {
+    const accepted = await post({
+      questionId: "stays_away",
+      kind: "stays_away",
+      staysAway: false,
+    });
+    expect(accepted.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answer: {
+          questionId: "stays_away",
+          kind: "stays_away",
+          staysAway: false,
+        },
+      }),
+    );
+    const invalid = await post({
+      questionId: "stays_away",
+      kind: "stays_away",
+      staysAway: "false",
+    });
+    expect(invalid.status).toBe(400);
+  });
+
   it("accepts a group work amount in whole pence", async () => {
     const res = await post({
       questionId: "group_work_amount:travis perkins",
@@ -2874,6 +2898,46 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
     expect(saveDispositions.mock.calls[0][0]).toHaveLength(3);
   });
 
+  it("saves exactly the selected merchant payments with the confirmation", async () => {
+    const keys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          selectedLineKeys: [keys[1]],
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+    }[];
+    expect(
+      inputs.map((item) => [item.lineKey, item.category, item.workUsePercent]),
+    ).toEqual([
+      [keys[0], null, 0],
+      [keys[1], "materials", 100],
+      [keys[2], null, 0],
+    ]);
+  });
+
+  it("rejects selected payment keys from outside the merchant", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          selectedLineKeys: ["a payment from another case"],
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
   it("stamps decidedBy 'bulk' and the confirmed category for a group answer", async () => {
     await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
 
@@ -3031,6 +3095,73 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
       }),
     );
     expect(confirmed.status).toBe(201);
+  });
+
+  it("saves only ticked Food payments when a merchant is reclassified", async () => {
+    const keys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    state.proposals = [
+      {
+        ...SCREWFIX_PROPOSAL,
+        outcome: {
+          kind: "proposed",
+          category: "travel_and_subsistence",
+          confidence: "high",
+          reason: "Possible overnight expense.",
+        },
+      },
+    ];
+    const stayAway = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "stays_away",
+          kind: "stays_away",
+          staysAway: true,
+        },
+      }),
+    );
+    expect(stayAway.status).toBe(201);
+    const materials = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          accepted: false,
+          selectedLineKeys: [],
+        },
+      }),
+    );
+    expect(materials.status).toBe(201);
+    saveDispositions.mockClear();
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: true,
+          selectedLineKeys: [keys[1]],
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      decidedBy: string;
+    }[];
+    expect(
+      inputs.map(({ lineKey, category, decidedBy }) => [
+        lineKey,
+        category,
+        decidedBy,
+      ]),
+    ).toEqual([
+      [keys[0], null, "line"],
+      [keys[1], "travel_and_subsistence", "line"],
+      [keys[2], null, "line"],
+    ]);
   });
 
   it("clears an individually ticked payment when its merchant moves into Food", async () => {

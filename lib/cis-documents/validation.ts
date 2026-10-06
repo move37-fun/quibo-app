@@ -62,8 +62,8 @@ export const isValidUkPhone = (s: string): boolean =>
   UK_PHONE_RE.test(s.trim().replace(/[\s().-]/g, ""));
 
 /**
- * Date of birth as an ISO calendar date ("YYYY-MM-DD", the value an <input type="date">
- * yields). Rejects malformed/rolled-over dates (e.g. 2020-02-30), future dates, and ages
+ * Date of birth as an ISO calendar date ("YYYY-MM-DD", emitted by DatePicker).
+ * Rejects malformed/rolled-over dates (e.g. 2020-02-30), future dates, and ages
  * outside the plausible CIS_MIN_AGE_YEARS..CIS_MAX_AGE_YEARS window (config/uploads.ts).
  */
 export const isValidDob = (s: string): boolean => {
